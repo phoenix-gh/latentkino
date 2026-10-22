@@ -1,0 +1,8 @@
+MK Video Studio invokes FFmpeg and FFprobe as separate command-line programs.
+Bundled version: FFmpeg 8.1.1 full build by Gyan.dev, installed via WinGet.
+See manifest.json for exact binary hashes and sizes.
+Build and corresponding source information: https://www.gyan.dev/ffmpeg/builds/
+FFmpeg project and source: https://ffmpeg.org/ and https://git.ffmpeg.org/ffmpeg.git
+The full build includes GPL-enabled libraries. See FFmpeg-LICENSE.txt and
+FFmpeg-README.txt supplied beside the binaries for license/build information.
+This notice does not alter the terms of any bundled third-party component.

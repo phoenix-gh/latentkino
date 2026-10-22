@@ -1,0 +1,47 @@
+import {LogViewer} from '../features/logs/LogViewer';
+import React,{useEffect,useRef,useState} from 'react';
+import { Film,Folder,Settings2,Plus,Check,ChevronDown,FolderOpen,Save,CheckCircle2 } from 'lucide-react';
+import type { Project,Video,Workspace,Settings,Stage } from '../shared/domain';
+import { STAGES,STAGE_LABELS } from '../shared/domain';
+import { unwrap,Button,Field,Modal,Empty } from './ui';
+import { VideoWorkbench } from './workbench/VideoWorkbench';
+import { SettingsPage } from '../features/settings/SettingsPage';
+import { ProjectSettings } from '../features/projects/ProjectSettings';
+import { AssetLibrary } from '../features/assets/AssetLibrary';
+export default function App(){
+ const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(''),[videos,setVideos]=useState<Video[]>([]),[workspace,setWorkspace]=useState<Workspace>(),[settings,setSettings]=useState<Settings>(),[page,setPage]=useState('videos'),[stage,setStage]=useState<Stage>('brief'),[busy,setBusy]=useState(false),[toast,setToast]=useState(''),[modal,setModal]=useState<'project'|'video'|null>(null),[name,setName]=useState('');
+ const [logOpen,setLogOpen]=useState(false);
+ const [hasUnsaved,setHasUnsaved]=useState(false);
+ useEffect(()=>{if(!hasUnsaved)return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect);},[hasUnsaved]);
+ const guard=useRef<((next:()=>void)=>void)|null>(null),currentVideo=useRef(''),currentProject=useRef('');
+ const project=projects.find(p=>p.id===projectId);
+ const showError=(error:unknown)=>setToast(error instanceof Error?error.message:String(error));
+ async function run(action:()=>Promise<unknown>){if(busy)return;setBusy(true);try{await action();}catch(error){showError(error);}finally{setBusy(false);}}
+ async function openVideo(id:string){const w=await unwrap(window.studio.videos.get({videoId:id}));currentVideo.current=id;setWorkspace(w);setPage('workspace');setStage('brief');}
+ async function openProject(id:string){currentProject.current=id;setProjectId(id);const list=await unwrap(window.studio.videos.list({projectId:id}));setVideos(list);if(list.length)await openVideo(list[0].id);else{setWorkspace(undefined);currentVideo.current='';setPage('videos');}}
+ async function refresh(){const list=await unwrap(window.studio.projects.list());setProjects(list);setSettings(await unwrap(window.studio.settings.list()));if(currentProject.current)setVideos(await unwrap(window.studio.videos.list({projectId:currentProject.current})));if(currentVideo.current)setWorkspace(await unwrap(window.studio.videos.get({videoId:currentVideo.current})));}
+ useEffect(()=>{void (async()=>{try{const list=await unwrap(window.studio.projects.list());setProjects(list);setSettings(await unwrap(window.studio.settings.list()));if(list.length)await openProject(list[0].id);}catch(error){showError(error);}})();return window.studio?.subscribe(event=>{if(event.type!=='llm.log')void refresh().catch(showError);});},[]);
+ useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(''),6500);return()=>clearTimeout(timer);},[toast]);
+ function navigate(next:()=>void){guard.current?guard.current(next):next();}
+ const add=(kind:'project'|'video')=>navigate(()=>{setName('');setModal(kind);});
+ const saveNew=()=>void run(async()=>{if(modal==='project'){const p=await unwrap(window.studio.projects.create({name}));await refresh();setModal(null);await openProject(p.id);}else{const v=await unwrap(window.studio.videos.create({projectId,title:name}));await refresh();setModal(null);await openVideo(v.id);}});
+ const props={busy,run,refresh};
+ return <div className="application"><header className="app-header"><button className="brand" onClick={()=>navigate(()=>setPage('projects'))}><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 26V7l10 8 6-5 10-6v22h-6V15l-10 8-4-4v7" fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round"/></svg><span>MK Video Studio</span></button><span className="header-divider"/><span className="breadcrumb">{project?.name??'项目'}{workspace&&<> / <strong>{workspace.video.title}</strong></>}</span><div className="header-right"><button className="text-button" onClick={()=>setLogOpen(true)}>Log</button><span><CheckCircle2 size={15}/>{hasUnsaved?'有未保存修改':'已保存'}</span><button className="text-button" onClick={()=>navigate(()=>setPage('settings'))}><Settings2 size={15}/>设置</button></div></header>
+ <aside className="sidebar"><div className="project-switcher"><FolderOpen size={20}/><select aria-label="切换项目" value={projectId} onChange={e=>navigate(()=>void run(()=>openProject(e.target.value)))}>{!projectId&&<option value="">选择项目</option>}{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select><ChevronDown size={16}/></div><div className="nav-label">项目<button className="icon-button" aria-label="新建项目" onClick={()=>add('project')}><Plus size={16}/></button></div>
+ <nav className="project-nav"><button className={page==='videos'?'active':''} onClick={()=>navigate(()=>setPage('videos'))}><Film/>视频列表</button><button className={page==='assets'?'active':''} onClick={()=>navigate(()=>setPage('assets'))}><Folder/>共享素材</button><button className={page==='project-settings'?'active':''} onClick={()=>navigate(()=>setPage('project-settings'))}><Settings2/>项目设置</button></nav>
+ <div className="nav-label video-nav-label">项目视频<button className="icon-button" aria-label="新建视频" disabled={!project} onClick={()=>add('video')}><Plus size={16}/></button></div><div className="video-nav">{videos.map((v,i)=><button key={v.id} className={workspace?.video.id===v.id?'active':''} onClick={()=>navigate(()=>void run(()=>openVideo(v.id)))} aria-label={v.title}><Film size={18}/><span className="video-index">{String(i+1).padStart(2,'0')}</span><span>{v.title}</span></button>)}{!videos.length&&<p className="nav-empty">还没有视频</p>}</div>
+ <div className="sidebar-rule"/><div className="nav-label">制作步骤</div><nav className="stage-nav">{STAGES.map((s,i)=><button key={s} aria-label={STAGE_LABELS[i]} disabled={!workspace} className={page==='workspace'&&stage===s?'active':''} onClick={()=>navigate(()=>{setPage('workspace');setStage(s);})}><span className="step-number">{i+1}</span><span>{STAGE_LABELS[i]}</span>{workspace?.video.stageStates[s]==='confirmed'&&<Check className="step-check" size={15}/>}</button>)}</nav>
+ <button className="sidebar-settings" onClick={()=>navigate(()=>setPage('settings'))}><Settings2 size={21}/>模型与工作流</button></aside>
+ <main className="main-workspace">
+ {page==='workspace'&&workspace&&<VideoWorkbench key={workspace.video.id} workspace={workspace} stage={stage} settings={settings} {...props} onDirtyChange={setHasUnsaved} setGuard={fn=>{guard.current=fn;}} onStage={setStage} onProjectSettings={()=>navigate(()=>setPage('project-settings'))} onAssets={()=>navigate(()=>setPage('assets'))}/>}
+ {page==='settings'&&settings&&<SettingsPage settings={settings} project={project} workspace={workspace} setGuard={fn=>{guard.current=fn;}} onDirtyChange={setHasUnsaved} {...props}/>}
+ {page==='project-settings'&&(project?<ProjectSettings project={project} settings={settings} videos={videos} {...props}/>:<Empty title="先创建一个项目"><Button primary onClick={()=>add('project')}>新建项目</Button></Empty>)}
+ {page==='assets'&&(project?<AssetLibrary project={project} workspace={workspace} {...props}/>:<Empty title="先创建一个项目"><Button primary onClick={()=>add('project')}>新建项目</Button></Empty>)}
+ {page==='videos'&&<><div className="page-heading"><div><h1>项目视频</h1><p>在同一项目中制作独立视频，复用角色、场景与道具。</p></div><Button primary disabled={!project} onClick={()=>add('video')}><Plus size={17}/>新建视频</Button></div>{!project?<Empty title="开始你的第一个项目" description="为一组视频建立共享的视觉风格与素材。"><Button primary onClick={()=>add('project')}>新建项目</Button></Empty>:videos.length?<div className="video-grid">{videos.map(v=><button className="video-tile" key={v.id} onClick={()=>void run(()=>openVideo(v.id))}><div className="video-tile-art"><Film size={38}/></div><h3>{v.title}</h3><p>{v.spec.aspectRatio} · 目标 {v.spec.targetSeconds} 秒</p><small>{v.brief||'添加创意，开始制作'}</small></button>)}</div>:<Empty title="从一小段创意开始" description="输入画面尺寸和目标时长，逐步完成第一支视频。"><Button primary onClick={()=>add('video')}>新建视频</Button></Empty>}</>}
+ {page==='projects'&&<><div className="page-heading"><div><h1>我的项目</h1><p>每个项目拥有独立的素材库与制作设定。</p></div><Button primary onClick={()=>add('project')}><Plus size={17}/>新建项目</Button></div><div className="project-list">{projects.map(p=><button key={p.id} onClick={()=>void run(()=>openProject(p.id))}><FolderOpen size={26}/><span><strong>{p.name}</strong><small>{p.style||'尚未设置视觉风格'}</small></span><span>{p.defaultSpec.aspectRatio}</span></button>)}</div></>}
+ </main>
+ {logOpen&&<LogViewer onClose={()=>setLogOpen(false)}/>}
+ {toast&&<div className="toast" role="alert">{toast}<button className="text-button" onClick={()=>setToast('')}>关闭</button></div>}
+ {modal&&<Modal title={modal==='project'?'新建项目':'新建视频'} onClose={()=>setModal(null)}><form onSubmit={e=>{e.preventDefault();saveNew();}}><Field label={modal==='project'?'项目名称':'视频名称'}><input autoFocus value={name} onChange={e=>setName(e.target.value)} placeholder={modal==='project'?'例如：森林奇遇':'例如：发光的门'}/></Field><div className="modal-actions"><Button onClick={()=>setModal(null)}>取消</Button><Button primary type="submit" disabled={busy||!name.trim()}>创建并打开</Button></div></form></Modal>}
+ </div>;
+}

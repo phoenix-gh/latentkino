@@ -1,0 +1,28 @@
+import { randomUUID,createHash } from 'node:crypto';
+import { createReadStream,realpathSync } from 'node:fs';
+import { mkdir,copyFile,rename,stat,unlink } from 'node:fs/promises';
+import { resolve,relative,extname,join,isAbsolute } from 'node:path';
+import type { StudioDb } from './database';
+import { assert,type MediaFile } from '../shared/domain';
+export const MIME:Record<string,string>={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.mkv':'video/x-matroska'};
+export class MediaStore {
+  constructor(private db:StudioDb,public root:string){}
+  async importFile(source:string):Promise<MediaFile> {
+    const extension=extname(source).toLowerCase();assert(MIME[extension],'INVALID_MEDIA','请选择支持的图片或视频文件。');
+    const s=await stat(source);assert(s.isFile()&&s.size>0,'INVALID_MEDIA','媒体文件为空或不可读取。');
+    await mkdir(this.root,{recursive:true});const id=randomUUID(),path=join(this.root,id+extension),temp=path+'.part';
+    try{await copyFile(source,temp);await rename(temp,path);return await this.register(path,id);}catch(error){await unlink(temp).catch(()=>{});throw error;}
+  }
+  async register(path:string,id=randomUUID()):Promise<MediaFile> {
+    const root=realpathSync(this.root),actual=realpathSync(path),rel=relative(root,actual);
+    assert(rel&&!rel.startsWith('..')&&!isAbsolute(rel),'INVALID_MEDIA_PATH');
+    const hash=createHash('sha256');for await(const chunk of createReadStream(actual))hash.update(chunk);
+    const s=await stat(actual);assert(s.size>0,'INVALID_MEDIA','媒体文件为空。');
+    return this.db.put('file',id,{root,relativePath:rel,mime:MIME[extname(path).toLowerCase()]??'application/octet-stream',sizeBytes:s.size,sha256:hash.digest('hex')}).data;
+  }
+  resolve(id:string):string {
+    assert(/^[a-f0-9-]{36}$/i.test(id),'INVALID_MEDIA_PATH');
+    const file=this.db.require<MediaFile>('file',id),root=realpathSync(file.root),path=realpathSync(resolve(root,file.relativePath)),rel=relative(root,path);
+    assert(rel&&!rel.startsWith('..')&&!isAbsolute(rel),'INVALID_MEDIA_PATH');return path;
+  }
+}

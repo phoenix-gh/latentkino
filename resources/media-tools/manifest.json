@@ -1,0 +1,20 @@
+{
+  "version": "8.1.1",
+  "preparedAt": "2026-10-21T04:28:57.340Z",
+  "tools": [
+    {
+      "name": "ffmpeg",
+      "file": "ffmpeg.exe",
+      "sha256": "09948d4cdd0650da6ff5a87577469f2a218dc2615ae379f8f734d24c49de0f73",
+      "sizeBytes": 227398656,
+      "source": "FFmpeg 8.1.1 full build by Gyan.dev; locally installed via WinGet"
+    },
+    {
+      "name": "ffprobe",
+      "file": "ffprobe.exe",
+      "sha256": "a6618e99bb58869ded3c6f37b53aa1a8d701c3591dbb7b5b317d47369c112be2",
+      "sizeBytes": 227193344,
+      "source": "FFmpeg 8.1.1 full build by Gyan.dev; locally installed via WinGet"
+    }
+  ]
+}

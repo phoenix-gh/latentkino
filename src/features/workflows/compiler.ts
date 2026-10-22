@@ -1,0 +1,63 @@
+import { assert,type ApiWorkflow,type Mapping } from '../../shared/domain';
+export function validateAspectRatioMapping(mapping:Mapping){
+  if(mapping.transform!=='aspectRatioMap')return;
+  assert(mapping.source==='aspectRatio','INVALID_MAPPING','比例值映射仅适用于视频比例参数。');
+  const rows=mapping.aspectRatioValues;
+  assert(Array.isArray(rows)&&rows.length>0,'INVALID_MAPPING','请至少填写一项比例值映射。');
+  const seen=new Set<string>();
+  for(const row of rows){
+    assert(row&&typeof row.ratio==='string'&&/^([1-9]\d*):([1-9]\d*)$/.test(row.ratio)&&!seen.has(row.ratio),'INVALID_MAPPING','比例必须为 16:9 等格式，且不可重复。');
+    assert(typeof row.value==='string'?row.value.trim().length>0:typeof row.value==='number'&&Number.isFinite(row.value),'INVALID_MAPPING','请填写有效的工作流比例值。');
+    seen.add(row.ratio);
+  }
+}
+export function compileWorkflow(workflow:{template:ApiWorkflow;mappings:Mapping[]},params:Record<string,unknown>):ApiWorkflow {
+  const output=structuredClone(workflow.template);
+  assert(output&&typeof output==='object'&&!Array.isArray(output)&&!('nodes'in output),'INVALID_WORKFLOW','请导入 ComfyUI API 格式工作流。');
+  const emptyImageNodes=new Set<string>(),suppliedImageNodes=new Set<string>();
+  for(const mapping of workflow.mappings){
+    const node=output[mapping.nodeId];assert(node&&Object.hasOwn(node.inputs,mapping.input),'INVALID_MAPPING',`节点 ${mapping.nodeId} 的输入 ${mapping.input} 不存在。`);
+    validateAspectRatioMapping(mapping);
+    let value=params[mapping.source]??mapping.defaultValue;
+    if(mapping.referenceIndex!==undefined)value=(value as unknown[]|undefined)?.[mapping.referenceIndex];
+    const image=['firstFrame','lastFrame','referenceImages'].includes(mapping.source);
+    const missing=value===undefined||value===null||value===''||(image&&(Array.isArray(value)&&value.length===0||typeof value==='string'&&!value.trim()));
+    if(missing){
+      assert(!mapping.required,'MISSING_INPUT',`缺少必需参数：${mapping.source}`);
+      if(image){
+        // API workflows have no UI bypass mode. Remove empty source loaders and
+        // omit their consumer inputs so optional sockets remain unconnected.
+        if(/^LoadImage(?:$|[A-Z_ (])/i.test(node.class_type))emptyImageNodes.add(mapping.nodeId);
+        else delete node.inputs[mapping.input];
+      }
+      continue;
+    }
+    if(image)suppliedImageNodes.add(mapping.nodeId);
+    if(mapping.transform==='secondsToFrames')value=Math.round(Number(value)*Number(params.fps??24)/(mapping.multiplier??1))*(mapping.multiplier??1)+(mapping.offset??0);
+    if(mapping.transform==='aspectRatioMap'){
+      const matched=mapping.aspectRatioValues!.find(row=>row.ratio===String(value));
+      assert(matched,'MISSING_ASPECT_RATIO_MAPPING',`视频比例 ${String(value)} 未配置工作流对应值，请在工作流参数绑定中补充比例值映射。`);
+      value=matched.value;
+    }
+    node.inputs[mapping.input]=value;
+  }
+  for(const id of suppliedImageNodes)emptyImageNodes.delete(id);
+  for(const id of emptyImageNodes)delete output[id];
+  for(const node of Object.values(output))for(const [input,value] of Object.entries(node.inputs)){
+    if(Array.isArray(value)&&value.length===2&&typeof value[0]==='string'&&Number.isInteger(value[1])&&emptyImageNodes.has(value[0]))delete node.inputs[input];
+  }
+  return output;
+}
+export function planDurations(seconds:number,caps:{maxSeconds:number;minSeconds?:number;durationOptions?:number[]}):number[]{
+  assert(Number.isFinite(seconds)&&seconds>0&&caps.maxSeconds>0,'INVALID_DURATION','请设置合法的目标时长与工作流时长限制。');
+  const options=(caps.durationOptions??[]).filter(x=>x>0&&x<=caps.maxSeconds).sort((a,b)=>a-b);
+  const result:number[]=[];let remaining=seconds;
+  while(remaining>.001){
+    assert(result.length<1000,'INVALID_DURATION');
+    let part=Math.min(remaining,caps.maxSeconds);
+    if(options.length)part=options.find(x=>x>=part)??options[options.length-1];
+    else part=Math.max(part,caps.minSeconds??1);
+    result.push(Math.round(part*1000)/1000);remaining-=part;
+  }
+  return result;
+}

@@ -1,0 +1,13 @@
+node_modules/
+.vite/
+out/
+dist/
+.superpowers/
+.cache/
+test-results/
+playwright-report/
+*.log
+resources/media-tools/*.exe
+*.sqlite*
+.env*
+!\.env.example

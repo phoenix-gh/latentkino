@@ -1,0 +1,11 @@
+/* Desktop geometry extracted from the approved 1672 × 941 concept. */
+@media(min-width:1401px){
+ .application{grid-template-columns:258px minmax(0,1fr)}
+ .main-workspace{padding-top:19px;padding-bottom:38px}
+ .workbench{gap:11px}
+ .workbench-heading h1{line-height:1.1}
+ .workbench-heading p{line-height:20px}
+ .title-line{margin-bottom:4px}
+ .left-editor>h2{padding-bottom:12px;margin-bottom:12px}
+ .reference-item>span{font-size:14px}
+}
