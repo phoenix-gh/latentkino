@@ -1,8 +1,11 @@
 import { spawn,type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync,openSync,closeSync } from 'node:fs';
 import { join,delimiter } from 'node:path';
 import { assert,StudioError,type MediaInfo } from '../../shared/domain';
 const children=new Set<ChildProcess>();
+export function runMediaToolToFile(binary:string,args:string[],output:string):Promise<void>{
+ return new Promise((resolve,reject)=>{const fd=openSync(output,'w'),child=spawn(binary,args,{shell:false,windowsHide:true,stdio:['ignore',fd,'ignore']});children.add(child);let closed=false;const close=()=>{if(!closed){closed=true;closeSync(fd);}children.delete(child);};child.once('error',()=>{close();reject(new StudioError('MEDIA_TOOL_FAILED'));});child.once('exit',code=>{close();code===0?resolve():reject(new StudioError('MEDIA_PROCESS_FAILED'));});});
+}
 export function stopMediaTools(){for(const child of children)child.kill();}
 export function resolveToolPath(name:'ffmpeg'|'ffprobe'):string {
   const filename=name+(process.platform==='win32'?'.exe':'');
