@@ -1,5 +1,6 @@
 import {assertMode} from '../../shared/generation-modes';
 import {getProductionFlow,type ProductionMode} from '../../shared/production-flows';
+import {invalidateDescendants} from '../continuous/dependencies';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { DEFAULT_SPEC,STAGES,assert,type Project,type Video,type Segment,type VideoSpec,type Workspace,type Shot } from '../../shared/domain';
@@ -65,7 +66,7 @@ export class ProjectService {
     const changed=old.plannedSeconds!==input.plannedSeconds||modeChanged||old.description!==input.description||JSON.stringify(old.prompts)!==JSON.stringify(input.prompts)||JSON.stringify(old.references)!==JSON.stringify(input.references);
     const prompts={...input.prompts};if(modeChanged)prompts.syncState='outdated';if(old.prompts.zh!==prompts.zh||old.prompts.en!==prompts.en)prompts.syncState='outdated';
     const saved={...old,plannedSeconds:input.plannedSeconds,generationMode:input.generationMode??old.generationMode,promptsForMode:input.promptsForMode??old.promptsForMode??((old.prompts.zh||old.prompts.en)?old.generationMode??'T2VA':undefined),title:input.title,description:input.description,prompts,references:input.references,confirmedRevision:changed?undefined:(old.confirmedRevision===old.revision?old.revision+1:old.confirmedRevision)};
-    return this.db.transaction(()=>{const segment=this.db.put('segment',input.id,saved,input.revision).data;if(changed)this.db.put('video',video.id,{...video,stageStates:this.invalidate(video.stageStates,'plan')},video.revision);return segment;});
+    return this.db.transaction(()=>{const segment=this.db.put('segment',input.id,saved,input.revision).data;if(changed){if(video.productionMode==='continuous')invalidateDescendants(this.db,video.id,input.id);else this.db.put('video',video.id,{...video,stageStates:this.invalidate(video.stageStates,'plan')},video.revision);}return segment;});
   }
   workspace(videoId:string):Workspace {
     const video=this.db.require<Video>('video',videoId),project=this.db.require<Project>('project',video.projectId);

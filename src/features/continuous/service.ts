@@ -1,0 +1,49 @@
+import {randomUUID} from 'node:crypto';import type {StudioDb} from '../../storage/database';import {assert,type Video,type Segment,type AssetVersion,type Job,type GenerationResult,type SeamConfirmation} from '../../shared/domain';import type {ProjectService} from '../projects/service';import type {FrameService} from '../media/frame-service';import type {ClipSelection,ContinuousSettings,FrameSource} from './types';import {assertContinuationSource,invalidateDescendants,sourceSignature} from './dependencies';
+export class ContinuousService {
+ private preparing=new Map<string,Promise<Segment>>();
+ constructor(private db:StudioDb,private projects:ProjectService,private frames:FrameService){}
+ private workspace(videoId:string){const w=this.projects.workspace(videoId);assert(w.video.productionMode==='continuous','INVALID_MODE');return w;}
+ saveBrief(input:{videoId:string;expectedRevision:number;brief:string;settings:ContinuousSettings}){
+  const w=this.workspace(input.videoId),v=w.video,c=input.settings;assert(v.revision===input.expectedRevision,'REVISION_CONFLICT');assert(['T2VA','I2VA'].includes(c.firstMode)&&typeof c.motionIntent==='string','INVALID_MODE');assert(c.targetSeconds===undefined||Number.isFinite(c.targetSeconds)&&c.targetSeconds>0,'INVALID_DURATION');
+  if(c.firstMode==='I2VA'&&c.firstFrameVersionId){const frame=this.db.require<AssetVersion>('asset_version',c.firstFrameVersionId);assert(frame.projectId===v.projectId,'PROJECT_MISMATCH');}
+  return this.db.transaction(()=>{const saved=this.db.put('video',v.id,{...v,brief:input.brief,continuous:c,stageStates:{...v.stageStates,brief:input.brief.trim()?'confirmed':'editing',plan:'editing',export:'needs_update'}},v.revision).data as Video;
+   const first=w.segments[0];if(first){const references=c.firstMode==='I2VA'&&c.firstFrameVersionId?[{assetVersionId:c.firstFrameVersionId,role:'first_frame',slot:0}]:[];
+    const changed=first.generationMode!==c.firstMode||JSON.stringify(first.references)!==JSON.stringify(references)||v.brief!==input.brief||v.continuous?.motionIntent!==c.motionIntent;
+    if(changed){this.db.put('segment',first.id,{...first,generationMode:c.firstMode,references,description:c.motionIntent||input.brief,confirmedRevision:undefined},first.revision);invalidateDescendants(this.db,v.id,first.id);}
+   }return this.db.require<Video>('video',saved.id);
+  });
+ }
+ prepareContinuation(input:{videoId:string;sourceSegmentId:string;sourceResultId:string;frameIndex:number;expectedRevision:number}){
+  const key=JSON.stringify(input);let pending=this.preparing.get(key);if(!pending){pending=this.prepare(input).finally(()=>this.preparing.delete(key));this.preparing.set(key,pending);}return pending;
+ }
+ private async prepare(input:{videoId:string;sourceSegmentId:string;sourceResultId:string;frameIndex:number;expectedRevision:number}){
+  const before=this.workspace(input.videoId),source=before.segments.find(s=>s.id===input.sourceSegmentId);assert(source?.adoptedResultId===input.sourceResultId&&source.continuityState==='confirmed','SOURCE_RESULT_CHANGED','请采用并确认上一段结果。');assertContinuationSource(this.db,source);
+  const existing=before.segments.find(s=>s.continuationSource?.segmentId===source.id);
+  if(existing?.continuationSource?.resultId===input.sourceResultId&&existing.continuationSource.point.index===input.frameIndex&&existing.continuityState!=='needs_review'){assertContinuationSource(this.db,existing);return existing;}
+  assert(before.video.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!before.segments.some(s=>s.order>source.order&&!s.continuationSource),'INVALID_SOURCE');
+  const extracted=await this.frames.extract({videoId:input.videoId,resultId:input.sourceResultId,index:input.frameIndex});
+  return this.db.transaction(()=>{const fresh=this.workspace(input.videoId),parent=fresh.segments.find(s=>s.id===source.id);assert(fresh.video.revision===input.expectedRevision&&parent?.revision===source.revision,'SOURCE_RESULT_CHANGED','提帧期间来源变化，请重新选择。');assertContinuationSource(this.db,parent);
+   const src:FrameSource={kind:'frame',shotId:parent.shotId,segmentId:parent.id,resultId:input.sourceResultId,sourceRevision:parent.revision,sourceSignature:sourceSignature(parent,extracted.point),point:extracted.point,assetVersionId:extracted.version.id};
+   const current=existing?this.db.require<Segment>('segment',existing.id):this.projects.newSegment(input.videoId,parent.order+1,`续接 ${parent.order+2}`,parent.plannedSeconds,fresh.video.continuous?.motionIntent||fresh.video.brief,parent.shotId);
+   const saved=this.db.put('segment',current.id,{...current,continuationSource:src,generationMode:'I2VA',references:[{assetVersionId:extracted.version.id,role:'first_frame',slot:0}],candidateSelection:undefined,continuityState:'draft',confirmedRevision:undefined},current.revision).data as Segment;
+   invalidateDescendants(this.db,input.videoId,current.id);return saved;
+  });
+ }
+ async adoptCandidate(input:{videoId:string;segmentId:string;resultId:string;selection?:ClipSelection;expectedRevision:number}){
+  const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId),r=this.db.require<GenerationResult>('result',input.resultId),job=this.db.require<Job>('job',r.jobId);assert(s&&r.videoId===w.video.id&&r.segmentId===s.id&&r.projectId===w.project.id&&job.status==='succeeded','INVALID_RESULT');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');
+  if(s.continuationSource){assertContinuationSource(this.db,s);assert(JSON.stringify(job.snapshot.continuationSource)===JSON.stringify(s.continuationSource),'SOURCE_RESULT_CHANGED','候选结果基于旧的接续来源。');}
+  assert(!r.info||Math.abs(r.info.width/r.info.height-w.video.spec.width/w.video.spec.height)<.02,'SPEC_MISMATCH');
+  const index=await this.frames.index(input.videoId,r.id),selection=input.selection??{resultId:r.id,inUs:0,outUs:index.points.at(-1)!.endUs};assert(selection.resultId===r.id,'INVALID_RESULT');await this.frames.assertSelection(input.videoId,r.id,selection);
+  return this.db.transaction(()=>{const current=this.db.require<Segment>('segment',s.id);assert(current.revision===input.expectedRevision,'REVISION_CONFLICT');assertContinuationSource(this.db,current);
+   const patch=s.continuationSource?{candidateSelection:selection}:{adoptedSelection:selection,adoptedResultId:r.id,continuityState:'confirmed' as const};const saved=this.db.put('segment',s.id,{...current,...patch},current.revision).data as Segment;
+   if(!s.continuationSource)invalidateDescendants(this.db,w.video.id,s.id);return saved;
+  });
+ }
+ confirmSeam(input:{videoId:string;segmentId:string;expectedRevision:number}):SeamConfirmation{return this.db.transaction(()=>{
+  const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId);assert(s&&s.continuationSource&&s.candidateSelection,'CANDIDATE_REQUIRED','请先选择后段候选与采用区间。');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');assertContinuationSource(this.db,s);const src=s.continuationSource,parent=this.db.require<Segment>('segment',src.segmentId),previous={...parent.adoptedSelection!,outUs:src.point.endUs},next=s.candidateSelection;
+  const result=this.db.require<GenerationResult>('result',next.resultId),job=this.db.require<Job>('job',result.jobId);assert(job.status==='succeeded'&&JSON.stringify(job.snapshot.continuationSource)===JSON.stringify(src),'SOURCE_RESULT_CHANGED');
+  const seam=this.db.put('seam',randomUUID(),{videoId:w.video.id,previousSegmentId:parent.id,nextSegmentId:s.id,source:src,previous,next},0,w.video.id).data as SeamConfirmation;
+  this.db.put('segment',parent.id,{...parent,adoptedSelection:previous},parent.revision);this.db.put('segment',s.id,{...s,adoptedSelection:next,adoptedResultId:next.resultId,candidateSelection:undefined,continuityState:'confirmed'},s.revision);invalidateDescendants(this.db,w.video.id,s.id);return seam;
+ });}
+ discardDraft(input:{videoId:string;segmentId:string;expectedRevision:number}){return this.db.transaction(()=>{const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId);assert(s&&s.continuationSource&&!s.adoptedResultId,'INVALID_SEGMENT','已确认段落不能作为草稿放弃。');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!w.segments.some(x=>x.continuationSource?.segmentId===s.id),'HAS_DEPENDENTS');assert(!w.jobs.some(j=>j.segmentId===s.id&&['created','uploading','submitting','queued','running','downloading','unknown'].includes(j.status)),'JOB_ACTIVE');this.db.put('segment',s.id,{...s,active:false},s.revision);});}
+}
