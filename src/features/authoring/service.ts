@@ -65,7 +65,7 @@ export class AuthoringService {
     const workflow=input.stage==='plan'?this.db.require<Workflow>('workflow',w.project.videoWorkflowId!):undefined;
     const values={...this.context(w),workflow_limits:workflow?JSON.stringify({maxSeconds:workflow.maxSeconds,minSeconds:workflow.minSeconds,durationOptions:workflow.durationOptions}):''};
     if(workflow)values.context_json=JSON.stringify({...JSON.parse(values.context_json),workflow_limits:JSON.parse(values.workflow_limits)});
-    const request=this.prompts.request(input.stage as 'script'|'storyboard'|'assets'|'plan',values);
+    const request=this.prompts.forVideo(w.video.id).request(input.stage as 'script'|'storyboard'|'assets'|'plan',values);
     const text=await this.llm.generate(provider,model,request.messages,{stage:request.template.label,projectId:w.project.id,projectName:w.project.name,videoId:w.video.id,videoTitle:w.video.title,template:request.template});
     assert(this.db.require<Video>('video',w.video.id).revision===beforeRevision,'REVISION_CONFLICT','生成过程中内容已修改，结果未覆盖当前编辑，请重新生成。');
     let content:unknown=text;
@@ -103,7 +103,7 @@ export class AuthoringService {
     const sourcePlanShot=source&&Array.isArray(source.content)?source.content[s.planSource!.shotIndex]:undefined;
     const segment={id:s.id,order:s.order,number:s.order+1,totalSegments:w.segments.length,generationMode:mode,title:s.title,description:s.description,seconds:s.plannedSeconds,startSeconds,endSeconds:startSeconds+s.plannedSeconds,partIndex:s.planSource?.partIndex,partCount:s.planSource?.partCount,sourcePlanShot,references},values={...this.context(w),brief:s.description,video_brief:w.video.brief,target_seconds:s.plannedSeconds,video_target_seconds:w.video.spec.targetSeconds,segment:JSON.stringify(segment),shot_description:s.description,segment_seconds:s.plannedSeconds,reference_assets:JSON.stringify(references),generation_mode:mode,mode_requirements:MODE_REQUIREMENTS[mode],h3_format:H3_FORMATS[mode],segment_seconds_fixed:s.plannedSeconds.toFixed(2),first_frame:JSON.stringify(mode==='I2VA'||mode==='FL2VA'?references[first]:null),last_frame:JSON.stringify(mode==='L2VA'||mode==='FL2VA'?references[last]:null)};
     values.context_json=JSON.stringify({...JSON.parse(values.context_json),creative:s.description,brief:s.description,video_brief:w.video.brief,scope:'current_segment_only',generation_mode:mode,mode_requirements:MODE_REQUIREMENTS[mode],input_manifest:{imageCount:references.length,images:references,firstFrame:mode==='I2VA'||mode==='FL2VA'?references[first]??null:null,lastFrame:mode==='L2VA'||mode==='FL2VA'?references[last]??null:null},plan:plan?.content,segment,segments:w.segments.map(item=>({id:item.id,order:item.order,title:item.title,description:item.description,seconds:item.plannedSeconds})),sourceRevisions:{script:this.latest(w.video.id,'script')?.id,storyboard:this.latest(w.video.id,'storyboard')?.id,plan:plan?.id,sourcePlan:source?.id}});
-    const request=this.prompts.request(h3PromptKey(mode),values);
+    const request=this.prompts.forVideo(w.video.id).request(h3PromptKey(mode),values);
     const messages=await attachVisionInputs(request.messages,inputs.map(ref=>w.assetVersions.find(version=>version.id===ref.assetVersionId)!.fileId),this.db,new MediaStore(this.db,''));
     const {provider,model}=this.model(w.project),text=await this.llm.generate(provider,model,messages,{stage:'H3 提示词编写',projectId:w.project.id,projectName:w.project.name,videoId:w.video.id,videoTitle:w.video.title,segmentId:s.id,segmentTitle:s.title,mode,template:request.template});
     assert(this.db.require<Video>('video',w.video.id).revision===w.video.revision&&this.db.require<Segment>('segment',s.id).revision===s.revision,'REVISION_CONFLICT','生成过程中内容已修改，结果未覆盖当前编辑。');
@@ -114,7 +114,7 @@ export class AuthoringService {
   async translate(input:{videoId:string;segmentId:string;from:'zh'|'en'}){
     const w=this.projects.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId);assert(s,'NOT_FOUND');const {provider,model}=this.model(w.project);
     const values={...this.context(w),source_prompt:s.prompts[input.from],source_language:input.from==='zh'?'中文':'英文',target_language:input.from==='zh'?'英文':'中文'};values.context_json=JSON.stringify({...JSON.parse(values.context_json),sourcePrompt:values.source_prompt,sourceLanguage:values.source_language,targetLanguage:values.target_language});
-    const request=this.prompts.request('translate',values);
+    const request=this.prompts.forVideo(w.video.id).request('translate',values);
     const text=await this.llm.generate(provider,model,request.messages,{stage:'提示词翻译',projectId:w.project.id,projectName:w.project.name,videoId:w.video.id,videoTitle:w.video.title,segmentId:s.id,segmentTitle:s.title,mode:s.generationMode,template:request.template});
     assert(this.db.require<Segment>('segment',s.id).revision===s.revision,'REVISION_CONFLICT');
     return this.projects.saveSegment({...s,prompts:{...s.prompts,[input.from==='zh'?'en':'zh']:text,syncState:'synced' as const}});
