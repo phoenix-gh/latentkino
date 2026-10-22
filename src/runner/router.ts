@@ -1,6 +1,8 @@
 import {LlmLogStore} from '../features/logs/store';
 import {join} from 'node:path';
 import {PromptTemplateService} from '../features/prompts/service';
+import {PromptPresetService} from '../features/prompts/preset-service';
+import type {ProductionMode} from '../shared/production-flows';
 import { WorkflowAutoBinder } from '../features/workflows/auto-bind';
 import { z } from 'zod';
 import type { StudioDb } from '../storage/database';
@@ -24,12 +26,15 @@ export function createRouter(db:StudioDb,mediaRoot:string,key:Buffer,notify:(eve
   const projects=new ProjectService(db),assets=new AssetService(db,mediaRoot),settings=new SettingsService(db,mediaRoot,new EncryptedSecretStore(db,key));
   if(!db.get('preference','initial-services')){if(!settings.list().services.length)settings.saveComfyService({name:'本机 ComfyUI',baseUrl:'http://127.0.0.1:8188',headers:[],enabled:true});db.put('preference','initial-services',{configured:true});}
   assets.media.root=settings.list().mediaRoot;
+  const presets=new PromptPresetService(db);
   const logs=new LlmLogStore(logRoot,()=>notify({type:'llm.log'})),llm=new LlmClient(logs),promptTemplates=new PromptTemplateService(db),authoring=new AuthoringService(db,projects,settings,llm,promptTemplates),workflows=new WorkflowService(db),jobs=new GenerationService(db,projects,assets,settings,notify),history=new HistoryService(db,projects),media=new MediaService(db,assets.media),compositions=new CompositionService(db,projects,assets.media,notify);
   const routes={
     logs:{list:(input?:{offset?:number})=>logs.list(input),get:(input:{id:string})=>logs.get(input.id)},
     system:{health:()=>({dbReady:true,runnerReady:true}),chooseMediaRoot:(input?:{path?:string})=>{assert(input?.path,'INVALID_PATH');assets.media.root=input.path;return settings.setMediaRoot(input.path);}},
     projects:{create:(input:{name:string;style?:string})=>projects.create(input),list:()=>projects.list(),save:(input:Project)=>projects.save(input)},
-    videos:{create:(input:{projectId:string;title:string;brief?:string})=>projects.createVideo(input),list:(input:{projectId:string})=>projects.listVideos(id(input.projectId)),get:(input:{videoId:string})=>projects.workspace(id(input.videoId)),save:(input:Video)=>projects.saveVideo(input)},
+    videos:{create:(input:{projectId:string;title:string;brief?:string;productionMode?:ProductionMode;presetVersionId?:string})=>db.transaction(()=>{const video=projects.createVideo(input);presets.initializeVideo(video.id,input.presetVersionId);return video;}),list:(input:{projectId:string})=>projects.listVideos(id(input.projectId)),get:(input:{videoId:string})=>projects.workspace(id(input.videoId)),save:(input:Video)=>projects.saveVideo(input)},
+    promptPresets:{list:(input?:{productionMode?:ProductionMode})=>presets.list(input?.productionMode),get:(input:{versionId:string})=>presets.getVersion(input.versionId),saveAs:(input:Parameters<PromptPresetService['saveAs']>[0])=>presets.saveAs(input)},
+    videoPrompts:{get:(input:{videoId:string})=>presets.getVideo(input.videoId),save:(input:Parameters<PromptPresetService['saveOperation']>[0])=>presets.saveOperation(input),saveProfile:(input:Parameters<PromptPresetService['saveProfile']>[0])=>presets.saveProfile(input)},
     segments:{save:(input:Segment)=>projects.saveSegment(input)},
     assets:{previousTailFrame:(input:Parameters<AssetService['previousTailFrame']>[0])=>assets.previousTailFrame(input),create:(input:Pick<Asset,'projectId'|'type'|'name'|'description'>&{prompt?:string})=>assets.create(input),save:(input:Asset)=>assets.save(input),list:(input:{projectId:string})=>assets.list(id(input.projectId)),import:(input:{assetId:string;path?:string})=>{assert(input.path,'INVALID_PATH');return assets.addVersion(id(input.assetId),input.path);}},
     settings:{list:()=>settings.list(),fetchModels:(input:{id?:string;baseUrl:string;apiKey?:string;headers:Provider['headers'];clearKey?:boolean})=>settings.fetchModels(input),saveProvider:(input:Partial<Provider>&Pick<Provider,'name'|'baseUrl'|'headers'|'models'|'enabled'>)=>settings.saveProvider(input),saveComfyService:(input:Partial<ComfyService>&Pick<ComfyService,'name'|'baseUrl'|'headers'|'enabled'>)=>settings.saveComfyService(input),setDefaultModel:(input:{providerId:string;modelId:string})=>settings.setDefaultModel(input),testModel:async(input:{providerId:string;modelId:string})=>{const p=settings.resolveProvider(input.providerId),m=p.models.find(m=>m.id===input.modelId);assert(m,'MODEL_NOT_FOUND');await llm.generate(p,m,[{role:'user',content:'Reply OK.'}],{stage:'模型连接测试'});return {connected:true};},testComfy:(input:{serviceId:string})=>new ComfyClient(settings.resolveComfy(input.serviceId)).check()},
