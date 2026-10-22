@@ -10,7 +10,7 @@ export class ContinuousService {
    const first=w.segments[0];if(first){const references=c.firstMode==='I2VA'&&c.firstFrameVersionId?[{assetVersionId:c.firstFrameVersionId,role:'first_frame',slot:0}]:[];
     const shot=w.shots.find(shot=>shot.id===first.shotId);if(shot&&(shot.description!==input.brief||shot.motionIntent!==c.motionIntent))this.db.put('shot',shot.id,{...shot,description:input.brief,motionIntent:c.motionIntent},shot.revision);
     const changed=first.generationMode!==c.firstMode||JSON.stringify(first.references)!==JSON.stringify(references)||v.brief!==input.brief||v.continuous?.motionIntent!==c.motionIntent;
-    if(changed){this.db.put('segment',first.id,{...first,generationMode:c.firstMode,references,description:c.motionIntent||input.brief,confirmedRevision:undefined,continuityState:first.adoptedResultId?'needs_review':'draft'},first.revision);invalidateDescendants(this.db,v.id,first.id);}
+    if(changed){this.db.put('segment',first.id,{...first,generationMode:c.firstMode,references,description:first.continuousPlanned?first.description:c.motionIntent||input.brief,confirmedRevision:undefined,continuityState:first.adoptedResultId?'needs_review':'draft'},first.revision);invalidateDescendants(this.db,v.id,first.id);}
    }return this.db.require<Video>('video',saved.id);
   });
  }
@@ -19,10 +19,10 @@ export class ContinuousService {
  }
  private async prepare(input:{videoId:string;sourceSegmentId:string;sourceResultId:string;frameIndex:number;expectedRevision:number}){
   const before=this.workspace(input.videoId),source=before.segments.find(s=>s.id===input.sourceSegmentId);assert(source?.adoptedResultId===input.sourceResultId&&source.continuityState==='confirmed','SOURCE_RESULT_CHANGED','请采用并确认上一段结果。');assertContinuationSource(this.db,source);
-  const existing=before.segments.find(s=>s.continuationSource?.segmentId===source.id);
+  const existing=before.segments.find(s=>s.continuationSource?.segmentId===source.id)??before.segments.find(s=>s.continuousPlanned&&s.order===source.order+1&&!s.continuationSource);
   assert(!existing?.adoptedResultId||existing.continuityState==='needs_review','NON_TERMINAL_SOURCE','此位置已有确认的后续画面，请从最后一段继续延长。');
   if(existing?.continuationSource?.resultId===input.sourceResultId&&existing.continuationSource.point.index===input.frameIndex&&existing.continuityState!=='needs_review'){assertContinuationSource(this.db,existing);return existing;}
-  assert(before.video.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!before.segments.some(s=>s.order>source.order&&!s.continuationSource),'INVALID_SOURCE');
+  assert(before.video.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!before.segments.some(s=>s.order>source.order&&!s.continuationSource&&!s.continuousPlanned),'INVALID_SOURCE');
   const extracted=await this.frames.extract({videoId:input.videoId,resultId:input.sourceResultId,index:input.frameIndex});
   return this.db.transaction(()=>{const fresh=this.workspace(input.videoId),parent=fresh.segments.find(s=>s.id===source.id);assert(fresh.video.revision===input.expectedRevision&&parent?.revision===source.revision,'SOURCE_RESULT_CHANGED','提帧期间来源变化，请重新选择。');assertContinuationSource(this.db,parent);
    const src:FrameSource={kind:'frame',shotId:parent.shotId,segmentId:parent.id,resultId:input.sourceResultId,sourceRevision:parent.revision,sourceSignature:sourceSignature(parent,extracted.point),point:extracted.point,assetVersionId:extracted.version.id};
@@ -47,5 +47,5 @@ export class ContinuousService {
   const seam=this.db.put('seam',randomUUID(),{videoId:w.video.id,previousSegmentId:parent.id,nextSegmentId:s.id,source:src,previous,next},0,w.video.id).data as SeamConfirmation;
   this.db.put('segment',parent.id,{...parent,adoptedSelection:previous},parent.revision);this.db.put('segment',s.id,{...s,adoptedSelection:next,adoptedResultId:next.resultId,candidateSelection:undefined,continuityState:'confirmed'},s.revision);invalidateDescendants(this.db,w.video.id,s.id);return seam;
  });}
- discardDraft(input:{videoId:string;segmentId:string;expectedRevision:number}){return this.db.transaction(()=>{const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId);assert(s&&s.continuationSource&&!s.adoptedResultId,'INVALID_SEGMENT','已确认段落不能作为草稿放弃。');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!w.segments.some(x=>x.continuationSource?.segmentId===s.id),'HAS_DEPENDENTS');assert(!w.jobs.some(j=>j.segmentId===s.id&&['created','uploading','submitting','queued','running','downloading','unknown'].includes(j.status)),'JOB_ACTIVE');this.db.put('segment',s.id,{...s,active:false},s.revision);});}
+ discardDraft(input:{videoId:string;segmentId:string;expectedRevision:number}){return this.db.transaction(()=>{const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId);assert(s&&s.continuationSource&&!s.adoptedResultId,'INVALID_SEGMENT','已确认段落不能作为草稿放弃。');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!w.segments.some(x=>x.continuationSource?.segmentId===s.id),'HAS_DEPENDENTS');assert(!w.jobs.some(j=>j.segmentId===s.id&&['created','uploading','submitting','queued','running','downloading','unknown'].includes(j.status)),'JOB_ACTIVE');this.db.put('segment',s.id,s.continuousPlanned?{...s,continuationSource:undefined,references:[],candidateSelection:undefined,prompts:{zh:'',en:'',submitLanguage:'en',syncState:'synced'},continuityState:'draft'}:{...s,active:false},s.revision);});}
 }

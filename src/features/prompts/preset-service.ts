@@ -22,11 +22,11 @@ export class PromptPresetService {
   const old=this.db.get<VideoPromptConfig>('video_prompt_config',`video-prompt:${videoId}`)?.data;
   if(old){assert(!presetVersionId||old.sourcePresetVersionId===presetVersionId,'CONFIG_EXISTS','视频已使用独立模板。');return old;}
   const version=this.getVersion(presetVersionId??`builtin:${mode}:v1`);assert(version.bundle.productionMode===mode,'PRESET_INCOMPATIBLE','模板不适用于当前制作方式。');
-  return this.db.put('video_prompt_config',`video-prompt:${videoId}`,{videoId,sourcePresetVersionId:version.id,bundle:structuredClone(version.bundle)},0,videoId).data;
+  return this.db.put('video_prompt_config',`video-prompt:${videoId}`,{videoId,sourcePresetVersionId:version.id,bundle:mode==='continuous'?{...structuredClone(version.bundle),operations:{'continuous:plan':continuousDefaults()['continuous:plan'],...version.bundle.operations}}:structuredClone(version.bundle)},0,videoId).data;
  });}
  getVideo(videoId:string):VideoPromptConfig {
   const v=this.db.require<Video>('video',videoId),mode=getProductionFlow(v).mode;this.ensureBuiltins();
-  const old=this.db.get<VideoPromptConfig>('video_prompt_config',`video-prompt:${videoId}`)?.data;if(old)return old;
+  const old=this.db.get<VideoPromptConfig>('video_prompt_config',`video-prompt:${videoId}`)?.data;if(old)return mode==='continuous'?{...old,bundle:{...old.bundle,operations:{'continuous:plan':continuousDefaults()['continuous:plan'],...old.bundle.operations}}}:old;
   return {id:`video-prompt:${videoId}`,revision:0,createdAt:v.createdAt,updatedAt:v.updatedAt,videoId,sourcePresetVersionId:`builtin:${mode}:v1`,bundle:this.bundle(mode)};
  }
  private persist(current:VideoPromptConfig,bundle:PromptBundle,expectedRevision:number){

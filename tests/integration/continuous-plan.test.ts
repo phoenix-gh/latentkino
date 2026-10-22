@@ -1,0 +1,36 @@
+import {test,expect} from 'vitest';
+import {withContinuousFixture} from '../helpers/continuous-fixture';
+import {ContinuousAuthoringService} from '../../src/features/continuous/authoring';
+import {PromptPresetService} from '../../src/features/prompts/preset-service';
+test('expanded full video becomes three editable segments in one shot, without losing full content',async()=>withContinuousFixture(async f=>{
+ const w=f.projects.workspace(f.video.id);f.db.put('video',w.video.id,{...w.video,continuous:{firstMode:'T2VA',motionIntent:'穿过树林，抵达溪边，沿溪前行',targetSeconds:24}},w.video.revision);
+ f.db.put('workflow','wf',{enabled:true,outputType:'video',modes:['T2VA','I2VA'],promptProfileId:'h3',minSeconds:1,maxSeconds:10,durationOptions:[]});
+ const presets=new PromptPresetService(f.db);presets.initializeVideo(f.video.id);let reply=JSON.stringify({segments:[{title:'树林',description:'穿过树林',seconds:8},{title:'溪边',description:'抵达溪边',seconds:8},{title:'沿溪',description:'沿溪前行',seconds:8}]});let messages:any;
+ const author=new ContinuousAuthoringService(f.db,f.projects,{resolveModel:()=>({provider:{},model:{}})} as any,{generate:async(_p:any,_m:any,m:any)=>{messages=m;return reply;}} as any,f.assets,presets);
+ const input={videoId:f.video.id,operation:'continuous:plan' as any,workflowId:'wf'};
+ expect((await author.generate(input)).applied).toBe(true);const planned=f.projects.workspace(f.video.id);
+ expect(planned.segments.map(s=>s.description)).toEqual(['穿过树林','抵达溪边','沿溪前行']);expect(new Set(planned.segments.map(s=>s.shotId)).size).toBe(1);expect(planned.video.continuous?.motionIntent).toBe('穿过树林，抵达溪边，沿溪前行');expect(JSON.stringify(messages)).toContain('24');
+ await expect(author.preview({videoId:f.video.id,segmentId:planned.segments[1].id,workflowId:'wf',operation:'continuous:first'})).rejects.toMatchObject({code:'INVALID_OPERATION'});
+ reply=JSON.stringify({segments:[{title:'超限',description:'错误',seconds:30}]});await expect(author.generate(input)).rejects.toMatchObject({code:'INVALID_PLAN'});expect(f.projects.workspace(f.video.id).segments.map(s=>s.id)).toEqual(planned.segments.map(s=>s.id));
+ f.db.put('job','existing',{videoId:f.video.id,segmentId:planned.segments[0].id,status:'succeeded'},0,f.video.id);await expect(author.generate(input)).rejects.toMatchObject({code:'PLAN_IN_USE'});
+}));
+import {applyContinuousPlan} from '../../src/features/continuous/planning';
+import {ContinuousService} from '../../src/features/continuous/service';
+import {FrameService} from '../../src/features/media/frame-service';
+import {createFrameFixture,seedResult} from '../helpers/continuous-fixture';
+test('manual source selection prepares the existing planned next segment and discard retains its content',async()=>withContinuousFixture(async f=>{
+ applyContinuousPlan(f.db,f.projects,f.projects.workspace(f.video.id),[{title:'起步',description:'穿过树林',seconds:1},{title:'溪边',description:'抵达溪边',seconds:1},{title:'沿溪',description:'沿溪前行',seconds:1}]);
+ const planned=f.projects.workspace(f.video.id),frames=new FrameService(f.db,f.assets),service=new ContinuousService(f.db,f.projects,frames),path=await createFrameFixture({directory:f.root,kind:'cfr',audio:false}),r=await seedResult(f,planned.segments[0].id,path);
+ await service.adoptCandidate({videoId:f.video.id,segmentId:planned.segments[0].id,resultId:r.id,expectedRevision:planned.segments[0].revision});
+ const next=await service.prepareContinuation({videoId:f.video.id,sourceSegmentId:planned.segments[0].id,sourceResultId:r.id,frameIndex:11,expectedRevision:f.projects.workspace(f.video.id).video.revision});
+ expect(next.id).toBe(planned.segments[1].id);expect(next.description).toBe('抵达溪边');expect(next.generationMode).toBe('I2VA');expect(f.projects.workspace(f.video.id).segments).toHaveLength(3);
+ service.discardDraft({videoId:f.video.id,segmentId:next.id,expectedRevision:next.revision});const reset=f.projects.workspace(f.video.id).segments[1];expect(reset.id).toBe(next.id);expect(reset.description).toBe('抵达溪边');expect(reset.continuationSource).toBeUndefined();
+}));
+test('old video template snapshots gain only the new planning operation and keep custom templates',async()=>withContinuousFixture(async f=>{
+ const presets=new PromptPresetService(f.db),c=presets.initializeVideo(f.video.id);const operations={...c.bundle.operations};delete operations['continuous:plan'];operations['continuous:first']={systemPrompt:'保留自定义首段规则',taskPrompt:'{{context_json}}'};f.db.put('video_prompt_config',c.id,{...c,bundle:{...c.bundle,operations}},c.revision);
+ const enriched=presets.getVideo(f.video.id);expect(enriched.bundle.operations['continuous:plan']).toBeDefined();expect(enriched.bundle.operations['continuous:first']?.systemPrompt).toBe('保留自定义首段规则');const saved=presets.saveAs({videoId:f.video.id,name:'包含拆分的旧套装',expectedRevision:enriched.revision});expect(saved.bundle.operations['continuous:plan']).toBeDefined();
+}));
+test('late planning response cannot overwrite a concurrently edited later planned part',async()=>withContinuousFixture(async f=>{
+ applyContinuousPlan(f.db,f.projects,f.projects.workspace(f.video.id),[{title:'一',description:'第一段',seconds:1},{title:'二',description:'第二段',seconds:1}]);f.db.put('workflow','wf',{enabled:true,outputType:'video',modes:['T2VA'],promptProfileId:'generic-video',minSeconds:1,maxSeconds:10,durationOptions:[]});let release!:(s:string)=>void;
+ const author=new ContinuousAuthoringService(f.db,f.projects,{resolveModel:()=>({provider:{},model:{}})} as any,{generate:()=>new Promise<string>(r=>release=r)} as any,f.assets);const pending=author.generate({videoId:f.video.id,operation:'continuous:plan',workflowId:'wf'});await new Promise(r=>setTimeout(r,10));const second=f.projects.workspace(f.video.id).segments[1];f.projects.saveSegment({...second,description:'请求期间的新编辑'});release(JSON.stringify({segments:[{title:'替换',description:'不能覆盖',seconds:2}]}));expect((await pending).applied).toBe(false);expect(f.projects.workspace(f.video.id).segments[1].description).toBe('请求期间的新编辑');
+}));
