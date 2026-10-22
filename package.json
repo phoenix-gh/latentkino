@@ -16,7 +16,8 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "test:e2e": "playwright test",
-    "dev:web": "vite --config vite.renderer.config.ts --host 127.0.0.1"
+    "dev:web": "vite --config vite.renderer.config.ts --host 127.0.0.1",
+    "test:desktop:build": "node scripts/build-test-desktop.mjs"
   },
   "dependencies": {
     "electron-squirrel-startup": "1.0.1",

@@ -18,7 +18,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and nat
  });await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${(server.address() as any).port}`;
  const env=Object.fromEntries(Object.entries(process.env).filter(([k,v])=>k!=='ELECTRON_RUN_AS_NODE'&&v!==undefined)) as Record<string,string>;
  const packaged=process.env.MK_STUDIO_PACKAGED,executablePath=process.env.MK_STUDIO_TEST_EXE??(packaged?join(process.cwd(),'out/MK Video Studio-win32-x64/mk-video-studio.exe'):undefined);
- const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:['.']}),env:{...env,...(executablePath?{PATH:''}:{}),MK_STUDIO_DATA:data,MK_STUDIO_TEST:'1'}});
+ const app=await electron.launch({...(executablePath?{executablePath,args:[]}:{args:[process.env.MK_STUDIO_TEST_APP??'.']}),env:{...env,...(executablePath?{PATH:''}:{}),MK_STUDIO_DATA:data,MK_STUDIO_TEST:'1'}});
  try{const page=await app.firstWindow();await page.setViewportSize({width:1672,height:1000});await app.evaluate(({dialog},path)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]});},join(data,'media'));await page.evaluate(()=>window.studio.system.chooseMediaRoot());await page.evaluate(async(baseUrl)=>{const api=(window as any).studio,ok=(r:any)=>{if(!r.ok)throw Error(r.error.message);return r.value;};
   const provider=ok(await api.settings.saveProvider({name:'测试 LLM',baseUrl:baseUrl+'/v1',apiKey:'',headers:[],enabled:true,models:[{id:'test',name:'测试模型',model:'mock',timeoutMs:10000}]}));// Deliberately leave the default unset: the sole enabled model must work.
   const service=ok(await api.settings.saveComfyService({name:'测试服务',baseUrl,headers:[],enabled:true}));

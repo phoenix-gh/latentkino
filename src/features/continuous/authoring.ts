@@ -3,8 +3,8 @@ import type {StudioDb} from '../../storage/database';
 import {assert,type Segment,type Asset,type AssetVersion,type Video} from '../../shared/domain';
 import type {ProjectService} from '../projects/service';import type {SettingsService} from '../settings/service';import type {AssetService} from '../assets/service';import type {LlmClient} from '../authoring/llm-client';
 import {attachVisionInputs} from '../authoring/vision-inputs';import {parseGeneratedPrompts} from '../authoring/parse-prompts';
-import {resolveVideoRequest} from '../prompts/request-resolver';import {PromptPresetService} from '../prompts/preset-service';import type {PromptOperation} from '../prompts/preset-types';import type {PromptPairTemplate} from '../prompts/catalog';
-export interface ContinuousAuthoringInput {videoId:string;operation:PromptOperation;segmentId?:string;workflowId?:string;templateOverride?:PromptPairTemplate}
+import {resolveVideoRequest} from '../prompts/request-resolver';import {PromptPresetService} from '../prompts/preset-service';import type {PromptOperation,PromptProfile} from '../prompts/preset-types';import type {PromptPairTemplate} from '../prompts/catalog';
+export interface ContinuousAuthoringInput {videoId:string;operation:PromptOperation;segmentId?:string;workflowId?:string;templateOverride?:PromptPairTemplate;profileOverride?:PromptProfile}
 export class ContinuousAuthoringService {
  constructor(private db:StudioDb,private projects:ProjectService,private settings:SettingsService,private llm:LlmClient,private assets:AssetService,private presets=new PromptPresetService(db),private validateSource?:(s:Segment)=>void){}
  private context(input:ContinuousAuthoringInput){
