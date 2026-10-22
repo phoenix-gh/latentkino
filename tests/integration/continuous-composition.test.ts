@@ -1,0 +1,11 @@
+import {test,expect} from 'vitest';import {withContinuousFixture,createFrameFixture,seedResult} from '../helpers/continuous-fixture';import {FrameService} from '../../src/features/media/frame-service';import {ContinuousService} from '../../src/features/continuous/service';import {CompositionService} from '../../src/features/media/composition-service';
+test('adopted ranges drive single-clip trim, seam preview and actual export consistently',async()=>withContinuousFixture(async f=>{
+ const frames=new FrameService(f.db,f.assets),continuous=new ContinuousService(f.db,f.projects,frames),compose=new CompositionService(f.db,f.projects,f.assets.media,()=>{}),clip=await createFrameFixture({directory:f.root,kind:'cfr',audio:true}),first=f.projects.workspace(f.video.id).segments[0],r1=await seedResult(f,first.id,clip);
+ await continuous.adoptCandidate({videoId:f.video.id,segmentId:first.id,resultId:r1.id,selection:{resultId:r1.id,inUs:0,outUs:500000},expectedRevision:first.revision});
+ const single=await compose.renderNow(compose.prepare(f.video.id));expect(single.fileId).not.toBe(r1.fileId);expect(Math.abs(single.info!.durationSeconds-.5)).toBeLessThanOrEqual(1/24);
+ const w=f.projects.workspace(f.video.id),next=await continuous.prepareContinuation({videoId:f.video.id,sourceSegmentId:first.id,sourceResultId:r1.id,frameIndex:11,expectedRevision:w.video.revision}),r2=await seedResult(f,next.id,clip);
+ await continuous.adoptCandidate({videoId:f.video.id,segmentId:next.id,resultId:r2.id,selection:{resultId:r2.id,inUs:500000,outUs:1e6},expectedRevision:next.revision});
+ const before=f.projects.workspace(f.video.id).segments.map(s=>s.adoptedSelection);expect(compose.prepare(f.video.id).estimatedSeconds).toBe(.5);
+ const draft=f.projects.workspace(f.video.id).segments[1];continuous.confirmSeam({videoId:f.video.id,segmentId:next.id,expectedRevision:draft.revision});const plan=compose.prepare(f.video.id);expect(plan.estimatedSeconds).toBe(1);expect(plan.items).toHaveLength(2);
+ const output=await compose.renderNow(plan);expect(output.info!.hasAudio).toBe(true);expect(Math.abs(output.info!.durationSeconds-1)).toBeLessThanOrEqual(1/24);expect(output.items).toEqual(plan.items);expect(before[1]).toBeUndefined();
+}));

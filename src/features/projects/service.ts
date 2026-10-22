@@ -70,6 +70,6 @@ export class ProjectService {
   }
   workspace(videoId:string):Workspace {
     const video=this.db.require<Video>('video',videoId),project=this.db.require<Project>('project',video.projectId);
-    return {project,video,shots:this.db.list<Shot>('shot',videoId),segments:this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order),assets:this.db.list('asset',project.id),assetVersions:this.db.list<any>('asset_version').filter(a=>a.projectId===project.id),results:this.db.list<any>('result').filter(r=>r.videoId===videoId),stages:this.db.list('stage',videoId),jobs:this.db.list<any>('job').filter(j=>j.videoId===videoId||j.projectId===project.id&&j.assetId),compositions:this.db.list('composition',videoId)};
+    return {project,video,seams:this.db.list('seam',videoId),shots:this.db.list<Shot>('shot',videoId),segments:this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order),assets:this.db.list('asset',project.id),assetVersions:this.db.list<any>('asset_version').filter(a=>a.projectId===project.id),results:this.db.list<any>('result').filter(r=>r.videoId===videoId),stages:this.db.list('stage',videoId),jobs:this.db.list<any>('job').filter(j=>j.videoId===videoId||j.projectId===project.id&&j.assetId),compositions:this.db.list('composition',videoId)};
   }
 }

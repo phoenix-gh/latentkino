@@ -25,5 +25,5 @@ export function runMediaTool(binary:string,args:string[],options:{signal?:AbortS
 export async function probeMedia(path:string):Promise<MediaInfo>{
   const text=await runMediaTool(resolveToolPath('ffprobe'),['-v','error','-show_streams','-show_format','-of','json',path]);let data:any;try{data=JSON.parse(text);}catch{throw new StudioError('INVALID_MEDIA','无法读取媒体信息。');}
   const v=data.streams?.find((s:any)=>s.codec_type==='video'),audio=data.streams?.find((s:any)=>s.codec_type==='audio');assert(v?.width&&v?.height,'INVALID_MEDIA','输出中没有可读取的画面。');const [n,d]=String(v.avg_frame_rate??'0/1').split('/').map(Number);
-  return {width:v.width,height:v.height,durationSeconds:Number(data.format?.duration??v.duration??0),fps:d?n/d:0,videoCodec:v.codec_name??'',hasAudio:!!audio,audioCodec:audio?.codec_name};
+  return {width:v.width,height:v.height,durationSeconds:Number(data.format?.duration??v.duration??0),fps:d?n/d:0,videoCodec:v.codec_name??'',hasAudio:!!audio,audioCodec:audio?.codec_name,startSeconds:Number(v.start_time??0),audioStartSeconds:Number(audio?.start_time??0)};
 }

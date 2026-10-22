@@ -52,7 +52,7 @@ export function createRouter(db:StudioDb,mediaRoot:string,key:Buffer,notify:(eve
     jobs:{enqueue:(input:Parameters<GenerationService['enqueue']>[0])=>jobs.enqueue(input),generateAsset:(input:{assetId:string})=>jobs.generateAsset(input),trial:(input:Parameters<GenerationService['trial']>[0])=>jobs.trial(input),refresh:()=>jobs.refresh(),get:(input:{jobId:string})=>({job:db.require<Job>('job',input.jobId),results:db.list<any>('result',input.jobId)})},
     history:{list:(input:Parameters<HistoryService['list']>[0])=>history.list(input),adopt:(input:Parameters<HistoryService['adopt']>[0])=>history.adopt(input),restore:(input:Parameters<HistoryService['restore']>[0])=>history.restore(input)},
     media:{thumbnail:(input:{fileId:string})=>media.thumbnail(input),preview:(input:Parameters<MediaService['preview']>[0])=>media.preview(input),saveAs:(input:{fileId:string})=>({fileId:input.fileId})},
-    compositions:{prepare:(input:{videoId:string})=>compositions.prepare(input.videoId),render:(input:{videoId:string})=>compositions.render(input),confirm:(input:{compositionId:string})=>compositions.confirm(input)}
+    compositions:{preview:(input:Parameters<CompositionService['preview']>[0])=>compositions.preview(input),prepare:(input:{videoId:string})=>compositions.prepare(input.videoId),render:(input:{videoId:string})=>compositions.render(input),confirm:(input:{compositionId:string})=>compositions.confirm(input)}
   };
   return {routes,resolveFile:(fileId:string)=>({path:assets.media.resolve(fileId),file:db.require<any>('file',fileId)}),start:()=>jobs.start(),dispose:()=>{jobs.stop();stopMediaTools();db.close();},projects,assets,settings,notify};
 }

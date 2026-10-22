@@ -31,13 +31,13 @@ export interface Workflow extends Entity { name:string; serviceId:Id; outputType
 export type JobStatus='created'|'uploading'|'submitting'|'queued'|'running'|'downloading'|'succeeded'|'failed'|'unknown'|'interrupted';
 export interface GenerationSnapshot { mode?:Mode; workflow:Workflow; serviceId:Id; videoSpec:VideoSpec; prompt:string; prompts:PromptPair; description:string; references:AssetRef[]; plannedSeconds:number; seed:number; parameters?:Record<string,unknown>; dependencyResultId?:Id;continuationSource?:FrameSource }
 export interface Job extends Entity { videoId?:Id; segmentId?:Id; assetId?:Id; projectId:Id; status:JobStatus; snapshot:GenerationSnapshot; remotePromptId?:string; correlationId:string; error?:string; progress?:number; sourceRevision:number; resultIds:Id[] }
-export interface MediaInfo { width:number; height:number; durationSeconds:number; fps:number; videoCodec:string; hasAudio:boolean; audioCodec?:string }
+export interface MediaInfo { width:number; height:number; durationSeconds:number; fps:number; videoCodec:string; hasAudio:boolean; audioCodec?:string;startSeconds?:number;audioStartSeconds?:number }
 export interface GenerationResult extends Entity { jobId:Id; videoId?:Id; segmentId?:Id; assetId?:Id; projectId:Id; fileId:Id; remoteOutput?:string; thumbnailId?:Id; info?:MediaInfo }
 export interface StageRevision extends Entity { videoId:Id; stage:Stage; content:unknown; status:StageStatus; dependencyIds:Id[] }
 export interface SeamConfirmation extends Entity {videoId:Id;previousSegmentId:Id;nextSegmentId:Id;source:FrameSource;previous:ClipSelection;next:ClipSelection}
 export interface CompositionItem {shotId:Id;segmentId:Id;resultId:Id;inUs:number;outUs:number;seamId?:Id;seamRevision?:number}
 export interface Composition extends Entity { videoId:Id; resultIds:Id[]; fileId?:Id; status:JobStatus; confirmed:boolean; error?:string; info?:MediaInfo;items?:CompositionItem[];purpose?:'preview'|'export';sourceSignature?:string }
-export interface Workspace { project:Project; video:Video; segments:Segment[]; shots:Shot[];assets:Asset[]; assetVersions:AssetVersion[]; results:GenerationResult[]; stages:StageRevision[]; jobs:Job[]; compositions:Composition[] }
+export interface Workspace { project:Project; video:Video; segments:Segment[]; shots:Shot[];assets:Asset[]; assetVersions:AssetVersion[]; results:GenerationResult[]; stages:StageRevision[]; jobs:Job[]; compositions:Composition[];seams?:SeamConfirmation[] }
 export interface Settings { providers:Provider[]; services:ComfyService[]; workflows:Workflow[]; removedWorkflows?:Workflow[]; defaultModelRef?:ModelRef; mediaRoot:string }
 export interface AppError { code:string; message:string }
 export type Result<T>={ok:true;value:T}|{ok:false;error:AppError};
