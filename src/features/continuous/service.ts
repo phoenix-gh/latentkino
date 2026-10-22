@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';import type {StudioDb} from '../../storage/database';import {assert,type Video,type Segment,type AssetVersion,type Job,type GenerationResult,type SeamConfirmation} from '../../shared/domain';import type {ProjectService} from '../projects/service';import type {FrameService} from '../media/frame-service';import type {ClipSelection,ContinuousSettings,FrameSource} from './types';import {assertContinuationSource,invalidateDescendants,sourceSignature} from './dependencies';
+import {randomUUID} from 'node:crypto';import type {StudioDb} from '../../storage/database';import {assert,type Video,type Segment,type AssetVersion,type Job,type GenerationResult,type SeamConfirmation} from '../../shared/domain';import type {ProjectService} from '../projects/service';import type {FrameService} from '../media/frame-service';import type {ClipSelection,ContinuousSettings,FrameSource} from './types';import {assertContinuationSource,invalidateDescendants,sourceSignature,firstSourceIdentity} from './dependencies';
 export class ContinuousService {
  private preparing=new Map<string,Promise<Segment>>();
  constructor(private db:StudioDb,private projects:ProjectService,private frames:FrameService){}
@@ -8,8 +8,9 @@ export class ContinuousService {
   if(c.firstMode==='I2VA'&&c.firstFrameVersionId){const frame=this.db.require<AssetVersion>('asset_version',c.firstFrameVersionId);assert(frame.projectId===v.projectId,'PROJECT_MISMATCH');}
   return this.db.transaction(()=>{const saved=this.db.put('video',v.id,{...v,brief:input.brief,continuous:c,stageStates:{...v.stageStates,brief:input.brief.trim()?'confirmed':'editing',plan:'editing',export:'needs_update'}},v.revision).data as Video;
    const first=w.segments[0];if(first){const references=c.firstMode==='I2VA'&&c.firstFrameVersionId?[{assetVersionId:c.firstFrameVersionId,role:'first_frame',slot:0}]:[];
+    const shot=w.shots.find(shot=>shot.id===first.shotId);if(shot&&(shot.description!==input.brief||shot.motionIntent!==c.motionIntent))this.db.put('shot',shot.id,{...shot,description:input.brief,motionIntent:c.motionIntent},shot.revision);
     const changed=first.generationMode!==c.firstMode||JSON.stringify(first.references)!==JSON.stringify(references)||v.brief!==input.brief||v.continuous?.motionIntent!==c.motionIntent;
-    if(changed){this.db.put('segment',first.id,{...first,generationMode:c.firstMode,references,description:c.motionIntent||input.brief,confirmedRevision:undefined},first.revision);invalidateDescendants(this.db,v.id,first.id);}
+    if(changed){this.db.put('segment',first.id,{...first,generationMode:c.firstMode,references,description:c.motionIntent||input.brief,confirmedRevision:undefined,continuityState:first.adoptedResultId?'needs_review':'draft'},first.revision);invalidateDescendants(this.db,v.id,first.id);}
    }return this.db.require<Video>('video',saved.id);
   });
  }
@@ -19,6 +20,7 @@ export class ContinuousService {
  private async prepare(input:{videoId:string;sourceSegmentId:string;sourceResultId:string;frameIndex:number;expectedRevision:number}){
   const before=this.workspace(input.videoId),source=before.segments.find(s=>s.id===input.sourceSegmentId);assert(source?.adoptedResultId===input.sourceResultId&&source.continuityState==='confirmed','SOURCE_RESULT_CHANGED','请采用并确认上一段结果。');assertContinuationSource(this.db,source);
   const existing=before.segments.find(s=>s.continuationSource?.segmentId===source.id);
+  assert(!existing?.adoptedResultId||existing.continuityState==='needs_review','NON_TERMINAL_SOURCE','此位置已有确认的后续画面，请从最后一段继续延长。');
   if(existing?.continuationSource?.resultId===input.sourceResultId&&existing.continuationSource.point.index===input.frameIndex&&existing.continuityState!=='needs_review'){assertContinuationSource(this.db,existing);return existing;}
   assert(before.video.revision===input.expectedRevision,'REVISION_CONFLICT');assert(!before.segments.some(s=>s.order>source.order&&!s.continuationSource),'INVALID_SOURCE');
   const extracted=await this.frames.extract({videoId:input.videoId,resultId:input.sourceResultId,index:input.frameIndex});
@@ -31,10 +33,10 @@ export class ContinuousService {
  }
  async adoptCandidate(input:{videoId:string;segmentId:string;resultId:string;selection?:ClipSelection;expectedRevision:number}){
   const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId),r=this.db.require<GenerationResult>('result',input.resultId),job=this.db.require<Job>('job',r.jobId);assert(s&&r.videoId===w.video.id&&r.segmentId===s.id&&r.projectId===w.project.id&&job.status==='succeeded','INVALID_RESULT');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');
-  if(s.continuationSource){assertContinuationSource(this.db,s);assert(JSON.stringify(job.snapshot.continuationSource)===JSON.stringify(s.continuationSource),'SOURCE_RESULT_CHANGED','候选结果基于旧的接续来源。');}
+  if(s.continuationSource){assertContinuationSource(this.db,s);assert(JSON.stringify(job.snapshot.continuationSource)===JSON.stringify(s.continuationSource),'SOURCE_RESULT_CHANGED','候选结果基于旧的接续来源。');}else assert(JSON.stringify(job.snapshot.firstSource)===JSON.stringify(firstSourceIdentity(w.video,s)),'SOURCE_RESULT_CHANGED','此结果使用了旧的创意、生成方式或起始图，请重新生成或恢复对应来源。');
   assert(!r.info||Math.abs(r.info.width/r.info.height-w.video.spec.width/w.video.spec.height)<.02,'SPEC_MISMATCH');
   const index=await this.frames.index(input.videoId,r.id),selection=input.selection??{resultId:r.id,inUs:0,outUs:index.points.at(-1)!.endUs};assert(selection.resultId===r.id,'INVALID_RESULT');await this.frames.assertSelection(input.videoId,r.id,selection);
-  return this.db.transaction(()=>{const current=this.db.require<Segment>('segment',s.id);assert(current.revision===input.expectedRevision,'REVISION_CONFLICT');assertContinuationSource(this.db,current);
+  return this.db.transaction(()=>{const current=this.db.require<Segment>('segment',s.id);assert(current.revision===input.expectedRevision,'REVISION_CONFLICT');assertContinuationSource(this.db,current);if(!current.continuationSource)assert(JSON.stringify(job.snapshot.firstSource)===JSON.stringify(firstSourceIdentity(this.db.require<Video>('video',input.videoId),current)),'SOURCE_RESULT_CHANGED','采用期间来源已变化，请重新核对。');
    const patch=s.continuationSource?{candidateSelection:selection}:{adoptedSelection:selection,adoptedResultId:r.id,continuityState:'confirmed' as const};const saved=this.db.put('segment',s.id,{...current,...patch},current.revision).data as Segment;
    if(!s.continuationSource)invalidateDescendants(this.db,w.video.id,s.id);return saved;
   });

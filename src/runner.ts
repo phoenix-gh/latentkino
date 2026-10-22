@@ -1,3 +1,4 @@
+import {appendFileSync} from 'node:fs';
 import {dirname,join} from 'node:path';
 import { openDatabase } from './storage/database';
 import { createRouter } from './runner/router';
@@ -6,7 +7,7 @@ import { StudioError } from './shared/domain';
 const port=(process as any).parentPort;
 let app:ReturnType<typeof createRouter>;
 port.on('message',async({data}:any)=>{
-  if(data.type==='init'){try{if(data.toolsDir)process.env.MK_STUDIO_TOOLS_DIR=data.toolsDir;app=createRouter(openDatabase(data.dbPath),data.mediaRoot,Buffer.from(data.key,'hex'),event=>port.postMessage({type:'event',event}),join(dirname(data.dbPath),'llm-logs'));app.start();port.postMessage({type:'ready'});}catch(error){port.postMessage({type:'fatal',message:'本地数据初始化失败：'+String(error)});}return;}
+  if(data.type==='init'){try{if(data.toolsDir)process.env.MK_STUDIO_TOOLS_DIR=data.toolsDir;app=createRouter(openDatabase(data.dbPath),data.mediaRoot,Buffer.from(data.key,'hex'),event=>port.postMessage({type:'event',event}),join(dirname(data.dbPath),'llm-logs'));try{appendFileSync(join(dirname(data.dbPath),'startup.log'),JSON.stringify({time:new Date().toISOString(),event:'runner-database-opened',pid:process.pid,dbPath:data.dbPath})+'\n');}catch{}app.start();port.postMessage({type:'ready'});}catch(error){port.postMessage({type:'fatal',message:'本地数据初始化失败：'+String(error)});}return;}
   const {id,method,input}=data;
   try{let value;
     if(method==='_shutdown'){app.dispose();value=true;}

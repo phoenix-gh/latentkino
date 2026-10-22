@@ -39,6 +39,7 @@ export class ProjectService {
   saveVideo(input:Video):Video {
     const old=this.db.require<Video>('video',input.id),p=this.db.require<Project>('project',old.projectId);assert(input.projectId===old.projectId,'PROJECT_MISMATCH');
     assert((input.productionMode??'storyboard')===(old.productionMode??'storyboard'),'MODE_IMMUTABLE','已有视频不能直接切换制作方式。');
+    if(old.productionMode==='continuous')assert(input.brief===old.brief&&JSON.stringify(input.continuous)===JSON.stringify(old.continuous),'CONTINUOUS_OPERATION_REQUIRED','请通过持续镜头的创意与画面步骤保存创意和起始图。');
     specSchema.parse(input.spec);assert(input.title.trim(),'INVALID_NAME');
     if(p.ratioLocked)assert(input.spec.aspectRatio===p.defaultSpec.aspectRatio,'RATIO_LOCKED','项目已锁定画幅比例，请到项目设置调整。');
     const [rw,rh]=input.spec.aspectRatio.split(':').map(Number);
@@ -66,10 +67,13 @@ export class ProjectService {
     const changed=old.plannedSeconds!==input.plannedSeconds||modeChanged||old.description!==input.description||JSON.stringify(old.prompts)!==JSON.stringify(input.prompts)||JSON.stringify(old.references)!==JSON.stringify(input.references);
     const prompts={...input.prompts};if(modeChanged)prompts.syncState='outdated';if(old.prompts.zh!==prompts.zh||old.prompts.en!==prompts.en)prompts.syncState='outdated';
     const saved={...old,plannedSeconds:input.plannedSeconds,generationMode:input.generationMode??old.generationMode,promptsForMode:input.promptsForMode??old.promptsForMode??((old.prompts.zh||old.prompts.en)?old.generationMode??'T2VA':undefined),title:input.title,description:input.description,prompts,references:input.references,confirmedRevision:changed?undefined:(old.confirmedRevision===old.revision?old.revision+1:old.confirmedRevision)};
-    return this.db.transaction(()=>{const segment=this.db.put('segment',input.id,saved,input.revision).data;if(changed){if(video.productionMode==='continuous')invalidateDescendants(this.db,video.id,input.id);else this.db.put('video',video.id,{...video,stageStates:this.invalidate(video.stageStates,'plan')},video.revision);}return segment;});
+    return this.db.transaction(()=>{if(changed&&video.productionMode==='continuous'&&old.adoptedResultId)saved.continuityState='needs_review';const segment=this.db.put('segment',input.id,saved,input.revision).data;if(changed){if(video.productionMode==='continuous')invalidateDescendants(this.db,video.id,input.id);else this.db.put('video',video.id,{...video,stageStates:this.invalidate(video.stageStates,'plan')},video.revision);}return segment;});
   }
   workspace(videoId:string):Workspace {
     const video=this.db.require<Video>('video',videoId),project=this.db.require<Project>('project',video.projectId);
-    return {project,video,seams:this.db.list('seam',videoId),shots:this.db.list<Shot>('shot',videoId),segments:this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order),assets:this.db.list('asset',project.id),assetVersions:this.db.list<any>('asset_version').filter(a=>a.projectId===project.id),results:this.db.list<any>('result').filter(r=>r.videoId===videoId),stages:this.db.list('stage',videoId),jobs:this.db.list<any>('job').filter(j=>j.videoId===videoId||j.projectId===project.id&&j.assetId),compositions:this.db.list('composition',videoId)};
+    const activeSegments=this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order);
+    const currentRanges=activeSegments.filter(s=>s.adoptedSelection).map(s=>({segmentId:s.id,...s.adoptedSelection!}));
+    const compositions=this.db.list<import('../../shared/domain').Composition>('composition',videoId).map(c=>video.productionMode==='continuous'&&c.items?{...c,outdated:activeSegments.some(s=>s.adoptedResultId&&s.continuityState!=='confirmed')||JSON.stringify(c.items.map(i=>({segmentId:i.segmentId,resultId:i.resultId,inUs:i.inUs,outUs:i.outUs})))!==JSON.stringify(currentRanges)||!!c.specSnapshot&&JSON.stringify(c.specSnapshot)!==JSON.stringify(video.spec)}:c);
+    return {project,video,seams:this.db.list('seam',videoId),shots:this.db.list<Shot>('shot',videoId),segments:this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order),assets:this.db.list('asset',project.id),assetVersions:this.db.list<any>('asset_version').filter(a=>a.projectId===project.id),results:this.db.list<any>('result').filter(r=>r.videoId===videoId),stages:this.db.list('stage',videoId),jobs:this.db.list<any>('job').filter(j=>j.videoId===videoId||j.projectId===project.id&&j.assetId),compositions};
   }
 }

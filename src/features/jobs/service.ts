@@ -1,6 +1,7 @@
 import {assertMode,assertModeInputs,modeReferences} from '../../shared/generation-modes';
 import {resolveKeyframes} from './keyframes';
-import {assertContinuationSource} from '../continuous/dependencies';
+import {assertContinuationSource,firstSourceIdentity} from '../continuous/dependencies';
+import {PromptPresetService} from '../prompts/preset-service';
 import { randomUUID,randomInt } from 'node:crypto';import { mkdir,rename,unlink } from 'node:fs/promises';import { join,extname } from 'node:path';
 import type { StudioDb } from '../../storage/database';import type { ProjectService } from '../projects/service';import type { AssetService } from '../assets/service';import type { SettingsService } from '../settings/service';
 import { assert,StudioError,type Job,type Workflow,type Project,type Segment,type Video,type Asset,type AssetVersion,type MediaFile,type GenerationResult,type Mode } from '../../shared/domain';
@@ -19,7 +20,7 @@ export class GenerationService {
       const mode=s.generationMode??(input.workflowIds?'T2VA':input.mode);assertMode(mode);if(s.generationMode&&input.mode&&!input.workflowIds)assert(input.mode===s.generationMode,'MODE_MISMATCH','本次类型与段落类型不同，请先修改段落生成类型并核对提示词。');
       const workflowId=input.workflowIds?.[mode]??input.workflowId??w.project.videoWorkflowId,workflow=workflowId?this.db.require<Workflow>('workflow',workflowId):undefined;assert(workflow,'WORKFLOW_NOT_CONFIGURED','请为当前段落类型选择视频工作流。');
       assert(workflow.enabled&&workflow.outputType==='video'&&workflow.modes.includes(mode),'MODE_MISMATCH','所选工作流不支持当前段落类型，请选择兼容的工作流。');
-      if(continuous)assert(workflow.promptProfileId,'PROFILE_NOT_FOUND','请为工作流选择提示词模型规范。');
+      if(continuous){const profile=new PromptPresetService(this.db).getVideo(w.video.id).bundle.profiles.find(p=>p.id===workflow.promptProfileId);assert(profile?.outputType==='video'&&profile.modes.includes(mode)&&profile.guides[mode]?.trim(),'PROFILE_NOT_FOUND','请为工作流选择兼容的提示词模型规范。');}
       assert(w.video.spec.width%(workflow.widthMultiple??1)===0&&w.video.spec.height%(workflow.heightMultiple??1)===0,'INVALID_SPEC','视频尺寸不符合工作流的倍数要求，请调整视频规格。');
       const active=this.db.list<Job>('job').find(j=>j.segmentId===id&&ACTIVE.includes(j.status));assert(!active,'JOB_ACTIVE','此段落已有任务，请在历史中查看状态。');
       assert(s.plannedSeconds<=workflow.maxSeconds&&s.plannedSeconds>=(workflow.minSeconds??0)&&s.plannedSeconds>0,'INVALID_DURATION','段落时长超出工作流限制，请重新规划。');
@@ -27,7 +28,7 @@ export class GenerationService {
       assertModeInputs(mode,s.references);const references=modeReferences(mode,s.references);assert(references.length<=workflow.maxReferences,'REFERENCE_LIMIT','参考图数量超过工作流限制。');
       for(const ref of references){const version=this.db.get<AssetVersion>('asset_version',ref.assetVersionId)?.data;assert(version?.projectId===w.project.id,'PROJECT_MISMATCH','引用素材不属于当前项目或已不可用。');assert(this.db.get<MediaFile>('file',version.fileId)?.data.mime.startsWith('image/'),'MISSING_INPUT','当前类型需要有效的图片素材。');}
       const prompt=s.prompts[s.prompts.submitLanguage];assert(prompt.trim(),'EMPTY_PROMPT');
-      const snapshot={mode,workflow:structuredClone(workflow),serviceId:workflow.serviceId,videoSpec:structuredClone(w.video.spec),prompt,prompts:structuredClone(s.prompts),description:s.description,references:structuredClone(references),plannedSeconds:s.plannedSeconds,seed:randomInt(0,2147483647),...(s.continuationSource?{continuationSource:structuredClone(s.continuationSource)}:{})};
+      const snapshot={mode,workflow:structuredClone(workflow),serviceId:workflow.serviceId,videoSpec:structuredClone(w.video.spec),prompt,prompts:structuredClone(s.prompts),description:s.description,references:structuredClone(references),plannedSeconds:s.plannedSeconds,seed:randomInt(0,2147483647),...(s.continuationSource?{continuationSource:structuredClone(s.continuationSource)}:continuous?{firstSource:structuredClone(firstSourceIdentity(w.video,s))}:{})};
       compileWorkflow(workflow,this.parameters(snapshot,references.map((_,i)=>`input-${i}.png`)));
       return this.db.put('job',randomUUID(),{projectId:w.project.id,videoId:w.video.id,segmentId:id,status:'created',snapshot,correlationId:randomUUID(),sourceRevision:s.revision,resultIds:[]},0,id).data as Job;
     }));
