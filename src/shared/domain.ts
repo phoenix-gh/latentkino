@@ -1,3 +1,5 @@
+import type {ProductionMode} from './production-flows';
+import type {ContinuousSettings,FramePoint,FrameSource,ClipSelection} from '../features/continuous/types';
 export type Id = string;
 export type Language = 'zh'|'en';
 export const STAGES = ['brief','script','storyboard','assets','plan','review','export'] as const;
@@ -10,12 +12,13 @@ export const DEFAULT_SPEC:VideoSpec={aspectRatio:'16:9',width:1920,height:1080,f
 export interface ModelRef { providerId:Id; modelId:Id }
 export type Mode = 'T2VA'|'I2VA'|'FL2VA'|'L2VA'|'Reference';
 export interface Project extends Entity { name:string; description:string; style:string; defaultSpec:VideoSpec; ratioLocked:boolean; defaultModelRef?:ModelRef; mode?:Mode; imageWorkflowId?:Id; videoWorkflowId?:Id }
-export interface Video extends Entity { projectId:Id; title:string; brief:string; spec:VideoSpec; stageStates:Partial<Record<Stage,StageStatus>> }
+export interface Video extends Entity { projectId:Id; title:string; brief:string; spec:VideoSpec; stageStates:Partial<Record<Stage,StageStatus>>;productionMode?:ProductionMode;continuous?:ContinuousSettings }
+export interface Shot extends Entity {videoId:Id;order:number;description:string;motionIntent:string}
 export interface PromptPair { zh:string; en:string; submitLanguage:Language; syncState:'synced'|'outdated' }
 export interface AssetRef { assetVersionId:Id; role:string; slot:number }
-export interface Segment extends Entity { planSource?:{stageId:string;shotIndex:number;partIndex:number;partCount:number}; generationMode?:Mode; promptsForMode?:Mode; videoId:Id; shotId:Id; order:number; title:string; description:string; prompts:PromptPair; references:AssetRef[]; plannedSeconds:number; active:boolean; adoptedResultId?:Id; dependsOn?:Id; confirmedRevision?:number }
+export interface Segment extends Entity { planSource?:{stageId:string;shotIndex:number;partIndex:number;partCount:number}; generationMode?:Mode; promptsForMode?:Mode; videoId:Id; shotId:Id; order:number; title:string; description:string; prompts:PromptPair; references:AssetRef[]; plannedSeconds:number; active:boolean; adoptedResultId?:Id; dependsOn?:Id; confirmedRevision?:number;continuationSource?:FrameSource;adoptedSelection?:ClipSelection;candidateSelection?:ClipSelection;continuityState?:'draft'|'confirmed'|'needs_review' }
 export interface Asset extends Entity { projectId:Id; type:'character'|'scene'|'prop'|'frame'; name:string; description:string; prompt:string }
-export interface AssetVersion extends Entity { assetId:Id; projectId:Id; fileId:Id; sourceJobId?:Id; sourceResultId?:Id; sourceFrame?:'last' }
+export interface AssetVersion extends Entity { assetId:Id; projectId:Id; fileId:Id; sourceJobId?:Id; sourceResultId?:Id; sourceFrame?:'last';sourceFramePoint?:FramePoint }
 export interface MediaFile extends Entity { root:string; relativePath:string; mime:string; sizeBytes:number; sha256:string }
 export interface HeaderConfig { name:string; value:string; enabled:boolean; sensitive?:boolean }
 export interface Provider extends Entity { name:string; baseUrl:string; apiKey:string; headers:HeaderConfig[]; enabled:boolean; models:ModelConfig[] }
@@ -24,15 +27,17 @@ export interface ComfyService extends Entity { name:string; baseUrl:string; head
 export interface ApiNode { class_type:string; inputs:Record<string,unknown>; _meta?:{title?:string} }
 export type ApiWorkflow=Record<string,ApiNode>;
 export interface Mapping { source:string; nodeId:string; input:string; required?:boolean; transform?:'identity'|'secondsToFrames'|'aspectRatioMap'; aspectRatioValues?:{ratio:string;value:string|number}[]; referenceIndex?:number; multiplier?:number; offset?:number; defaultValue?:unknown }
-export interface Workflow extends Entity { name:string; serviceId:Id; outputType:'image'|'video'; modes:Mode[]; template:ApiWorkflow; mappings:Mapping[]; outputNodes:string[]; maxSeconds:number; minSeconds?:number; durationOptions:number[]; maxReferences:number; widthMultiple?:number; heightMultiple?:number; continuation:boolean; enabled:boolean }
+export interface Workflow extends Entity { name:string; serviceId:Id; outputType:'image'|'video'; modes:Mode[]; template:ApiWorkflow; mappings:Mapping[]; outputNodes:string[]; maxSeconds:number; minSeconds?:number; durationOptions:number[]; maxReferences:number; widthMultiple?:number; heightMultiple?:number; continuation:boolean; enabled:boolean;promptProfileId?:string }
 export type JobStatus='created'|'uploading'|'submitting'|'queued'|'running'|'downloading'|'succeeded'|'failed'|'unknown'|'interrupted';
-export interface GenerationSnapshot { mode?:Mode; workflow:Workflow; serviceId:Id; videoSpec:VideoSpec; prompt:string; prompts:PromptPair; description:string; references:AssetRef[]; plannedSeconds:number; seed:number; parameters?:Record<string,unknown>; dependencyResultId?:Id }
+export interface GenerationSnapshot { mode?:Mode; workflow:Workflow; serviceId:Id; videoSpec:VideoSpec; prompt:string; prompts:PromptPair; description:string; references:AssetRef[]; plannedSeconds:number; seed:number; parameters?:Record<string,unknown>; dependencyResultId?:Id;continuationSource?:FrameSource }
 export interface Job extends Entity { videoId?:Id; segmentId?:Id; assetId?:Id; projectId:Id; status:JobStatus; snapshot:GenerationSnapshot; remotePromptId?:string; correlationId:string; error?:string; progress?:number; sourceRevision:number; resultIds:Id[] }
 export interface MediaInfo { width:number; height:number; durationSeconds:number; fps:number; videoCodec:string; hasAudio:boolean; audioCodec?:string }
 export interface GenerationResult extends Entity { jobId:Id; videoId?:Id; segmentId?:Id; assetId?:Id; projectId:Id; fileId:Id; remoteOutput?:string; thumbnailId?:Id; info?:MediaInfo }
 export interface StageRevision extends Entity { videoId:Id; stage:Stage; content:unknown; status:StageStatus; dependencyIds:Id[] }
-export interface Composition extends Entity { videoId:Id; resultIds:Id[]; fileId?:Id; status:JobStatus; confirmed:boolean; error?:string; info?:MediaInfo }
-export interface Workspace { project:Project; video:Video; segments:Segment[]; assets:Asset[]; assetVersions:AssetVersion[]; results:GenerationResult[]; stages:StageRevision[]; jobs:Job[]; compositions:Composition[] }
+export interface SeamConfirmation extends Entity {videoId:Id;previousSegmentId:Id;nextSegmentId:Id;source:FrameSource;previous:ClipSelection;next:ClipSelection}
+export interface CompositionItem {shotId:Id;segmentId:Id;resultId:Id;inUs:number;outUs:number;seamId?:Id;seamRevision?:number}
+export interface Composition extends Entity { videoId:Id; resultIds:Id[]; fileId?:Id; status:JobStatus; confirmed:boolean; error?:string; info?:MediaInfo;items?:CompositionItem[];purpose?:'preview'|'export';sourceSignature?:string }
+export interface Workspace { project:Project; video:Video; segments:Segment[]; shots:Shot[];assets:Asset[]; assetVersions:AssetVersion[]; results:GenerationResult[]; stages:StageRevision[]; jobs:Job[]; compositions:Composition[] }
 export interface Settings { providers:Provider[]; services:ComfyService[]; workflows:Workflow[]; removedWorkflows?:Workflow[]; defaultModelRef?:ModelRef; mediaRoot:string }
 export interface AppError { code:string; message:string }
 export type Result<T>={ok:true;value:T}|{ok:false;error:AppError};

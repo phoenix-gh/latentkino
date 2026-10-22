@@ -82,9 +82,10 @@ export class AuthoringService {
       for(const s of w.segments)this.db.put('segment',s.id,{...s,active:false},s.revision);
       let order=0;
       for(const [shotIndex,shot] of content.entries()){
+        const shotRecord=this.projects.newShot(videoId,shotIndex,shot.description);
         const durations=planDurations(shot.seconds,workflow);
         for(let i=0;i<durations.length;i++){
-          let s=this.projects.newSegment(videoId,order++,shot.title+(durations.length>1?` · ${i+1}/${durations.length}`:''),durations[i],shot.description);
+          let s=this.projects.newSegment(videoId,order++,shot.title+(durations.length>1?` · ${i+1}/${durations.length}`:''),durations[i],shot.description,shotRecord.id);
           const refs=(shot.assetNames??[]).flatMap(name=>{const asset=w.assets.find(a=>a.name===name),version=asset?w.assetVersions.filter(v=>v.assetId===asset.id).at(-1):undefined;return version&&asset?[{assetVersionId:version.id,role:asset.type,slot:0}]:[];}).map((r,slot)=>({...r,slot}));
           s={...s,planSource:plan?{stageId:plan.id,shotIndex,partIndex:i,partCount:durations.length}:undefined,prompts:{zh:'',en:'',submitLanguage:'en',syncState:'synced'},references:refs};this.db.put('segment',s.id,s,s.revision);
         }

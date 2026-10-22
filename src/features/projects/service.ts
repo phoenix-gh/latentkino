@@ -1,7 +1,8 @@
 import {assertMode} from '../../shared/generation-modes';
+import {getProductionFlow,type ProductionMode} from '../../shared/production-flows';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { DEFAULT_SPEC,STAGES,assert,type Project,type Video,type Segment,type VideoSpec,type Workspace } from '../../shared/domain';
+import { DEFAULT_SPEC,STAGES,assert,type Project,type Video,type Segment,type VideoSpec,type Workspace,type Shot } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
 const specSchema=z.object({aspectRatio:z.string().regex(/^\d+:\d+$/),width:z.number().int().min(64).max(8192),height:z.number().int().min(64).max(8192),fps:z.number().min(1).max(120),targetSeconds:z.number().min(1).max(3600)});
 export class ProjectService {
@@ -23,17 +24,20 @@ export class ProjectService {
       return saved;
     });
   }
-  createVideo(input:{projectId:string;title:string;brief?:string;spec?:VideoSpec}):Video {
+  createVideo(input:{projectId:string;title:string;brief?:string;spec?:VideoSpec;productionMode?:ProductionMode}):Video {
     const p=this.db.require<Project>('project',input.projectId);assert(input.title.trim(),'INVALID_NAME','请输入视频名称。');
     return this.db.transaction(()=>{
-      const v=this.db.put('video',randomUUID(),{projectId:p.id,title:input.title.trim(),brief:input.brief??'',spec:p.ratioLocked?p.defaultSpec:input.spec??p.defaultSpec,stageStates:{brief:'editing'}},0,p.id).data as Video;
-      this.newSegment(v.id,0,'镜头 01',v.spec.targetSeconds);
+      getProductionFlow({productionMode:input.productionMode});
+      const v=this.db.put('video',randomUUID(),{projectId:p.id,title:input.title.trim(),brief:input.brief??'',spec:p.ratioLocked?p.defaultSpec:input.spec??p.defaultSpec,stageStates:{brief:'editing'},productionMode:input.productionMode??'storyboard',...(input.productionMode==='continuous'?{continuous:{firstMode:'T2VA',motionIntent:''}}:{})},0,p.id).data as Video;
+      const shot=this.newShot(v.id,0,input.brief??'');
+      this.newSegment(v.id,0,'镜头 01',input.productionMode==='continuous'?5:v.spec.targetSeconds,'',shot.id);
       return v;
     });
   }
   listVideos(projectId:string){return this.db.list<Video>('video',projectId);}
   saveVideo(input:Video):Video {
     const old=this.db.require<Video>('video',input.id),p=this.db.require<Project>('project',old.projectId);assert(input.projectId===old.projectId,'PROJECT_MISMATCH');
+    assert((input.productionMode??'storyboard')===(old.productionMode??'storyboard'),'MODE_IMMUTABLE','已有视频不能直接切换制作方式。');
     specSchema.parse(input.spec);assert(input.title.trim(),'INVALID_NAME');
     if(p.ratioLocked)assert(input.spec.aspectRatio===p.defaultSpec.aspectRatio,'RATIO_LOCKED','项目已锁定画幅比例，请到项目设置调整。');
     const [rw,rh]=input.spec.aspectRatio.split(':').map(Number);
@@ -46,8 +50,10 @@ export class ProjectService {
     for(let i=index;i<STAGES.length;i++)if(result[STAGES[i]])result[STAGES[i]]='needs_update';
     return result;
   }
-  newSegment(videoId:string,order:number,title:string,seconds:number,description=''):Segment {
-    return this.db.put('segment',randomUUID(),{videoId,shotId:randomUUID(),order,title,description,plannedSeconds:seconds,active:true,prompts:{zh:'',en:'',submitLanguage:'en',syncState:'synced'},references:[]},0,videoId).data as Segment;
+  newShot(videoId:string,order:number,description=''):Shot {this.db.require('video',videoId);return this.db.put('shot',randomUUID(),{videoId,order,description,motionIntent:''},0,videoId).data;}
+  newSegment(videoId:string,order:number,title:string,seconds:number,description='',shotId?:string):Segment {
+    if(shotId)assert(this.db.require<Shot>('shot',shotId).videoId===videoId,'VIDEO_MISMATCH');
+    return this.db.put('segment',randomUUID(),{videoId,shotId:shotId??randomUUID(),order,title,description,plannedSeconds:seconds,active:true,prompts:{zh:'',en:'',submitLanguage:'en',syncState:'synced'},references:[]},0,videoId).data as Segment;
   }
   saveSegment(input:Segment):Segment {
     const old=this.db.require<Segment>('segment',input.id);assert(old.videoId===input.videoId,'VIDEO_MISMATCH');
@@ -63,6 +69,6 @@ export class ProjectService {
   }
   workspace(videoId:string):Workspace {
     const video=this.db.require<Video>('video',videoId),project=this.db.require<Project>('project',video.projectId);
-    return {project,video,segments:this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order),assets:this.db.list('asset',project.id),assetVersions:this.db.list<any>('asset_version').filter(a=>a.projectId===project.id),results:this.db.list<any>('result').filter(r=>r.videoId===videoId),stages:this.db.list('stage',videoId),jobs:this.db.list<any>('job').filter(j=>j.videoId===videoId||j.projectId===project.id&&j.assetId),compositions:this.db.list('composition',videoId)};
+    return {project,video,shots:this.db.list<Shot>('shot',videoId),segments:this.db.list<Segment>('segment',videoId).filter(s=>s.active).sort((a,b)=>a.order-b.order),assets:this.db.list('asset',project.id),assetVersions:this.db.list<any>('asset_version').filter(a=>a.projectId===project.id),results:this.db.list<any>('result').filter(r=>r.videoId===videoId),stages:this.db.list('stage',videoId),jobs:this.db.list<any>('job').filter(j=>j.videoId===videoId||j.projectId===project.id&&j.assetId),compositions:this.db.list('composition',videoId)};
   }
 }
