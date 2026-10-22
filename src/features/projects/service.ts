@@ -42,8 +42,6 @@ export class ProjectService {
     if(old.productionMode==='continuous')assert(input.brief===old.brief&&JSON.stringify(input.continuous)===JSON.stringify(old.continuous),'CONTINUOUS_OPERATION_REQUIRED','请通过持续镜头的创意与画面步骤保存创意和起始图。');
     specSchema.parse(input.spec);assert(input.title.trim(),'INVALID_NAME');
     if(p.ratioLocked)assert(input.spec.aspectRatio===p.defaultSpec.aspectRatio,'RATIO_LOCKED','项目已锁定画幅比例，请到项目设置调整。');
-    const [rw,rh]=input.spec.aspectRatio.split(':').map(Number);
-    assert(Math.abs(input.spec.width/input.spec.height-rw/rh)<.02,'INVALID_SPEC','尺寸与选择的画幅比例不一致。');
     const changed=old.brief!==input.brief||JSON.stringify(old.spec)!==JSON.stringify(input.spec);
     return this.db.put('video',input.id,{...input,stageStates:changed?this.invalidate(old.stageStates,'brief'):old.stageStates},input.revision).data;
   }

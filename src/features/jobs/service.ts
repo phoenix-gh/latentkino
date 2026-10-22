@@ -21,7 +21,6 @@ export class GenerationService {
       const workflowId=input.workflowIds?.[mode]??input.workflowId??w.project.videoWorkflowId,workflow=workflowId?this.db.require<Workflow>('workflow',workflowId):undefined;assert(workflow,'WORKFLOW_NOT_CONFIGURED','请为当前段落类型选择视频工作流。');
       assert(workflow.enabled&&workflow.outputType==='video'&&workflow.modes.includes(mode),'MODE_MISMATCH','所选工作流不支持当前段落类型，请选择兼容的工作流。');
       if(continuous){const profile=new PromptPresetService(this.db).getVideo(w.video.id).bundle.profiles.find(p=>p.id===workflow.promptProfileId);assert(profile?.outputType==='video'&&profile.modes.includes(mode)&&profile.guides[mode]?.trim(),'PROFILE_NOT_FOUND','请为工作流选择兼容的提示词模型规范。');}
-      assert(w.video.spec.width%(workflow.widthMultiple??1)===0&&w.video.spec.height%(workflow.heightMultiple??1)===0,'INVALID_SPEC','视频尺寸不符合工作流的倍数要求，请调整视频规格。');
       const active=this.db.list<Job>('job').find(j=>j.segmentId===id&&ACTIVE.includes(j.status));assert(!active,'JOB_ACTIVE','此段落已有任务，请在历史中查看状态。');
       assert(s.plannedSeconds<=workflow.maxSeconds&&s.plannedSeconds>=(workflow.minSeconds??0)&&s.plannedSeconds>0,'INVALID_DURATION','段落时长超出工作流限制，请重新规划。');
       assert(!workflow.durationOptions.length||workflow.durationOptions.includes(s.plannedSeconds),'INVALID_DURATION','工作流不支持此段落时长，请重新规划。');

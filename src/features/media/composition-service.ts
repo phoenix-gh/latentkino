@@ -11,12 +11,11 @@ export class CompositionService {
   const w=this.projects.workspace(videoId);if(w.video.productionMode==='continuous'){const plan=buildCompositionPlan(w);for(const item of plan.items!)this.media.resolve(this.db.require<GenerationResult>('result',item.resultId).fileId);return plan;}assert(w.video.stageStates.review==='confirmed','REVIEW_UNCONFIRMED','请先验收并确认全部镜头。');
   const resultIds=w.segments.map(s=>{assert(s.adoptedResultId,'RESULT_NOT_ADOPTED','请先为每个段落采用一个生成结果。');return s.adoptedResultId;});let estimatedSeconds=0;
   let base:{width:number;height:number}|undefined;
-  for(const [index,id] of resultIds.entries()){
+  for(const id of resultIds){
    const r=this.db.require<GenerationResult>('result',id);assert(r.videoId===videoId,'VIDEO_MISMATCH');this.media.resolve(r.fileId);
    if(r.info){
-    const {width,height}=r.info;assert(Number.isFinite(width)&&Number.isFinite(height)&&width>0&&height>0,'INVALID_SPEC','采用结果的尺寸信息无效，请重新检查视频。');
+    const {width,height}=r.info;
     if(!base)base={width,height};
-    assert(Math.abs(width/height-base.width/base.height)<.02,'SPEC_MISMATCH',`第 ${index+1} 段「${w.segments[index].title}」的画幅（${width}×${height}）与首段（${base.width}×${base.height}）不一致，请重新选择。`);
     estimatedSeconds+=r.info.durationSeconds;
    }
   }

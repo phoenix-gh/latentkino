@@ -9,7 +9,7 @@ export class HistoryService {
   adopt(input:{videoId:string;segmentId:string;resultId:string}){
     const video=this.db.require<Video>('video',input.videoId);if(video.productionMode==='continuous'){assert(this.continuous,'INVALID_MODE');const s=this.db.require<Segment>('segment',input.segmentId);return this.continuous.adoptCandidate({...input,expectedRevision:s.revision});}
     const r=this.db.require<GenerationResult>('result',input.resultId),s=this.db.require<Segment>('segment',input.segmentId),v=this.db.require<Video>('video',input.videoId),j=this.db.require<Job>('job',r.jobId);
-    assert(r.videoId===v.id&&s.videoId===v.id&&r.segmentId===s.id,'VIDEO_MISMATCH','结果不属于当前视频段落。');assert(j.snapshot.videoSpec.aspectRatio===v.spec.aspectRatio,'SPEC_MISMATCH','历史结果与当前视频画幅不同，请重新生成或调整视频规格。');
+    assert(r.videoId===v.id&&s.videoId===v.id&&r.segmentId===s.id,'VIDEO_MISMATCH','结果不属于当前视频段落。');
     assert(j.status==='succeeded','JOB_INCOMPLETE','任务尚未全部完成，请等待成功后采用结果。');
     return this.db.transaction(()=>{const segment=this.db.put('segment',s.id,{...s,adoptedResultId:r.id,confirmedRevision:s.confirmedRevision===s.revision?s.revision+1:s.confirmedRevision},s.revision).data;if(s.adoptedResultId!==r.id)this.db.put('video',v.id,{...v,stageStates:this.projects.invalidate(v.stageStates,'review')},v.revision);return segment;});
   }
