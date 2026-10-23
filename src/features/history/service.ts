@@ -1,5 +1,7 @@
 import type { StudioDb } from '../../storage/database';import type { ProjectService } from '../projects/service';
 import type {ContinuousService} from '../continuous/service';
+import {assertStoryboardSource,invalidateStoryboardDependents} from '../storyboard/continuation';
+import {assertBoardPlanSource} from '../storyboard/plan-source';
 import { assert,type Job,type GenerationResult,type Video,type Segment } from '../../shared/domain';
 export class HistoryService {
   constructor(private db:StudioDb,private projects:ProjectService,private continuous?:ContinuousService){}
@@ -11,7 +13,22 @@ export class HistoryService {
     const r=this.db.require<GenerationResult>('result',input.resultId),s=this.db.require<Segment>('segment',input.segmentId),v=this.db.require<Video>('video',input.videoId),j=this.db.require<Job>('job',r.jobId);
     assert(r.videoId===v.id&&s.videoId===v.id&&r.segmentId===s.id,'VIDEO_MISMATCH','结果不属于当前视频段落。');
     assert(j.status==='succeeded','JOB_INCOMPLETE','任务尚未全部完成，请等待成功后采用结果。');
-    return this.db.transaction(()=>{const segment=this.db.put('segment',s.id,{...s,adoptedResultId:r.id,confirmedRevision:s.confirmedRevision===s.revision?s.revision+1:s.confirmedRevision},s.revision).data;if(s.adoptedResultId!==r.id)this.db.put('video',v.id,{...v,stageStates:this.projects.invalidate(v.stageStates,'review')},v.revision);return segment;});
+    const storyboard=(v.productionMode??'storyboard')==='storyboard';
+    if(storyboard)assertBoardPlanSource(this.db,s);
+    if(storyboard&&s.continuationSource){
+      assertStoryboardSource(this.db,s);
+      assert(JSON.stringify(j.snapshot.continuationSource)===JSON.stringify(s.continuationSource),'SOURCE_RESULT_CHANGED','此结果使用了旧的接续来源，请重新生成。');
+    }else if(storyboard)assert(!j.snapshot.continuationSource,'SOURCE_RESULT_CHANGED','此结果使用了旧的接续来源。');
+    const durationUs=Math.round((r.info?.durationSeconds??0)*1e6);
+    const selection=s.adoptedResultId===r.id&&s.adoptedSelection?.resultId===r.id?s.adoptedSelection:Number.isSafeInteger(durationUs)&&durationUs>0?{resultId:r.id,inUs:0,outUs:durationUs}:undefined;
+    return this.db.transaction(()=>{
+      const segment=this.db.put('segment',s.id,{...s,adoptedResultId:r.id,...(storyboard?{adoptedSelection:selection,continuityState:'confirmed' as const}:{}),confirmedRevision:s.confirmedRevision===s.revision?s.revision+1:s.confirmedRevision},s.revision).data;
+      if(s.adoptedResultId!==r.id||JSON.stringify(s.adoptedSelection)!==JSON.stringify(selection)){
+        if(storyboard)invalidateStoryboardDependents(this.db,segment);
+        this.db.put('video',v.id,{...v,stageStates:this.projects.invalidate(v.stageStates,'review')},v.revision);
+      }
+      return segment;
+    });
   }
   restore(input:{videoId:string;resultId:string}){
     const r=this.db.require<GenerationResult>('result',input.resultId);assert(r.videoId===input.videoId&&r.segmentId,'VIDEO_MISMATCH');const s=this.db.require<Segment>('segment',r.segmentId),j=this.db.require<Job>('job',r.jobId);

@@ -9,7 +9,7 @@ import type {PromptOperation,PromptBundle,PromptPreset,PromptPresetVersion,Video
 export class PromptPresetService {
  constructor(private db:StudioDb){}
  private bundle(mode:ProductionMode):PromptBundle {
-  const legacy=new PromptTemplateService(this.db),keys=mode==='continuous'?['translate'] as const:[...legacy.list().map(t=>t.key),...legacy.list('h3').map(t=>t.key),'promptGeneration'] as const;
+  const legacy=new PromptTemplateService(this.db),keys=mode==='continuous'?['translate'] as const:[...legacy.list().map(t=>t.key),...legacy.list('h3').map(t=>t.key),'promptGeneration','storyboardImage','assetImage'] as const;
   const operations:PromptBundle['operations']=mode==='continuous'?continuousDefaults():{};
   for(const key of keys){const t=legacy.get(key);operations[key]={systemPrompt:t.systemPrompt,taskPrompt:t.taskPrompt};}
   return {schemaVersion:1,productionMode:mode,operations,profiles:defaultProfiles()};
@@ -26,7 +26,7 @@ export class PromptPresetService {
  });}
  getVideo(videoId:string):VideoPromptConfig {
   const v=this.db.require<Video>('video',videoId),mode=getProductionFlow(v).mode;this.ensureBuiltins();
-  const old=this.db.get<VideoPromptConfig>('video_prompt_config',`video-prompt:${videoId}`)?.data;if(old&&mode==='storyboard')return {...old,bundle:{...old.bundle,operations:{promptGeneration:PROMPT_DEFINITIONS.promptGeneration.defaults,...old.bundle.operations}}};if(old)return mode==='continuous'?{...old,bundle:{...old.bundle,operations:{'continuous:plan':continuousDefaults()['continuous:plan'],...old.bundle.operations}}}:old;
+  const old=this.db.get<VideoPromptConfig>('video_prompt_config',`video-prompt:${videoId}`)?.data;if(old&&mode==='storyboard')return {...old,bundle:{...old.bundle,operations:{storyboardImage:PROMPT_DEFINITIONS.storyboardImage.defaults,assetImage:PROMPT_DEFINITIONS.assetImage.defaults,promptGeneration:PROMPT_DEFINITIONS.promptGeneration.defaults,...old.bundle.operations}}};if(old)return mode==='continuous'?{...old,bundle:{...old.bundle,operations:{'continuous:plan':continuousDefaults()['continuous:plan'],...old.bundle.operations}}}:old;
   return {id:`video-prompt:${videoId}`,revision:0,createdAt:v.createdAt,updatedAt:v.updatedAt,videoId,sourcePresetVersionId:`builtin:${mode}:v1`,bundle:this.bundle(mode)};
  }
  private persist(current:VideoPromptConfig,bundle:PromptBundle,expectedRevision:number){

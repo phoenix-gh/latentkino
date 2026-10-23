@@ -1,3 +1,5 @@
+import {assertBoardPlanSource} from '../storyboard/plan-source';
+import {assertStoryboardSource} from '../storyboard/continuation';
 import {resolveStoredVideoSettings} from '../settings/video-settings';
 import {assertMode,assertModeInputs,modeReferences} from '../../shared/generation-modes';
 import {resolveKeyframes} from './keyframes';
@@ -17,7 +19,7 @@ export class GenerationService {
   enqueue(input:{videoId:string;segmentIds:string[];mode?:Mode;workflowId?:string;workflowIds?:Partial<Record<Mode,string>>}):Job[]{
     const w=this.projects.workspace(input.videoId),continuous=w.video.productionMode==='continuous';assert(continuous?w.video.brief.trim():(w.video.stageStates.plan==='confirmed'||w.video.stageStates.assets==='confirmed'),'PLAN_UNCONFIRMED',continuous?'请先填写创意。':'请先确认生成方案。');assert(input.segmentIds.length>0&&new Set(input.segmentIds).size===input.segmentIds.length,'INVALID_SEGMENTS');if(continuous)assert(input.segmentIds.length===1,'INVALID_SEGMENTS','持续镜头每次只生成当前一段。');
     return this.db.transaction(()=>input.segmentIds.map(id=>{
-      const s=w.segments.find(s=>s.id===id);assert(s,'VIDEO_MISMATCH');if(!continuous)assert(s.confirmedRevision===s.revision,'PLAN_UNCONFIRMED','当前段落有修改，请重新确认方案。');else {assertContinuationSource(this.db,s);if(s.continuationSource)assert(s.generationMode==='I2VA'&&s.references.length===1&&s.references[0].assetVersionId===s.continuationSource.assetVersionId&&s.references[0].role==='first_frame','SOURCE_RESULT_CHANGED','请重新准备接续帧。');else assert(s.order===0,'SOURCE_REQUIRED','请先采用上一段结果，再选择接续帧作为本段起始图。');}
+      const s=w.segments.find(s=>s.id===id);assert(s,'VIDEO_MISMATCH');if(!continuous){assertBoardPlanSource(this.db,s);assert(s.confirmedRevision===s.revision,'PLAN_UNCONFIRMED','当前段落有修改，请重新确认方案。');assertStoryboardSource(this.db,s);}else {assertContinuationSource(this.db,s);if(s.continuationSource)assert(s.generationMode==='I2VA'&&s.references.length===1&&s.references[0].assetVersionId===s.continuationSource.assetVersionId&&s.references[0].role==='first_frame','SOURCE_RESULT_CHANGED','请重新准备接续帧。');else assert(s.order===0,'SOURCE_REQUIRED','请先采用上一段结果，再选择接续帧作为本段起始图。');}
       const mode=s.generationMode??(input.workflowIds?'T2VA':input.mode);assertMode(mode);if(s.generationMode&&input.mode&&!input.workflowIds)assert(input.mode===s.generationMode,'MODE_MISMATCH','本次类型与段落类型不同，请先修改段落生成类型并核对提示词。');
       const resolved=resolveStoredVideoSettings(this.db,w.video,w.project,input.workflowIds?.[mode]??input.workflowId),workflowId=resolved.workflowId,original=workflowId?this.db.require<Workflow>('workflow',workflowId):undefined,workflow=original?{...original,promptProfileId:resolved.profileId}:undefined;assert(workflow,'WORKFLOW_NOT_CONFIGURED','请为当前段落类型选择视频工作流。');
       assert(workflow.enabled&&workflow.outputType==='video'&&workflow.modes.includes(mode),'MODE_MISMATCH','所选工作流不支持当前段落类型，请选择兼容的工作流。');
@@ -26,21 +28,30 @@ export class GenerationService {
       assert(s.plannedSeconds<=workflow.maxSeconds&&s.plannedSeconds>=(workflow.minSeconds??0)&&s.plannedSeconds>0,'INVALID_DURATION','段落时长超出工作流限制，请重新规划。');
       assert(!workflow.durationOptions.length||workflow.durationOptions.includes(s.plannedSeconds),'INVALID_DURATION','工作流不支持此段落时长，请重新规划。');
       assertModeInputs(mode,s.references);const references=modeReferences(mode,s.references);assert(references.length<=workflow.maxReferences,'REFERENCE_LIMIT','参考图数量超过工作流限制。');
-      for(const ref of references){const version=this.db.get<AssetVersion>('asset_version',ref.assetVersionId)?.data;assert(version?.projectId===w.project.id,'PROJECT_MISMATCH','引用素材不属于当前项目或已不可用。');assert(this.db.get<MediaFile>('file',version.fileId)?.data.mime.startsWith('image/'),'MISSING_INPUT','当前类型需要有效的图片素材。');}
+      for(const ref of references){const version=this.db.get<AssetVersion>('asset_version',ref.assetVersionId)?.data;const asset=version?this.db.get<Asset>('asset',version.assetId)?.data:undefined;assert(version?.projectId===w.project.id&&asset&&(!asset.videoId||asset.videoId===w.video.id),'PROJECT_MISMATCH','引用素材不属于当前项目或已不可用。');assert(this.db.get<MediaFile>('file',version.fileId)?.data.mime.startsWith('image/'),'MISSING_INPUT','当前类型需要有效的图片素材。');}
       const prompt=s.prompts[s.prompts.submitLanguage];assert(prompt.trim(),'EMPTY_PROMPT');
-      const snapshot={mode,workflow:structuredClone(workflow),serviceId:workflow.serviceId,videoSpec:structuredClone(w.video.spec),prompt,prompts:structuredClone(s.prompts),description:s.description,references:structuredClone(references),plannedSeconds:s.plannedSeconds,seed:randomInt(0,2147483647),...(s.continuationSource?{continuationSource:structuredClone(s.continuationSource)}:continuous?{firstSource:structuredClone(firstSourceIdentity(w.video,s))}:{})};
+      const snapshot={mode,workflow:structuredClone(workflow),serviceId:this.settings.generationServiceId(workflow.serviceId),videoSpec:structuredClone(w.video.spec),prompt,prompts:structuredClone(s.prompts),description:s.description,references:structuredClone(references),plannedSeconds:s.plannedSeconds,seed:randomInt(0,2147483647),...(s.continuationSource?{continuationSource:structuredClone(s.continuationSource)}:continuous?{firstSource:structuredClone(firstSourceIdentity(w.video,s))}:{})};
       compileWorkflow(workflow,this.parameters(snapshot,references.map((_,i)=>`input-${i}.png`)));
       return this.db.put('job',randomUUID(),{projectId:w.project.id,videoId:w.video.id,segmentId:id,status:'created',snapshot,correlationId:randomUUID(),sourceRevision:s.revision,resultIds:[]},0,id).data as Job;
     }));
   }
-  generateAsset(input:{assetId:string}):Job {
+  generateAsset(input:{assetId:string;videoId?:string;references?:import('../../shared/domain').AssetRef[];parameters?:Record<string,unknown>}):Job {
     const a=this.db.require<Asset>('asset',input.assetId),p=this.db.require<Project>('project',a.projectId),workflow=p.imageWorkflowId?this.db.require<Workflow>('workflow',p.imageWorkflowId):undefined;assert(workflow&&workflow.enabled&&workflow.outputType==='image','WORKFLOW_NOT_CONFIGURED','请在项目设置中选择图片工作流。');assert(a.prompt.trim(),'EMPTY_PROMPT','请先编辑并确认素材提示词。');
     assert(!this.db.list<Job>('job').some(j=>j.assetId===a.id&&ACTIVE.includes(j.status)),'JOB_ACTIVE');
-    return this.db.put('job',randomUUID(),{assetId:a.id,projectId:p.id,status:'created',snapshot:{workflow:structuredClone(workflow),serviceId:workflow.serviceId,videoSpec:structuredClone(p.defaultSpec),prompt:a.prompt,prompts:{zh:a.prompt,en:'',submitLanguage:'zh',syncState:'synced'},description:a.description,references:[],plannedSeconds:0,seed:randomInt(0,2147483647)},correlationId:randomUUID(),sourceRevision:a.revision,resultIds:[]},0,a.id).data as Job;
+    const videoId=input.videoId??a.videoId,video=videoId?this.db.require<Video>('video',videoId):undefined;assert(!video||video.projectId===p.id,'PROJECT_MISMATCH');assert(!a.videoId||a.videoId===videoId,'VIDEO_MISMATCH');
+    const references=input.references??(a.sourceAssetVersionId?[{assetVersionId:a.sourceAssetVersionId,role:a.type,slot:0}]:[]);
+    assert(references.length<=workflow.maxReferences,'REFERENCE_LIMIT','图片工作流支持的参考图数量不足，请调整工作流或引用素材。');
+    for(const [i,ref] of references.entries()){
+      const version=this.db.require<AssetVersion>('asset_version',ref.assetVersionId),source=this.db.require<Asset>('asset',version.assetId);assert(version.projectId===p.id&&(!source.videoId||source.videoId===videoId),'PROJECT_MISMATCH');assert(this.db.require<MediaFile>('file',version.fileId).mime.startsWith('image/'),'INVALID_MEDIA');
+      assert(workflow.mappings.some(m=>m.source==='referenceImages'&&(m.referenceIndex??0)===i||m.source==='firstFrame'&&i===0||m.source==='lastFrame'&&i===references.length-1),'REFERENCE_BINDING_REQUIRED',`图片工作流未绑定第 ${i+1} 张参考图，请在工作流设置中配置图片输入。`);
+    }
+    const snapshot={workflow:structuredClone(workflow),serviceId:this.settings.generationServiceId(workflow.serviceId),videoSpec:structuredClone(video?.spec??p.defaultSpec),prompt:a.prompt,prompts:{zh:a.prompt,en:'',submitLanguage:'zh' as const,syncState:'synced' as const},description:a.description,references:structuredClone(references),plannedSeconds:0,seed:randomInt(0,2147483647),parameters:input.parameters};
+    compileWorkflow(workflow,this.parameters(snapshot,references.map((_,i)=>`input-${i}.png`)));
+    return this.db.put('job',randomUUID(),{assetId:a.id,videoId,projectId:p.id,status:'created',snapshot,correlationId:randomUUID(),sourceRevision:a.revision,resultIds:[]},0,a.id).data as Job;
   }
   trial(input:{projectId:string;workflowId:string;parameters:Record<string,unknown>;references?:{assetVersionId:string;role:string;slot:number}[]}):Job {
     const p=this.db.require<Project>('project',input.projectId),workflow=this.db.require<Workflow>('workflow',input.workflowId),prompt=String(input.parameters.prompt??'');assert(workflow.enabled,'WORKFLOW_DISABLED','工作流已移除，请重新选择。');assert(prompt.trim(),'EMPTY_PROMPT');
-    const snapshot={workflow:structuredClone(workflow),serviceId:workflow.serviceId,videoSpec:structuredClone(p.defaultSpec),prompt,prompts:{zh:prompt,en:'',submitLanguage:'zh' as const,syncState:'synced' as const},description:'工作流试运行',references:input.references??[],plannedSeconds:Number(input.parameters.durationSeconds??Math.min(5,workflow.maxSeconds)),seed:randomInt(0,2147483647),parameters:input.parameters};
+    const snapshot={workflow:structuredClone(workflow),serviceId:this.settings.generationServiceId(workflow.serviceId),videoSpec:structuredClone(p.defaultSpec),prompt,prompts:{zh:prompt,en:'',submitLanguage:'zh' as const,syncState:'synced' as const},description:'工作流试运行',references:input.references??[],plannedSeconds:Number(input.parameters.durationSeconds??Math.min(5,workflow.maxSeconds)),seed:randomInt(0,2147483647),parameters:input.parameters};
     compileWorkflow(workflow,this.parameters(snapshot,snapshot.references.map((_,i)=>`input-${i}.png`)));
     return this.db.put('job',randomUUID(),{projectId:p.id,status:'created',snapshot,correlationId:randomUUID(),sourceRevision:workflow.revision,resultIds:[]},0,p.id).data as Job;
   }

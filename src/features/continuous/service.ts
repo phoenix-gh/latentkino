@@ -14,6 +14,19 @@ export class ContinuousService {
    }return this.db.require<Video>('video',saved.id);
   });
  }
+ async ensureTailSource(input:{videoId:string;segmentId:string;expectedRevision:number}){
+  const w=this.workspace(input.videoId),segment=w.segments.find(s=>s.id===input.segmentId);assert(segment,'NOT_FOUND');assert(segment.revision===input.expectedRevision,'REVISION_CONFLICT');if(segment.order===0)return segment;
+  const previous=w.segments.find(s=>s.order===segment.order-1);assert(previous?.adoptedResultId&&previous.adoptedSelection&&previous.continuityState==='confirmed','SOURCE_RESULT_CHANGED','请先采用上一段结果，下一段会自动使用尾帧。');assertContinuationSource(this.db,previous);
+  let frameIndex:number|undefined;
+  if(segment.continuationSource&&segment.continuityState!=='needs_review'){
+   assertContinuationSource(this.db,segment);const src=segment.continuationSource;
+   if(segment.references.length===1&&segment.references[0].role==='first_frame'&&segment.references[0].assetVersionId===src.assetVersionId&&w.assetVersions.some(v=>v.id===src.assetVersionId))return segment;
+   frameIndex=src.point.index;
+  }
+  if(frameIndex===undefined){const frames=await this.frames.index(input.videoId,previous.adoptedResultId),range=previous.adoptedSelection,tail=frames.points.filter(p=>p.ptsUs>=range.inUs&&p.endUs<=range.outUs).at(-1);assert(tail,'INVALID_RANGE','上一段采用区间没有可用尾帧。');frameIndex=tail.index;}
+  const fresh=this.workspace(input.videoId);assert(fresh.video.revision===w.video.revision&&fresh.segments.find(s=>s.id===segment.id)?.revision===segment.revision&&fresh.segments.find(s=>s.id===previous.id)?.revision===previous.revision,'REVISION_CONFLICT');
+  return this.prepareContinuation({videoId:input.videoId,sourceSegmentId:previous.id,sourceResultId:previous.adoptedResultId,frameIndex,expectedRevision:fresh.video.revision});
+ }
  prepareContinuation(input:{videoId:string;sourceSegmentId:string;sourceResultId:string;frameIndex:number;expectedRevision:number}){
   const key=JSON.stringify(input);let pending=this.preparing.get(key);if(!pending){pending=this.prepare(input).finally(()=>this.preparing.delete(key));this.preparing.set(key,pending);}return pending;
  }
@@ -28,17 +41,19 @@ export class ContinuousService {
   return this.db.transaction(()=>{const fresh=this.workspace(input.videoId),parent=fresh.segments.find(s=>s.id===source.id);assert(fresh.video.revision===input.expectedRevision&&parent?.revision===source.revision,'SOURCE_RESULT_CHANGED','提帧期间来源变化，请重新选择。');assertContinuationSource(this.db,parent);
    const src:FrameSource={kind:'frame',shotId:parent.shotId,segmentId:parent.id,resultId:input.sourceResultId,sourceRevision:parent.revision,sourceSignature:sourceSignature(parent,extracted.point),point:extracted.point,assetVersionId:extracted.version.id};
    const current=existing?this.db.require<Segment>('segment',existing.id):this.projects.newSegment(input.videoId,parent.order+1,`续接 ${parent.order+2}`,parent.plannedSeconds,fresh.video.continuous?.motionIntent||fresh.video.brief,parent.shotId);
+   if(existing)assert(current.revision===existing.revision,'REVISION_CONFLICT','准备接续帧期间段落已修改，请重试。');
    const saved=this.db.put('segment',current.id,{...current,continuationSource:src,generationMode:'I2VA',references:[{assetVersionId:extracted.version.id,role:'first_frame',slot:0}],candidateSelection:undefined,continuityState:'draft',confirmedRevision:undefined},current.revision).data as Segment;
    invalidateDescendants(this.db,input.videoId,current.id);return saved;
   });
  }
- async adoptCandidate(input:{videoId:string;segmentId:string;resultId:string;selection?:ClipSelection;expectedRevision:number}){
+ async adoptCandidate(input:{videoId:string;segmentId:string;resultId:string;selection?:ClipSelection;expectedRevision:number;autoConfirm?:boolean}){
   const w=this.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId),r=this.db.require<GenerationResult>('result',input.resultId),job=this.db.require<Job>('job',r.jobId);assert(s&&r.videoId===w.video.id&&r.segmentId===s.id&&r.projectId===w.project.id&&job.status==='succeeded','INVALID_RESULT');assert(s.revision===input.expectedRevision,'REVISION_CONFLICT');
   if(s.continuationSource){assertContinuationSource(this.db,s);assert(JSON.stringify(job.snapshot.continuationSource)===JSON.stringify(s.continuationSource),'SOURCE_RESULT_CHANGED','候选结果基于旧的接续来源。');}else assert(JSON.stringify(job.snapshot.firstSource)===JSON.stringify(firstSourceIdentity(w.video,s)),'SOURCE_RESULT_CHANGED','此结果使用了旧的创意、生成方式或起始图，请重新生成或恢复对应来源。');
   const index=await this.frames.index(input.videoId,r.id),selection=input.selection??{resultId:r.id,inUs:0,outUs:index.points.at(-1)!.endUs};assert(selection.resultId===r.id,'INVALID_RESULT');await this.frames.assertSelection(input.videoId,r.id,selection);
   return this.db.transaction(()=>{const current=this.db.require<Segment>('segment',s.id);assert(current.revision===input.expectedRevision,'REVISION_CONFLICT');assertContinuationSource(this.db,current);if(!current.continuationSource)assert(JSON.stringify(job.snapshot.firstSource)===JSON.stringify(firstSourceIdentity(this.db.require<Video>('video',input.videoId),current)),'SOURCE_RESULT_CHANGED','采用期间来源已变化，请重新核对。');
    const patch=s.continuationSource?{candidateSelection:selection}:{adoptedSelection:selection,adoptedResultId:r.id,continuityState:'confirmed' as const};const saved=this.db.put('segment',s.id,{...current,...patch},current.revision).data as Segment;
-   if(!s.continuationSource)invalidateDescendants(this.db,w.video.id,s.id);return saved;
+   if(!s.continuationSource)invalidateDescendants(this.db,w.video.id,s.id);
+   if(s.continuationSource&&input.autoConfirm){this.confirmSeam({videoId:w.video.id,segmentId:s.id,expectedRevision:saved.revision});return this.db.require<Segment>('segment',s.id);}return saved;
   });
  }
  confirmSeam(input:{videoId:string;segmentId:string;expectedRevision:number}):SeamConfirmation{return this.db.transaction(()=>{

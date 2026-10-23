@@ -1,3 +1,6 @@
+import {boardPlanSignature,assertBoardPlanSource} from '../storyboard/plan-source';
+import {AssetService} from '../assets/service';
+import {StoryboardService,storyboardImageNeedsReview} from '../storyboard/service';
 import {resolveStoredVideoSettings} from '../settings/video-settings';
 import {parseGeneratedPrompts} from './parse-prompts';
 import {attachVisionInputs} from './vision-inputs';
@@ -15,7 +18,7 @@ import type { SettingsService } from '../settings/service';
 import { LlmClient } from './llm-client';
 import { STAGES,assert,type Stage,type StageRevision,type Project,type Video,type Segment,type Asset,type AssetVersion,type Workflow,type Workspace,type MediaFile } from '../../shared/domain';
 import { planDurations } from '../workflows/compiler';
-const shots=z.array(z.object({title:z.string().min(1),description:z.string().min(1),seconds:z.number().min(1).max(600),zh:z.string().optional(),en:z.string().optional(),assetNames:z.array(z.string()).optional()})).min(1).max(100);
+const shots=z.array(z.object({id:z.string().optional(),motionIntent:z.string().optional(),adoptedVersionId:z.string().optional(),referenceVersionIds:z.array(z.string()).optional(),title:z.string().min(1),description:z.string().min(1),seconds:z.number().min(1).max(600),zh:z.string().optional(),en:z.string().optional(),assetNames:z.array(z.string()).optional()})).min(1).max(100);
 const assetsSchema=z.array(z.object({name:z.string().min(1),type:z.enum(['character','scene','prop']),description:z.string(),prompt:z.string()})).max(100);
 export class AuthoringService {
   constructor(private db:StudioDb,private projects:ProjectService,private settings:SettingsService,private llm:LlmClient,private prompts=new PromptTemplateService(db)){}
@@ -31,7 +34,7 @@ export class AuthoringService {
   confirm(input:{videoId:string;stage:Stage;segmentIds?:string[]}):StageRevision {
     return this.db.transaction(()=>{
       const v=this.db.require<Video>('video',input.videoId),index=STAGES.indexOf(input.stage);assert(index>=0,'INVALID_STAGE');
-      if(index>0)assert(v.stageStates[STAGES[index-1]]==='confirmed','PREVIOUS_STAGE_UNCONFIRMED','请先确认上一制作步骤。');
+      if(input.stage==='script')assert(v.stageStates.brief==='confirmed','PREVIOUS_STAGE_UNCONFIRMED','请先确认创意。');if(['assets','storyboard'].includes(input.stage))assert(String(this.latest(v.id,'script')?.content??'').trim(),'INVALID_SCRIPT','请先保存故事脚本。');if(input.stage==='plan')assert(this.latest(v.id,'storyboard')||v.stageStates.assets==='confirmed','PREVIOUS_STAGE_UNCONFIRMED','请先规划分镜。');
       let r=this.latest(v.id,input.stage);
       if(!r){let content:unknown='';if(input.stage==='brief')content=v.brief;if(input.stage==='assets')content=this.db.list<Asset>('asset',v.projectId);if(input.stage==='plan')content=this.projects.workspace(v.id).segments;r=this.save({videoId:v.id,stage:input.stage,content});}
       if(input.stage==='brief')assert(v.brief.trim(),'EMPTY_BRIEF','请先输入创意。');
@@ -40,14 +43,14 @@ export class AuthoringService {
       if(input.stage==='assets'){
         const pending=assetsSchema.safeParse(r.content);
         assert(pending.success,'INVALID_ASSETS','素材方案格式不正确，请调整或重新生成后再确认。');
-        if(pending.success){for(const a of pending.data){if(!this.db.list<Asset>('asset',v.projectId).some(x=>x.name===a.name))this.db.put('asset',randomUUID(),{...a,projectId:v.projectId},0,v.projectId);}}
+        if(pending.success){for(const a of pending.data){if(!this.db.list<Asset>('asset',v.projectId).some(x=>x.videoId===v.id&&x.name===a.name&&x.type===a.type))this.db.put('asset',randomUUID(),{...a,projectId:v.projectId,videoId:v.id},0,v.projectId);}}
       }
       if(input.segmentIds!==undefined)assert(input.stage==='plan','INVALID_STAGE');
       if(input.stage==='plan'){
         const segments=this.projects.workspace(v.id).segments;
         if(input.segmentIds!==undefined)assert(input.segmentIds.length>0&&new Set(input.segmentIds).size===input.segmentIds.length&&input.segmentIds.every(id=>segments.some(s=>s.id===id)),'INVALID_SEGMENTS','请选择当前视频中的有效段落。');
         const targets=input.segmentIds?segments.filter(s=>input.segmentIds!.includes(s.id)):segments;
-        for(const s of targets){const label=`第 ${s.order+1} 段「${s.title}」`;assert(s.description.trim(),'EMPTY_PROMPT',`${label}：请填写镜头描述。`);assert(s.prompts[s.prompts.submitLanguage].trim(),'EMPTY_PROMPT',`${label}：请填写${s.prompts.submitLanguage==='zh'?'中文':'英文'}最终提示词。`);this.db.put('segment',s.id,{...s,promptsForMode:s.generationMode??'T2VA',confirmedRevision:s.revision+1},s.revision);}
+        for(const s of targets){assertBoardPlanSource(this.db,s);const label=`第 ${s.order+1} 段「${s.title}」`;assert(s.description.trim(),'EMPTY_PROMPT',`${label}：请填写镜头描述。`);assert(s.prompts[s.prompts.submitLanguage].trim(),'EMPTY_PROMPT',`${label}：请填写${s.prompts.submitLanguage==='zh'?'中文':'英文'}最终提示词。`);this.db.put('segment',s.id,{...s,promptsForMode:s.generationMode??'T2VA',confirmedRevision:s.revision+1},s.revision);}
       }
       if(input.stage==='review')assert(this.projects.workspace(v.id).segments.every(s=>s.adoptedResultId),'RESULT_NOT_ADOPTED','请先为全部段落采用满意的结果。');
       const status=input.stage==='plan'&&!this.projects.workspace(v.id).segments.every(s=>s.confirmedRevision===s.revision)?'pending_confirmation':'confirmed';
@@ -55,12 +58,16 @@ export class AuthoringService {
       const current=this.db.require<Video>('video',v.id);this.db.put('video',v.id,{...current,stageStates:{...current.stageStates,[input.stage]:status}},current.revision);return saved;
     });
   }
-  private context(w:Workspace){return authoringValues({creative:w.video.brief,spec:w.video.spec,style:w.project.style,script:this.latest(w.video.id,'script')?.content,storyboard:this.latest(w.video.id,'storyboard')?.content,assets:w.assets.map(a=>({name:a.name,type:a.type,description:a.description})),projectName:w.project.name,videoTitle:w.video.title});}
+  private context(w:Workspace){return authoringValues({creative:w.video.brief,spec:w.video.spec,style:w.project.style,script:this.latest(w.video.id,'script')?.content,storyboard:this.latest(w.video.id,'storyboard')?.content,assets:w.assets.filter(a=>a.type!=='frame').map(a=>({id:a.id,name:a.name,type:a.type,description:a.description,scope:a.videoId?'episode':'shared'})),projectName:w.project.name,videoTitle:w.video.title});}
   private model(project:Project){return this.settings.resolveModel(project.defaultModelRef);}
   async generate(input:{videoId:string;stage:Stage}):Promise<StageRevision>{
     const w=this.projects.workspace(input.videoId),index=STAGES.indexOf(input.stage);
-    assert(index>0&&index<5,'INVALID_STAGE');assert(w.video.stageStates[STAGES[index-1]]==='confirmed','PREVIOUS_STAGE_UNCONFIRMED','请先确认上一制作步骤。');
+    assert(index>0&&index<5,'INVALID_STAGE');if(input.stage==='script')assert(w.video.brief.trim(),'EMPTY_BRIEF','请先填写创意。');else if(input.stage!=='plan')assert(String(this.latest(w.video.id,'script')?.content??'').trim(),'INVALID_SCRIPT','请先保存故事脚本。');
     if(input.stage==='plan')assert(resolveStoredVideoSettings(this.db,w.video,w.project).workflowId&&this.db.get<Workflow>('workflow',resolveStoredVideoSettings(this.db,w.video,w.project).workflowId!)?.data.enabled,'WORKFLOW_NOT_CONFIGURED','请在视频设置、项目设置或全局默认中选择视频工作流。');
+    if(input.stage==='plan'){
+      const board=new StoryboardService(this.db,this.projects,new AssetService(this.db,''),this.settings,this.llm,{} as any).get({videoId:w.video.id}).shots;
+      if(board.length){assert(!board.some(s=>storyboardImageNeedsReview(s,w.video)),'STALE_IMAGE_SOURCE','有分镜图片需要核对，请更新图片后再规划视频段落。');const content=shots.parse(board);const saved=this.save({...input,content});this.applyPlan(w.video.id,content);return saved;}
+    }
     const beforeRevision=w.video.revision;
     const {provider,model}=this.model(w.project);
     const workflow=input.stage==='plan'?this.db.require<Workflow>('workflow',resolveStoredVideoSettings(this.db,w.video,w.project).workflowId!):undefined;
@@ -83,21 +90,24 @@ export class AuthoringService {
       for(const s of w.segments)this.db.put('segment',s.id,{...s,active:false},s.revision);
       let order=0;
       for(const [shotIndex,shot] of content.entries()){
-        const shotRecord=this.projects.newShot(videoId,shotIndex,shot.description);
+        const stableId=shot.id?`production:${shot.id}`:undefined;const shotRecord=stableId?(this.db.get<import('../../shared/domain').Shot>('shot',stableId)?.data??this.db.put('shot',stableId,{videoId,order:shotIndex,description:shot.description,motionIntent:shot.motionIntent??''},0,videoId).data):this.projects.newShot(videoId,shotIndex,shot.description);
         const durations=planDurations(shot.seconds,workflow);
         for(let i=0;i<durations.length;i++){
           let s=this.projects.newSegment(videoId,order++,shot.title+(durations.length>1?` · ${i+1}/${durations.length}`:''),durations[i],shot.description,shotRecord.id);
-          const refs=(shot.assetNames??[]).flatMap(name=>{const asset=w.assets.find(a=>a.name===name),version=asset?w.assetVersions.filter(v=>v.assetId===asset.id).at(-1):undefined;return version&&asset?[{assetVersionId:version.id,role:asset.type,slot:0}]:[];}).map((r,slot)=>({...r,slot}));
-          s={...s,planSource:plan?{stageId:plan.id,shotIndex,partIndex:i,partCount:durations.length}:undefined,prompts:{zh:'',en:'',submitLanguage:'en',syncState:'synced'},references:refs};this.db.put('segment',s.id,s,s.revision);
+          let refs:import('../../shared/domain').AssetRef[]=(shot.assetNames??[]).flatMap(name=>{const asset=w.assets.find(a=>a.name===name),version=asset?w.assetVersions.filter(v=>v.assetId===asset.id).at(-1):undefined;return version&&asset?[{assetVersionId:version.id,role:asset.type,slot:0}]:[];}).map((r,slot)=>({...r,slot}));
+          if(shot.referenceVersionIds?.length)refs=shot.referenceVersionIds.map((id,slot)=>{const v=w.assetVersions.find(v=>v.id===id);assert(v,'INVALID_SOURCE');return {assetVersionId:id,role:w.assets.find(a=>a.id===v.assetId)?.type??'character',slot};});
+          if(shot.adoptedVersionId&&i===0){assert(w.assetVersions.some(v=>v.id===shot.adoptedVersionId),'INVALID_SOURCE','分镜图片已不可用。');refs=[{assetVersionId:shot.adoptedVersionId,role:'first_frame',slot:0}];}
+          if(i>0&&shot.id)refs=[];
+          s={...s,...(shot.adoptedVersionId||i>0&&shot.id?{generationMode:'I2VA' as const}:shot.id?{generationMode:'T2VA' as const}:{}),planSource:plan?{...(shot.id?{boardShotId:shot.id,boardSignature:boardPlanSignature(this.db.require('board_shot',shot.id),w.video),autoContinue:i>0}:{}),stageId:plan.id,shotIndex,partIndex:i,partCount:durations.length}:undefined,prompts:{zh:'',en:'',submitLanguage:'en',syncState:'synced'},references:refs};this.db.put('segment',s.id,s,s.revision);
         }
       }
     });
   }
   async generatePrompts(input:{videoId:string;segmentId:string}){
     const w=this.projects.workspace(input.videoId),s=w.segments.find(s=>s.id===input.segmentId);assert(s,'NOT_FOUND');
-    assert(w.video.stageStates.assets==='confirmed','PREVIOUS_STAGE_UNCONFIRMED','请先确认素材方案。');
+
     assert(this.latest(w.video.id,'plan')&&s.description.trim(),'PLAN_REQUIRED','请先规划段落并填写镜头描述。');
-    const mode=s.generationMode??'T2VA';assertModeInputs(mode,s.references);const inputs=modeReferences(mode,s.references),{first,last}=resolveKeyframes(inputs);
+    assertBoardPlanSource(this.db,s);const mode=s.generationMode??'T2VA';assertModeInputs(mode,s.references);const inputs=modeReferences(mode,s.references),{first,last}=resolveKeyframes(inputs);
     const references=inputs.map((ref,index)=>{const version=w.assetVersions.find(v=>v.id===ref.assetVersionId),asset=w.assets.find(a=>a.id===version?.assetId);assert(version&&asset&&version.projectId===w.project.id,'MISSING_INPUT','引用素材已不可用，请重新选择。');const file=this.db.get<MediaFile>('file',version.fileId);assert(file?.data.mime.startsWith('image/'),'MISSING_INPUT','当前类型需要图片素材，请重新选择有效图片。');return {...ref,number:index+1,inputRole:mode==='I2VA'&&index===first?'first_frame':mode==='L2VA'&&index===last?'last_frame':mode==='FL2VA'?(index===first?'first_frame':index===last?'last_frame':ref.role):ref.role,name:asset.name,type:asset.type,description:asset.description};});
     const plan=this.latest(w.video.id,'plan'),source=s.planSource?this.db.get<StageRevision>('stage',s.planSource.stageId)?.data:undefined;
     const startSeconds=w.segments.filter(item=>item.order<s.order).reduce((sum,item)=>sum+item.plannedSeconds,0);
@@ -110,6 +120,14 @@ export class AuthoringService {
     assert(this.db.require<Video>('video',w.video.id).revision===w.video.revision&&this.db.require<Segment>('segment',s.id).revision===s.revision,'REVISION_CONFLICT','生成过程中内容已修改，结果未覆盖当前编辑。');
     const parsed=parseGeneratedPrompts(text);
     return this.projects.saveSegment({...s,generationMode:mode,promptsForMode:mode,prompts:{...s.prompts,...parsed,submitLanguage:parsed.zh?s.prompts.submitLanguage:'en',syncState:parsed.zh?'synced':'outdated'}});
+  }
+
+  async generateAssetPrompt(input:{videoId:string;assetId:string}){
+    const w=this.projects.workspace(input.videoId),a=w.assets.find(a=>a.id===input.assetId);assert(a&&a.videoId===w.video.id,'VIDEO_MISMATCH','请先将共享素材添加到本集再编辑。');
+    const values=this.context(w);values.context_json=JSON.stringify({...JSON.parse(values.context_json),asset:{name:a.name,type:a.type,description:a.description}});
+    const request=this.prompts.forVideo(w.video.id).request('assetImage',values),{provider,model}=this.model(w.project),text=await this.llm.generate(provider,model,request.messages,{stage:'素材图片提示词',projectId:w.project.id,videoId:w.video.id,template:request.template});
+    assert(this.db.require<Asset>('asset',a.id).revision===a.revision&&this.db.require<Video>('video',w.video.id).revision===w.video.revision,'REVISION_CONFLICT','编写期间内容已修改，返回结果未覆盖编辑。');
+    const pair=parseGeneratedPrompts(text);return this.db.put('asset',a.id,{...a,prompt:pair.zh||pair.en,promptEn:pair.en},a.revision).data as Asset;
   }
 
   async translate(input:{videoId:string;segmentId:string;from:'zh'|'en'}){

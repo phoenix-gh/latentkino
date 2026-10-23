@@ -1,3 +1,4 @@
+import {SettingsService} from '../../src/features/settings/service';
 import {GenerationService} from '../../src/features/jobs/service';
 import {test,expect} from 'vitest';
 import {openDatabase} from '../../src/storage/database';import {ProjectService} from '../../src/features/projects/service';import {AuthoringService} from '../../src/features/authoring/service';
@@ -9,7 +10,7 @@ test('current segment confirmation ignores incomplete siblings without confirmin
  author.confirm({videoId:v.id,stage:'plan',segmentIds:[first.id]});
  let w=ps.workspace(v.id);expect(w.segments[0].confirmedRevision).toBe(w.segments[0].revision);expect(w.segments[1].confirmedRevision).toBeUndefined();expect(w.video.stageStates.plan).not.toBe('confirmed');
  const workflow=db.put('workflow','workflow',{name:'test',serviceId:'service',outputType:'video',enabled:true,modes:['T2VA'],template:{'1':{class_type:'SaveVideo',inputs:{}}},mappings:[],outputNodes:['1'],maxSeconds:100,durationOptions:[],maxReferences:0}).data;
- const jobs=new GenerationService(db,ps,{} as any,{} as any,()=>{});
+ const jobs=new GenerationService(db,ps,{} as any,new SettingsService(db,'',{get:()=>'',set:()=>{}}),()=>{});
  expect(jobs.enqueue({videoId:v.id,segmentIds:[first.id],mode:'T2VA',workflowId:workflow.id})).toHaveLength(1);
  expect(()=>jobs.enqueue({videoId:v.id,segmentIds:[second.id],mode:'T2VA',workflowId:workflow.id})).toThrow('当前段落有修改');
 

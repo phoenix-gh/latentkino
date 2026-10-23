@@ -12,7 +12,7 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
  const app=await launchDesktop(f.root);try{
   const page=await app.firstWindow(),errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await page.getByRole('button',{name:'成片剪辑',exact:true}).click();await expect(page.getByRole('heading',{name:'成片剪辑',exact:true})).toBeVisible();
-  await expect(page.locator('.timeline-editor')).toBeVisible();await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(1);
+  await expect(page.getByRole('button',{name:'成片剪辑',exact:true}).locator('.step-check')).toHaveCount(0);await expect(page.locator('.timeline-editor')).toBeVisible();await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(1);
   const handle=page.locator('.timeline-editor-action-right-stretch').first(),box=(await handle.boundingBox())!;await page.mouse.move(box.x+box.width/2,box.y+20);await page.mouse.down();await page.mouse.move(box.x+box.width/2-20,box.y+20,{steps:8});await page.mouse.up();const dragged=Number(await page.getByLabel('素材出点（秒）').inputValue());expect(dragged).toBeGreaterThan(.6);expect(dragged).toBeLessThan(.9);expect(Math.abs(dragged*24-Math.round(dragged*24))).toBeLessThan(.0001);await page.getByRole('button',{name:'撤销剪辑'}).click();
   await page.getByLabel('素材出点（秒）').fill('0.75');await expect(page.getByRole('button',{name:'保存剪辑',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'撤销剪辑'}).click();await expect(page.getByLabel('素材出点（秒）')).toHaveValue('1');await page.getByRole('button',{name:'重做剪辑'}).click();await expect(page.getByLabel('素材出点（秒）')).toHaveValue('0.75');
@@ -22,15 +22,16 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
   await page.getByRole('button',{name:'保存剪辑',exact:true}).click();await expect(page.getByRole('button',{name:'保存剪辑',exact:true})).toBeDisabled();
   await page.getByRole('button',{name:'播放剪辑预览',exact:true}).click();await expect(page.locator('.edit-monitor video')).toBeVisible({timeout:30000});
   await expect.poll(()=>page.locator('.edit-monitor video').evaluate(v=>(v as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
-  for(const width of [1672,1280]){await page.setViewportSize({width,height:950});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:`docs/verification/screenshots/editing-${width}.png`});}
+  await expect(page.getByRole('button',{name:'成片剪辑',exact:true}).locator('.step-check')).toHaveCount(0);for(const width of [1672,1280]){await page.setViewportSize({width,height:950});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:`docs/verification/screenshots/editing-${width}.png`});}
   await page.getByRole('button',{name:'外观设置'}).click();await page.getByRole('menuitemradio',{name:'深色',exact:true}).click();await page.screenshot({path:'docs/verification/screenshots/editing-dark.png'});
   await app.evaluate(({dialog},path)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:path});},exportPath);await page.getByRole('button',{name:'导出成片',exact:true}).click();await expect.poll(()=>existsSync(exportPath),{timeout:30000}).toBe(true);expect((await probeMedia(exportPath)).durationSeconds).toBeCloseTo(.75,1);
+  await expect(page.getByRole('button',{name:'成片剪辑',exact:true}).locator('.step-check')).toHaveCount(1);
   const secondExport=join(f.root,'edited-again.mp4');await app.evaluate(({dialog},path)=>{dialog.showSaveDialog=async()=>({canceled:false,filePath:path});},secondExport);await page.getByRole('button',{name:'导出成片',exact:true}).click();await expect.poll(()=>existsSync(secondExport)).toBe(true);
   await page.getByRole('button',{name:'视频列表',exact:true}).click();await expect(page.getByText('制作已完成',{exact:true})).toBeVisible();await page.getByRole('button',{name:'查看成片',exact:true}).click();await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(2);await expect(page.locator('.edit-timeline-clip.sfx')).toHaveCount(1);
-  await page.getByLabel('素材出点（秒）').fill('0.7');
+  await page.getByLabel('素材出点（秒）').fill('0.7');await expect(page.getByRole('button',{name:'成片剪辑',exact:true}).locator('.step-check')).toHaveCount(0);
   await page.evaluate(async videoId=>{const before=await window.studio.editing.get({videoId});if(!before.ok)throw Error(before.error.message);const doc=before.value.document;const saved=await window.studio.editing.save({...doc,clips:doc.clips.map((c,i)=>i===0?{...c,volume:.2}:c)});if(!saved.ok)throw Error(saved.error.message);},f.video.id);
   await page.getByRole('button',{name:'保存剪辑',exact:true}).click();await expect(page.getByRole('alert')).toContainText('剪辑工程已更新');
-  const preserved=await page.evaluate(async videoId=>{const s=await window.studio.editing.get({videoId});if(!s.ok)throw Error(s.error.message);return s.value.document.clips[0].volume;},f.video.id);expect(preserved).toBe(.2);
+  const preserved=await page.evaluate(async videoId=>{const s=await window.studio.editing.get({videoId});if(!s.ok)throw Error(s.error.message);return s.value.document.clips[0].volume;},f.video.id);expect(preserved).toBe(.2);await expect(page.getByRole('button',{name:'成片剪辑',exact:true}).locator('.step-check')).toHaveCount(0);
   expect(errors).toEqual([]);
  }finally{await app.evaluate(({dialog})=>{dialog.showMessageBoxSync=()=>1;}).catch(()=>{});await app.close();}
 }));

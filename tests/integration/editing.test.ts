@@ -26,10 +26,16 @@ test('editing preserves sources, rejects stale writes, and exports trimmed reord
  const pcm=join(f.root,'output.pcm');await runMediaTool(resolveToolPath('ffmpeg'),['-y','-i',f.assets.media.resolve(output.fileId!),'-vn','-ac','1','-ar','48000','-f','f32le',pcm]);const samples=readFileSync(pcm),rms=(start:number,end:number)=>{let energy=0,count=0;for(let i=Math.round(start*48000);i<Math.round(end*48000);i++){energy+=samples.readFloatLE(i*4)**2;count++;}return Math.sqrt(energy/count);};expect(rms(.05,.15)).toBeLessThan(.001);expect(rms(.35,.45)).toBeGreaterThan(.02);
  expect((await editor.waveform({sourceId:audio.id})).fileId).toBeTruthy();
  expect(f.projects.videoSummaries(f.project.id)[0].progress.complete).toBe(true);
+ expect(f.projects.workspace(f.video.id).progress?.completedStages).toContain('export');
+ const revised=editor.save({...editor.get(f.video.id).document,clips:saved.clips.map(c=>({...c,volume:.3}))});
+ expect(f.projects.workspace(f.video.id).progress?.completedStages).not.toContain('export');
+ expect(f.projects.videoSummaries(f.project.id)[0].progress.complete).toBe(false);
+ editor.save({...revised,clips:saved.clips});
+ expect(f.projects.workspace(f.video.id).progress?.completedStages).toContain('export');
  const beforeUpdate=editor.get(f.video.id).document;f.projects.newSegment(f.video.id,1,'后来增加的段落',1);
  expect(editor.get(f.video.id).sourceChanged).toBe(true);expect(editor.get(f.video.id).document).toEqual(beforeUpdate);
- expect(()=>editor.save({...saved,spec:{...saved.spec,width:1}})).toThrow(expect.objectContaining({code:'INVALID_SPEC'}));
- editor.save({...saved,clips:[{...saved.clips[0],outUs:750000}]});
+ expect(()=>editor.save({...beforeUpdate,spec:{...beforeUpdate.spec,width:1}})).toThrow(expect.objectContaining({code:'INVALID_SPEC'}));
+ editor.save({...beforeUpdate,clips:[{...beforeUpdate.clips[0],outUs:750000}]});
  expect(f.projects.videoSummaries(f.project.id)[0].progress.complete).toBe(false);
  expect(editor.get(f.video.id).document.clips).toHaveLength(1);
 }),30000);

@@ -9,11 +9,11 @@ export class AssetService {
   media:MediaStore;
   private tailFrames=new Map<string,Promise<{asset:Asset;version:AssetVersion}>>();
   constructor(private db:StudioDb,mediaRoot:string){this.media=new MediaStore(db,mediaRoot);}
-  create(input:Pick<Asset,'projectId'|'type'|'name'|'description'> & {prompt?:string}):Asset {
-    this.db.require('project',input.projectId);assert(input.name.trim(),'INVALID_NAME','请输入素材名称。');
+  create(input:Pick<Asset,'projectId'|'type'|'name'|'description'> & {prompt?:string;videoId?:string;sourceAssetVersionId?:string;adoptedVersionId?:string}):Asset {
+    this.db.require('project',input.projectId);if(input.videoId)assert(this.db.require<Video>('video',input.videoId).projectId===input.projectId,'PROJECT_MISMATCH');if(input.sourceAssetVersionId){const version=this.db.require<AssetVersion>('asset_version',input.sourceAssetVersionId),source=this.db.require<Asset>('asset',version.assetId);assert(version.projectId===input.projectId&&(!source.videoId||source.videoId===input.videoId),'PROJECT_MISMATCH');}if(input.adoptedVersionId)assert(input.adoptedVersionId===input.sourceAssetVersionId,'INVALID_SOURCE','复用图片请选择确定的来源版本。');assert(input.name.trim(),'INVALID_NAME','请输入素材名称。');
     return this.db.put('asset',randomUUID(),{...input,prompt:input.prompt??''},0,input.projectId).data;
   }
-  save(input:Asset):Asset {const old=this.db.require<Asset>('asset',input.id);assert(old.projectId===input.projectId,'PROJECT_MISMATCH');return this.db.put('asset',input.id,input,input.revision).data;}
+  save(input:Asset):Asset {const old=this.db.require<Asset>('asset',input.id);assert(old.projectId===input.projectId&&old.videoId===input.videoId&&old.sourceAssetVersionId===input.sourceAssetVersionId,'PROJECT_MISMATCH');if(input.adoptedVersionId){const v=this.db.require<AssetVersion>('asset_version',input.adoptedVersionId);assert(v.projectId===old.projectId&&(v.assetId===old.id||v.id===old.sourceAssetVersionId),'INVALID_SOURCE','图片不属于当前素材。');}return this.db.put('asset',input.id,input,input.revision).data;}
   async addVersion(assetId:string,source:string,sourceJobId?:string):Promise<AssetVersion>{
     const asset=this.db.require<Asset>('asset',assetId),file=await this.media.importFile(source);
     assert(file.mime.startsWith('image/'),'INVALID_MEDIA','参考素材必须是图片。');
@@ -22,7 +22,14 @@ export class AssetService {
   addFileVersion(assetId:string,fileId:string,sourceJobId?:string):AssetVersion {
     const a=this.db.require<Asset>('asset',assetId);return this.db.put('asset_version',randomUUID(),{assetId,projectId:a.projectId,fileId,sourceJobId},0,assetId).data;
   }
-  list(projectId:string){return {assets:this.db.list<Asset>('asset',projectId),versions:this.db.list<AssetVersion>('asset_version').filter(v=>v.projectId===projectId)};}
+  share(input:{assetId:string}):Asset {return this.db.transaction(()=>{
+    const source=this.db.require<Asset>('asset',input.assetId);assert(source.videoId&&source.type!=='frame','INVALID_SOURCE','请选择本集的角色、场景或道具。');
+    const copy=this.create({projectId:source.projectId,type:source.type,name:source.name,description:source.description,prompt:source.prompt});
+    const versions=this.db.list<AssetVersion>('asset_version',source.id);if(source.sourceAssetVersionId){const v=this.db.require<AssetVersion>('asset_version',source.sourceAssetVersionId);if(!versions.some(x=>x.id===v.id))versions.push(v);}
+    let adoptedVersionId:string|undefined;for(const v of versions){const added=this.addFileVersion(copy.id,v.fileId);if(v.id===source.adoptedVersionId)adoptedVersionId=added.id;}
+    return adoptedVersionId?this.save({...copy,adoptedVersionId}):copy;
+  });}
+  list(projectId:string){const assets=this.db.list<Asset>('asset',projectId).filter(a=>a.type!=='frame'&&!a.videoId),sharedIds=new Set(assets.map(a=>a.id));return {assets,versions:this.db.list<AssetVersion>('asset_version').filter(v=>v.projectId===projectId&&sharedIds.has(v.assetId))};}
   private previousResult(input:{videoId:string;segmentId:string;sourceResultId:string}){
     const video=this.db.require<Video>('video',input.videoId),segments=this.db.list<Segment>('segment',video.id).filter(s=>s.active).sort((a,b)=>a.order-b.order),index=segments.findIndex(s=>s.id===input.segmentId);
     assert(index>0,'PREVIOUS_SEGMENT_REQUIRED','当前段没有上一段可用。');
