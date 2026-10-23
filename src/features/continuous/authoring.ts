@@ -1,3 +1,4 @@
+import {resolveStoredVideoSettings} from '../settings/video-settings';
 import {randomUUID} from 'node:crypto';
 import {parseContinuousPlan,applyContinuousPlan,assertPlanEditable,planFingerprint} from './planning';
 import type {StudioDb} from '../../storage/database';
@@ -16,7 +17,7 @@ export class ContinuousAuthoringService {
   if(isVideo)assert(mode==='T2VA'||mode==='I2VA','INVALID_MODE','持续镜头当前支持文生首段或首帧图生。');
   if(input.operation==='continuous:first')assert(s.order===0&&!s.continuationSource,'INVALID_OPERATION','首段与续接使用各自的模板环节。');
   if(input.operation==='continuous:continue'){assert(s.continuationSource,'SOURCE_REQUIRED');assert(this.validateSource,'SOURCE_REQUIRED');this.validateSource(s);}
-  const workflowId=input.operation==='continuous:idea'?undefined:input.workflowId??(input.operation==='continuous:image'?w.project.imageWorkflowId:w.project.videoWorkflowId);
+  const workflowId=input.operation==='continuous:idea'?undefined:input.workflowId??(input.operation==='continuous:image'?w.project.imageWorkflowId:resolveStoredVideoSettings(this.db,w.video,w.project).workflowId);
   if(isVideo||isPlan||input.operation==='continuous:image')assert(workflowId,'WORKFLOW_NOT_CONFIGURED','请为当前操作选择工作流。');
   const workflow=workflowId?this.db.require<import('../../shared/domain').Workflow>('workflow',workflowId):undefined;
   const refs=isVideo&&mode==='I2VA'?s.references:[],files=refs.map(ref=>{const version=this.db.require<AssetVersion>('asset_version',ref.assetVersionId);assert(version.projectId===w.project.id,'PROJECT_MISMATCH');return version.fileId;});
@@ -34,7 +35,7 @@ export class ContinuousAuthoringService {
   let fresh:ReturnType<ContinuousAuthoringService['context']>;try{fresh=this.context(input);}catch{return {applied:false,content:text,reason:'来源或配置已变化；原始响应已保留。'};}
   if(fresh.request.operationRevision!==before.request.operationRevision||fresh.s.revision!==before.s.revision||fresh.w.video.revision!==before.w.video.revision||input.operation==='continuous:plan'&&fresh.fingerprint!==before.fingerprint)return {applied:false,content:text,reason:'模板或当前内容已变化；原始响应已保留。'};
   let content:unknown=text,segmentRevision:number|undefined;
-  if(input.operation==='continuous:plan'){const plan=parseContinuousPlan(text,fresh.workflow!,fresh.w.video.continuous?.targetSeconds);content=plan;applyContinuousPlan(this.db,this.projects,fresh.w,plan);segmentRevision=this.db.require<Segment>('segment',fresh.w.segments[0].id).revision;}
+  if(input.operation==='continuous:plan'){const plan=parseContinuousPlan(text,fresh.workflow!,fresh.w.video.continuous?.targetSeconds);content=plan;applyContinuousPlan(this.db,this.projects,fresh.w,plan);segmentRevision=this.projects.workspace(input.videoId).segments[0].revision;}
   else if(input.operation==='continuous:idea'){this.db.transaction(()=>{const v=fresh.w.video;this.db.put('video',v.id,{...v,continuous:{firstMode:v.continuous?.firstMode??'T2VA',...v.continuous,motionIntent:text}},v.revision);const first=fresh.w.segments[0];if(first){const shot=fresh.w.shots.find(shot=>shot.id===first.shotId);if(shot)this.db.put('shot',shot.id,{...shot,description:v.brief,motionIntent:text},shot.revision);if(!first.continuousPlanned)this.projects.saveSegment({...first,description:text});}});}
   else {
    const pair=parseGeneratedPrompts(text);content=pair;

@@ -1,3 +1,4 @@
+import {resolveStoredVideoSettings} from '../settings/video-settings';
 import {assertMode,assertModeInputs,modeReferences} from '../../shared/generation-modes';
 import {resolveKeyframes} from './keyframes';
 import {assertContinuationSource,firstSourceIdentity} from '../continuous/dependencies';
@@ -18,7 +19,7 @@ export class GenerationService {
     return this.db.transaction(()=>input.segmentIds.map(id=>{
       const s=w.segments.find(s=>s.id===id);assert(s,'VIDEO_MISMATCH');if(!continuous)assert(s.confirmedRevision===s.revision,'PLAN_UNCONFIRMED','当前段落有修改，请重新确认方案。');else {assertContinuationSource(this.db,s);if(s.continuationSource)assert(s.generationMode==='I2VA'&&s.references.length===1&&s.references[0].assetVersionId===s.continuationSource.assetVersionId&&s.references[0].role==='first_frame','SOURCE_RESULT_CHANGED','请重新准备接续帧。');else assert(s.order===0,'SOURCE_REQUIRED','请先采用上一段结果，再选择接续帧作为本段起始图。');}
       const mode=s.generationMode??(input.workflowIds?'T2VA':input.mode);assertMode(mode);if(s.generationMode&&input.mode&&!input.workflowIds)assert(input.mode===s.generationMode,'MODE_MISMATCH','本次类型与段落类型不同，请先修改段落生成类型并核对提示词。');
-      const workflowId=input.workflowIds?.[mode]??input.workflowId??w.project.videoWorkflowId,workflow=workflowId?this.db.require<Workflow>('workflow',workflowId):undefined;assert(workflow,'WORKFLOW_NOT_CONFIGURED','请为当前段落类型选择视频工作流。');
+      const resolved=resolveStoredVideoSettings(this.db,w.video,w.project,input.workflowIds?.[mode]??input.workflowId),workflowId=resolved.workflowId,original=workflowId?this.db.require<Workflow>('workflow',workflowId):undefined,workflow=original?{...original,promptProfileId:resolved.profileId}:undefined;assert(workflow,'WORKFLOW_NOT_CONFIGURED','请为当前段落类型选择视频工作流。');
       assert(workflow.enabled&&workflow.outputType==='video'&&workflow.modes.includes(mode),'MODE_MISMATCH','所选工作流不支持当前段落类型，请选择兼容的工作流。');
       if(continuous){const profile=new PromptPresetService(this.db).getVideo(w.video.id).bundle.profiles.find(p=>p.id===workflow.promptProfileId);assert(profile?.outputType==='video'&&profile.modes.includes(mode)&&profile.guides[mode]?.trim(),'PROFILE_NOT_FOUND','请为工作流选择兼容的提示词模型规范。');}
       const active=this.db.list<Job>('job').find(j=>j.segmentId===id&&ACTIVE.includes(j.status));assert(!active,'JOB_ACTIVE','此段落已有任务，请在历史中查看状态。');

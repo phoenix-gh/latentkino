@@ -4,15 +4,16 @@ export type Id = string;
 export type Language = 'zh'|'en';
 export const STAGES = ['brief','script','storyboard','assets','plan','review','export'] as const;
 export type Stage = typeof STAGES[number];
-export const STAGE_LABELS = ['创意与规格','故事脚本','分镜设计','素材准备','生成方案','镜头验收','成片导出'];
+export const STAGE_LABELS = ['创意与规格','故事脚本','分镜设计','素材准备','生成方案','镜头验收','成片剪辑'];
 export type StageStatus = 'editing'|'pending_confirmation'|'confirmed'|'needs_update';
 export interface Entity { id:Id; revision:number; createdAt:string; updatedAt:string }
 export interface VideoSpec { aspectRatio:string; width:number; height:number; fps:number; targetSeconds:number }
 export const DEFAULT_SPEC:VideoSpec={aspectRatio:'16:9',width:1920,height:1080,fps:24,targetSeconds:25};
 export interface ModelRef { providerId:Id; modelId:Id }
 export type Mode = 'T2VA'|'I2VA'|'FL2VA'|'L2VA'|'Reference';
-export interface Project extends Entity { name:string; description:string; style:string; defaultSpec:VideoSpec; ratioLocked:boolean; defaultModelRef?:ModelRef; mode?:Mode; imageWorkflowId?:Id; videoWorkflowId?:Id }
-export interface Video extends Entity { projectId:Id; title:string; brief:string; spec:VideoSpec; stageStates:Partial<Record<Stage,StageStatus>>;productionMode?:ProductionMode;continuous?:ContinuousSettings }
+export interface VideoGenerationSettings {videoWorkflowId?:Id;promptProfileId?:string}
+export interface Project extends Entity,VideoGenerationSettings { name:string; description:string; style:string; defaultSpec:VideoSpec; ratioLocked:boolean; defaultModelRef?:ModelRef; mode?:Mode; imageWorkflowId?:Id }
+export interface Video extends Entity,VideoGenerationSettings { deletedAt?:string; projectId:Id; title:string; brief:string; spec:VideoSpec; stageStates:Partial<Record<Stage,StageStatus>>;productionMode?:ProductionMode;continuous?:ContinuousSettings }
 export interface Shot extends Entity {videoId:Id;order:number;description:string;motionIntent:string}
 export interface PromptPair { zh:string; en:string; submitLanguage:Language; syncState:'synced'|'outdated' }
 export interface AssetRef { assetVersionId:Id; role:string; slot:number }
@@ -21,7 +22,7 @@ export interface Asset extends Entity { projectId:Id; type:'character'|'scene'|'
 export interface AssetVersion extends Entity { assetId:Id; projectId:Id; fileId:Id; sourceJobId?:Id; sourceResultId?:Id; sourceFrame?:'last';sourceFramePoint?:FramePoint }
 export interface MediaFile extends Entity { root:string; relativePath:string; mime:string; sizeBytes:number; sha256:string }
 export interface HeaderConfig { name:string; value:string; enabled:boolean; sensitive?:boolean }
-export interface Provider extends Entity { name:string; baseUrl:string; apiKey:string; headers:HeaderConfig[]; enabled:boolean; models:ModelConfig[] }
+export interface Provider extends Entity { apiType?:'chat-completions'|'responses'; name:string; baseUrl:string; apiKey:string; headers:HeaderConfig[]; enabled:boolean; models:ModelConfig[] }
 export interface ModelConfig { id:Id; name:string; model:string; temperature?:number; maxTokens?:number; tokenLimitField?:'max_tokens'|'max_completion_tokens'; timeoutMs:number }
 export interface ComfyService extends Entity { name:string; baseUrl:string; headers:HeaderConfig[]; enabled:boolean }
 export interface ApiNode { class_type:string; inputs:Record<string,unknown>; _meta?:{title?:string} }
@@ -38,7 +39,7 @@ export interface SeamConfirmation extends Entity {videoId:Id;previousSegmentId:I
 export interface CompositionItem {shotId:Id;segmentId:Id;resultId:Id;inUs:number;outUs:number;seamId?:Id;seamRevision?:number}
 export interface Composition extends Entity { videoId:Id; resultIds:Id[]; fileId?:Id; status:JobStatus; confirmed:boolean; error?:string; info?:MediaInfo;items?:CompositionItem[];purpose?:'preview'|'export';sourceSignature?:string;specSnapshot?:VideoSpec;outdated?:boolean }
 export interface Workspace { project:Project; video:Video; segments:Segment[]; shots:Shot[];assets:Asset[]; assetVersions:AssetVersion[]; results:GenerationResult[]; stages:StageRevision[]; jobs:Job[]; compositions:Composition[];seams?:SeamConfirmation[] }
-export interface Settings { providers:Provider[]; services:ComfyService[]; workflows:Workflow[]; removedWorkflows?:Workflow[]; defaultModelRef?:ModelRef; mediaRoot:string }
+export interface Settings { generationDefaults?:VideoGenerationSettings; providers:Provider[]; services:ComfyService[]; workflows:Workflow[]; removedWorkflows?:Workflow[]; defaultModelRef?:ModelRef; mediaRoot:string }
 export interface AppError { code:string; message:string }
 export type Result<T>={ok:true;value:T}|{ok:false;error:AppError};
 export class StudioError extends Error { constructor(public code:string,message=code){super(message);this.name='StudioError';} }

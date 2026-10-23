@@ -1,9 +1,33 @@
 {
   "compilerOptions": {
-    "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler",
-    "lib": ["ES2022", "DOM", "DOM.Iterable"], "jsx": "react-jsx",
-    "strict": true, "esModuleInterop": true, "resolveJsonModule": true,
-    "skipLibCheck": true, "noEmit": true, "types": ["node", "vite/client"]
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "react-jsx",
+    "strict": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "paths": {
+      "@/*": [
+        "./src/*"
+      ]
+    }
   },
-  "include": ["src", "tests", "*.ts", "scripts"]
+  "include": [
+    "src",
+    "tests",
+    "*.ts",
+    "scripts"
+  ]
 }

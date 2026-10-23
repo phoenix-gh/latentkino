@@ -27,3 +27,12 @@ test('multiple providers persist without exposing secrets in readable configurat
     p=s.saveProvider({...p,clearKey:true});expect((p as any).clearKey).toBeUndefined();expect(s.resolveProvider(p.id).apiKey).toBe('');
   }finally{db.close();rmSync(root,{recursive:true,force:true});}
 });
+
+test('provider API type defaults for legacy data, persists and validates',()=>{
+ const root=mkdtempSync(join(tmpdir(),'mk-api-types-')),db=openDatabase(join(root,'db.sqlite'));
+ try{const settings=new SettingsService(db,root,{get:()=>'',set:()=>{}});
+ let provider=settings.saveProvider({name:'Legacy',baseUrl:'http://localhost/v1',headers:[],models:[],enabled:true});expect(provider.apiType).toBe('chat-completions');
+ provider=settings.saveProvider({...provider,apiType:'responses'});expect(settings.resolveProvider(provider.id).apiType).toBe('responses');expect(settings.list().providers[0].apiType).toBe('responses');
+ expect(()=>settings.saveProvider({...provider,apiType:'unknown' as any})).toThrow(expect.objectContaining({code:'INVALID_API_TYPE'}));expect(settings.resolveProvider(provider.id).apiType).toBe('responses');
+ }finally{db.close();rmSync(root,{recursive:true,force:true});}
+});

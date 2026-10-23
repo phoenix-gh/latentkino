@@ -13,7 +13,16 @@ test('expanded full video becomes three editable segments in one shot, without l
  expect(planned.segments.map(s=>s.description)).toEqual(['穿过树林','抵达溪边','沿溪前行']);expect(new Set(planned.segments.map(s=>s.shotId)).size).toBe(1);expect(planned.video.continuous?.motionIntent).toBe('穿过树林，抵达溪边，沿溪前行');expect(JSON.stringify(messages)).toContain('24');
  await expect(author.preview({videoId:f.video.id,segmentId:planned.segments[1].id,workflowId:'wf',operation:'continuous:first'})).rejects.toMatchObject({code:'INVALID_OPERATION'});
  reply=JSON.stringify({segments:[{title:'超限',description:'错误',seconds:30}]});await expect(author.generate(input)).rejects.toMatchObject({code:'INVALID_PLAN'});expect(f.projects.workspace(f.video.id).segments.map(s=>s.id)).toEqual(planned.segments.map(s=>s.id));
- f.db.put('job','existing',{videoId:f.video.id,segmentId:planned.segments[0].id,status:'succeeded'},0,f.video.id);await expect(author.generate(input)).rejects.toMatchObject({code:'PLAN_IN_USE'});
+ const job=f.db.put('job','existing',{videoId:f.video.id,segmentId:planned.segments[0].id,status:'running'},0,f.video.id).data;await expect(author.generate(input)).rejects.toMatchObject({code:'PLAN_IN_USE'});
+ f.db.put('job',job.id,{...job,status:'succeeded'},job.revision);
+ const old=planned.segments[0];f.db.put('segment',old.id,{...old,adoptedResultId:'old-result',adoptedSelection:{resultId:'old-result',inUs:0,outUs:8000000},continuityState:'confirmed'},old.revision);
+ f.db.put('result','old-result',{videoId:f.video.id,segmentId:old.id,fileId:'old-media'},0,job.id);
+ reply=JSON.stringify({segments:[{title:'重新开始',description:'沿新路线前行',seconds:8},{title:'转向',description:'继续前行',seconds:8},{title:'抵达',description:'到达林间空地',seconds:8}]});
+ expect((await author.generate(input)).applied).toBe(true);const next=f.projects.workspace(f.video.id);
+ expect(next.segments.map(s=>s.title)).toEqual(['重新开始','转向','抵达']);expect(next.segments.every(s=>!s.adoptedResultId&&!s.continuationSource&&s.continuityState==='draft')).toBe(true);
+ expect(next.segments.some(s=>planned.segments.some(old=>old.id===s.id))).toBe(false);
+ expect(f.db.require<any>('segment',old.id)).toMatchObject({active:false,adoptedResultId:'old-result'});expect(f.db.require<any>('result','old-result').fileId).toBe('old-media');
+ expect(next.video.stageStates.plan).toBe('editing');
 }));
 import {applyContinuousPlan} from '../../src/features/continuous/planning';
 import {ContinuousService} from '../../src/features/continuous/service';

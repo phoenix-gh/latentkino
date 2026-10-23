@@ -4,11 +4,11 @@ import { mkdir,copyFile,rename,stat,unlink } from 'node:fs/promises';
 import { resolve,relative,extname,join,isAbsolute } from 'node:path';
 import type { StudioDb } from './database';
 import { assert,type MediaFile } from '../shared/domain';
-export const MIME:Record<string,string>={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.mkv':'video/x-matroska'};
+export const MIME:Record<string,string>={'.mp3':'audio/mpeg','.wav':'audio/wav','.m4a':'audio/mp4','.aac':'audio/aac','.ogg':'audio/ogg','.flac':'audio/flac','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif','.mp4':'video/mp4','.webm':'video/webm','.mov':'video/quicktime','.mkv':'video/x-matroska'};
 export class MediaStore {
   constructor(private db:StudioDb,public root:string){}
   async importFile(source:string):Promise<MediaFile> {
-    const extension=extname(source).toLowerCase();assert(MIME[extension],'INVALID_MEDIA','请选择支持的图片或视频文件。');
+    const extension=extname(source).toLowerCase();assert(MIME[extension],'INVALID_MEDIA','请选择支持的图片、视频或音频文件。');
     const s=await stat(source);assert(s.isFile()&&s.size>0,'INVALID_MEDIA','媒体文件为空或不可读取。');
     await mkdir(this.root,{recursive:true});const id=randomUUID(),path=join(this.root,id+extension),temp=path+'.part';
     try{await copyFile(source,temp);await rename(temp,path);return await this.register(path,id);}catch(error){await unlink(temp).catch(()=>{});throw error;}

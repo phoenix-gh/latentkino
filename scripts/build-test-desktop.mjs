@@ -1,4 +1,5 @@
 import {build} from 'vite';
+import tailwindcss from '@tailwindcss/vite';
 import {builtinModules} from 'node:module';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
@@ -6,7 +7,7 @@ const root=process.cwd(),out=resolve(root,'.cache/e2e-app');
 await mkdir(out,{recursive:true});
 const {existsSync}=await import('node:fs');const {symlink}=await import('node:fs/promises');await mkdir(join(out,'resources'),{recursive:true});if(!existsSync(join(out,'resources/media-tools')))await symlink(resolve(root,'resources/media-tools'),join(out,'resources/media-tools'),'junction');
 for(const name of ['main','preload','runner'])await build({configFile:false,define:{MAIN_WINDOW_VITE_DEV_SERVER_URL:'undefined',MAIN_WINDOW_VITE_NAME:JSON.stringify('main_window')},build:{outDir:out,emptyOutDir:false,minify:false,lib:{entry:resolve(root,`src/${name}.ts`),formats:['cjs'],fileName:()=>`${name}.cjs`},rollupOptions:{external:['electron','electron-squirrel-startup',...builtinModules,...builtinModules.map(n=>'node:'+n)]}}});
-await build({configFile:false,root:join(root,'src/renderer'),base:'./',build:{outDir:join(out,'renderer/main_window'),emptyOutDir:true,minify:false}});
+await build({configFile:false,plugins:[tailwindcss()],resolve:{alias:{'@':resolve(root,'src')}},root:join(root,'src/renderer'),base:'./',build:{outDir:join(out,'renderer/main_window'),emptyOutDir:true,minify:false}});
 // main.cjs's packaged path is ../renderer relative to its build directory.
 await mkdir(join(out,'build'),{recursive:true});
 const {copyFile}=await import('node:fs/promises');for(const name of ['main','preload','runner'])await copyFile(join(out,`${name}.cjs`),join(out,'build',`${name}.cjs`));

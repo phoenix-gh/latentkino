@@ -1,3 +1,4 @@
+import {generationDefaults,validateGenerationSettings} from './video-settings';
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import { assert,StudioError,type Provider,type ComfyService,type Settings,type HeaderConfig,type ModelRef,type Workflow } from '../../shared/domain';
@@ -26,8 +27,9 @@ export class SettingsService {
   private validateHeaders(id:string,headers:HeaderConfig[]){buildHeaders({},headers.map(h=>{if(h.value!==MASK)return h;assert(h.sensitive!==false,'SECRET_REQUIRED','取消隐藏时请重新填写请求头值，避免保存密码占位符。');const value=this.secrets.get(`${id}:header:${h.name.toLowerCase()}`);assert(value,'SECRET_REQUIRED','请求头名称已改变，请重新填写对应的敏感值。');return {...h,value};}));}
   saveProvider(input:Partial<Provider>&Pick<Provider,'name'|'baseUrl'|'headers'|'models'|'enabled'> & {clearKey?:boolean}):Provider {
     assert(input.name.trim(),'INVALID_NAME');const id=input.id??randomUUID();this.validateHeaders(id,input.headers);
+    assert(input.apiType===undefined||input.apiType==='chat-completions'||input.apiType==='responses','INVALID_API_TYPE','请选择有效的 LLM 接口类型。');
     const baseUrl=checkUrl(input.baseUrl);if(input.id)assert(this.db.require<Provider>('provider',id).revision===input.revision,'REVISION_CONFLICT','配置已更新，请重新打开后修改。');
-    return this.db.transaction(()=>{const {clearKey,...fields}=input;const value={...fields,id,baseUrl,apiKey:this.storeSecret(`provider:${id}:key`,input.apiKey??'',clearKey),headers:this.headerValues(id,input.headers)};return this.db.put('provider',id,value,input.id?input.revision:0).data as Provider;});
+    return this.db.transaction(()=>{const {clearKey,...fields}=input;const value={...fields,apiType:input.apiType??'chat-completions',id,baseUrl,apiKey:this.storeSecret(`provider:${id}:key`,input.apiKey??'',clearKey),headers:this.headerValues(id,input.headers)};return this.db.put('provider',id,value,input.id?input.revision:0).data as Provider;});
   }
   resolveProvider(id:string):Provider {const p=this.db.require<Provider>('provider',id);assert(p.enabled,'PROVIDER_DISABLED');return {...p,apiKey:this.secrets.get(`provider:${id}:key`),headers:this.headerValues(id,p.headers,true)};}
   resolveModel(projectRef?:ModelRef){
@@ -43,6 +45,7 @@ export class SettingsService {
   }
   resolveComfy(id:string):ComfyService {const s=this.db.require<ComfyService>('comfy_service',id);assert(s.enabled,'SERVICE_DISABLED');return {...s,headers:this.headerValues(id,s.headers,true)};}
   setDefaultModel(ref:ModelRef){const p=this.db.require<Provider>('provider',ref.providerId);assert(p.models.some(m=>m.id===ref.modelId),'MODEL_NOT_FOUND');this.db.put('preference','default-model',{value:ref});return ref;}
+  setGenerationDefaults(input:import('../../shared/domain').VideoGenerationSettings){const value=validateGenerationSettings(this.db,input);this.db.put('preference','generation-defaults',{value});return value;}
   setMediaRoot(root:string){this.mediaRoot=root;this.db.put('preference','media-root',{value:root});return root;}
-  list():Settings{return {providers:this.db.list('provider'),services:this.db.list('comfy_service'),workflows:this.db.list<Workflow>('workflow').filter(w=>w.enabled),removedWorkflows:this.db.list<Workflow>('workflow').filter(w=>!w.enabled),defaultModelRef:this.db.get<{value:ModelRef}>('preference','default-model')?.data.value,mediaRoot:this.db.get<{value:string}>('preference','media-root')?.data.value??this.mediaRoot};}
+  list():Settings{return {generationDefaults:generationDefaults(this.db),providers:this.db.list('provider'),services:this.db.list('comfy_service'),workflows:this.db.list<Workflow>('workflow').filter(w=>w.enabled),removedWorkflows:this.db.list<Workflow>('workflow').filter(w=>!w.enabled),defaultModelRef:this.db.get<{value:ModelRef}>('preference','default-model')?.data.value,mediaRoot:this.db.get<{value:string}>('preference','media-root')?.data.value??this.mediaRoot};}
 }
