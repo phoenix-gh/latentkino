@@ -1,212 +1,613 @@
-import {afterEach,beforeEach,expect,test,vi} from 'vitest';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {randomUUID} from 'node:crypto';
-import {openDatabase,type StudioDb} from '../../src/storage/database';
-import {ProjectService} from '../../src/features/projects/service';
-import {AssetService} from '../../src/features/assets/service';
-import {StoryboardService,storyboardImageNeedsReview,storyboardSignature} from '../../src/features/storyboard/service';
-import {PromptTemplateService} from '../../src/features/prompts/service';
-import type {BoardShot} from '../../src/features/storyboard/types';
-import type {Asset,Job,Video,Segment} from '../../src/shared/domain';
-import {boardPlanSignature} from '../../src/features/storyboard/plan-source';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { openDatabase, type StudioDb } from '../../src/storage/database';
+import { ProjectService } from '../../src/features/projects/service';
+import { AssetService } from '../../src/features/assets/service';
+import {
+  StoryboardService,
+  storyboardImageNeedsReview,
+  storyboardSignature,
+} from '../../src/features/storyboard/service';
+import { PromptTemplateService } from '../../src/features/prompts/service';
+import type { BoardShot } from '../../src/features/storyboard/types';
+import type { Asset, Job, Video, Segment } from '../../src/shared/domain';
+import { boardPlanSignature } from '../../src/features/storyboard/plan-source';
 
-let root:string,db:StudioDb,projects:ProjectService,assets:AssetService,service:StoryboardService,video:Video;
-const llm={generate:vi.fn()},jobs={generateAsset:vi.fn()};
-const revision=()=>db.require<Video>('video',video.id).revision;
-const board=()=>service.get({videoId:video.id});
-const save=(shots:BoardShot[])=>service.save({videoId:video.id,shots,expectedRevision:revision()});
-const operation=(shot:BoardShot)=>({videoId:video.id,shotId:shot.id,expectedRevision:revision()});
-function stage(content:unknown){db.put('stage',randomUUID(),{videoId:video.id,stage:'storyboard',content,status:'pending_confirmation',dependencyIds:[]},0,video.id);}
-function initial(){stage([{title:'Door',description:'A girl opens a door',seconds:5},{title:'Forest',description:'The forest glows',seconds:6}]);return board().shots;}
-async function version(assetId:string){const path=join(root,randomUUID()+'.png');writeFileSync(path,Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8xQAAAAASUVORK5CYII=','base64'));return assets.addVersion(assetId,path);}
-beforeEach(()=>{
-  root=mkdtempSync(join(tmpdir(),'mk-board-'));db=openDatabase(join(root,'db.sqlite'));projects=new ProjectService(db);assets=new AssetService(db,join(root,'media'));
-  const project=projects.create({name:'Project'});video=projects.createVideo({projectId:project.id,title:'Video'});
-  llm.generate.mockReset();jobs.generateAsset.mockReset();
-  jobs.generateAsset.mockImplementation(input=>{const asset=db.require<Asset>('asset',input.assetId);return db.put('job',randomUUID(),{assetId:asset.id,videoId:input.videoId,projectId:asset.projectId,status:'created',snapshot:{references:structuredClone(input.references),parameters:input.parameters,prompt:asset.prompt,videoSpec:video.spec,workflow:{} as Job['snapshot']['workflow'],serviceId:'test',prompts:{zh:asset.prompt,en:'',submitLanguage:'zh',syncState:'synced'},description:asset.description,plannedSeconds:0,seed:1},resultIds:[],correlationId:randomUUID(),sourceRevision:asset.revision},0,asset.id).data as Job;});
-  service=new StoryboardService(db,projects,assets,{resolveModel:()=>({provider:{},model:{}})} as any,llm as any,jobs);
+let root: string,
+  db: StudioDb,
+  projects: ProjectService,
+  assets: AssetService,
+  service: StoryboardService,
+  video: Video;
+const llm = { generate: vi.fn() },
+  jobs = { generateAsset: vi.fn() };
+const revision = () => db.require<Video>('video', video.id).revision;
+const board = () => service.get({ videoId: video.id });
+const save = (shots: BoardShot[]) =>
+  service.save({ videoId: video.id, shots, expectedRevision: revision() });
+const operation = (shot: BoardShot) => ({
+  videoId: video.id,
+  shotId: shot.id,
+  expectedRevision: revision(),
 });
-afterEach(()=>{vi.restoreAllMocks();db.close();rmSync(root,{recursive:true,force:true});});
-
-test('legacy migration is repeatable and never attaches old generation shots',()=>{
-  const legacy=projects.workspace(video.id).shots,shots=initial();
-  expect(board().shots).toEqual(shots);expect(shots.every(s=>!legacy.some(l=>l.id===s.id))).toBe(true);
-  expect(shots.every(s=>!s.imageAssetId&&!s.adoptedVersionId)).toBe(true);
-  save([]);expect(board().shots).toEqual([]);expect(db.list<BoardShot>('board_shot',video.id)).toHaveLength(2);
+function stage(content: unknown) {
+  db.put(
+    'stage',
+    randomUUID(),
+    {
+      videoId: video.id,
+      stage: 'storyboard',
+      content,
+      status: 'pending_confirmation',
+      dependencyIds: [],
+    },
+    0,
+    video.id,
+  );
+}
+function initial() {
+  stage([
+    { title: 'Door', description: 'A girl opens a door', seconds: 5 },
+    { title: 'Forest', description: 'The forest glows', seconds: 6 },
+  ]);
+  return board().shots;
+}
+async function version(assetId: string) {
+  const path = join(root, randomUUID() + '.png');
+  writeFileSync(
+    path,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8xQAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  return assets.addVersion(assetId, path);
+}
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), 'mk-board-'));
+  db = openDatabase(join(root, 'db.sqlite'));
+  projects = new ProjectService(db);
+  assets = new AssetService(db, join(root, 'media'));
+  const project = projects.create({ name: 'Project' });
+  video = projects.createVideo({ projectId: project.id, title: 'Video' });
+  llm.generate.mockReset();
+  jobs.generateAsset.mockReset();
+  jobs.generateAsset.mockImplementation((input) => {
+    const asset = db.require<Asset>('asset', input.assetId);
+    return db.put(
+      'job',
+      randomUUID(),
+      {
+        assetId: asset.id,
+        videoId: input.videoId,
+        projectId: asset.projectId,
+        status: 'created',
+        snapshot: {
+          references: structuredClone(input.references),
+          parameters: input.parameters,
+          prompt: asset.prompt,
+          videoSpec: video.spec,
+          workflow: {} as Job['snapshot']['workflow'],
+          serviceId: 'test',
+          prompts: { zh: asset.prompt, en: '', submitLanguage: 'zh', syncState: 'synced' },
+          description: asset.description,
+          plannedSeconds: 0,
+          seed: 1,
+        },
+        resultIds: [],
+        correlationId: randomUUID(),
+        sourceRevision: asset.revision,
+      },
+      0,
+      asset.id,
+    ).data as Job;
+  });
+  service = new StoryboardService(
+    db,
+    projects,
+    assets,
+    { resolveModel: () => ({ provider: {}, model: {} }) } as any,
+    llm as any,
+    jobs,
+  );
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  db.close();
+  rmSync(root, { recursive: true, force: true });
 });
 
-test('save preserves IDs on reorder and rename, archives removals, and rejects stale revisions atomically',()=>{
-  const shots=initial(),oldRevision=revision();
-  const changed=save([{...shots[1],title:'Renamed'},shots[0]]).shots;
-  expect(changed.map(s=>s.id)).toEqual([shots[1].id,shots[0].id]);
-  expect(()=>service.save({videoId:video.id,shots:[],expectedRevision:oldRevision})).toThrow(expect.objectContaining({code:'REVISION_CONFLICT'}));
+test('legacy migration is repeatable and never attaches old generation shots', () => {
+  const legacy = projects.workspace(video.id).shots,
+    shots = initial();
+  expect(board().shots).toEqual(shots);
+  expect(shots.every((s) => !legacy.some((l) => l.id === s.id))).toBe(true);
+  expect(shots.every((s) => !s.imageAssetId && !s.adoptedVersionId)).toBe(true);
+  save([]);
+  expect(board().shots).toEqual([]);
+  expect(db.list<BoardShot>('board_shot', video.id)).toHaveLength(2);
+});
+
+test('save preserves IDs on reorder and rename, archives removals, and rejects stale revisions atomically', () => {
+  const shots = initial(),
+    oldRevision = revision();
+  const changed = save([{ ...shots[1], title: 'Renamed' }, shots[0]]).shots;
+  expect(changed.map((s) => s.id)).toEqual([shots[1].id, shots[0].id]);
+  expect(() =>
+    service.save({ videoId: video.id, shots: [], expectedRevision: oldRevision }),
+  ).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
   expect(board().shots).toEqual(changed);
-  save([changed[0]]);expect(db.require<BoardShot>('board_shot',shots[0].id).active).toBe(false);
+  save([changed[0]]);
+  expect(db.require<BoardShot>('board_shot', shots[0].id).active).toBe(false);
 });
 
-test('external replanning retains only exact unambiguous identities and archives unmatched records',()=>{
-  const original=initial();stage([{title:'Forest',description:'The forest glows',seconds:8},{title:'Door',description:'A different door',seconds:4}]);
-  const next=board().shots;expect(next[0].id).toBe(original[1].id);expect(next[0].seconds).toBe(8);expect(next[1].id).not.toBe(original[0].id);
-  expect(db.require<BoardShot>('board_shot',original[0].id).active).toBe(false);expect(board().shots).toEqual(next);
-  stage([{title:'Forest',description:'The forest glows',seconds:5},{title:'Forest',description:'The forest glows',seconds:5}]);
-  expect(board().shots.every(s=>s.id!==original[1].id)).toBe(true);
+test('external replanning retains only exact unambiguous identities and archives unmatched records', () => {
+  const original = initial();
+  stage([
+    { title: 'Forest', description: 'The forest glows', seconds: 8 },
+    { title: 'Door', description: 'A different door', seconds: 4 },
+  ]);
+  const next = board().shots;
+  expect(next[0].id).toBe(original[1].id);
+  expect(next[0].seconds).toBe(8);
+  expect(next[1].id).not.toBe(original[0].id);
+  expect(db.require<BoardShot>('board_shot', original[0].id).active).toBe(false);
+  expect(board().shots).toEqual(next);
+  stage([
+    { title: 'Forest', description: 'The forest glows', seconds: 5 },
+    { title: 'Forest', description: 'The forest glows', seconds: 5 },
+  ]);
+  expect(board().shots.every((s) => s.id !== original[1].id)).toBe(true);
 });
 
-test('image jobs receive ordered immutable references and neither generation nor import automatically adopts',async()=>{
-  const shots=initial(),a=assets.create({projectId:video.projectId,type:'character',name:'Girl',description:'Yellow coat'}),v=await version(a.id);
-  const shot=save([{...shots[0],imagePrompt:{zh:'女孩开门',en:'Girl opens door'},referenceVersionIds:[v.id]},shots[1]]).shots[0];
-  const job=service.generateImage(operation(shot));
-  expect(jobs.generateAsset.mock.calls[0][0]).toMatchObject({videoId:video.id,references:[{assetVersionId:v.id,role:'character',slot:0}],parameters:{boardSignature:expect.any(String)}});
-  const current=board().shots[0];expect(current.adoptedVersionId).toBeUndefined();expect(db.require('asset',current.imageAssetId!)).toMatchObject({videoId:video.id,type:'frame'});
-  const image=await version(current.imageAssetId!);expect(board().shots[0].adoptedVersionId).toBeUndefined();
-  service.adopt({...operation(current),versionId:image.id});expect(board().shots[0].adoptedVersionId).toBe(image.id);
-  save(board().shots.map(s=>({...s,referenceVersionIds:[]})));expect(job.snapshot.references).toEqual([{assetVersionId:v.id,role:'character',slot:0}]);
+test('image jobs receive ordered immutable references and neither generation nor import automatically adopts', async () => {
+  const shots = initial(),
+    a = assets.create({
+      projectId: video.projectId,
+      type: 'character',
+      name: 'Girl',
+      description: 'Yellow coat',
+    }),
+    v = await version(a.id);
+  const shot = save([
+    {
+      ...shots[0],
+      imagePrompt: { zh: '女孩开门', en: 'Girl opens door' },
+      referenceVersionIds: [v.id],
+    },
+    shots[1],
+  ]).shots[0];
+  const job = service.generateImage(operation(shot));
+  expect(jobs.generateAsset.mock.calls[0][0]).toMatchObject({
+    videoId: video.id,
+    references: [{ assetVersionId: v.id, role: 'character', slot: 0 }],
+    parameters: { boardSignature: expect.any(String) },
+  });
+  const current = board().shots[0];
+  expect(current.adoptedVersionId).toBeUndefined();
+  expect(db.require('asset', current.imageAssetId!)).toMatchObject({
+    videoId: video.id,
+    type: 'frame',
+  });
+  const image = await version(current.imageAssetId!);
+  expect(board().shots[0].adoptedVersionId).toBeUndefined();
+  service.adopt({ ...operation(current), versionId: image.id });
+  expect(board().shots[0].adoptedVersionId).toBe(image.id);
+  save(board().shots.map((s) => ({ ...s, referenceVersionIds: [] })));
+  expect(job.snapshot.references).toEqual([{ assetVersionId: v.id, role: 'character', slot: 0 }]);
 });
 
-test('adoption requires owned readable images and successful current-source jobs; rename and reorder remain valid',async()=>{
-  const shots=initial(),shot=save([{...shots[0],imagePrompt:{zh:'门',en:'Door'}},shots[1]]).shots[0];
-  const job=service.generateImage(operation(shot)),current=board().shots[0],image=await version(current.imageAssetId!);
-  db.put('asset_version',image.id,{...image,sourceJobId:job.id},image.revision);
-  expect(()=>service.adopt({...operation(current),versionId:image.id})).toThrow(expect.objectContaining({code:'IMAGE_JOB_NOT_SUCCEEDED'}));
-  db.put('job',job.id,{...job,status:'succeeded'},job.revision);
-  const all=board().shots;save([all[1],{...all[0],title:'Renamed'}]);
-  service.adopt({...operation(current),versionId:image.id});expect(board().shots[1].adoptedVersionId).toBe(image.id);
-  save(board().shots.map(s=>s.id===current.id?{...s,description:'Changed'}:s));
-  expect(()=>service.adopt({...operation(current),versionId:image.id})).toThrow(expect.objectContaining({code:'STALE_IMAGE_SOURCE'}));
-  const other=assets.create({projectId:video.projectId,type:'scene',name:'Elsewhere',description:''}),foreign=await version(other.id);
-  expect(()=>service.adopt({...operation(current),versionId:foreign.id})).toThrow(expect.objectContaining({code:'INVALID_IMAGE_VERSION'}));
-  const file=db.put('file',randomUUID(),{mime:'video/mp4'}).data,invalid=assets.addFileVersion(current.imageAssetId!,file.id);
-  expect(()=>service.adopt({...operation(current),versionId:invalid.id})).toThrow(expect.objectContaining({code:'INVALID_MEDIA'}));
+test('adoption requires owned readable images and successful current-source jobs; rename and reorder remain valid', async () => {
+  const shots = initial(),
+    shot = save([{ ...shots[0], imagePrompt: { zh: '门', en: 'Door' } }, shots[1]]).shots[0];
+  const job = service.generateImage(operation(shot)),
+    current = board().shots[0],
+    image = await version(current.imageAssetId!);
+  db.put('asset_version', image.id, { ...image, sourceJobId: job.id }, image.revision);
+  expect(() => service.adopt({ ...operation(current), versionId: image.id })).toThrow(
+    expect.objectContaining({ code: 'IMAGE_JOB_NOT_SUCCEEDED' }),
+  );
+  db.put('job', job.id, { ...job, status: 'succeeded' }, job.revision);
+  const all = board().shots;
+  save([all[1], { ...all[0], title: 'Renamed' }]);
+  service.adopt({ ...operation(current), versionId: image.id });
+  expect(board().shots[1].adoptedVersionId).toBe(image.id);
+  save(board().shots.map((s) => (s.id === current.id ? { ...s, description: 'Changed' } : s)));
+  expect(() => service.adopt({ ...operation(current), versionId: image.id })).toThrow(
+    expect.objectContaining({ code: 'STALE_IMAGE_SOURCE' }),
+  );
+  const other = assets.create({
+      projectId: video.projectId,
+      type: 'scene',
+      name: 'Elsewhere',
+      description: '',
+    }),
+    foreign = await version(other.id);
+  expect(() => service.adopt({ ...operation(current), versionId: foreign.id })).toThrow(
+    expect.objectContaining({ code: 'INVALID_IMAGE_VERSION' }),
+  );
+  const file = db.put('file', randomUUID(), { mime: 'video/mp4' }).data,
+    invalid = assets.addFileVersion(current.imageAssetId!, file.id);
+  expect(() => service.adopt({ ...operation(current), versionId: invalid.id })).toThrow(
+    expect.objectContaining({ code: 'INVALID_MEDIA' }),
+  );
 });
 
-test('failed queue submission rolls back frame creation and scopes references to the current video',async()=>{
-  const shots=initial(),shot=save([{...shots[0],imagePrompt:{zh:'门',en:'Door'}},shots[1]]).shots[0];
-  jobs.generateAsset.mockImplementationOnce(()=>{throw new Error('Unsupported references');});
-  const before=revision();expect(()=>service.generateImage(operation(shot))).toThrow('Unsupported references');expect(revision()).toBe(before);expect(board().shots[0].imageAssetId).toBeUndefined();
-  const other=projects.createVideo({projectId:video.projectId,title:'Other'}),asset=db.put('asset',randomUUID(),{projectId:video.projectId,videoId:other.id,type:'character',name:'Other',description:'',prompt:''},0,video.projectId).data;
-  const v=await version(asset.id);save([{...shot,referenceVersionIds:[v.id]},shots[1]]);
-  expect(board().assets.some(a=>a.id===asset.id)).toBe(false);expect(()=>service.generateImage(operation(shot))).toThrow(expect.objectContaining({code:'VIDEO_MISMATCH'}));
+test('failed queue submission rolls back frame creation and scopes references to the current video', async () => {
+  const shots = initial(),
+    shot = save([{ ...shots[0], imagePrompt: { zh: '门', en: 'Door' } }, shots[1]]).shots[0];
+  jobs.generateAsset.mockImplementationOnce(() => {
+    throw new Error('Unsupported references');
+  });
+  const before = revision();
+  expect(() => service.generateImage(operation(shot))).toThrow('Unsupported references');
+  expect(revision()).toBe(before);
+  expect(board().shots[0].imageAssetId).toBeUndefined();
+  const other = projects.createVideo({ projectId: video.projectId, title: 'Other' }),
+    asset = db.put(
+      'asset',
+      randomUUID(),
+      {
+        projectId: video.projectId,
+        videoId: other.id,
+        type: 'character',
+        name: 'Other',
+        description: '',
+        prompt: '',
+      },
+      0,
+      video.projectId,
+    ).data;
+  const v = await version(asset.id);
+  save([{ ...shot, referenceVersionIds: [v.id] }, shots[1]]);
+  expect(board().assets.some((a) => a.id === asset.id)).toBe(false);
+  expect(() => service.generateImage(operation(shot))).toThrow(
+    expect.objectContaining({ code: 'VIDEO_MISMATCH' }),
+  );
 });
 
-test('bilingual prompt generation uses current-shot context and cannot overwrite edits made while awaiting the LLM',async()=>{
-  const shots=initial();
-  const request=vi.spyOn(PromptTemplateService.prototype,'request');
+test('bilingual prompt generation uses current-shot context and cannot overwrite edits made while awaiting the LLM', async () => {
+  const shots = initial();
+  const request = vi.spyOn(PromptTemplateService.prototype, 'request');
   llm.generate.mockResolvedValueOnce('{"zh":"女孩开门","en":"Girl opens door"}');
-  const state=await service.generatePrompt(operation(shots[0]));expect(state.shots[0].imagePrompt).toEqual({zh:'女孩开门',en:'Girl opens door'});expect(request.mock.calls[0][0]).toBe('storyboardImage');
-  let resolve!:(text:string)=>void;llm.generate.mockImplementationOnce(()=>new Promise<string>(r=>{resolve=r;}));
-  const pending=service.generatePrompt(operation(state.shots[0]));save(state.shots.map(s=>({...s,description:'New edit'})));resolve('{"zh":"旧","en":"Old"}');
-  await expect(pending).rejects.toThrow(expect.objectContaining({code:'REVISION_CONFLICT'}));expect(board().shots[0].description).toBe('New edit');expect(board().shots[0].imagePrompt.en).toBe('Girl opens door');
+  const state = await service.generatePrompt(operation(shots[0]));
+  expect(state.shots[0].imagePrompt).toEqual({ zh: '女孩开门', en: 'Girl opens door' });
+  expect(request.mock.calls[0][0]).toBe('storyboardImage');
+  let resolve!: (text: string) => void;
+  llm.generate.mockImplementationOnce(
+    () =>
+      new Promise<string>((r) => {
+        resolve = r;
+      }),
+  );
+  const pending = service.generatePrompt(operation(state.shots[0]));
+  save(state.shots.map((s) => ({ ...s, description: 'New edit' })));
+  resolve('{"zh":"旧","en":"Old"}');
+  await expect(pending).rejects.toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
+  expect(board().shots[0].description).toBe('New edit');
+  expect(board().shots[0].imagePrompt.en).toBe('Girl opens door');
 });
 
-test('migration binds unique episode assets, preserves unresolved names, and permits text planning',async()=>{
-  const shared=assets.create({projectId:video.projectId,type:'character',name:'Girl',description:''}),sharedVersion=await version(shared.id);
-  assets.create({projectId:video.projectId,videoId:video.id,type:'character',name:'Girl',description:'Episode outfit',sourceAssetVersionId:sharedVersion.id});
-  const scene=assets.create({projectId:video.projectId,videoId:video.id,type:'scene',name:'Forest',description:''}),sceneVersion=await version(scene.id);
-  assets.save({...scene,adoptedVersionId:sceneVersion.id});
-  assets.create({projectId:video.projectId,videoId:video.id,type:'prop',name:'Missing picture',description:''});
-  for(const type of ['character','prop'] as const)assets.create({projectId:video.projectId,videoId:video.id,type,name:'Ambiguous',description:''});
-  stage([{title:'Scene',description:'Girl in forest',seconds:5,assetNames:['Girl','Forest','Unknown','Missing picture','Ambiguous','Girl']}]);
-  const shot=board().shots[0];expect(shot.referenceVersionIds).toEqual([sharedVersion.id,sceneVersion.id]);
-  expect(shot.assetNames).toEqual(['Girl','Forest','Unknown','Missing picture','Ambiguous']);
-  expect(shot.missingAssetNames).toEqual(['Unknown','Missing picture','Ambiguous']);
+test('migration binds unique episode assets, preserves unresolved names, and permits text planning', async () => {
+  const shared = assets.create({
+      projectId: video.projectId,
+      type: 'character',
+      name: 'Girl',
+      description: '',
+    }),
+    sharedVersion = await version(shared.id);
+  assets.create({
+    projectId: video.projectId,
+    videoId: video.id,
+    type: 'character',
+    name: 'Girl',
+    description: 'Episode outfit',
+    sourceAssetVersionId: sharedVersion.id,
+  });
+  const scene = assets.create({
+      projectId: video.projectId,
+      videoId: video.id,
+      type: 'scene',
+      name: 'Forest',
+      description: '',
+    }),
+    sceneVersion = await version(scene.id);
+  assets.save({ ...scene, adoptedVersionId: sceneVersion.id });
+  assets.create({
+    projectId: video.projectId,
+    videoId: video.id,
+    type: 'prop',
+    name: 'Missing picture',
+    description: '',
+  });
+  for (const type of ['character', 'prop'] as const)
+    assets.create({
+      projectId: video.projectId,
+      videoId: video.id,
+      type,
+      name: 'Ambiguous',
+      description: '',
+    });
+  stage([
+    {
+      title: 'Scene',
+      description: 'Girl in forest',
+      seconds: 5,
+      assetNames: ['Girl', 'Forest', 'Unknown', 'Missing picture', 'Ambiguous', 'Girl'],
+    },
+  ]);
+  const shot = board().shots[0];
+  expect(shot.referenceVersionIds).toEqual([sharedVersion.id, sceneVersion.id]);
+  expect(shot.assetNames).toEqual(['Girl', 'Forest', 'Unknown', 'Missing picture', 'Ambiguous']);
+  expect(shot.missingAssetNames).toEqual(['Unknown', 'Missing picture', 'Ambiguous']);
   llm.generate.mockResolvedValueOnce('{"zh":"女孩","en":"Girl"}');
   await service.generatePrompt(operation(shot));
-  expect(()=>service.generateImage(operation(shot))).toThrow(expect.objectContaining({code:'MISSING_INPUT'}));
+  expect(() => service.generateImage(operation(shot))).toThrow(
+    expect.objectContaining({ code: 'MISSING_INPUT' }),
+  );
   expect(jobs.generateAsset).not.toHaveBeenCalled();
   expect(board().shots[0].assetNames).toEqual(shot.assetNames);
 });
 
-test('adoption signatures cover imported images and cannot be forged by save; replans expose review state',async()=>{
-  const [shot]=initial(),asset=service.imageAsset({videoId:video.id,shotId:shot.id}),image=await version(asset.id);
-  service.adopt({...operation(shot),versionId:image.id});
-  const adopted=board().shots[0];expect(adopted.imageNeedsReview).toBe(false);expect(adopted.adoptedSourceSignature).toBe(storyboardSignature(adopted,db.require<Video>('video',video.id)));
-  save(board().shots.map(s=>({...s,title:s.title+' renamed'})));expect(board().shots[0].imageNeedsReview).toBe(false);
-  save(board().shots.map(s=>s.id===shot.id?{...s,description:'Changed',adoptedSourceSignature:'forged',imageNeedsReview:false}:s));
-  const changed=board().shots[0];expect(changed.adoptedSourceSignature).toBe(adopted.adoptedSourceSignature);expect(changed.imageNeedsReview).toBe(true);
-  expect(storyboardImageNeedsReview(db.require<BoardShot>('board_shot',shot.id),db.require<Video>('video',video.id))).toBe(true);
-  service.adopt({...operation(shot),versionId:image.id});expect(board().shots[0].imageNeedsReview).toBe(false);
-  stage([{id:shot.id,title:'Replanned',description:'A new visual',seconds:7,assetNames:['Unprepared prop']}]);
-  expect(board().shots[0]).toMatchObject({id:shot.id,adoptedVersionId:image.id,imageNeedsReview:true,missingAssetNames:['Unprepared prop']});
+test('adoption signatures cover imported images and cannot be forged by save; replans expose review state', async () => {
+  const [shot] = initial(),
+    asset = service.imageAsset({ videoId: video.id, shotId: shot.id }),
+    image = await version(asset.id);
+  service.adopt({ ...operation(shot), versionId: image.id });
+  const adopted = board().shots[0];
+  expect(adopted.imageNeedsReview).toBe(false);
+  expect(adopted.adoptedSourceSignature).toBe(
+    storyboardSignature(adopted, db.require<Video>('video', video.id)),
+  );
+  save(board().shots.map((s) => ({ ...s, title: s.title + ' renamed' })));
+  expect(board().shots[0].imageNeedsReview).toBe(false);
+  save(
+    board().shots.map((s) =>
+      s.id === shot.id
+        ? {
+            ...s,
+            description: 'Changed',
+            adoptedSourceSignature: 'forged',
+            imageNeedsReview: false,
+          }
+        : s,
+    ),
+  );
+  const changed = board().shots[0];
+  expect(changed.adoptedSourceSignature).toBe(adopted.adoptedSourceSignature);
+  expect(changed.imageNeedsReview).toBe(true);
+  expect(
+    storyboardImageNeedsReview(
+      db.require<BoardShot>('board_shot', shot.id),
+      db.require<Video>('video', video.id),
+    ),
+  ).toBe(true);
+  service.adopt({ ...operation(shot), versionId: image.id });
+  expect(board().shots[0].imageNeedsReview).toBe(false);
+  stage([
+    {
+      id: shot.id,
+      title: 'Replanned',
+      description: 'A new visual',
+      seconds: 7,
+      assetNames: ['Unprepared prop'],
+    },
+  ]);
+  expect(board().shots[0]).toMatchObject({
+    id: shot.id,
+    adoptedVersionId: image.id,
+    imageNeedsReview: true,
+    missingAssetNames: ['Unprepared prop'],
+  });
 });
 
-test('adopted images without a saved source signature require review',async()=>{
-  const [shot]=initial(),asset=service.imageAsset({videoId:video.id,shotId:shot.id}),image=await version(asset.id),current=db.require<BoardShot>('board_shot',shot.id);
-  db.put('board_shot',shot.id,{...current,adoptedVersionId:image.id},current.revision);
+test('adopted images without a saved source signature require review', async () => {
+  const [shot] = initial(),
+    asset = service.imageAsset({ videoId: video.id, shotId: shot.id }),
+    image = await version(asset.id),
+    current = db.require<BoardShot>('board_shot', shot.id);
+  db.put('board_shot', shot.id, { ...current, adoptedVersionId: image.id }, current.revision);
   expect(board().shots[0].imageNeedsReview).toBe(true);
-  service.adopt({...operation(shot),versionId:image.id});
+  service.adopt({ ...operation(shot), versionId: image.id });
   expect(board().shots[0].imageNeedsReview).toBe(false);
 });
 
-test('clearAdoption removes only adoption, checks video revision, and retains image history for reuse',async()=>{
-  const [shot]=initial(),asset=service.imageAsset({videoId:video.id,shotId:shot.id}),image=await version(asset.id);
-  service.adopt({...operation(shot),versionId:image.id});
-  const stale=operation(shot),state=service.clearAdoption(stale),cleared=state.shots[0];
-  expect(cleared).toMatchObject({imageAssetId:asset.id,imageNeedsReview:false});
-  expect(cleared.adoptedVersionId).toBeUndefined();expect(cleared.adoptedSourceSignature).toBeUndefined();
-  expect(db.require('asset_version',image.id)).toEqual(image);
-  expect(()=>service.clearAdoption(stale)).toThrow(expect.objectContaining({code:'REVISION_CONFLICT'}));
-  service.adopt({...operation(shot),versionId:image.id});expect(board().shots[0]).toMatchObject({adoptedVersionId:image.id,imageNeedsReview:false});
-  const other=projects.createVideo({projectId:video.projectId,title:'Other'});
-  expect(()=>service.clearAdoption({videoId:other.id,shotId:shot.id,expectedRevision:other.revision})).toThrow(expect.objectContaining({code:'VIDEO_MISMATCH'}));
+test('clearAdoption removes only adoption, checks video revision, and retains image history for reuse', async () => {
+  const [shot] = initial(),
+    asset = service.imageAsset({ videoId: video.id, shotId: shot.id }),
+    image = await version(asset.id);
+  service.adopt({ ...operation(shot), versionId: image.id });
+  const stale = operation(shot),
+    state = service.clearAdoption(stale),
+    cleared = state.shots[0];
+  expect(cleared).toMatchObject({ imageAssetId: asset.id, imageNeedsReview: false });
+  expect(cleared.adoptedVersionId).toBeUndefined();
+  expect(cleared.adoptedSourceSignature).toBeUndefined();
+  expect(db.require('asset_version', image.id)).toEqual(image);
+  expect(() => service.clearAdoption(stale)).toThrow(
+    expect.objectContaining({ code: 'REVISION_CONFLICT' }),
+  );
+  service.adopt({ ...operation(shot), versionId: image.id });
+  expect(board().shots[0]).toMatchObject({ adoptedVersionId: image.id, imageNeedsReview: false });
+  const other = projects.createVideo({ projectId: video.projectId, title: 'Other' });
+  expect(() =>
+    service.clearAdoption({ videoId: other.id, shotId: shot.id, expectedRevision: other.revision }),
+  ).toThrow(expect.objectContaining({ code: 'VIDEO_MISMATCH' }));
 });
 
-test('replanning and renaming retain pinned v1 after the asset adopts v2; only new names bind',async()=>{
-  const actor=assets.create({projectId:video.projectId,videoId:video.id,type:'character',name:'Girl',description:''});
-  const v1=await version(actor.id),v2=await version(actor.id);
-  const adopted=assets.save({...actor,adoptedVersionId:v1.id});
-  stage([{title:'Door',description:'Girl opens door',seconds:5,assetNames:['Girl']}]);
-  const shot=board().shots[0];expect(shot.referenceVersionIds).toEqual([v1.id]);
-  assets.save({...adopted,adoptedVersionId:v2.id});
-  stage([{title:'Door',description:'Girl opens door',seconds:5,assetNames:['Girl']}]);
-  expect(board().shots[0]).toMatchObject({id:shot.id,referenceVersionIds:[v1.id],missingAssetNames:[]});
-  stage([{id:shot.id,title:'Renamed',description:'Girl opens door',seconds:5,assetNames:['Girl']}]);
+test('replanning and renaming retain pinned v1 after the asset adopts v2; only new names bind', async () => {
+  const actor = assets.create({
+    projectId: video.projectId,
+    videoId: video.id,
+    type: 'character',
+    name: 'Girl',
+    description: '',
+  });
+  const v1 = await version(actor.id),
+    v2 = await version(actor.id);
+  const adopted = assets.save({ ...actor, adoptedVersionId: v1.id });
+  stage([{ title: 'Door', description: 'Girl opens door', seconds: 5, assetNames: ['Girl'] }]);
+  const shot = board().shots[0];
+  expect(shot.referenceVersionIds).toEqual([v1.id]);
+  assets.save({ ...adopted, adoptedVersionId: v2.id });
+  stage([{ title: 'Door', description: 'Girl opens door', seconds: 5, assetNames: ['Girl'] }]);
+  expect(board().shots[0]).toMatchObject({
+    id: shot.id,
+    referenceVersionIds: [v1.id],
+    missingAssetNames: [],
+  });
+  stage([
+    {
+      id: shot.id,
+      title: 'Renamed',
+      description: 'Girl opens door',
+      seconds: 5,
+      assetNames: ['Girl'],
+    },
+  ]);
   expect(board().shots[0].referenceVersionIds).toEqual([v1.id]);
-  const prop=assets.create({projectId:video.projectId,videoId:video.id,type:'prop',name:'Key',description:''}),key=await version(prop.id);
-  assets.save({...prop,adoptedVersionId:key.id});
-  stage([{id:shot.id,title:'Renamed',description:'Girl opens door',seconds:5,assetNames:['Girl','Key']}]);
-  expect(board().shots[0].referenceVersionIds).toEqual([v1.id,key.id]);
-  stage([{id:shot.id,title:'Renamed',description:'Girl opens door',seconds:5,assetNames:['Girl','Key'],referenceVersionIds:[key.id,v1.id]}]);
-  expect(board().shots[0].referenceVersionIds).toEqual([key.id,v1.id]);
-  stage([{id:shot.id,title:'Renamed',description:'Girl opens door',seconds:5,assetNames:['Girl'],referenceVersionIds:[]}]);
-  expect(board().shots[0]).toMatchObject({referenceVersionIds:[],missingAssetNames:['Girl']});
+  const prop = assets.create({
+      projectId: video.projectId,
+      videoId: video.id,
+      type: 'prop',
+      name: 'Key',
+      description: '',
+    }),
+    key = await version(prop.id);
+  assets.save({ ...prop, adoptedVersionId: key.id });
+  stage([
+    {
+      id: shot.id,
+      title: 'Renamed',
+      description: 'Girl opens door',
+      seconds: 5,
+      assetNames: ['Girl', 'Key'],
+    },
+  ]);
+  expect(board().shots[0].referenceVersionIds).toEqual([v1.id, key.id]);
+  stage([
+    {
+      id: shot.id,
+      title: 'Renamed',
+      description: 'Girl opens door',
+      seconds: 5,
+      assetNames: ['Girl', 'Key'],
+      referenceVersionIds: [key.id, v1.id],
+    },
+  ]);
+  expect(board().shots[0].referenceVersionIds).toEqual([key.id, v1.id]);
+  stage([
+    {
+      id: shot.id,
+      title: 'Renamed',
+      description: 'Girl opens door',
+      seconds: 5,
+      assetNames: ['Girl'],
+      referenceVersionIds: [],
+    },
+  ]);
+  expect(board().shots[0]).toMatchObject({ referenceVersionIds: [], missingAssetNames: ['Girl'] });
 });
 
-test('explicit shared image references satisfy requested names without enabling automatic shared name binding',async()=>{
-  const shared=assets.create({projectId:video.projectId,type:'character',name:'Shared girl',description:''}),v1=await version(shared.id),v2=await version(shared.id);
-  assets.save({...shared,adoptedVersionId:v2.id});
-  stage([{title:'Door',description:'Girl opens door',seconds:5,assetNames:['Shared girl']}]);
-  const shot=board().shots[0];expect(shot).toMatchObject({referenceVersionIds:[],missingAssetNames:['Shared girl']});
-  const selected=save([{...shot,referenceVersionIds:[v1.id],imagePrompt:{zh:'女孩',en:'Girl'}}]).shots[0];
+test('explicit shared image references satisfy requested names without enabling automatic shared name binding', async () => {
+  const shared = assets.create({
+      projectId: video.projectId,
+      type: 'character',
+      name: 'Shared girl',
+      description: '',
+    }),
+    v1 = await version(shared.id),
+    v2 = await version(shared.id);
+  assets.save({ ...shared, adoptedVersionId: v2.id });
+  stage([
+    { title: 'Door', description: 'Girl opens door', seconds: 5, assetNames: ['Shared girl'] },
+  ]);
+  const shot = board().shots[0];
+  expect(shot).toMatchObject({ referenceVersionIds: [], missingAssetNames: ['Shared girl'] });
+  const selected = save([
+    { ...shot, referenceVersionIds: [v1.id], imagePrompt: { zh: '女孩', en: 'Girl' } },
+  ]).shots[0];
   expect(selected.missingAssetNames).toEqual([]);
-  const job=service.generateImage(operation(selected));expect(job.snapshot.references).toEqual([{assetVersionId:v1.id,role:'character',slot:0}]);
-  const other=projects.createVideo({projectId:video.projectId,title:'Other'}),foreign=assets.create({projectId:video.projectId,videoId:other.id,type:'character',name:'Shared girl',description:''}),foreignVersion=await version(foreign.id);
-  const current=board().shots[0];save([{...current,referenceVersionIds:[foreignVersion.id]}]);
+  const job = service.generateImage(operation(selected));
+  expect(job.snapshot.references).toEqual([{ assetVersionId: v1.id, role: 'character', slot: 0 }]);
+  const other = projects.createVideo({ projectId: video.projectId, title: 'Other' }),
+    foreign = assets.create({
+      projectId: video.projectId,
+      videoId: other.id,
+      type: 'character',
+      name: 'Shared girl',
+      description: '',
+    }),
+    foreignVersion = await version(foreign.id);
+  const current = board().shots[0];
+  save([{ ...current, referenceVersionIds: [foreignVersion.id] }]);
   expect(board().shots[0].missingAssetNames).toEqual(['Shared girl']);
-  expect(()=>service.generateImage(operation(current))).toThrow(expect.objectContaining({code:'MISSING_INPUT'}));
+  expect(() => service.generateImage(operation(current))).toThrow(
+    expect.objectContaining({ code: 'MISSING_INPUT' }),
+  );
 });
 
-test.each(['save','adopt','clear','prompt','replan','remove'] as const)('%s invalidates only changed mapped segments and retains historical results',async mutation=>{
-  const [first,second]=initial(),asset=service.imageAsset({videoId:video.id,shotId:first.id}),image=await version(asset.id);
-  if(mutation==='clear')service.adopt({...operation(first),versionId:image.id});
-  const current=board().shots;
-  const mapped=(shot:BoardShot,order:number)=>{
-    const s=projects.newSegment(video.id,order,shot.title,5);
-    return db.put('segment',s.id,{...s,shotId:shot.id,adoptedResultId:randomUUID(),continuityState:'confirmed' as const,confirmedRevision:s.revision+1,planSource:{stageId:'test',shotIndex:shot.order,partIndex:0,partCount:1,boardShotId:shot.id,boardSignature:boardPlanSignature(shot,db.require<Video>('video',video.id))}},s.revision).data;
-  };
-  const changed=mapped(current[0],1),unaffected=mapped(current[1],2),legacy=projects.workspace(video.id).segments[0];
-  if(mutation==='save')save(current.map(s=>s.id===first.id?{...s,description:'New scene'}:s));
-  if(mutation==='adopt')service.adopt({...operation(first),versionId:image.id});
-  if(mutation==='clear')service.clearAdoption(operation(first));
-  if(mutation==='prompt'){llm.generate.mockResolvedValueOnce('{"zh":"新画面","en":"New scene"}');await service.generatePrompt(operation(first));}
-  if(mutation==='replan'){stage([{...current[0],description:'Replanned'},current[1]]);board();}
-  if(mutation==='remove')save([current[1]]);
-  const invalid=db.require<Segment>('segment',changed.id);
-  expect(invalid).toMatchObject({adoptedResultId:changed.adoptedResultId,continuityState:'needs_review'});expect(invalid.confirmedRevision).toBeUndefined();
-  // Removing a preceding shot also changes the second shot's order, which is part
-  // of its plan identity. Other mutations leave the second shot entirely intact.
-  if(mutation!=='remove')expect(db.require('segment',unaffected.id)).toEqual(unaffected);
-  expect(db.require('segment',legacy.id)).toEqual(legacy);
-  board();expect(db.require<Segment>('segment',changed.id).revision).toBe(invalid.revision);
-});
+test.each(['save', 'adopt', 'clear', 'prompt', 'replan', 'remove'] as const)(
+  '%s invalidates only changed mapped segments and retains historical results',
+  async (mutation) => {
+    const [first, second] = initial(),
+      asset = service.imageAsset({ videoId: video.id, shotId: first.id }),
+      image = await version(asset.id);
+    if (mutation === 'clear') service.adopt({ ...operation(first), versionId: image.id });
+    const current = board().shots;
+    const mapped = (shot: BoardShot, order: number) => {
+      const s = projects.newSegment(video.id, order, shot.title, 5);
+      return db.put(
+        'segment',
+        s.id,
+        {
+          ...s,
+          shotId: shot.id,
+          adoptedResultId: randomUUID(),
+          continuityState: 'confirmed' as const,
+          confirmedRevision: s.revision + 1,
+          planSource: {
+            stageId: 'test',
+            shotIndex: shot.order,
+            partIndex: 0,
+            partCount: 1,
+            boardShotId: shot.id,
+            boardSignature: boardPlanSignature(shot, db.require<Video>('video', video.id)),
+          },
+        },
+        s.revision,
+      ).data;
+    };
+    const changed = mapped(current[0], 1),
+      unaffected = mapped(current[1], 2),
+      legacy = projects.workspace(video.id).segments[0];
+    if (mutation === 'save')
+      save(current.map((s) => (s.id === first.id ? { ...s, description: 'New scene' } : s)));
+    if (mutation === 'adopt') service.adopt({ ...operation(first), versionId: image.id });
+    if (mutation === 'clear') service.clearAdoption(operation(first));
+    if (mutation === 'prompt') {
+      llm.generate.mockResolvedValueOnce('{"zh":"新画面","en":"New scene"}');
+      await service.generatePrompt(operation(first));
+    }
+    if (mutation === 'replan') {
+      stage([{ ...current[0], description: 'Replanned' }, current[1]]);
+      board();
+    }
+    if (mutation === 'remove') save([current[1]]);
+    const invalid = db.require<Segment>('segment', changed.id);
+    expect(invalid).toMatchObject({
+      adoptedResultId: changed.adoptedResultId,
+      continuityState: 'needs_review',
+    });
+    expect(invalid.confirmedRevision).toBeUndefined();
+    // Removing a preceding shot also changes the second shot's order, which is part
+    // of its plan identity. Other mutations leave the second shot entirely intact.
+    if (mutation !== 'remove') expect(db.require('segment', unaffected.id)).toEqual(unaffected);
+    expect(db.require('segment', legacy.id)).toEqual(legacy);
+    board();
+    expect(db.require<Segment>('segment', changed.id).revision).toBe(invalid.revision);
+  },
+);

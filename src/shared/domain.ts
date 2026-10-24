@@ -1,46 +1,383 @@
-import type {ProductionMode} from './production-flows';
-import type {ContinuousSettings,FramePoint,FrameSource,ClipSelection} from '../features/continuous/types';
+import type { ProductionMode } from './production-flows';
+import type { VideoVisualStyle, StylePreset } from './visual-style';
+import type {
+  ContinuousSettings,
+  FramePoint,
+  FrameSource,
+  ClipSelection,
+} from '../features/continuous/types';
 export type Id = string;
-export type Language = 'zh'|'en';
-export const STAGES = ['brief','script','assets','storyboard','plan','review','export'] as const;
-export type Stage = typeof STAGES[number];
-export const STAGE_LABELS = ['创意开发','故事脚本','素材准备','分镜设计','视频生成','镜头验收','成片剪辑'];
-export type StageStatus = 'editing'|'pending_confirmation'|'confirmed'|'needs_update';
-export interface Entity { id:Id; revision:number; createdAt:string; updatedAt:string }
-export interface VideoSpec { aspectRatio:string; width:number; height:number; fps:number; targetSeconds:number }
-export const DEFAULT_SPEC:VideoSpec={aspectRatio:'16:9',width:1920,height:1080,fps:24,targetSeconds:25};
-export interface ModelRef { providerId:Id; modelId:Id }
-export type Mode = 'T2VA'|'I2VA'|'FL2VA'|'L2VA'|'Reference';
-export interface VideoGenerationSettings {videoWorkflowId?:Id;promptProfileId?:string}
-export interface Project extends Entity,VideoGenerationSettings { name:string; description:string; style:string; defaultSpec:VideoSpec; ratioLocked:boolean; defaultModelRef?:ModelRef; mode?:Mode; imageWorkflowId?:Id }
-export interface Video extends Entity,VideoGenerationSettings { deletedAt?:string; projectId:Id; title:string; brief:string; spec:VideoSpec; stageStates:Partial<Record<Stage,StageStatus>>;productionMode?:ProductionMode;continuous?:ContinuousSettings }
-export interface Shot extends Entity {videoId:Id;order:number;description:string;motionIntent:string}
-export interface PromptPair { zh:string; en:string; submitLanguage:Language; syncState:'synced'|'outdated' }
-export interface AssetRef { assetVersionId:Id; role:string; slot:number }
-export interface Segment extends Entity { continuousPlanned?:boolean; planSource?:{autoContinue?:boolean;boardShotId?:string;boardSignature?:string;stageId:string;shotIndex:number;partIndex:number;partCount:number}; generationMode?:Mode; promptsForMode?:Mode; videoId:Id; shotId:Id; order:number; title:string; description:string; prompts:PromptPair; references:AssetRef[]; plannedSeconds:number; active:boolean; adoptedResultId?:Id; dependsOn?:Id; confirmedRevision?:number;continuationSource?:FrameSource;adoptedSelection?:ClipSelection;candidateSelection?:ClipSelection;continuityState?:'draft'|'confirmed'|'needs_review' }
-export interface Asset extends Entity { videoId?:Id; sourceAssetVersionId?:Id; adoptedVersionId?:Id; projectId:Id; type:'character'|'scene'|'prop'|'frame'; name:string; description:string; prompt:string }
-export interface AssetVersion extends Entity { assetId:Id; projectId:Id; fileId:Id; sourceJobId?:Id; sourceResultId?:Id; sourceFrame?:'last';sourceFramePoint?:FramePoint }
-export interface MediaFile extends Entity { root:string; relativePath:string; mime:string; sizeBytes:number; sha256:string }
-export interface HeaderConfig { name:string; value:string; enabled:boolean; sensitive?:boolean }
-export interface Provider extends Entity { apiType?:'chat-completions'|'responses'; name:string; baseUrl:string; apiKey:string; headers:HeaderConfig[]; enabled:boolean; models:ModelConfig[] }
-export interface ModelConfig { id:Id; name:string; model:string; temperature?:number; maxTokens?:number; tokenLimitField?:'max_tokens'|'max_completion_tokens'; timeoutMs:number }
-export interface ComfyService extends Entity { name:string; baseUrl:string; headers:HeaderConfig[]; enabled:boolean }
-export interface ApiNode { class_type:string; inputs:Record<string,unknown>; _meta?:{title?:string} }
-export type ApiWorkflow=Record<string,ApiNode>;
-export interface Mapping { source:string; nodeId:string; input:string; required?:boolean; transform?:'identity'|'secondsToFrames'|'aspectRatioMap'; aspectRatioValues?:{ratio:string;value:string|number}[]; referenceIndex?:number; multiplier?:number; offset?:number; defaultValue?:unknown }
-export interface Workflow extends Entity { name:string; serviceId:Id; outputType:'image'|'video'; modes:Mode[]; template:ApiWorkflow; mappings:Mapping[]; outputNodes:string[]; maxSeconds:number; minSeconds?:number; durationOptions:number[]; maxReferences:number; widthMultiple?:number; heightMultiple?:number; continuation:boolean; enabled:boolean;promptProfileId?:string }
-export type JobStatus='created'|'uploading'|'submitting'|'queued'|'running'|'downloading'|'succeeded'|'failed'|'unknown'|'interrupted';
-export interface GenerationSnapshot { mode?:Mode; workflow:Workflow; serviceId:Id; videoSpec:VideoSpec; prompt:string; prompts:PromptPair; description:string; references:AssetRef[]; plannedSeconds:number; seed:number; parameters?:Record<string,unknown>; dependencyResultId?:Id;continuationSource?:FrameSource;firstSource?:import('../features/continuous/types').FirstSource }
-export interface Job extends Entity { videoId?:Id; segmentId?:Id; assetId?:Id; projectId:Id; status:JobStatus; snapshot:GenerationSnapshot; remotePromptId?:string; correlationId:string; error?:string; progress?:number; sourceRevision:number; resultIds:Id[] }
-export interface MediaInfo { width:number; height:number; durationSeconds:number; fps:number; videoCodec:string; hasAudio:boolean; audioCodec?:string;startSeconds?:number;audioStartSeconds?:number }
-export interface GenerationResult extends Entity { jobId:Id; videoId?:Id; segmentId?:Id; assetId?:Id; projectId:Id; fileId:Id; remoteOutput?:string; thumbnailId?:Id; info?:MediaInfo }
-export interface StageRevision extends Entity { videoId:Id; stage:Stage; content:unknown; status:StageStatus; dependencyIds:Id[] }
-export interface SeamConfirmation extends Entity {videoId:Id;previousSegmentId:Id;nextSegmentId:Id;source:FrameSource;previous:ClipSelection;next:ClipSelection}
-export interface CompositionItem {shotId:Id;segmentId:Id;resultId:Id;inUs:number;outUs:number;seamId?:Id;seamRevision?:number}
-export interface Composition extends Entity { videoId:Id; resultIds:Id[]; fileId?:Id; status:JobStatus; confirmed:boolean; error?:string; info?:MediaInfo;items?:CompositionItem[];purpose?:'preview'|'export';sourceSignature?:string;specSnapshot?:VideoSpec;outdated?:boolean }
-export interface Workspace { progress?:{complete:boolean;stage:Stage;completedStages:Stage[]}; project:Project; video:Video; segments:Segment[]; shots:Shot[];assets:Asset[]; assetVersions:AssetVersion[]; results:GenerationResult[]; stages:StageRevision[]; jobs:Job[]; compositions:Composition[];seams?:SeamConfirmation[] }
-export interface Settings { activeComfyServiceId?:Id; generationDefaults?:VideoGenerationSettings; providers:Provider[]; services:ComfyService[]; workflows:Workflow[]; removedWorkflows?:Workflow[]; defaultModelRef?:ModelRef; mediaRoot:string }
-export interface AppError { code:string; message:string }
-export type Result<T>={ok:true;value:T}|{ok:false;error:AppError};
-export class StudioError extends Error { constructor(public code:string,message=code){super(message);this.name='StudioError';} }
-export function assert(condition:unknown,code:string,message?:string):asserts condition {if(!condition)throw new StudioError(code,message);}
+export type Language = 'zh' | 'en';
+export const STAGES = [
+  'brief',
+  'script',
+  'assets',
+  'storyboard',
+  'plan',
+  'review',
+  'export',
+] as const;
+export type Stage = (typeof STAGES)[number];
+export const STAGE_LABELS = [
+  '创意开发',
+  '故事脚本',
+  '素材准备',
+  '分镜设计',
+  '视频生成',
+  '镜头验收',
+  '成片剪辑',
+];
+export type StageStatus = 'editing' | 'pending_confirmation' | 'confirmed' | 'needs_update';
+export interface Entity {
+  id: Id;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface VideoSpec {
+  aspectRatio: string;
+  width: number;
+  height: number;
+  fps: number;
+  targetSeconds: number;
+}
+export const DEFAULT_SPEC: VideoSpec = {
+  aspectRatio: '16:9',
+  width: 1920,
+  height: 1080,
+  fps: 24,
+  targetSeconds: 25,
+};
+export interface ModelRef {
+  providerId: Id;
+  modelId: Id;
+}
+export type Mode = 'T2VA' | 'I2VA' | 'FL2VA' | 'L2VA' | 'Reference';
+export interface VideoGenerationSettings {
+  videoWorkflowId?: Id;
+  promptProfileId?: string;
+}
+export interface Project extends Entity, VideoGenerationSettings {
+  name: string;
+  description: string;
+  style: string;
+  defaultSpec: VideoSpec;
+  ratioLocked: boolean;
+  defaultModelRef?: ModelRef;
+  mode?: Mode;
+  imageWorkflowId?: Id;
+}
+export interface Video extends Entity, VideoGenerationSettings {
+  visualStyle?: VideoVisualStyle;
+  deletedAt?: string;
+  projectId: Id;
+  title: string;
+  brief: string;
+  spec: VideoSpec;
+  stageStates: Partial<Record<Stage, StageStatus>>;
+  productionMode?: ProductionMode;
+  continuous?: ContinuousSettings;
+}
+export interface Shot extends Entity {
+  videoId: Id;
+  order: number;
+  description: string;
+  motionIntent: string;
+}
+export interface PromptPair {
+  zh: string;
+  en: string;
+  submitLanguage: Language;
+  syncState: 'synced' | 'outdated';
+}
+export interface AssetRef {
+  assetVersionId: Id;
+  role: string;
+  slot: number;
+}
+export interface Segment extends Entity {
+  continuousPlanned?: boolean;
+  planSource?: {
+    autoContinue?: boolean;
+    boardShotId?: string;
+    boardSignature?: string;
+    stageId: string;
+    shotIndex: number;
+    partIndex: number;
+    partCount: number;
+  };
+  generationMode?: Mode;
+  promptsForMode?: Mode;
+  videoId: Id;
+  shotId: Id;
+  order: number;
+  title: string;
+  description: string;
+  prompts: PromptPair;
+  references: AssetRef[];
+  plannedSeconds: number;
+  active: boolean;
+  adoptedResultId?: Id;
+  dependsOn?: Id;
+  confirmedRevision?: number;
+  continuationSource?: FrameSource;
+  adoptedSelection?: ClipSelection;
+  candidateSelection?: ClipSelection;
+  continuityState?: 'draft' | 'confirmed' | 'needs_review';
+}
+export interface Asset extends Entity {
+  deletedAt?: string;
+  videoId?: Id;
+  originVideoId?: Id;
+  sourceAssetVersionId?: Id;
+  adoptedVersionId?: Id;
+  projectId: Id;
+  type: 'character' | 'scene' | 'prop' | 'frame';
+  name: string;
+  description: string;
+  prompt: string;
+}
+export interface AssetVersion extends Entity {
+  assetId: Id;
+  projectId: Id;
+  fileId: Id;
+  sourceJobId?: Id;
+  sourceResultId?: Id;
+  sourceFrame?: 'last';
+  sourceFramePoint?: FramePoint;
+}
+export interface MediaFile extends Entity {
+  root: string;
+  relativePath: string;
+  mime: string;
+  sizeBytes: number;
+  sha256: string;
+}
+export interface HeaderConfig {
+  name: string;
+  value: string;
+  enabled: boolean;
+  sensitive?: boolean;
+}
+export interface Provider extends Entity {
+  apiType?: 'chat-completions' | 'responses';
+  name: string;
+  baseUrl: string;
+  apiKey: string;
+  headers: HeaderConfig[];
+  enabled: boolean;
+  models: ModelConfig[];
+}
+export interface ModelConfig {
+  id: Id;
+  name: string;
+  model: string;
+  temperature?: number;
+  maxTokens?: number;
+  tokenLimitField?: 'max_tokens' | 'max_completion_tokens';
+  timeoutMs: number;
+}
+export interface ComfyService extends Entity {
+  deletedAt?: string;
+  cloud?: import('../features/cloud/types').CloudBinding;
+  name: string;
+  baseUrl: string;
+  headers: HeaderConfig[];
+  enabled: boolean;
+}
+export interface ApiNode {
+  class_type: string;
+  inputs: Record<string, unknown>;
+  _meta?: { title?: string };
+}
+export type ApiWorkflow = Record<string, ApiNode>;
+export interface Mapping {
+  source: string;
+  nodeId: string;
+  input: string;
+  required?: boolean;
+  transform?: 'identity' | 'secondsToFrames' | 'aspectRatioMap';
+  aspectRatioValues?: { ratio: string; value: string | number }[];
+  referenceIndex?: number;
+  multiplier?: number;
+  offset?: number;
+  defaultValue?: unknown;
+}
+export interface Workflow extends Entity {
+  name: string;
+  serviceId: Id;
+  outputType: 'image' | 'video';
+  modes: Mode[];
+  template: ApiWorkflow;
+  mappings: Mapping[];
+  outputNodes: string[];
+  maxSeconds: number;
+  minSeconds?: number;
+  durationOptions: number[];
+  maxReferences: number;
+  widthMultiple?: number;
+  heightMultiple?: number;
+  continuation: boolean;
+  enabled: boolean;
+  promptProfileId?: string;
+}
+export type JobStatus =
+  | 'waiting_instance'
+  | 'waiting_service'
+  | 'created'
+  | 'uploading'
+  | 'submitting'
+  | 'queued'
+  | 'running'
+  | 'downloading'
+  | 'succeeded'
+  | 'failed'
+  | 'unknown'
+  | 'interrupted';
+export interface GenerationSnapshot {
+  execution?: {
+    provider: 'xiangong' | 'comfyui';
+    serviceName: string;
+    baseUrl: string;
+    accountId?: string;
+    instanceId?: string;
+  };
+  mode?: Mode;
+  workflow: Workflow;
+  serviceId: Id;
+  videoSpec: VideoSpec;
+  prompt: string;
+  prompts: PromptPair;
+  description: string;
+  references: AssetRef[];
+  plannedSeconds: number;
+  seed: number;
+  parameters?: Record<string, unknown>;
+  dependencyResultId?: Id;
+  continuationSource?: FrameSource;
+  firstSource?: import('../features/continuous/types').FirstSource;
+}
+export interface Job extends Entity {
+  cancelRequested?: boolean;
+  resultRecoveryNeeded?: boolean;
+  resourceStartedAt?: string;
+  videoId?: Id;
+  segmentId?: Id;
+  assetId?: Id;
+  projectId: Id;
+  status: JobStatus;
+  snapshot: GenerationSnapshot;
+  remotePromptId?: string;
+  correlationId: string;
+  error?: string;
+  progress?: number;
+  sourceRevision: number;
+  resultIds: Id[];
+}
+export interface MediaInfo {
+  width: number;
+  height: number;
+  durationSeconds: number;
+  fps: number;
+  videoCodec: string;
+  hasAudio: boolean;
+  audioCodec?: string;
+  startSeconds?: number;
+  audioStartSeconds?: number;
+}
+export interface GenerationResult extends Entity {
+  jobId: Id;
+  videoId?: Id;
+  segmentId?: Id;
+  assetId?: Id;
+  projectId: Id;
+  fileId: Id;
+  remoteOutput?: string;
+  thumbnailId?: Id;
+  info?: MediaInfo;
+}
+export interface StageRevision extends Entity {
+  videoId: Id;
+  stage: Stage;
+  content: unknown;
+  status: StageStatus;
+  dependencyIds: Id[];
+}
+export interface SeamConfirmation extends Entity {
+  videoId: Id;
+  previousSegmentId: Id;
+  nextSegmentId: Id;
+  source: FrameSource;
+  previous: ClipSelection;
+  next: ClipSelection;
+}
+export interface CompositionItem {
+  shotId: Id;
+  segmentId: Id;
+  resultId: Id;
+  inUs: number;
+  outUs: number;
+  seamId?: Id;
+  seamRevision?: number;
+}
+export interface Composition extends Entity {
+  videoId: Id;
+  resultIds: Id[];
+  fileId?: Id;
+  status: JobStatus;
+  confirmed: boolean;
+  error?: string;
+  info?: MediaInfo;
+  items?: CompositionItem[];
+  purpose?: 'preview' | 'export';
+  sourceSignature?: string;
+  specSnapshot?: VideoSpec;
+  outdated?: boolean;
+}
+export interface Workspace {
+  progress?: { complete: boolean; stage: Stage; completedStages: Stage[] };
+  project: Project;
+  video: Video;
+  segments: Segment[];
+  shots: Shot[];
+  assets: Asset[];
+  assetVersions: AssetVersion[];
+  results: GenerationResult[];
+  stages: StageRevision[];
+  jobs: Job[];
+  compositions: Composition[];
+  seams?: SeamConfirmation[];
+}
+export interface Settings {
+  stylePresets?: StylePreset[];
+  cloudConnections?: Record<
+    string,
+    { accountName: string; instanceId: string; gpuModel?: string; status?: string }
+  >;
+  inspections?: import('../features/workflows/inspection').WorkflowInspection[];
+  activeComfyServiceId?: Id;
+  generationDefaults?: VideoGenerationSettings;
+  providers: Provider[];
+  services: ComfyService[];
+  workflows: Workflow[];
+  removedWorkflows?: Workflow[];
+  defaultModelRef?: ModelRef;
+  mediaRoot: string;
+}
+export interface AppError {
+  code: string;
+  message: string;
+}
+export type Result<T> = { ok: true; value: T } | { ok: false; error: AppError };
+export class StudioError extends Error {
+  constructor(
+    public code: string,
+    message = code,
+  ) {
+    super(message);
+    this.name = 'StudioError';
+  }
+}
+export function assert(condition: unknown, code: string, message?: string): asserts condition {
+  if (!condition) throw new StudioError(code, message);
+}

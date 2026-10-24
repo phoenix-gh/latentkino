@@ -1,21 +1,385 @@
-import {Badge} from '../../components/ui/badge';
-import {Input} from '../../components/ui/input';
-import {NativeSelect} from '../../components/ui/native-select';
-import {Textarea} from '../../components/ui/textarea';
-import React,{useId} from 'react';
-import {Play,Sparkles,TriangleAlert,Folder,Image as ImageIcon,Languages} from 'lucide-react';
-import type {Workspace,Segment} from '../../shared/domain';
-import {GENERATION_MODES,MODE_REQUIREMENTS,modeInputError} from '../../shared/generation-modes';
-import {Button,MediaImage,CopyButton,Status,STATUS} from '../ui';
-import {SegmentResultThumbnail,segmentResult} from './SegmentResultThumbnail';
-export function SegmentCards({workspace:w,selectedId,busy,onSelect,onPreview,referenceFile,always=false}:{workspace:Workspace;selectedId?:string;busy:boolean;onSelect:(s:Segment)=>void;onPreview:(id:string)=>void;referenceFile?:(s:Segment)=>string|undefined;always?:boolean}){
- if(!always&&w.segments.length<=1)return null;
- return <section className="segment-section" data-testid="segment-cards"><h2>视频段落 · {w.segments.length} 段</h2><div className="segment-cards">{w.segments.map((s,i)=>{const job=w.jobs.filter(j=>j.segmentId===s.id).at(-1),state=s.continuityState==='needs_review'?'来源需要更新':s.adoptedResultId?'已采用':s.candidateSelection?'待验收接缝':s.order>0&&s.continuousPlanned&&!s.continuationSource?'等待接续帧':job?.status==='succeeded'?'已生成':!job?(s.continuousPlanned?'待制作':'待确认'):undefined;const result=segmentResult(w,s);return <div key={s.id} className={'segment-card '+(selectedId===s.id?'active':'')}><SegmentResultThumbnail cover result={result} referenceFileId={referenceFile?.(s)} title={s.title} disabled={busy} onPreview={onPreview}/><Badge variant="media" className="segment-card-seconds">{s.plannedSeconds} 秒</Badge><Badge variant="media" className="segment-card-status" data-adopted={!!s.adoptedResultId}>{state??(job?STATUS[job.status]??job.status:'待制作')}</Badge><button className={'segment-select '+(result?'has-preview':'')} disabled={busy} aria-label={`选择段落：${s.title}`} aria-pressed={selectedId===s.id} title={s.title} onClick={()=>onSelect(s)}><strong><span className="segment-card-number">{String(i+1).padStart(2,'0')}</span><span className="segment-card-name">{s.title}</span></strong></button></div>;})}</div></section>;
+import { ExecutionTarget } from '../../features/cloud/ExecutionTarget';
+import { WorkflowWarning } from '../../features/workflows/WorkflowWarning';
+import type { Settings } from '../../shared/domain';
+import { Badge } from '../../components/ui/badge';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Textarea } from '../../components/ui/textarea';
+import React, { useId } from 'react';
+import { Play, Sparkles, TriangleAlert, Folder, Image as ImageIcon, Languages } from 'lucide-react';
+import type { Workspace, Segment } from '../../shared/domain';
+import { GENERATION_MODES, MODE_REQUIREMENTS, modeInputError } from '../../shared/generation-modes';
+import { Button, MediaImage, CopyButton, Status, STATUS } from '../ui';
+import { SegmentResultThumbnail, segmentResult } from './SegmentResultThumbnail';
+export function SegmentCards({
+  workspace: w,
+  selectedId,
+  busy,
+  onSelect,
+  onPreview,
+  referenceFile,
+  always = false,
+}: {
+  workspace: Workspace;
+  selectedId?: string;
+  busy: boolean;
+  onSelect: (s: Segment) => void;
+  onPreview: (id: string) => void;
+  referenceFile?: (s: Segment) => string | undefined;
+  always?: boolean;
+}) {
+  if (!always && w.segments.length <= 1) return null;
+  return (
+    <section className="segment-section" data-testid="segment-cards">
+      <h2>视频段落 · {w.segments.length} 段</h2>
+      <div className="segment-cards">
+        {w.segments.map((s, i) => {
+          const job = w.jobs.filter((j) => j.segmentId === s.id).at(-1),
+            state =
+              s.continuityState === 'needs_review'
+                ? '来源需要更新'
+                : s.adoptedResultId
+                  ? '已采用'
+                  : s.candidateSelection
+                    ? '待验收接缝'
+                    : s.order > 0 && s.continuousPlanned && !s.continuationSource
+                      ? '等待接续帧'
+                      : job?.status === 'succeeded'
+                        ? '已生成'
+                        : !job
+                          ? s.continuousPlanned
+                            ? '待制作'
+                            : '待确认'
+                          : undefined;
+          const result = segmentResult(w, s);
+          return (
+            <div key={s.id} className={'segment-card ' + (selectedId === s.id ? 'active' : '')}>
+              <SegmentResultThumbnail
+                cover
+                result={result}
+                referenceFileId={referenceFile?.(s)}
+                title={s.title}
+                disabled={busy}
+                onPreview={onPreview}
+              />
+              <Badge variant="media" className="segment-card-seconds">
+                {s.plannedSeconds} 秒
+              </Badge>
+              <Badge
+                variant="media"
+                className="segment-card-status"
+                data-adopted={!!s.adoptedResultId}
+              >
+                {state ?? (job ? (STATUS[job.status] ?? job.status) : '待制作')}
+              </Badge>
+              <button
+                className={'segment-select ' + (result ? 'has-preview' : '')}
+                disabled={busy}
+                aria-label={`选择段落：${s.title}`}
+                aria-pressed={selectedId === s.id}
+                title={s.title}
+                onClick={() => onSelect(s)}
+              >
+                <strong>
+                  <span className="segment-card-number">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="segment-card-name">{s.title}</span>
+                </strong>
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
 }
-export function SegmentEditor({workspace:w,draft,onChange,busy,continuous=false,onPick,onPrompt,promptDisabled=false,promptNotice,onTranslate,onGenerate,generateDisabled=false,onPreview,tools,onReferencePreview,referenceContent,generationLoading=false,previewResultId,resultActions}:{workspace:Workspace;draft:Segment;onChange:(s:Segment)=>void;busy:boolean;continuous?:boolean;onPick?:()=>void;onPrompt:()=>void;promptDisabled?:boolean;promptNotice?:React.ReactNode;onTranslate:(from:'zh'|'en')=>void;onGenerate:()=>void;generateDisabled?:boolean;onPreview:(id:string)=>void;tools?:React.ReactNode;onReferencePreview?:(fileId:string)=>void;referenceContent?:React.ReactNode;generationLoading?:boolean;previewResultId?:string;resultActions?:React.ReactNode}){
- const id=useId(),warningId=id+'-warnings',mode=draft.generationMode??'T2VA',result=segmentResult(w,draft),resultId=previewResultId??result?.id,disabled=busy&&!continuous;
- const warnings=[(draft.prompts.zh||draft.prompts.en)&&(draft.promptsForMode??'T2VA')!==mode?'生成类型已改变，请重新编写或核对最终提示词。':undefined,continuous?(mode!=='T2VA'&&!draft.references.length?(draft.order>0?'采用上一段后，将默认使用其尾帧。':'请在创意开发中选择起始图。'):undefined):modeInputError(mode,draft.references)].filter((v):v is string=>!!v);
- return <div className="editor-columns" aria-label="当前段编辑" aria-busy={busy}><section className="editor-panel left-editor"><div className="segment-editor-heading"><h2>第 {String(draft.order+1).padStart(2,'0')} 段 · {draft.title}</h2>{resultId&&<Button small onClick={()=>onPreview(resultId)}><Play size={15}/>预览结果</Button>}<label className="segment-duration"><Input aria-label={continuous?'本次生成时长（秒）':'当前段落秒数'} type="number" min="0.1" step="0.1" disabled={disabled} value={draft.plannedSeconds||''} onChange={e=>onChange({...draft,plannedSeconds:Number(e.target.value)})}/>秒</label>{continuous?<span className="badge">{mode}</span>:<NativeSelect aria-label="当前段生成类型" disabled={busy} value={mode} onChange={e=>onChange({...draft,generationMode:e.target.value as NonNullable<Segment['generationMode']>,prompts:{...draft.prompts,syncState:'outdated'}})}>{GENERATION_MODES.map(([m,label])=><option key={m} value={m}>{label}</option>)}</NativeSelect>}{resultActions&&<div className="segment-result-actions">{resultActions}</div>}</div><p className="mode-guidance">{continuous?(mode==='T2VA'?'从文字生成本段画面，只完成当前段落计划，保持镜头连续。':'使用选定的起始画面或接续帧，完成本段动作与运镜，保持同一个镜头。'):MODE_REQUIREMENTS[mode]}</p>{mode!=='T2VA'&&(referenceContent??<><div className="reference-heading"><h3>引用素材</h3>{onPick&&<button disabled={busy} className="text-button" onClick={onPick}><Folder size={17}/>选择素材</button>}</div><div className={'reference-strip '+(!draft.references.length?'no-references':'')}>{draft.references.map(ref=>{const version=w.assetVersions.find(v=>v.id===ref.assetVersionId),asset=w.assets.find(a=>a.id===version?.assetId),number=w.assetVersions.filter(v=>v.assetId===asset?.id).findIndex(v=>v.id===version?.id)+1;return <button disabled={busy||!onPick&&!onReferencePreview} className="reference-item" key={ref.assetVersionId} onClick={()=>{if(onPick)onPick();else if(version?.fileId)onReferencePreview?.(version.fileId);}}><MediaImage fileId={version?.fileId}/><span>{asset?.type==='character'?'角色':asset?.type==='scene'?'场景':'素材'} · {asset?.name??'素材不可用'} v{number}</span></button>;})}{!draft.references.length&&<button disabled={busy||!onPick} className="reference-empty" onClick={onPick}><ImageIcon size={24}/><span>{continuous?'等待上一段的接续帧':'选择项目中的参考素材'}</span><small>{continuous?'完成上一段后手动选帧':'角色、场景、道具或首尾帧'}</small></button>}</div></>)}
- <label className="description-label" htmlFor={id+'-description'}>{continuous?'本段画面与运动描述':'镜头描述'}</label><div className="description-input-wrap"><Textarea disabled={disabled} id={id+'-description'} className="description-editor" value={draft.description} onChange={e=>onChange({...draft,description:e.target.value})} placeholder="描述这一段的动作、镜头运动、人物表演和声音。"/><div className="description-input-actions">{!!warnings.length&&<span className="prompt-warning"><button disabled={busy} type="button" className="prompt-warning-trigger" aria-label="查看提示词警示" aria-describedby={warningId}><TriangleAlert size={19}/></button><span id={warningId} className="prompt-warning-popover" role="tooltip"><strong>提示词生成前请注意</strong>{warnings.map(w=><span key={w}>{w}</span>)}</span></span>}<Button disabled={busy||promptDisabled} aria-describedby={promptNotice?id+'-notice':undefined} onClick={onPrompt}><Sparkles size={17}/>{continuous?'编写本段提示词':'编写当前提示词'}</Button></div></div>{promptNotice&&<div id={id+'-notice'}>{promptNotice}</div>}{tools}</section>
- <section className="editor-panel prompt-panel">{(['zh','en'] as const).map(lang=><div className="prompt-block" key={lang}><div className="section-heading"><label htmlFor={id+'-'+lang}>最终提示词 · {lang==='zh'?'中文':'English'}</label><div className="row"><Button small disabled={busy} className="text-button" title={lang==='zh'?'以中文为源更新英文':'以英文为源更新中文'} onClick={()=>onTranslate(lang)}><Languages size={15}/>{continuous?(lang==='zh'?'翻译为英文':'翻译为中文'):null}</Button><CopyButton text={draft.prompts[lang]}/></div></div><Textarea disabled={disabled} id={id+'-'+lang} value={draft.prompts[lang]} onChange={e=>onChange({...draft,prompts:{...draft.prompts,[lang]:e.target.value,syncState:'outdated'}})} placeholder={lang==='zh'?'用于理解和调整的中文最终提示词':'Final prompt sent to the video workflow'}/></div>)}<div className="submit-language"><span>本次提交：{draft.prompts.submitLanguage==='zh'?'中文':'英文'}</span>{draft.prompts.syncState==='outdated'&&<small>双语内容需核对</small>}<div className="segmented">{(['zh','en'] as const).map(lang=><button key={lang} disabled={disabled} className={draft.prompts.submitLanguage===lang?'active':''} onClick={()=>onChange({...draft,prompts:{...draft.prompts,submitLanguage:lang}})}>{lang==='zh'?'中文':'英文'}</button>)}</div><Button loading={generationLoading} disabled={busy||generateDisabled} onClick={onGenerate}><Play size={17}/>生成当前段落</Button></div></section></div>;
+export function SegmentEditor({
+  workflowId,
+  settings,
+  workspace: w,
+  draft,
+  onChange,
+  busy,
+  continuous = false,
+  onPick,
+  onPrompt,
+  promptDisabled = false,
+  promptNotice,
+  onTranslate,
+  onGenerate,
+  generateDisabled = false,
+  onPreview,
+  tools,
+  onReferencePreview,
+  referenceContent,
+  generationLoading = false,
+  previewResultId,
+  resultActions,
+}: {
+  workflowId?: string;
+  settings?: Settings;
+  workspace: Workspace;
+  draft: Segment;
+  onChange: (s: Segment) => void;
+  busy: boolean;
+  continuous?: boolean;
+  onPick?: () => void;
+  onPrompt: () => void;
+  promptDisabled?: boolean;
+  promptNotice?: React.ReactNode;
+  onTranslate: (from: 'zh' | 'en') => void;
+  onGenerate: () => void;
+  generateDisabled?: boolean;
+  onPreview: (id: string) => void;
+  tools?: React.ReactNode;
+  onReferencePreview?: (fileId: string) => void;
+  referenceContent?: React.ReactNode;
+  generationLoading?: boolean;
+  previewResultId?: string;
+  resultActions?: React.ReactNode;
+}) {
+  const id = useId(),
+    warningId = id + '-warnings',
+    mode = draft.generationMode ?? 'T2VA',
+    result = segmentResult(w, draft),
+    resultId = previewResultId ?? result?.id,
+    disabled = busy && !continuous;
+  const warnings = [
+    (draft.prompts.zh || draft.prompts.en) && (draft.promptsForMode ?? 'T2VA') !== mode
+      ? '生成类型已改变，请重新编写或核对最终提示词。'
+      : undefined,
+    continuous
+      ? mode !== 'T2VA' && !draft.references.length
+        ? draft.order > 0
+          ? '采用上一段后，将默认使用其尾帧。'
+          : '请在创意开发中选择起始图。'
+        : undefined
+      : modeInputError(mode, draft.references),
+  ].filter((v): v is string => !!v);
+  return (
+    <div className="editor-columns" aria-label="当前段编辑" aria-busy={busy}>
+      <section className="editor-panel left-editor">
+        <div className="segment-editor-heading">
+          <h2>
+            第 {String(draft.order + 1).padStart(2, '0')} 段 · {draft.title}
+          </h2>
+          {resultId && (
+            <Button small onClick={() => onPreview(resultId)}>
+              <Play size={15} />
+              预览结果
+            </Button>
+          )}
+          <label className="segment-duration">
+            <Input
+              aria-label={continuous ? '本次生成时长（秒）' : '当前段落秒数'}
+              type="number"
+              min="0.1"
+              step="0.1"
+              disabled={disabled}
+              value={draft.plannedSeconds || ''}
+              onChange={(e) => onChange({ ...draft, plannedSeconds: Number(e.target.value) })}
+            />
+            秒
+          </label>
+          {continuous ? (
+            <span className="badge">{mode}</span>
+          ) : (
+            <NativeSelect
+              aria-label="当前段生成类型"
+              disabled={busy}
+              value={mode}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  generationMode: e.target.value as NonNullable<Segment['generationMode']>,
+                  prompts: { ...draft.prompts, syncState: 'outdated' },
+                })
+              }
+            >
+              {GENERATION_MODES.map(([m, label]) => (
+                <option key={m} value={m}>
+                  {label}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+          {resultActions && <div className="segment-result-actions">{resultActions}</div>}
+        </div>
+        <p className="mode-guidance">
+          {continuous
+            ? mode === 'T2VA'
+              ? '从文字生成本段画面，只完成当前段落计划，保持镜头连续。'
+              : '使用选定的起始画面或接续帧，完成本段动作与运镜，保持同一个镜头。'
+            : MODE_REQUIREMENTS[mode]}
+        </p>
+        {mode !== 'T2VA' &&
+          (referenceContent ?? (
+            <>
+              <div className="reference-heading">
+                <h3>引用素材</h3>
+                {onPick && (
+                  <button disabled={busy} className="text-button" onClick={onPick}>
+                    <Folder size={17} />
+                    选择素材
+                  </button>
+                )}
+              </div>
+              <div
+                className={'reference-strip ' + (!draft.references.length ? 'no-references' : '')}
+              >
+                {draft.references.map((ref) => {
+                  const version = w.assetVersions.find((v) => v.id === ref.assetVersionId),
+                    asset = w.assets.find((a) => a.id === version?.assetId),
+                    number =
+                      w.assetVersions
+                        .filter((v) => v.assetId === asset?.id)
+                        .findIndex((v) => v.id === version?.id) + 1;
+                  return (
+                    <button
+                      disabled={busy || (!onPick && !onReferencePreview)}
+                      className="reference-item"
+                      key={ref.assetVersionId}
+                      onClick={() => {
+                        if (onPick) onPick();
+                        else if (version?.fileId) onReferencePreview?.(version.fileId);
+                      }}
+                    >
+                      <MediaImage fileId={version?.fileId} />
+                      <span>
+                        {asset?.type === 'character'
+                          ? '角色'
+                          : asset?.type === 'scene'
+                            ? '场景'
+                            : '素材'}{' '}
+                        · {asset?.name ?? '素材不可用'} v{number}
+                      </span>
+                    </button>
+                  );
+                })}
+                {!draft.references.length && (
+                  <button disabled={busy || !onPick} className="reference-empty" onClick={onPick}>
+                    <ImageIcon size={24} />
+                    <span>{continuous ? '等待上一段的接续帧' : '选择项目中的参考素材'}</span>
+                    <small>
+                      {continuous ? '完成上一段后手动选帧' : '角色、场景、道具或首尾帧'}
+                    </small>
+                  </button>
+                )}
+              </div>
+            </>
+          ))}
+        <label className="description-label" htmlFor={id + '-description'}>
+          {continuous ? '本段画面与运动描述' : '镜头描述'}
+        </label>
+        <div className="description-input-wrap">
+          <Textarea
+            disabled={disabled}
+            id={id + '-description'}
+            className="description-editor"
+            value={draft.description}
+            onChange={(e) => onChange({ ...draft, description: e.target.value })}
+            placeholder="描述这一段的动作、镜头运动、人物表演和声音。"
+          />
+          <div className="description-input-actions">
+            {!!warnings.length && (
+              <span className="prompt-warning">
+                <button
+                  disabled={busy}
+                  type="button"
+                  className="prompt-warning-trigger"
+                  aria-label="查看提示词警示"
+                  aria-describedby={warningId}
+                >
+                  <TriangleAlert size={19} />
+                </button>
+                <span id={warningId} className="prompt-warning-popover" role="tooltip">
+                  <strong>提示词生成前请注意</strong>
+                  {warnings.map((w) => (
+                    <span key={w}>{w}</span>
+                  ))}
+                </span>
+              </span>
+            )}
+            <Button
+              disabled={busy || promptDisabled}
+              aria-describedby={promptNotice ? id + '-notice' : undefined}
+              onClick={onPrompt}
+            >
+              <Sparkles size={17} />
+              {continuous ? '编写本段提示词' : '编写当前提示词'}
+            </Button>
+          </div>
+        </div>
+        {promptNotice && <div id={id + '-notice'}>{promptNotice}</div>}
+        {tools}
+      </section>
+      <section className="editor-panel prompt-panel">
+        {(['zh', 'en'] as const).map((lang) => (
+          <div className="prompt-block" key={lang}>
+            <div className="section-heading">
+              <label htmlFor={id + '-' + lang}>
+                最终提示词 · {lang === 'zh' ? '中文' : 'English'}
+              </label>
+              <div className="row">
+                <Button
+                  small
+                  disabled={busy}
+                  className="text-button"
+                  title={lang === 'zh' ? '以中文为源更新英文' : '以英文为源更新中文'}
+                  onClick={() => onTranslate(lang)}
+                >
+                  <Languages size={15} />
+                  {continuous ? (lang === 'zh' ? '翻译为英文' : '翻译为中文') : null}
+                </Button>
+                <CopyButton text={draft.prompts[lang]} />
+              </div>
+            </div>
+            <Textarea
+              disabled={disabled}
+              id={id + '-' + lang}
+              value={draft.prompts[lang]}
+              onChange={(e) =>
+                onChange({
+                  ...draft,
+                  prompts: { ...draft.prompts, [lang]: e.target.value, syncState: 'outdated' },
+                })
+              }
+              placeholder={
+                lang === 'zh'
+                  ? '用于理解和调整的中文最终提示词'
+                  : 'Final prompt sent to the video workflow'
+              }
+            />
+          </div>
+        ))}
+        <ExecutionTarget settings={settings} workflowId={workflowId} />
+        <div className="submit-language">
+          <span>本次提交：{draft.prompts.submitLanguage === 'zh' ? '中文' : '英文'}</span>
+          {draft.prompts.syncState === 'outdated' && <small>双语内容需核对</small>}
+          <div className="segmented">
+            {(['zh', 'en'] as const).map((lang) => (
+              <button
+                key={lang}
+                disabled={disabled}
+                className={draft.prompts.submitLanguage === lang ? 'active' : ''}
+                onClick={() =>
+                  onChange({ ...draft, prompts: { ...draft.prompts, submitLanguage: lang } })
+                }
+              >
+                {lang === 'zh' ? '中文' : '英文'}
+              </button>
+            ))}
+          </div>
+          <WorkflowWarning workflowId={workflowId} settings={settings} />
+          <Button
+            loading={generationLoading}
+            disabled={busy || generateDisabled}
+            onClick={onGenerate}
+          >
+            <Play size={17} />
+            生成当前段落
+          </Button>
+        </div>
+      </section>
+    </div>
+  );
 }

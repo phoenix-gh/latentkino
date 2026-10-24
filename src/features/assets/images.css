@@ -1,0 +1,226 @@
+.image-studio {
+  display: grid;
+  grid-template-columns: 330px minmax(0, 1fr);
+  gap: 28px;
+  min-height: 590px;
+}
+.image-controls {
+  border-right: 1px solid var(--border);
+  padding-right: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.image-intro h3 {
+  font-size: 21px;
+  margin: 7px 0;
+}
+.image-intro p,
+.image-footnote {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 0;
+}
+.image-eyebrow {
+  font-size: 10px;
+  letter-spacing: 2px;
+  color: var(--primary);
+}
+.image-source {
+  display: flex;
+  background: var(--muted);
+  padding: 4px;
+  border-radius: 9px;
+  gap: 3px;
+}
+.image-source button {
+  flex: 1;
+  padding: 9px 4px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.image-source button[aria-pressed='true'] {
+  background: var(--background);
+  color: var(--foreground);
+  box-shadow: 0 1px 4px #0002;
+}
+.image-fields {
+  display: grid;
+  grid-template-columns: 1fr 90px;
+  gap: 10px;
+}
+.image-controls .field {
+  margin: 0;
+}
+.image-submit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.image-submit > .button {
+  flex: 1;
+}
+.image-output {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.image-stage {
+  height: 350px;
+  min-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: radial-gradient(
+    ellipse at 50% 40%,
+    color-mix(in srgb, var(--primary) 7%, var(--background)),
+    var(--background)
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.image-stage > .media-image {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.image-stage-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 14px;
+  padding: 32px;
+  color: var(--muted-foreground);
+}
+.image-stage-empty h3 {
+  font-size: 16px;
+  color: var(--foreground);
+  margin: 0;
+}
+.image-stage-empty p {
+  font-size: 12px;
+  line-height: 1.8;
+  max-width: 330px;
+  margin: 0;
+}
+.image-result-tools {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.image-thumbnails {
+  display: flex;
+  gap: 8px;
+}
+.image-thumbnails button {
+  width: 48px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 2px solid transparent;
+}
+.image-thumbnails button[aria-pressed='true'] {
+  border-color: var(--primary);
+}
+.image-thumbnails img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.image-history-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 18px;
+  font-size: 12px;
+}
+.image-history {
+  max-height: 180px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.image-history > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  text-align: left;
+}
+.image-history > button.selected {
+  border-color: var(--border);
+  background: var(--muted);
+}
+.image-history > button > .media-image,
+.image-history > button > .media-placeholder {
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.image-history > button > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.image-history strong,
+.image-history small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.image-history small {
+  color: var(--muted-foreground);
+  font-size: 10px;
+  margin-top: 3px;
+}
+.asset-entry-actions {
+  display: flex;
+  gap: 10px;
+}
+.asset-upload-types {
+  max-width: 120px;
+}
+.asset-welcome {
+  padding: 60px 28px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--primary) 5%, var(--background)),
+    var(--background)
+  );
+}
+.asset-welcome h2 {
+  font-size: 24px;
+}
+.asset-welcome p {
+  color: var(--muted-foreground);
+  margin: 12px 0 26px;
+}
+.asset-welcome .asset-entry-actions {
+  margin-bottom: 20px;
+}
+@media (max-width: 780px) {
+  .image-studio {
+    grid-template-columns: 1fr;
+  }
+  .image-controls {
+    border: 0;
+    padding: 0;
+  }
+  .image-stage {
+    height: 280px;
+  }
+}

@@ -1,26 +1,456 @@
-import {Input} from '../../components/ui/input';
-import {NativeSelect} from '../../components/ui/native-select';
-import {Textarea} from '../../components/ui/textarea';
-import React,{useEffect,useState} from 'react';import { Plus,Upload,Sparkles,Check,Image as ImageIcon } from 'lucide-react';
-import type { Project,Workspace,Asset,AssetVersion,AssetRef,Mode } from '../../shared/domain';import { Button,Field,Modal,Empty,MediaImage,unwrap,type ViewProps } from '../../renderer/ui';
-const TYPE_LABELS:Record<string,string>={character:'角色',scene:'场景',prop:'道具',frame:'镜头画面'};
-export function AssetLibrary({project,workspace,embedded=false,...view}:ViewProps&{project:Project;workspace?:Workspace;embedded?:boolean}){
- const [assets,setAssets]=useState<Asset[]>([]),[versions,setVersions]=useState<AssetVersion[]>([]),[editor,setEditor]=useState<Partial<Asset>|null>(null),[preview,setPreview]=useState<AssetVersion>();
- const load=async()=>{const x=await unwrap(window.studio.assets.list({projectId:project.id}));setAssets(x.assets);setVersions(x.versions);};
- useEffect(()=>{void load();return window.studio.subscribe(()=>void load());},[project.id,workspace?.assetVersions.length]);
- const save=()=>view.run(async()=>{if(!editor)return;const input={projectId:project.id,type:editor.type??'character',name:editor.name??'',description:editor.description??'',prompt:editor.prompt??''};if(editor.id)await unwrap(window.studio.assets.save({...editor,...input} as Asset));else await unwrap(window.studio.assets.create(input));setEditor(null);await load();await view.refresh();});
- return <div className={embedded?'asset-library embedded':'asset-library'}>{!embedded&&<div className="page-heading"><div><h1>共享素材</h1><p>角色、场景和道具在项目内复用，镜头始终引用选定版本。</p></div><Button primary onClick={()=>setEditor({type:'character'})}><Plus size={17}/>新建素材</Button></div>}{embedded&&<div className="section-heading"><h2>项目素材</h2><Button small onClick={()=>setEditor({type:'character'})}><Plus size={15}/>新建素材</Button></div>}
- {!assets.length?<Empty title="建立项目的视觉素材" description="先添加角色、场景或道具，再导入图片或通过工作流生成参考图。"><Button onClick={()=>setEditor({type:'character'})}>添加素材</Button></Empty>:<div className="asset-grid">{assets.map(asset=>{const list=versions.filter(v=>v.assetId===asset.id),latest=list.at(-1),jobs=workspace?.jobs.filter(j=>j.assetId===asset.id),active=jobs?.find(j=>['created','uploading','queued','running','submitting','downloading','unknown'].includes(j.status));return <article className="asset-card" key={asset.id}><button className="asset-art" disabled={!latest} onClick={()=>setPreview(latest)}><MediaImage fileId={latest?.fileId} alt={asset.name}/>{latest&&<span className="version-tag">v{list.length}</span>}</button><div className="asset-card-body"><div className="section-heading"><h3>{asset.name}</h3><span className="muted">{TYPE_LABELS[asset.type]}</span></div><p>{asset.description||'添加外观、风格和用途描述'}</p><div className="asset-actions"><Button small onClick={()=>setEditor(asset)}>编辑</Button><Button small disabled={view.busy} onClick={()=>void view.run(async()=>{await unwrap(window.studio.assets.import({assetId:asset.id}));await load();await view.refresh();})}><Upload size={14}/>导入</Button><Button small disabled={view.busy||!!active} onClick={()=>void view.run(async()=>{await unwrap(window.studio.jobs.generateAsset({assetId:asset.id}));await view.refresh();})}><Sparkles size={14}/>{active?'生成中':'生成参考图'}</Button></div>{list.length>1&&<div className="version-list">{list.map((v,i)=><button key={v.id} onClick={()=>setPreview(v)}>v{i+1}</button>)}</div>}</div></article>;})}</div>}
- {editor&&<Modal title={editor.id?'编辑素材':'新建素材'} onClose={()=>setEditor(null)}><Field label="素材名称"><Input value={editor.name??''} onChange={e=>setEditor({...editor,name:e.target.value})}/></Field><Field label="素材类型"><NativeSelect value={editor.type??'character'} onChange={e=>setEditor({...editor,type:e.target.value as Asset['type']})}>{Object.entries(TYPE_LABELS).filter(([value])=>value!=='frame').map(([value,label])=><option key={value} value={value}>{label}</option>)}</NativeSelect></Field><Field label="外观与用途描述"><Textarea rows={3} value={editor.description??''} onChange={e=>setEditor({...editor,description:e.target.value})}/></Field><Field label="参考图生成提示词"><Textarea rows={5} value={editor.prompt??''} onChange={e=>setEditor({...editor,prompt:e.target.value})}/></Field><div className="modal-actions"><Button onClick={()=>setEditor(null)}>取消</Button><Button primary disabled={view.busy} onClick={()=>void save()}>保存素材</Button></div></Modal>}
- {preview&&<Modal title="素材版本预览" wide onClose={()=>setPreview(undefined)}><MediaImage fileId={preview.fileId} className="full-preview"/><p className="muted">{new Date(preview.createdAt).toLocaleString()}</p></Modal>}
- </div>;
+import { ImageCreationWindow } from './ImageCreationWindow';
+import { WorkflowWarning } from '../workflows/WorkflowWarning';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
+import { Textarea } from '../../components/ui/textarea';
+import React, { useEffect, useState } from 'react';
+import { Plus, Upload, Sparkles, Check, Trash2, Image as ImageIcon } from 'lucide-react';
+import type { Project, Workspace, Asset, AssetVersion, AssetRef, Mode } from '../../shared/domain';
+import { Button, Field, Modal, Empty, MediaImage, unwrap, type ViewProps } from '../../renderer/ui';
+const TYPE_LABELS: Record<string, string> = {
+  character: '角色',
+  scene: '场景',
+  prop: '道具',
+  frame: '镜头画面',
+};
+export function AssetLibrary({
+  project,
+  workspace,
+  embedded = false,
+  ...view
+}: ViewProps & { project: Project; workspace?: Workspace; embedded?: boolean }) {
+  const [assets, setAssets] = useState<Asset[]>([]),
+    [versions, setVersions] = useState<AssetVersion[]>([]),
+    [editor, setEditor] = useState<Partial<Asset> | null>(null),
+    [preview, setPreview] = useState<AssetVersion>();
+  const [creation, setCreation] = useState<Asset | true | undefined>(),
+    [uploadType, setUploadType] = useState<Asset['type']>('character');
+  const upload = () =>
+    view.run(async () => {
+      await unwrap(window.studio.images.upload({ projectId: project.id, type: uploadType }));
+      await load();
+      await view.refresh();
+    });
+  const entries = (
+    <div className="asset-entry-actions">
+      <NativeSelect
+        className="asset-upload-types"
+        aria-label="上传素材类型"
+        value={uploadType}
+        onChange={(e) => setUploadType(e.target.value as Asset['type'])}
+      >
+        <option value="character">角色</option>
+        <option value="scene">场景</option>
+        <option value="prop">道具</option>
+      </NativeSelect>
+      <Button disabled={view.busy} onClick={upload}>
+        <Upload size={16} />
+        上传素材
+      </Button>
+      <Button primary onClick={() => setCreation(true)}>
+        <Sparkles size={16} />
+        创作图片
+      </Button>
+    </div>
+  );
+  const load = async () => {
+    const x = await unwrap(window.studio.assets.list({ projectId: project.id }));
+    setAssets(x.assets);
+    setVersions(x.versions);
+  };
+  useEffect(() => {
+    void load();
+    return window.studio.subscribe(() => void load());
+  }, [project.id, workspace?.assetVersions.length]);
+  const save = () =>
+    view.run(async () => {
+      if (!editor) return;
+      const input = {
+        projectId: project.id,
+        type: editor.type ?? 'character',
+        name: editor.name ?? '',
+        description: editor.description ?? '',
+        prompt: editor.prompt ?? '',
+      };
+      if (editor.id) await unwrap(window.studio.assets.save({ ...editor, ...input } as Asset));
+      else await unwrap(window.studio.assets.create(input));
+      setEditor(null);
+      await load();
+      await view.refresh();
+    });
+  return (
+    <div className={embedded ? 'asset-library embedded' : 'asset-library'}>
+      {!embedded && (
+        <div className="page-heading">
+          <div>
+            <h1>共享素材</h1>
+            <p>角色、场景和道具在项目内复用，镜头始终引用选定版本。</p>
+          </div>
+          {entries}
+        </div>
+      )}
+      {embedded && (
+        <div className="section-heading">
+          <h2>项目素材</h2>
+          {entries}
+        </div>
+      )}
+      {!assets.length ? (
+        <section className="asset-welcome">
+          <span className="image-eyebrow">YOUR VISUAL LIBRARY</span>
+          <h2>从一个角色、一处场景开始</h2>
+          <p>上传已有图片，或用 AI 创作新的画面。素材在项目内共享，每个版本都能独立引用。</p>
+          <Button onClick={() => setEditor({ type: 'character' })}>
+            <Plus size={16} />
+            先创建素材档案
+          </Button>
+        </section>
+      ) : (
+        <div className="asset-grid">
+          {assets.map((asset) => {
+            const list = versions.filter(
+                (v) => v.assetId === asset.id || v.id === asset.sourceAssetVersionId,
+              ),
+              latest = list.at(-1),
+              jobs = workspace?.jobs.filter((j) => j.assetId === asset.id),
+              active = jobs?.find((j) =>
+                [
+                  'created',
+                  'waiting_instance',
+                  'waiting_service',
+                  'uploading',
+                  'queued',
+                  'running',
+                  'submitting',
+                  'downloading',
+                  'unknown',
+                ].includes(j.status),
+              );
+            return (
+              <article className="asset-card" key={asset.id}>
+                <button className="asset-art" disabled={!latest} onClick={() => setPreview(latest)}>
+                  <MediaImage fileId={latest?.fileId} alt={asset.name} />
+                  {latest && <span className="version-tag">v{list.length}</span>}
+                </button>
+                <div className="asset-card-body">
+                  <div className="section-heading">
+                    <h3>{asset.name}</h3>
+                    <span className="muted">{TYPE_LABELS[asset.type]}</span>
+                  </div>
+                  <p>{asset.description || '添加外观、风格和用途描述'}</p>
+                  <div className="asset-actions">
+                    <Button small onClick={() => setEditor(asset)}>
+                      编辑
+                    </Button>
+                    <Button
+                      small
+                      disabled={view.busy || !!active}
+                      aria-label={`删除资产 ${asset.name}`}
+                      onClick={() =>
+                        void view.run(async () => {
+                          if (
+                            !window.confirm(
+                              `删除「${asset.name}」？将从素材库移除，已有分镜、视频和历史图片引用会保留。`,
+                            )
+                          )
+                            return;
+                          await unwrap(
+                            window.studio.assets.remove({
+                              assetId: asset.id,
+                              revision: asset.revision,
+                            }),
+                          );
+                          await load();
+                          await view.refresh();
+                        })
+                      }
+                    >
+                      <Trash2 size={14} />
+                      删除
+                    </Button>
+                    <Button
+                      small
+                      disabled={view.busy}
+                      onClick={() =>
+                        void view.run(async () => {
+                          await unwrap(window.studio.assets.import({ assetId: asset.id }));
+                          await load();
+                          await view.refresh();
+                        })
+                      }
+                    >
+                      <Upload size={14} />
+                      导入
+                    </Button>
+                    <WorkflowWarning workflowId={project.imageWorkflowId} />
+                    <Button
+                      small
+                      disabled={view.busy || !!active}
+                      onClick={() => setCreation(asset)}
+                    >
+                      <Sparkles size={14} />
+                      {active ? '生成中' : '生成参考图'}
+                    </Button>
+                  </div>
+                  {list.length > 1 && (
+                    <div className="version-list">
+                      {list.map((v, i) => (
+                        <button key={v.id} onClick={() => setPreview(v)}>
+                          v{i + 1}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+      {creation && (
+        <ImageCreationWindow
+          project={project}
+          asset={creation === true ? undefined : creation}
+          {...view}
+          onClose={() => setCreation(undefined)}
+        />
+      )}
+      {editor && (
+        <Modal title={editor.id ? '编辑素材' : '新建素材'} onClose={() => setEditor(null)}>
+          <Field label="素材名称">
+            <Input
+              value={editor.name ?? ''}
+              onChange={(e) => setEditor({ ...editor, name: e.target.value })}
+            />
+          </Field>
+          <Field label="素材类型">
+            <NativeSelect
+              value={editor.type ?? 'character'}
+              onChange={(e) => setEditor({ ...editor, type: e.target.value as Asset['type'] })}
+            >
+              {Object.entries(TYPE_LABELS)
+                .filter(([value]) => value !== 'frame')
+                .map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+            </NativeSelect>
+          </Field>
+          <Field label="外观与用途描述">
+            <Textarea
+              rows={3}
+              value={editor.description ?? ''}
+              onChange={(e) => setEditor({ ...editor, description: e.target.value })}
+            />
+          </Field>
+          <Field label="参考图生成提示词">
+            <Textarea
+              rows={5}
+              value={editor.prompt ?? ''}
+              onChange={(e) => setEditor({ ...editor, prompt: e.target.value })}
+            />
+          </Field>
+          <div className="modal-actions">
+            <Button onClick={() => setEditor(null)}>取消</Button>
+            <Button primary disabled={view.busy} onClick={() => void save()}>
+              保存素材
+            </Button>
+          </div>
+        </Modal>
+      )}
+      {preview && (
+        <Modal title="素材版本预览" wide onClose={() => setPreview(undefined)}>
+          <MediaImage fileId={preview.fileId} className="full-preview" />
+          <p className="muted">{new Date(preview.createdAt).toLocaleString()}</p>
+        </Modal>
+      )}
+    </div>
+  );
 }
-export function AssetPicker({workspace,segmentId,generationMode,selected,onApply,onClose,onCreated}:{workspace:Workspace;segmentId?:string;generationMode?:Mode;selected:AssetRef[];onApply:(refs:AssetRef[])=>void;onClose:()=>void;onCreated?:()=>Promise<void>}){
- const [refs,setRefs]=useState(selected),[created,setCreated]=useState<{asset:Asset;version:AssetVersion}[]>([]),[extracting,setExtracting]=useState(false),[extractError,setExtractError]=useState('');
- const segments=workspace.segments.slice().sort((a,b)=>a.order-b.order),currentIndex=segments.findIndex(s=>s.id===segmentId),current=segments[currentIndex],previous=segments[currentIndex-1];
- const versions=[...workspace.assetVersions,...created.map(item=>item.version).filter(v=>!workspace.assetVersions.some(old=>old.id===v.id))],assets=[...workspace.assets,...created.map(item=>item.asset).filter(a=>!workspace.assets.some(old=>old.id===a.id))];
- const visibleVersions=versions.filter(v=>assets.some(a=>a.id===v.assetId&&a.type!=='frame')||selected.some(r=>r.assetVersionId===v.id)||created.some(item=>item.version.id===v.id));
- const usePreviousTail=async()=>{if(!current||!previous?.adoptedResultId)return;setExtracting(true);setExtractError('');try{const value=await unwrap(window.studio.assets.previousTailFrame({videoId:workspace.video.id,segmentId:current.id,sourceResultId:previous.adoptedResultId}));setCreated(items=>[...items.filter(item=>item.version.id!==value.version.id),value]);setRefs(items=>[{assetVersionId:value.version.id,role:'first_frame',slot:0},...items.filter(item=>item.role!=='first_frame'&&item.assetVersionId!==value.version.id)].map((r,slot)=>({...r,slot})));await onCreated?.();}catch(error){setExtractError(error instanceof Error?error.message:'尾帧提取失败，请检查上一段视频。');}finally{setExtracting(false);}};
+export function AssetPicker({
+  workspace,
+  segmentId,
+  generationMode,
+  selected,
+  onApply,
+  onClose,
+  onCreated,
+}: {
+  workspace: Workspace;
+  segmentId?: string;
+  generationMode?: Mode;
+  selected: AssetRef[];
+  onApply: (refs: AssetRef[]) => void;
+  onClose: () => void;
+  onCreated?: () => Promise<void>;
+}) {
+  const [refs, setRefs] = useState(selected),
+    [created, setCreated] = useState<{ asset: Asset; version: AssetVersion }[]>([]),
+    [extracting, setExtracting] = useState(false),
+    [extractError, setExtractError] = useState('');
+  const segments = workspace.segments.slice().sort((a, b) => a.order - b.order),
+    currentIndex = segments.findIndex((s) => s.id === segmentId),
+    current = segments[currentIndex],
+    previous = segments[currentIndex - 1];
+  const versions = [
+      ...workspace.assetVersions,
+      ...created
+        .map((item) => item.version)
+        .filter((v) => !workspace.assetVersions.some((old) => old.id === v.id)),
+    ],
+    assets = [
+      ...workspace.assets,
+      ...created
+        .map((item) => item.asset)
+        .filter((a) => !workspace.assets.some((old) => old.id === a.id)),
+    ];
+  const visibleVersions = versions.filter(
+    (v) =>
+      assets.some((a) => a.id === v.assetId && !a.deletedAt && a.type !== 'frame') ||
+      selected.some((r) => r.assetVersionId === v.id) ||
+      created.some((item) => item.version.id === v.id),
+  );
+  const usePreviousTail = async () => {
+    if (!current || !previous?.adoptedResultId) return;
+    setExtracting(true);
+    setExtractError('');
+    try {
+      const value = await unwrap(
+        window.studio.assets.previousTailFrame({
+          videoId: workspace.video.id,
+          segmentId: current.id,
+          sourceResultId: previous.adoptedResultId,
+        }),
+      );
+      setCreated((items) => [
+        ...items.filter((item) => item.version.id !== value.version.id),
+        value,
+      ]);
+      setRefs((items) =>
+        [
+          { assetVersionId: value.version.id, role: 'first_frame', slot: 0 },
+          ...items.filter(
+            (item) => item.role !== 'first_frame' && item.assetVersionId !== value.version.id,
+          ),
+        ].map((r, slot) => ({ ...r, slot })),
+      );
+      await onCreated?.();
+    } catch (error) {
+      setExtractError(error instanceof Error ? error.message : '尾帧提取失败，请检查上一段视频。');
+    } finally {
+      setExtracting(false);
+    }
+  };
 
- return <Modal title="选择引用素材" wide onClose={onClose}><p className="muted">按选中顺序编号；选择确定的素材版本，避免后续更新影响已制作镜头。</p>{current&&(generationMode??current.generationMode)==='I2VA'&&<section className="panel"><div className="section-heading"><div><h3>上一段尾帧</h3><p className="muted">{previous?`来源：${previous.title}，使用已采用的视频最后一帧。`:'第一段没有上一段，请选择项目素材。'}</p></div><Button disabled={extracting||!previous?.adoptedResultId} onClick={()=>void usePreviousTail()}>{extracting?'正在提取尾帧…':'使用上一段尾帧'}</Button></div>{previous&&!previous.adoptedResultId&&<p className="muted">请先为上一段采用一个已生成的视频结果。</p>}{extractError&&<p className="inline-error">{extractError}</p>}</section>}<div className="picker-grid">{visibleVersions.map(version=>{const asset=assets.find(a=>a.id===version.assetId);if(!asset)return null;const index=refs.findIndex(r=>r.assetVersionId===version.id),assetVersions=versions.filter(v=>v.assetId===asset.id);return <button className={'picker-card '+(index>=0?'selected':'')} key={version.id} disabled={extracting} onClick={()=>setRefs(index>=0?refs.filter((_,i)=>i!==index):[...refs,{assetVersionId:version.id,role:asset.type,slot:refs.length}])}><MediaImage fileId={version.fileId}/><strong>{asset.name} · v{assetVersions.findIndex(v=>v.id===version.id)+1}</strong>{index>=0&&<span className="picker-number"><Check size={13}/>{index+1}</span>}</button>;})}</div>{!visibleVersions.length&&<Empty title="项目中还没有参考图片" description="先在共享素材中导入或生成图片。"/>}<div className="reference-roles">{refs.map((ref,i)=>{const version=versions.find(v=>v.id===ref.assetVersionId),asset=assets.find(a=>a.id===version?.assetId);return <div key={ref.assetVersionId}><span>参考 {i+1} · {asset?.name}</span><NativeSelect aria-label={`参考 ${i+1} 用途`} value={ref.role} disabled={extracting} onChange={e=>setRefs(refs.map((r,j)=>j===i?{...r,role:e.target.value}:r))}>{Object.entries({...TYPE_LABELS,first_frame:'首帧',last_frame:'尾帧'}).map(([v,l])=><option key={v} value={v}>{l}</option>)}</NativeSelect></div>;})}</div><div className="modal-actions"><Button onClick={onClose}>取消</Button><Button primary disabled={extracting} onClick={()=>{onApply(refs.map((r,slot)=>({...r,slot})));onClose();}}>使用所选素材 · {refs.length}</Button></div></Modal>;
+  return (
+    <Modal title="选择引用素材" wide onClose={onClose}>
+      <p className="muted">按选中顺序编号；选择确定的素材版本，避免后续更新影响已制作镜头。</p>
+      {current && (generationMode ?? current.generationMode) === 'I2VA' && (
+        <section className="panel">
+          <div className="section-heading">
+            <div>
+              <h3>上一段尾帧</h3>
+              <p className="muted">
+                {previous
+                  ? `来源：${previous.title}，使用已采用的视频最后一帧。`
+                  : '第一段没有上一段，请选择项目素材。'}
+              </p>
+            </div>
+            <Button
+              disabled={extracting || !previous?.adoptedResultId}
+              onClick={() => void usePreviousTail()}
+            >
+              {extracting ? '正在提取尾帧…' : '使用上一段尾帧'}
+            </Button>
+          </div>
+          {previous && !previous.adoptedResultId && (
+            <p className="muted">请先为上一段采用一个已生成的视频结果。</p>
+          )}
+          {extractError && <p className="inline-error">{extractError}</p>}
+        </section>
+      )}
+      <div className="picker-grid">
+        {visibleVersions.map((version) => {
+          const asset = assets.find((a) => a.id === version.assetId);
+          if (!asset) return null;
+          const index = refs.findIndex((r) => r.assetVersionId === version.id),
+            assetVersions = versions.filter((v) => v.assetId === asset.id);
+          return (
+            <button
+              className={'picker-card ' + (index >= 0 ? 'selected' : '')}
+              key={version.id}
+              disabled={extracting}
+              onClick={() =>
+                setRefs(
+                  index >= 0
+                    ? refs.filter((_, i) => i !== index)
+                    : [
+                        ...refs,
+                        { assetVersionId: version.id, role: asset.type, slot: refs.length },
+                      ],
+                )
+              }
+            >
+              <MediaImage fileId={version.fileId} />
+              <strong>
+                {asset.name} · v{assetVersions.findIndex((v) => v.id === version.id) + 1}
+              </strong>
+              {index >= 0 && (
+                <span className="picker-number">
+                  <Check size={13} />
+                  {index + 1}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+      {!visibleVersions.length && (
+        <Empty title="项目中还没有参考图片" description="先在共享素材中导入或生成图片。" />
+      )}
+      <div className="reference-roles">
+        {refs.map((ref, i) => {
+          const version = versions.find((v) => v.id === ref.assetVersionId),
+            asset = assets.find((a) => a.id === version?.assetId);
+          return (
+            <div key={ref.assetVersionId}>
+              <span>
+                参考 {i + 1} · {asset?.name}
+              </span>
+              <NativeSelect
+                aria-label={`参考 ${i + 1} 用途`}
+                value={ref.role}
+                disabled={extracting}
+                onChange={(e) =>
+                  setRefs(refs.map((r, j) => (j === i ? { ...r, role: e.target.value } : r)))
+                }
+              >
+                {Object.entries({ ...TYPE_LABELS, first_frame: '首帧', last_frame: '尾帧' }).map(
+                  ([v, l]) => (
+                    <option key={v} value={v}>
+                      {l}
+                    </option>
+                  ),
+                )}
+              </NativeSelect>
+            </div>
+          );
+        })}
+      </div>
+      <div className="modal-actions">
+        <Button onClick={onClose}>取消</Button>
+        <Button
+          primary
+          disabled={extracting}
+          onClick={() => {
+            onApply(refs.map((r, slot) => ({ ...r, slot })));
+            onClose();
+          }}
+        >
+          使用所选素材 · {refs.length}
+        </Button>
+      </div>
+    </Modal>
+  );
 }

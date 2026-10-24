@@ -1,15 +1,20 @@
-import {StoryboardService} from '../features/storyboard/service';
-import {StoryboardContinuation} from '../features/storyboard/continuation';
-import {LlmLogStore} from '../features/logs/store';
-import {EditingService} from '../features/editing/service';
-import {join} from 'node:path';
-import {PromptTemplateService} from '../features/prompts/service';
-import {PromptPresetService} from '../features/prompts/preset-service';
-import type {ProductionMode} from '../shared/production-flows';
-import {FrameService} from '../features/media/frame-service';
-import {ContinuousService} from '../features/continuous/service';
-import {ContinuousAuthoringService} from '../features/continuous/authoring';
-import {assertContinuationSource} from '../features/continuous/dependencies';
+import { resolveVisualStyle } from '../shared/visual-style';
+import { StylePresetService } from '../features/styles/service';
+import { ImageCreationService } from '../features/assets/image-service';
+import { CloudService } from '../features/cloud/service';
+import { inspectWorkflow, type WorkflowInspection } from '../features/workflows/inspection';
+import { StudioError } from '../shared/domain';
+import { StoryboardService } from '../features/storyboard/service';
+import { StoryboardContinuation } from '../features/storyboard/continuation';
+import { ConsoleLlmLogger } from '../features/logs/console';
+import { EditingService } from '../features/editing/service';
+import { PromptTemplateService } from '../features/prompts/service';
+import { PromptPresetService } from '../features/prompts/preset-service';
+import type { ProductionMode } from '../shared/production-flows';
+import { FrameService } from '../features/media/frame-service';
+import { ContinuousService } from '../features/continuous/service';
+import { ContinuousAuthoringService } from '../features/continuous/authoring';
+import { assertContinuationSource } from '../features/continuous/dependencies';
 import { WorkflowAutoBinder } from '../features/workflows/auto-bind';
 import { z } from 'zod';
 import type { StudioDb } from '../storage/database';
@@ -17,8 +22,8 @@ import { ProjectService } from '../features/projects/service';
 import { AssetService } from '../features/assets/service';
 import { SettingsService } from '../features/settings/service';
 import { EncryptedSecretStore } from '../storage/secret-store';
-import type { Project,Video,Segment,Asset,Provider,ComfyService } from '../shared/domain';
-import { assert,type Workflow,type Stage,type Job } from '../shared/domain';
+import type { Project, Video, Segment, Asset, Provider, ComfyService } from '../shared/domain';
+import { assert, type Workflow, type Stage, type Job } from '../shared/domain';
 import { LlmClient } from '../features/authoring/llm-client';
 import { AuthoringService } from '../features/authoring/service';
 import { WorkflowService } from '../features/workflows/service';
@@ -28,39 +33,403 @@ import { HistoryService } from '../features/history/service';
 import { MediaService } from '../features/media/service';
 import { CompositionService } from '../features/media/composition-service';
 import { stopMediaTools } from '../features/media/process';
-const id=(x:unknown)=>z.string().uuid().parse(x);
-export function createRouter(db:StudioDb,mediaRoot:string,key:Buffer,notify:(event:unknown)=>void,logRoot=join(mediaRoot,'.llm-logs')){
-  const projects=new ProjectService(db),assets=new AssetService(db,mediaRoot),settings=new SettingsService(db,mediaRoot,new EncryptedSecretStore(db,key));
-  if(!db.get('preference','initial-services')){if(!settings.list().services.length)settings.saveComfyService({name:'本机 ComfyUI',baseUrl:'http://127.0.0.1:8188',headers:[],enabled:true});db.put('preference','initial-services',{configured:true});}
-  assets.media.root=settings.list().mediaRoot;
-  const presets=new PromptPresetService(db);
-  const frames=new FrameService(db,assets),continuous=new ContinuousService(db,projects,frames);
-  const logs=new LlmLogStore(logRoot,()=>notify({type:'llm.log'})),llm=new LlmClient(logs),promptTemplates=new PromptTemplateService(db),authoring=new AuthoringService(db,projects,settings,llm,promptTemplates),workflows=new WorkflowService(db),jobs=new GenerationService(db,projects,assets,settings,notify),history=new HistoryService(db,projects,continuous),media=new MediaService(db,assets.media),compositions=new CompositionService(db,projects,assets.media,notify);
-  const continuousAuthoring=new ContinuousAuthoringService(db,projects,settings,llm,assets,presets,s=>assertContinuationSource(db,s));
-  const storyboard=new StoryboardService(db,projects,assets,settings,llm,jobs),storyboardContinuation=new StoryboardContinuation(db,projects,assets);
-  const editing=new EditingService(db,projects,assets.media,notify);
-  const routes={
-    storyboard:{clearAdoption:(input:Parameters<StoryboardService['clearAdoption']>[0])=>storyboard.clearAdoption(input),get:(input:Parameters<StoryboardService['get']>[0])=>storyboard.get(input),save:(input:Parameters<StoryboardService['save']>[0])=>storyboard.save(input),imageAsset:(input:Parameters<StoryboardService['imageAsset']>[0])=>storyboard.imageAsset(input),generatePrompt:(input:Parameters<StoryboardService['generatePrompt']>[0])=>storyboard.generatePrompt(input),generateImage:(input:Parameters<StoryboardService['generateImage']>[0])=>storyboard.generateImage(input),adopt:(input:Parameters<StoryboardService['adopt']>[0])=>storyboard.adopt(input),ensureTail:(input:{videoId:string;segmentId:string})=>storyboardContinuation.ensure(input)},
-    editing:{waveform:(input:{sourceId:string})=>editing.waveform(input),get:(input:{videoId:string})=>editing.get(id(input.videoId)),save:(input:Parameters<EditingService['save']>[0])=>editing.save(input),import:(input:Parameters<EditingService['import']>[0])=>editing.import(input),render:(input:Parameters<EditingService['render']>[0])=>editing.render(input)},
-    logs:{list:(input?:{offset?:number})=>logs.list(input),get:(input:{id:string})=>logs.get(input.id)},
-    system:{health:()=>({dbReady:true,runnerReady:true}),chooseMediaRoot:(input?:{path?:string})=>{assert(input?.path,'INVALID_PATH');assets.media.root=input.path;return settings.setMediaRoot(input.path);}},
-    projects:{create:(input:{name:string;style?:string})=>projects.create(input),list:()=>projects.list(),save:(input:Project)=>projects.save(input)},
-    videos:{remove:(input:{videoId:string;expectedRevision:number})=>projects.removeVideo({...input,videoId:id(input.videoId)}),summaries:(input:{projectId:string})=>projects.videoSummaries(id(input.projectId)),saveGenerationSettings:(input:Parameters<ProjectService['saveGenerationSettings']>[0])=>projects.saveGenerationSettings(input),create:(input:{projectId:string;title:string;brief?:string;productionMode?:ProductionMode;presetVersionId?:string})=>db.transaction(()=>{const video=projects.createVideo(input);presets.initializeVideo(video.id,input.presetVersionId);return video;}),list:(input:{projectId:string})=>projects.listVideos(id(input.projectId)),get:(input:{videoId:string})=>projects.workspace(id(input.videoId)),save:(input:Video)=>projects.saveVideo(input)},
-    promptPresets:{list:(input?:{productionMode?:ProductionMode})=>presets.list(input?.productionMode),get:(input:{versionId:string})=>presets.getVersion(input.versionId),saveAs:(input:Parameters<PromptPresetService['saveAs']>[0])=>presets.saveAs(input)},
-    videoPrompts:{get:(input:{videoId:string})=>presets.getVideo(input.videoId),save:(input:Parameters<PromptPresetService['saveOperation']>[0]&{profile?:import('../features/prompts/preset-types').PromptProfile})=>db.transaction(()=>{const saved=presets.saveOperation(input);return input.profile?presets.saveProfile({videoId:input.videoId,profile:input.profile,expectedRevision:saved.revision}):saved;}),saveProfile:(input:Parameters<PromptPresetService['saveProfile']>[0])=>presets.saveProfile(input),preview:(input:Parameters<ContinuousAuthoringService['preview']>[0]&{generationMode?:import('../shared/domain').Mode;example?:boolean})=>{if(input.example||db.require<Video>('video',input.videoId).productionMode!=='continuous'){const c=presets.getVideo(input.videoId),pair=input.templateOverride??c.bundle.operations[input.operation];assert(pair,'INVALID_TEMPLATE');const p=promptTemplates.preview({key:input.operation as import('../features/prompts/catalog').PromptKey,...pair});return {messages:[{role:'system',content:p.system},{role:'user',content:p.task}]};}return continuousAuthoring.preview(input);}},
-    continuous:{ensureTailSource:(input:Parameters<ContinuousService['ensureTailSource']>[0])=>continuous.ensureTailSource(input),saveBrief:(input:Parameters<ContinuousService['saveBrief']>[0])=>continuous.saveBrief(input),generate:(input:Parameters<ContinuousAuthoringService['generate']>[0])=>continuousAuthoring.generate(input),prepare:(input:Parameters<ContinuousService['prepareContinuation']>[0])=>continuous.prepareContinuation(input),adopt:(input:Parameters<ContinuousService['adoptCandidate']>[0])=>continuous.adoptCandidate(input),confirmSeam:(input:Parameters<ContinuousService['confirmSeam']>[0])=>continuous.confirmSeam(input),discard:(input:Parameters<ContinuousService['discardDraft']>[0])=>continuous.discardDraft(input)},
-    frames:{page:(input:Parameters<FrameService['page']>[0])=>frames.page(input),extract:(input:Parameters<FrameService['extract']>[0])=>frames.extract(input)},
-    segments:{save:(input:Segment)=>projects.saveSegment(input)},
-    assets:{share:(input:{assetId:string})=>assets.share(input),previousTailFrame:(input:Parameters<AssetService['previousTailFrame']>[0])=>assets.previousTailFrame(input),create:(input:Parameters<AssetService['create']>[0])=>assets.create(input),save:(input:Asset)=>assets.save(input),list:(input:{projectId:string})=>assets.list(id(input.projectId)),import:(input:{assetId:string;path?:string})=>{assert(input.path,'INVALID_PATH');return assets.addVersion(id(input.assetId),input.path);}},
-    settings:{setActiveComfyService:(input:{serviceId?:string})=>settings.setActiveComfyService(input),setGenerationDefaults:(input:import('../shared/domain').VideoGenerationSettings)=>settings.setGenerationDefaults(input),list:()=>settings.list(),fetchModels:(input:{id?:string;baseUrl:string;apiKey?:string;headers:Provider['headers'];clearKey?:boolean})=>settings.fetchModels(input),saveProvider:(input:Partial<Provider>&Pick<Provider,'name'|'baseUrl'|'headers'|'models'|'enabled'>)=>settings.saveProvider(input),saveComfyService:(input:Partial<ComfyService>&Pick<ComfyService,'name'|'baseUrl'|'headers'|'enabled'>)=>settings.saveComfyService(input),setDefaultModel:(input:{providerId:string;modelId:string})=>settings.setDefaultModel(input),testModel:async(input:{providerId:string;modelId:string})=>{const p=settings.resolveProvider(input.providerId),m=p.models.find(m=>m.id===input.modelId);assert(m,'MODEL_NOT_FOUND');await llm.generate(p,m,[{role:'user',content:'Reply OK.'}],{stage:'模型连接测试'});return {connected:true};},testComfy:(input:{serviceId:string})=>new ComfyClient(settings.resolveComfy(input.serviceId)).check()},
-    promptTemplates:{list:(input?:{scope?:'general'|'h3'})=>promptTemplates.list(input?.scope),save:(input:Parameters<PromptTemplateService['save']>[0])=>promptTemplates.save(input),preview:(input:Parameters<PromptTemplateService['preview']>[0])=>promptTemplates.preview(input)},
-    workflows:{remove:(input:{workflowId:string;revision:number})=>workflows.remove(input),restore:(input:{workflowId:string;revision:number})=>workflows.restore(input),autoBind:(input:Parameters<WorkflowAutoBinder['analyze']>[0])=>new WorkflowAutoBinder(settings,llm,promptTemplates).analyze(input),save:(input:Partial<Workflow>&Pick<Workflow,'name'|'serviceId'|'outputType'|'template'|'mappings'>)=>workflows.save(input),check:(input:{workflowId:string})=>{const w=db.require<Workflow>('workflow',input.workflowId);return new ComfyClient(settings.resolveComfy(settings.generationServiceId(w.serviceId))).check(w);}},
-    authoring:{generateAssetPrompt:(input:{videoId:string;assetId:string})=>authoring.generateAssetPrompt(input),generatePrompts:async(input:{videoId:string;segmentId:string})=>{await storyboardContinuation.ensure(input);return authoring.generatePrompts(input);},save:(input:{videoId:string;stage:Stage;content:unknown})=>authoring.save(input),generate:(input:{videoId:string;stage:Stage})=>authoring.generate(input),confirm:(input:{videoId:string;stage:Stage;segmentIds?:string[]})=>authoring.confirm(input),translate:(input:{videoId:string;segmentId:string;from:'zh'|'en'})=>authoring.translate(input)},
-    jobs:{enqueue:async(input:Parameters<GenerationService['enqueue']>[0])=>{for(const segmentId of input.segmentIds)await storyboardContinuation.ensure({videoId:input.videoId,segmentId});return jobs.enqueue(input);},generateAsset:(input:Parameters<GenerationService['generateAsset']>[0])=>jobs.generateAsset(input),trial:(input:Parameters<GenerationService['trial']>[0])=>jobs.trial(input),refresh:()=>jobs.refresh(),get:(input:{jobId:string})=>({job:db.require<Job>('job',input.jobId),results:db.list<any>('result',input.jobId)})},
-    history:{list:(input:Parameters<HistoryService['list']>[0])=>history.list(input),adopt:(input:Parameters<HistoryService['adopt']>[0])=>history.adopt(input),restore:(input:Parameters<HistoryService['restore']>[0])=>history.restore(input)},
-    media:{thumbnail:(input:{fileId:string})=>media.thumbnail(input),preview:(input:Parameters<MediaService['preview']>[0])=>media.preview(input),saveAs:(input:{fileId:string})=>({fileId:input.fileId})},
-    compositions:{preview:(input:Parameters<CompositionService['preview']>[0])=>compositions.preview(input),prepare:(input:{videoId:string})=>compositions.prepare(input.videoId),render:(input:{videoId:string})=>compositions.render(input),confirm:(input:{compositionId:string})=>compositions.confirm(input)}
+const id = (x: unknown) => z.string().uuid().parse(x);
+export function createRouter(
+  db: StudioDb,
+  mediaRoot: string,
+  key: Buffer,
+  notify: (event: unknown) => void,
+) {
+  const projects = new ProjectService(db),
+    assets = new AssetService(db, mediaRoot),
+    secrets = new EncryptedSecretStore(db, key),
+    settings = new SettingsService(db, mediaRoot, secrets),
+    cloud = new CloudService(db, settings, secrets, notify);
+  if (!db.get('preference', 'initial-services')) {
+    if (!settings.list().services.length)
+      settings.saveComfyService({
+        name: '本机 ComfyUI',
+        baseUrl: 'http://127.0.0.1:8188',
+        headers: [],
+        enabled: true,
+      });
+    db.put('preference', 'initial-services', { configured: true });
+  }
+  assets.media.root = settings.list().mediaRoot;
+  const presets = new PromptPresetService(db);
+  const frames = new FrameService(db, assets),
+    continuous = new ContinuousService(db, projects, frames);
+  const logs = new ConsoleLlmLogger((entry) => notify({ type: 'console.llm', entry })),
+    llm = new LlmClient(logs),
+    promptTemplates = new PromptTemplateService(db),
+    authoring = new AuthoringService(db, projects, settings, llm, promptTemplates),
+    workflows = new WorkflowService(db),
+    jobs = new GenerationService(db, projects, assets, settings, notify, cloud),
+    history = new HistoryService(db, projects, continuous),
+    media = new MediaService(db, assets.media),
+    compositions = new CompositionService(db, projects, assets.media, notify);
+  cloud.setTaskPauser((ids) => jobs.pauseForShutdown(ids));
+  const continuousAuthoring = new ContinuousAuthoringService(
+    db,
+    projects,
+    settings,
+    llm,
+    assets,
+    presets,
+    (s) => assertContinuationSource(db, s),
+  );
+  const storyboard = new StoryboardService(db, projects, assets, settings, llm, jobs),
+    storyboardContinuation = new StoryboardContinuation(db, projects, assets);
+  const editing = new EditingService(db, projects, assets.media, notify);
+  const images = new ImageCreationService(db, assets, settings, jobs, notify);
+  const styles = new StylePresetService(db);
+  const routes = {
+    styles: {
+      list: () => styles.list(),
+      save: (input: Parameters<StylePresetService['save']>[0]) => styles.save(input),
+      remove: (input: Parameters<StylePresetService['remove']>[0]) => styles.remove(input),
+    },
+    images: {
+      retryDownload: (input: { creationId: string }) => images.retryDownload(id(input.creationId)),
+      list: (input: { projectId: string }) => images.list(id(input.projectId)),
+      create: (input: Parameters<ImageCreationService['create']>[0]) => images.create(input),
+      save: (input: Parameters<ImageCreationService['save']>[0]) => images.save(input),
+      upload: (input: Parameters<ImageCreationService['upload']>[0]) => images.upload(input),
+    },
+    cloud: {
+      updateConnection: (input: Parameters<CloudService['updateConnection']>[0]) =>
+        cloud.updateConnection(input),
+      list: () => cloud.list(),
+      lookupAccountName: (input: Parameters<CloudService['lookupAccountName']>[0]) =>
+        cloud.lookupAccountName(input),
+      savePlatformSettings: (input: Parameters<CloudService['savePlatformSettings']>[0]) =>
+        cloud.savePlatformSettings(input),
+      instances: (input: { accountId: string }) => cloud.instances(input.accountId),
+      connect: (input: Parameters<CloudService['connect']>[0]) => cloud.connect(input),
+      refresh: (input: { serviceId: string }) => cloud.refresh(input.serviceId),
+      advancedBoot: (input: { serviceId: string }) => cloud.advancedBoot(input.serviceId),
+      cancelBoot: (input: { serviceId: string }) => cloud.cancelBoot(input.serviceId),
+      boot: (input: { serviceId: string }) => cloud.boot(input.serviceId),
+      shutdown: (input: { serviceId: string; release: boolean; cancelTasks?: boolean }) =>
+        cloud.shutdown(input.serviceId, input.release, input.cancelTasks),
+      scheduleShutdown: (input: { serviceId: string; enabled: boolean }) =>
+        cloud.scheduleShutdown(input.serviceId, input.enabled),
+      setAutoShutdown: (input: { serviceId: string; enabled: boolean }) =>
+        cloud.setAutoShutdown(input.serviceId, input.enabled),
+      acknowledge: (input: { serviceId: string }) => cloud.acknowledge(input.serviceId),
+      exitNotice: () => cloud.exitNotice(),
+      openComfy: (input: { serviceId: string }) => ({
+        url: settings.resolveComfy(input.serviceId).baseUrl,
+      }),
+    },
+    storyboard: {
+      clearAdoption: (input: Parameters<StoryboardService['clearAdoption']>[0]) =>
+        storyboard.clearAdoption(input),
+      get: (input: Parameters<StoryboardService['get']>[0]) => storyboard.get(input),
+      save: (input: Parameters<StoryboardService['save']>[0]) => storyboard.save(input),
+      imageAsset: (input: Parameters<StoryboardService['imageAsset']>[0]) =>
+        storyboard.imageAsset(input),
+      generatePrompt: (input: Parameters<StoryboardService['generatePrompt']>[0]) =>
+        storyboard.generatePrompt(input),
+      generateImage: (input: Parameters<StoryboardService['generateImage']>[0]) =>
+        storyboard.generateImage(input),
+      adopt: (input: Parameters<StoryboardService['adopt']>[0]) => storyboard.adopt(input),
+      ensureTail: (input: { videoId: string; segmentId: string }) =>
+        storyboardContinuation.ensure(input),
+    },
+    editing: {
+      waveform: (input: { sourceId: string }) => editing.waveform(input),
+      get: (input: { videoId: string }) => editing.get(id(input.videoId)),
+      save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
+      import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
+      render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
+    },
+    system: {
+      health: () => ({ dbReady: true, runnerReady: true }),
+      chooseMediaRoot: (input?: { path?: string }) => {
+        assert(input?.path, 'INVALID_PATH');
+        assets.media.root = input.path;
+        return settings.setMediaRoot(input.path);
+      },
+    },
+    projects: {
+      lastOpened: () => projects.lastOpened(),
+      rememberOpened: (input: { projectId: string }) =>
+        projects.rememberOpened(id(input.projectId)),
+      create: (input: { name: string; style?: string }) => projects.create(input),
+      list: () => projects.list(),
+      save: (input: Project) => projects.save(input),
+    },
+    videos: {
+      remove: (input: { videoId: string; expectedRevision: number }) =>
+        projects.removeVideo({ ...input, videoId: id(input.videoId) }),
+      summaries: (input: { projectId: string }) => projects.videoSummaries(id(input.projectId)),
+      saveGenerationSettings: (input: Parameters<ProjectService['saveGenerationSettings']>[0]) =>
+        projects.saveGenerationSettings(input),
+      create: (input: {
+        projectId: string;
+        title: string;
+        brief?: string;
+        productionMode?: ProductionMode;
+        presetVersionId?: string;
+      }) =>
+        db.transaction(() => {
+          const video = projects.createVideo(input);
+          presets.initializeVideo(video.id, input.presetVersionId);
+          return video;
+        }),
+      list: (input: { projectId: string }) => projects.listVideos(id(input.projectId)),
+      get: (input: { videoId: string }) => projects.workspace(id(input.videoId)),
+      save: (input: Video) => projects.saveVideo(input),
+    },
+    promptPresets: {
+      list: (input?: { productionMode?: ProductionMode }) => presets.list(input?.productionMode),
+      get: (input: { versionId: string }) => presets.getVersion(input.versionId),
+      saveAs: (input: Parameters<PromptPresetService['saveAs']>[0]) => presets.saveAs(input),
+    },
+    videoPrompts: {
+      get: (input: { videoId: string }) => presets.getVideo(input.videoId),
+      save: (
+        input: Parameters<PromptPresetService['saveOperation']>[0] & {
+          profile?: import('../features/prompts/preset-types').PromptProfile;
+        },
+      ) =>
+        db.transaction(() => {
+          const saved = presets.saveOperation(input);
+          return input.profile
+            ? presets.saveProfile({
+                videoId: input.videoId,
+                profile: input.profile,
+                expectedRevision: saved.revision,
+              })
+            : saved;
+        }),
+      saveProfile: (input: Parameters<PromptPresetService['saveProfile']>[0]) =>
+        presets.saveProfile(input),
+      preview: (
+        input: Parameters<ContinuousAuthoringService['preview']>[0] & {
+          generationMode?: import('../shared/domain').Mode;
+          example?: boolean;
+        },
+      ) => {
+        if (
+          input.example ||
+          db.require<Video>('video', input.videoId).productionMode !== 'continuous'
+        ) {
+          const c = presets.getVideo(input.videoId),
+            pair = input.templateOverride ?? c.bundle.operations[input.operation];
+          assert(pair, 'INVALID_TEMPLATE');
+          const w = projects.workspace(input.videoId),
+            p = promptTemplates.preview(
+              { key: input.operation as import('../features/prompts/catalog').PromptKey, ...pair },
+              resolveVisualStyle(w.video, w.project),
+            );
+          return {
+            messages: [
+              { role: 'system', content: p.system },
+              { role: 'user', content: p.task },
+            ],
+          };
+        }
+        return continuousAuthoring.preview(input);
+      },
+    },
+    continuous: {
+      ensureTailSource: (input: Parameters<ContinuousService['ensureTailSource']>[0]) =>
+        continuous.ensureTailSource(input),
+      saveBrief: (input: Parameters<ContinuousService['saveBrief']>[0]) =>
+        continuous.saveBrief(input),
+      generate: (input: Parameters<ContinuousAuthoringService['generate']>[0]) =>
+        continuousAuthoring.generate(input),
+      prepare: (input: Parameters<ContinuousService['prepareContinuation']>[0]) =>
+        continuous.prepareContinuation(input),
+      adopt: (input: Parameters<ContinuousService['adoptCandidate']>[0]) =>
+        continuous.adoptCandidate(input),
+      confirmSeam: (input: Parameters<ContinuousService['confirmSeam']>[0]) =>
+        continuous.confirmSeam(input),
+      discard: (input: Parameters<ContinuousService['discardDraft']>[0]) =>
+        continuous.discardDraft(input),
+    },
+    frames: {
+      page: (input: Parameters<FrameService['page']>[0]) => frames.page(input),
+      extract: (input: Parameters<FrameService['extract']>[0]) => frames.extract(input),
+    },
+    segments: { save: (input: Segment) => projects.saveSegment(input) },
+    assets: {
+      remove: (input: Parameters<AssetService['remove']>[0]) => {
+        const result = assets.remove(input);
+        notify({ type: 'asset.removed', entityId: input.assetId });
+        return result;
+      },
+      share: (input: Parameters<AssetService['share']>[0]) => {
+        const result = assets.share(input);
+        notify({ type: 'asset.shared', entityId: result.id });
+        return result;
+      },
+      previousTailFrame: (input: Parameters<AssetService['previousTailFrame']>[0]) =>
+        assets.previousTailFrame(input),
+      create: (input: Parameters<AssetService['create']>[0]) => assets.create(input),
+      save: (input: Asset) => assets.save(input),
+      list: (input: { projectId: string }) => assets.list(id(input.projectId)),
+      import: (input: { assetId: string; path?: string }) => {
+        assert(input.path, 'INVALID_PATH');
+        return assets.addVersion(id(input.assetId), input.path);
+      },
+    },
+    settings: {
+      removeComfyService: (input: { serviceId: string; revision: number }) =>
+        settings.removeComfyService(input),
+      setActiveComfyService: (input: { serviceId?: string }) => {
+        const value = settings.setActiveComfyService(input);
+        notify({ type: 'cloud.updated' });
+        return value;
+      },
+      setGenerationDefaults: (input: import('../shared/domain').VideoGenerationSettings) =>
+        settings.setGenerationDefaults(input),
+      list: () => settings.list(),
+      fetchModels: (input: {
+        id?: string;
+        baseUrl: string;
+        apiKey?: string;
+        headers: Provider['headers'];
+        clearKey?: boolean;
+      }) => settings.fetchModels(input),
+      saveProvider: (
+        input: Partial<Provider> &
+          Pick<Provider, 'name' | 'baseUrl' | 'headers' | 'models' | 'enabled'>,
+      ) => settings.saveProvider(input),
+      saveComfyService: (
+        input: Partial<ComfyService> &
+          Pick<ComfyService, 'name' | 'baseUrl' | 'headers' | 'enabled'>,
+      ) => settings.saveComfyService(input),
+      setDefaultModel: (input: { providerId: string; modelId: string }) =>
+        settings.setDefaultModel(input),
+      testModel: async (input: { providerId: string; modelId: string }) => {
+        const p = settings.resolveProvider(input.providerId),
+          m = p.models.find((m) => m.id === input.modelId);
+        assert(m, 'MODEL_NOT_FOUND');
+        await llm.generate(p, m, [{ role: 'user', content: 'Reply OK.' }], {
+          stage: '模型连接测试',
+        });
+        return { connected: true };
+      },
+      testComfy: (input: { serviceId: string }) =>
+        new ComfyClient(settings.resolveComfy(input.serviceId)).check(),
+    },
+    promptTemplates: {
+      list: (input?: { scope?: 'general' | 'h3' }) => promptTemplates.list(input?.scope),
+      save: (input: Parameters<PromptTemplateService['save']>[0]) => promptTemplates.save(input),
+      preview: (input: Parameters<PromptTemplateService['preview']>[0]) =>
+        promptTemplates.preview(input),
+    },
+    workflows: {
+      remove: (input: { workflowId: string; revision: number }) => workflows.remove(input),
+      restore: (input: { workflowId: string; revision: number }) => workflows.restore(input),
+      autoBind: (input: Parameters<WorkflowAutoBinder['analyze']>[0]) =>
+        new WorkflowAutoBinder(settings, llm, promptTemplates).analyze(input),
+      save: (
+        input: Partial<Workflow> &
+          Pick<Workflow, 'name' | 'serviceId' | 'outputType' | 'template' | 'mappings'>,
+      ) => workflows.save(input),
+      check: async (input: { workflowId: string }) => {
+        const w = db.require<Workflow>('workflow', input.workflowId),
+          serviceId = settings.list().activeComfyServiceId || w.serviceId;
+        let result: Pick<WorkflowInspection, 'nodeCount' | 'modelCount' | 'issues'>;
+        try {
+          const info = await new ComfyClient(settings.resolveComfy(serviceId)).json('/object_info');
+          assert(
+            info && typeof info === 'object' && !Array.isArray(info),
+            'COMFY_INVALID_RESPONSE',
+          );
+          result = inspectWorkflow(w.template, info);
+        } catch (e) {
+          result = {
+            nodeCount: 0,
+            modelCount: 0,
+            issues: [
+              {
+                kind: 'connection',
+                message: e instanceof StudioError ? e.message : '无法连接 ComfyUI，未能完成检查。',
+              },
+            ],
+          };
+        }
+        const report = db.put('workflow_inspection', `inspection:${w.id}:${serviceId}`, {
+          ...result,
+          workflowId: w.id,
+          serviceId,
+          checkedAt: new Date().toISOString(),
+        }).data;
+        notify({ type: 'workflow.inspected' });
+        return report;
+      },
+    },
+    authoring: {
+      generateAssetPrompt: (input: { videoId: string; assetId: string }) =>
+        authoring.generateAssetPrompt(input),
+      generatePrompts: async (input: { videoId: string; segmentId: string }) => {
+        await storyboardContinuation.ensure(input);
+        return authoring.generatePrompts(input);
+      },
+      save: (input: { videoId: string; stage: Stage; content: unknown }) => authoring.save(input),
+      generate: (input: { videoId: string; stage: Stage }) => authoring.generate(input),
+      confirm: (input: Parameters<AuthoringService['confirm']>[0]) =>
+        authoring.confirm(input, (assetId) =>
+          jobs.generateAsset({ assetId, videoId: input.videoId }),
+        ),
+      translate: (input: { videoId: string; segmentId: string; from: 'zh' | 'en' }) =>
+        authoring.translate(input),
+    },
+    jobs: {
+      enqueue: async (input: Parameters<GenerationService['enqueue']>[0]) => {
+        for (const segmentId of input.segmentIds)
+          await storyboardContinuation.ensure({ videoId: input.videoId, segmentId });
+        return jobs.enqueue(input);
+      },
+      generateAsset: (input: Parameters<GenerationService['generateAsset']>[0]) =>
+        jobs.generateAsset(input),
+      trial: (input: Parameters<GenerationService['trial']>[0]) => jobs.trial(input),
+      refresh: () => jobs.refresh(),
+      get: (input: { jobId: string }) => ({
+        job: db.require<Job>('job', input.jobId),
+        results: db.list<any>('result', input.jobId),
+      }),
+    },
+    history: {
+      list: (input: Parameters<HistoryService['list']>[0]) => history.list(input),
+      adopt: (input: Parameters<HistoryService['adopt']>[0]) => history.adopt(input),
+      restore: (input: Parameters<HistoryService['restore']>[0]) => history.restore(input),
+    },
+    media: {
+      thumbnail: (input: { fileId: string }) => media.thumbnail(input),
+      preview: (input: Parameters<MediaService['preview']>[0]) => media.preview(input),
+      saveAs: (input: { fileId: string }) => ({ fileId: input.fileId }),
+    },
+    compositions: {
+      preview: (input: Parameters<CompositionService['preview']>[0]) => compositions.preview(input),
+      prepare: (input: { videoId: string }) => compositions.prepare(input.videoId),
+      render: (input: { videoId: string }) => compositions.render(input),
+      confirm: (input: { compositionId: string }) => compositions.confirm(input),
+    },
   };
-  return {routes,resolveFile:(fileId:string)=>({path:assets.media.resolve(fileId),file:db.require<any>('file',fileId)}),start:()=>jobs.start(),dispose:()=>{jobs.stop();stopMediaTools();db.close();},projects,assets,settings,notify};
+  return {
+    routes,
+    resolveFile: (fileId: string) => ({
+      path: assets.media.resolve(fileId),
+      file: db.require<any>('file', fileId),
+    }),
+    start: () => jobs.start(),
+    dispose: () => {
+      images.dispose();
+      cloud.dispose();
+      jobs.stop();
+      stopMediaTools();
+      db.close();
+    },
+    projects,
+    assets,
+    settings,
+    notify,
+  };
 }
-export type Routes=ReturnType<typeof createRouter>['routes'];
+export type Routes = ReturnType<typeof createRouter>['routes'];

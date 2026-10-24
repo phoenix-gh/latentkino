@@ -1,0 +1,81 @@
+import React, { useEffect, useState } from 'react';
+import { TriangleAlert } from 'lucide-react';
+import type { Settings } from '../../shared/domain';
+import { Modal, unwrap } from '../../renderer/ui';
+import type { WorkflowInspection } from './inspection';
+
+export function InspectionDetails({ report }: { report: WorkflowInspection }) {
+  return (
+    <div className="inspection-details">
+      <p className="muted">
+        检查时间：{new Date(report.checkedAt).toLocaleString()} · 节点类型 {report.nodeCount} ·
+        模型输入 {report.modelCount}
+      </p>
+      {report.issues.length ? (
+        <ul>
+          {report.issues.map((issue, i) => (
+            <li key={i}>{issue.message}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="success-text">所检查的节点与模型均可用。</p>
+      )}
+      <p className="muted">检查仅作提示，不影响保存或提交。结果由下次手动检查更新。</p>
+    </div>
+  );
+}
+export function WorkflowWarning({
+  workflowId,
+  settings: provided,
+}: {
+  workflowId?: string;
+  settings?: Settings;
+}) {
+  const [loaded, setLoaded] = useState<Settings>(),
+    [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (provided || !workflowId) return;
+    let live = true;
+    const refresh = () =>
+      void unwrap(window.studio.settings.list())
+        .then((s) => {
+          if (live) setLoaded(s);
+        })
+        .catch(() => {});
+    refresh();
+    const unsub = window.studio.subscribe((e) => {
+      if (['workflow.inspected', 'cloud.updated'].includes(e.type)) refresh();
+    });
+    return () => {
+      live = false;
+      unsub();
+    };
+  }, [provided, workflowId]);
+  const settings = provided ?? loaded,
+    workflow = settings?.workflows.find((w) => w.id === workflowId),
+    serviceId = settings?.activeComfyServiceId ?? workflow?.serviceId,
+    report = settings?.inspections?.find(
+      (r) => r.workflowId === workflowId && r.serviceId === serviceId,
+    );
+  if (!report?.issues.length) return null;
+  const title = report.issues.map((i) => i.message).join('\n');
+  return (
+    <>
+      <button
+        type="button"
+        className="workflow-warning"
+        aria-label="查看工作流环境警示"
+        title={title}
+        onClick={() => setOpen(true)}
+      >
+        <TriangleAlert size={19} />
+      </button>
+      {open && (
+        <Modal title="工作流环境警示" onClose={() => setOpen(false)}>
+          <h3>{workflow?.name}</h3>
+          <InspectionDetails report={report} />
+        </Modal>
+      )}
+    </>
+  );
+}

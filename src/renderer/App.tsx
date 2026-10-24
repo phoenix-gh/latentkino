@@ -1,65 +1,527 @@
-import {EpisodeAssetsWorkbench} from '../features/storyboard/EpisodeAssetsWorkbench';
-import {StoryboardWorkbench} from '../features/storyboard/StoryboardWorkbench';
-import {videoProgress} from '../shared/video-progress';
-import {EditingWorkbench} from '../features/editing/EditingWorkbench';
-import {ProjectVideos} from './ProjectVideos';
-import {Input} from '../components/ui/input';
-import {NativeSelect} from '../components/ui/native-select';
-import {ThemeToggle} from './theme';
-import {Toaster} from '../components/ui/sonner';
-import {toast as notify} from 'sonner';
-import {getProductionFlow,type ProductionMode} from '../shared/production-flows';
-import {ContinuousWorkbench} from './workbench/ContinuousWorkbench';
-import type {PromptPresetService} from '../features/prompts/preset-service';
-import {LogViewer} from '../features/logs/LogViewer';
-import React,{useEffect,useRef,useState} from 'react';
-import { Film,Folder,Settings2,Plus,Check,ChevronDown,FolderOpen,Save,CheckCircle2 } from 'lucide-react';
-import type { Project,Video,Workspace,Settings,Stage } from '../shared/domain';
-import { STAGES,STAGE_LABELS } from '../shared/domain';
-import { unwrap,Button,Field,Modal,Empty } from './ui';
+import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
+import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
+import { StoryboardWorkbench } from '../features/storyboard/StoryboardWorkbench';
+import { videoProgress } from '../shared/video-progress';
+import { EditingWorkbench } from '../features/editing/EditingWorkbench';
+import { ProjectVideos } from './ProjectVideos';
+import { Input } from '../components/ui/input';
+import { NativeSelect } from '../components/ui/native-select';
+import { ThemeToggle } from './theme';
+import { Toaster } from '../components/ui/sonner';
+import { toast as notify } from 'sonner';
+import { getProductionFlow, type ProductionMode } from '../shared/production-flows';
+import { ContinuousWorkbench } from './workbench/ContinuousWorkbench';
+import type { PromptPresetService } from '../features/prompts/preset-service';
+import { writeLlmConsole } from '../shared/console-log';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Film,
+  Folder,
+  Cloud,
+  Settings2,
+  Plus,
+  Check,
+  ChevronDown,
+  FolderOpen,
+  Save,
+  CheckCircle2,
+} from 'lucide-react';
+import type { Project, Video, Workspace, Settings, Stage } from '../shared/domain';
+import { STAGES, STAGE_LABELS } from '../shared/domain';
+import { unwrap, Button, Field, Modal, Empty } from './ui';
 import { VideoWorkbench } from './workbench/VideoWorkbench';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { ProjectSettings } from '../features/projects/ProjectSettings';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
-export default function App(){
- const [projects,setProjects]=useState<Project[]>([]),[projectId,setProjectId]=useState(''),[videos,setVideos]=useState<Video[]>([]),[workspace,setWorkspace]=useState<Workspace>(),[settings,setSettings]=useState<Settings>(),[page,setPage]=useState('videos'),[stage,setStage]=useState<Stage>('brief'),[busy,setBusy]=useState(false),[toast,setToast]=useState(''),[modal,setModal]=useState<'project'|'video'|null>(null),[name,setName]=useState('');
- useEffect(()=>{document.querySelector('.main-workspace')?.scrollTo({top:0});},[page]);
- const [logOpen,setLogOpen]=useState(false);
- const [productionMode,setProductionMode]=useState<ProductionMode>('continuous'),[presetVersionId,setPresetVersionId]=useState(''),[presets,setPresets]=useState<ReturnType<PromptPresetService['list']>>([]);
- useEffect(()=>{if(modal!=='video')return;let live=true;void unwrap(window.studio.promptPresets.list({productionMode})).then(p=>{if(live){setPresets(p);setPresetVersionId(p[0]?.versions.at(-1)?.id??'');}});return()=>{live=false;};},[modal,productionMode]);
- const [hasUnsaved,setHasUnsaved]=useState(false);
- useEffect(()=>{if(!hasUnsaved)return;const protect=(event:BeforeUnloadEvent)=>{event.preventDefault();event.returnValue='';};window.addEventListener('beforeunload',protect);return()=>window.removeEventListener('beforeunload',protect);},[hasUnsaved]);
- const guard=useRef<((next:()=>void)=>void)|null>(null),currentVideo=useRef(''),currentProject=useRef('');
- const project=projects.find(p=>p.id===projectId);
- const showError=(error:unknown)=>setToast(error instanceof Error?error.message:String(error));
- async function run(action:()=>Promise<unknown>){if(busy)return;setBusy(true);try{await action();}catch(error){showError(error);}finally{setBusy(false);}}
- async function openVideo(id:string){const w=await unwrap(window.studio.videos.get({videoId:id}));currentVideo.current=id;setWorkspace(w);setPage('workspace');setStage('brief');}
- async function openProject(id:string){currentProject.current=id;setProjectId(id);const list=await unwrap(window.studio.videos.list({projectId:id}));setVideos(list);if(list.length)await openVideo(list[0].id);else{setWorkspace(undefined);currentVideo.current='';setPage('videos');}}
- async function refresh(){const list=await unwrap(window.studio.projects.list());setProjects(list);setSettings(await unwrap(window.studio.settings.list()));if(currentProject.current)setVideos(await unwrap(window.studio.videos.list({projectId:currentProject.current})));if(currentVideo.current)setWorkspace(await unwrap(window.studio.videos.get({videoId:currentVideo.current})));}
- useEffect(()=>{void (async()=>{try{const list=await unwrap(window.studio.projects.list());setProjects(list);setSettings(await unwrap(window.studio.settings.list()));if(list.length)await openProject(list[0].id);}catch(error){showError(error);}})();return window.studio?.subscribe(event=>{if(event.type!=='llm.log')void refresh().catch(showError);});},[]);
- useEffect(()=>{if(!toast)return;notify.error(toast,{duration:6500});setToast('');},[toast]);
- function navigate(next:()=>void){guard.current?guard.current(next):next();}
- const add=(kind:'project'|'video')=>navigate(()=>{setName('');setModal(kind);});
- const saveNew=()=>void run(async()=>{if(modal==='project'){const p=await unwrap(window.studio.projects.create({name}));await refresh();setModal(null);await openProject(p.id);}else{const v=await unwrap(window.studio.videos.create({projectId,title:name,productionMode,presetVersionId:presetVersionId||undefined}));await refresh();setModal(null);await openVideo(v.id);}});
- const props={busy,run,refresh};
- const completedStages=workspace?(workspace.progress??videoProgress(workspace.video,workspace.segments,workspace.compositions)).completedStages:[];
- return <div className="application"><header className="app-header"><button className="brand" onClick={()=>navigate(()=>setPage('projects'))}><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 26V7l10 8 6-5 10-6v22h-6V15l-10 8-4-4v7" fill="none" stroke="currentColor" strokeWidth="4" strokeLinejoin="round"/></svg><span>MK Video Studio</span></button><span className="header-divider"/><span className="breadcrumb">{project?.name??'项目'}{page==='workspace'&&workspace&&<> / <strong>{workspace.video.title}</strong></>}</span><div className="header-right"><ThemeToggle/><button className="text-button" onClick={()=>setLogOpen(true)}>Log</button><span><CheckCircle2 size={15}/>{hasUnsaved?'有未保存修改':'已保存'}</span><button className="text-button" onClick={()=>navigate(()=>setPage('settings'))}><Settings2 size={15}/>设置</button></div></header>
- <aside className="sidebar"><div className="project-switcher"><FolderOpen size={20}/><NativeSelect aria-label="切换项目" value={projectId} onChange={e=>navigate(()=>void run(()=>openProject(e.target.value)))}>{!projectId&&<option value="">选择项目</option>}{projects.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</NativeSelect><ChevronDown size={16}/></div><div className="nav-label">项目<button className="icon-button" aria-label="新建项目" onClick={()=>add('project')}><Plus size={16}/></button></div>
- <nav className="project-nav"><button className={page==='videos'?'active':''} onClick={()=>navigate(()=>setPage('videos'))}><Film/>视频列表</button><button className={page==='assets'?'active':''} onClick={()=>navigate(()=>setPage('assets'))}><Folder/>共享素材</button><button className={page==='project-settings'?'active':''} onClick={()=>navigate(()=>setPage('project-settings'))}><Settings2/>项目设置</button></nav>
- <div className="nav-label video-nav-label">项目视频<button className="icon-button" aria-label="新建视频" disabled={!project} onClick={()=>add('video')}><Plus size={16}/></button></div><div className="video-nav">{videos.map((v,i)=><button key={v.id} className={workspace?.video.id===v.id?'active':''} onClick={()=>navigate(()=>void run(()=>openVideo(v.id)))} aria-label={v.title}><Film size={18}/><span className="video-index">{String(i+1).padStart(2,'0')}</span><span>{v.title}</span></button>)}{!videos.length&&<p className="nav-empty">还没有视频</p>}</div>
- <div className="sidebar-rule"/><div className="nav-label">制作步骤</div><nav className="stage-nav">{getProductionFlow(workspace?.video??{}).stages.map((s,i)=><button key={s} aria-label={getProductionFlow(workspace?.video??{}).labels[i]} disabled={!workspace} className={page==='workspace'&&stage===s?'active':''} onClick={()=>navigate(()=>{setPage('workspace');setStage(s);})}><span className="step-number">{i+1}</span><span>{getProductionFlow(workspace?.video??{}).labels[i]}</span>{completedStages.includes(s)&&!(s==='export'&&stage==='export'&&page==='workspace'&&hasUnsaved)&&<Check className="step-check" size={15}/>}</button>)}</nav>
- <button className="sidebar-settings" onClick={()=>navigate(()=>setPage('settings'))}><Settings2 size={21}/>模型与工作流</button></aside>
- <main className="main-workspace">
- {page==='workspace'&&workspace&&React.createElement(stage==='export'?EditingWorkbench:workspace.video.productionMode==='continuous'?ContinuousWorkbench:stage==='assets'?EpisodeAssetsWorkbench:stage==='storyboard'?StoryboardWorkbench:VideoWorkbench,{key:workspace.video.id,workspace,stage,settings,...props,onDirtyChange:setHasUnsaved,setGuard:(fn:((next:()=>void)=>void)|null)=>{guard.current=fn;},onStage:setStage,onProjectSettings:()=>navigate(()=>setPage('project-settings')),onAssets:()=>navigate(()=>setPage('assets'))})}
+export default function App() {
+  const [settingsInitialTab, setSettingsInitialTab] = useState('llm');
+  const [projects, setProjects] = useState<Project[]>([]),
+    [projectId, setProjectId] = useState(''),
+    [videos, setVideos] = useState<Video[]>([]),
+    [workspace, setWorkspace] = useState<Workspace>(),
+    [settings, setSettings] = useState<Settings>(),
+    [page, setPage] = useState('videos'),
+    [stage, setStage] = useState<Stage>('brief'),
+    [busy, setBusy] = useState(false),
+    [toast, setToast] = useState(''),
+    [modal, setModal] = useState<'project' | 'video' | null>(null),
+    [name, setName] = useState('');
+  useEffect(() => {
+    document.querySelector('.main-workspace')?.scrollTo({ top: 0 });
+  }, [page]);
+  const [productionMode, setProductionMode] = useState<ProductionMode>('continuous'),
+    [presetVersionId, setPresetVersionId] = useState(''),
+    [presets, setPresets] = useState<ReturnType<PromptPresetService['list']>>([]);
+  useEffect(() => {
+    if (modal !== 'video') return;
+    let live = true;
+    void unwrap(window.studio.promptPresets.list({ productionMode })).then((p) => {
+      if (live) {
+        setPresets(p);
+        setPresetVersionId(p[0]?.versions.at(-1)?.id ?? '');
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [modal, productionMode]);
+  const [hasUnsaved, setHasUnsaved] = useState(false);
+  useEffect(() => {
+    if (!hasUnsaved) return;
+    const protect = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [hasUnsaved]);
+  const guard = useRef<((next: () => void) => void) | null>(null),
+    currentVideo = useRef(''),
+    currentProject = useRef('');
+  const project = projects.find((p) => p.id === projectId);
+  const showError = (error: unknown) =>
+    setToast(error instanceof Error ? error.message : String(error));
+  async function run(action: () => Promise<unknown>) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+    } catch (error) {
+      showError(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function openVideo(id: string) {
+    const w = await unwrap(window.studio.videos.get({ videoId: id }));
+    currentVideo.current = id;
+    setWorkspace(w);
+    setPage('workspace');
+    setStage('brief');
+  }
+  async function openProject(id: string) {
+    currentProject.current = id;
+    setProjectId(id);
+    const list = await unwrap(window.studio.videos.list({ projectId: id }));
+    setVideos(list);
+    if (list.length) await openVideo(list[0].id);
+    else {
+      setWorkspace(undefined);
+      currentVideo.current = '';
+      setPage('videos');
+    }
+    await unwrap(window.studio.projects.rememberOpened({ projectId: id }));
+  }
+  async function refresh() {
+    const list = await unwrap(window.studio.projects.list());
+    setProjects(list);
+    setSettings(await unwrap(window.studio.settings.list()));
+    if (currentProject.current)
+      setVideos(await unwrap(window.studio.videos.list({ projectId: currentProject.current })));
+    if (currentVideo.current)
+      setWorkspace(await unwrap(window.studio.videos.get({ videoId: currentVideo.current })));
+  }
+  useEffect(() => {
+    void (async () => {
+      try {
+        const list = await unwrap(window.studio.projects.list());
+        setProjects(list);
+        setSettings(await unwrap(window.studio.settings.list()));
+        if (list.length) {
+          const last = await unwrap(window.studio.projects.lastOpened());
+          await openProject(list.find((p) => p.id === last.projectId)?.id ?? list[0].id);
+        }
+      } catch (error) {
+        showError(error);
+      }
+    })();
+    return window.studio?.subscribe((event) => {
+      if (event.type === 'console.llm') {
+        writeLlmConsole(event.entry);
+        return;
+      }
+      void refresh().catch(showError);
+    });
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    notify.error(toast, { duration: 6500 });
+    setToast('');
+  }, [toast]);
+  function navigate(next: () => void) {
+    guard.current ? guard.current(next) : next();
+  }
+  const add = (kind: 'project' | 'video') =>
+    navigate(() => {
+      setName('');
+      setModal(kind);
+    });
+  const saveNew = () =>
+    void run(async () => {
+      if (modal === 'project') {
+        const p = await unwrap(window.studio.projects.create({ name }));
+        await refresh();
+        setModal(null);
+        await openProject(p.id);
+      } else {
+        const v = await unwrap(
+          window.studio.videos.create({
+            projectId,
+            title: name,
+            productionMode,
+            presetVersionId: presetVersionId || undefined,
+          }),
+        );
+        await refresh();
+        setModal(null);
+        await openVideo(v.id);
+      }
+    });
+  const props = { busy, run, refresh };
+  const completedStages = workspace
+    ? (
+        workspace.progress ??
+        videoProgress(workspace.video, workspace.segments, workspace.compositions)
+      ).completedStages
+    : [];
+  return (
+    <div className="application">
+      <header className="app-header">
+        <button className="brand" onClick={() => navigate(() => setPage('projects'))}>
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path
+              d="M3 26V7l10 8 6-5 10-6v22h-6V15l-10 8-4-4v7"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="4"
+              strokeLinejoin="round"
+            />
+          </svg>
+          <span>MK Video Studio</span>
+        </button>
+        <span className="header-divider" />
+        <span className="breadcrumb">
+          {project?.name ?? '项目'}
+          {page === 'workspace' && workspace && (
+            <>
+              {' '}
+              / <strong>{workspace.video.title}</strong>
+            </>
+          )}
+        </span>
+        <div className="header-right">
+          <ThemeToggle />
+          <span>
+            <CheckCircle2 size={15} />
+            {hasUnsaved ? '有未保存修改' : '已保存'}
+          </span>
+          <button className="text-button" onClick={() => navigate(() => setPage('settings'))}>
+            <Settings2 size={15} />
+            设置
+          </button>
+        </div>
+      </header>
+      <aside className="sidebar">
+        <div className="project-switcher">
+          <FolderOpen size={20} />
+          <NativeSelect
+            aria-label="切换项目"
+            value={projectId}
+            onChange={(e) => navigate(() => void run(() => openProject(e.target.value)))}
+          >
+            {!projectId && <option value="">选择项目</option>}
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </NativeSelect>
+          <ChevronDown size={16} />
+        </div>
+        <div className="nav-label">
+          项目
+          <button className="icon-button" aria-label="新建项目" onClick={() => add('project')}>
+            <Plus size={16} />
+          </button>
+        </div>
+        <nav className="project-nav">
+          <button
+            className={page === 'videos' ? 'active' : ''}
+            onClick={() => navigate(() => setPage('videos'))}
+          >
+            <Film />
+            视频列表
+          </button>
+          <button
+            className={page === 'assets' ? 'active' : ''}
+            onClick={() => navigate(() => setPage('assets'))}
+          >
+            <Folder />
+            共享素材
+          </button>
+          <button
+            className={page === 'project-settings' ? 'active' : ''}
+            onClick={() => navigate(() => setPage('project-settings'))}
+          >
+            <Settings2 />
+            项目设置
+          </button>
+        </nav>
+        <div className="nav-label video-nav-label">
+          项目视频
+          <button
+            className="icon-button"
+            aria-label="新建视频"
+            disabled={!project}
+            onClick={() => add('video')}
+          >
+            <Plus size={16} />
+          </button>
+        </div>
+        <div className="video-nav">
+          {videos.map((v, i) => (
+            <button
+              key={v.id}
+              className={workspace?.video.id === v.id ? 'active' : ''}
+              onClick={() => navigate(() => void run(() => openVideo(v.id)))}
+              aria-label={v.title}
+            >
+              <Film size={18} />
+              <span className="video-index">{String(i + 1).padStart(2, '0')}</span>
+              <span>{v.title}</span>
+            </button>
+          ))}
+          {!videos.length && <p className="nav-empty">还没有视频</p>}
+        </div>
+        <div className="sidebar-rule" />
+        <div className="nav-label">制作步骤</div>
+        <nav className="stage-nav">
+          {getProductionFlow(workspace?.video ?? {}).stages.map((s, i) => (
+            <button
+              key={s}
+              aria-label={getProductionFlow(workspace?.video ?? {}).labels[i]}
+              disabled={!workspace}
+              className={page === 'workspace' && stage === s ? 'active' : ''}
+              onClick={() =>
+                navigate(() => {
+                  setPage('workspace');
+                  setStage(s);
+                })
+              }
+            >
+              <span className="step-number">{i + 1}</span>
+              <span>{getProductionFlow(workspace?.video ?? {}).labels[i]}</span>
+              {completedStages.includes(s) &&
+                !(s === 'export' && stage === 'export' && page === 'workspace' && hasUnsaved) && (
+                  <Check className="step-check" size={15} />
+                )}
+            </button>
+          ))}
+        </nav>
+        <nav className="sidebar-utilities" aria-label="全局工具">
+          <button
+            className={`sidebar-utility${page === 'cloud' ? ' active' : ''}`}
+            aria-current={page === 'cloud' ? 'page' : undefined}
+            onClick={() => navigate(() => setPage('cloud'))}
+          >
+            <Cloud size={18} />
+            <span>云 GPU</span>
+          </button>
+          <button
+            className={`sidebar-utility${page === 'settings' ? ' active' : ''}`}
+            aria-current={page === 'settings' ? 'page' : undefined}
+            onClick={() => navigate(() => setPage('settings'))}
+          >
+            <Settings2 size={18} />
+            <span>模型与工作流</span>
+          </button>
+        </nav>
+      </aside>
+      <main className="main-workspace">
+        {page === 'cloud' && settings && (
+          <CloudGpuPage
+            settings={settings}
+            onWorkflows={() =>
+              navigate(() => {
+                setSettingsInitialTab('workflow');
+                setPage('settings');
+              })
+            }
+            {...props}
+          />
+        )}
+        {page === 'workspace' &&
+          workspace &&
+          React.createElement(
+            stage === 'export'
+              ? EditingWorkbench
+              : workspace.video.productionMode === 'continuous'
+                ? ContinuousWorkbench
+                : stage === 'assets'
+                  ? EpisodeAssetsWorkbench
+                  : stage === 'storyboard'
+                    ? StoryboardWorkbench
+                    : VideoWorkbench,
+            {
+              key: workspace.video.id,
+              workspace,
+              stage,
+              settings,
+              ...props,
+              onDirtyChange: setHasUnsaved,
+              setGuard: (fn: ((next: () => void) => void) | null) => {
+                guard.current = fn;
+              },
+              onStage: setStage,
+              onProjectSettings: () => navigate(() => setPage('project-settings')),
+              onAssets: () => navigate(() => setPage('assets')),
+            },
+          )}
 
- {page==='settings'&&settings&&<SettingsPage settings={settings} project={project} workspace={workspace} setGuard={fn=>{guard.current=fn;}} onDirtyChange={setHasUnsaved} {...props}/>}
- {page==='project-settings'&&(project?<ProjectSettings project={project} settings={settings} videos={videos} {...props}/>:<Empty title="先创建一个项目"><Button primary onClick={()=>add('project')}>新建项目</Button></Empty>)}
- {page==='assets'&&(project?<AssetLibrary project={project} workspace={workspace} {...props}/>:<Empty title="先创建一个项目"><Button primary onClick={()=>add('project')}>新建项目</Button></Empty>)}
- {page==='videos'&&<ProjectVideos key={projectId} project={project} videos={videos} busy={busy} onDelete={async video=>{await unwrap(window.studio.videos.remove({videoId:video.id,expectedRevision:video.revision}));if(currentVideo.current===video.id){currentVideo.current='';setWorkspace(undefined);setHasUnsaved(false);guard.current=null;setStage('brief');}await refresh();}} onCreate={()=>add('video')} onCreateProject={()=>add('project')} onOpen={(id,nextStage)=>run(async()=>{await openVideo(id);setStage(nextStage);})}/>}
- {page==='projects'&&<><div className="page-heading"><div><h1>我的项目</h1><p>每个项目拥有独立的素材库与制作设定。</p></div><Button primary onClick={()=>add('project')}><Plus size={17}/>新建项目</Button></div><div className="project-list">{projects.map(p=><button key={p.id} onClick={()=>void run(()=>openProject(p.id))}><FolderOpen size={26}/><span><strong>{p.name}</strong><small>{p.style||'尚未设置视觉风格'}</small></span><span>{p.defaultSpec.aspectRatio}</span></button>)}</div></>}
- </main>
- {logOpen&&<LogViewer onClose={()=>setLogOpen(false)}/>}
- <Toaster position="bottom-right" closeButton/>
- {modal&&<Modal title={modal==='project'?'新建项目':'新建视频'} onClose={()=>setModal(null)}><form onSubmit={e=>{e.preventDefault();saveNew();}}><Field label={modal==='project'?'项目名称':'视频名称'}><Input autoFocus value={name} onChange={e=>setName(e.target.value)} placeholder={modal==='project'?'例如：森林奇遇':'例如：发光的门'}/></Field>{modal==='video'&&<><Field label="制作方式"><NativeSelect value={productionMode} onChange={e=>setProductionMode(e.target.value as ProductionMode)}><option value="continuous">持续镜头</option><option value="storyboard">分镜制作</option></NativeSelect></Field><Field label="提示词模板套装"><NativeSelect value={presetVersionId} onChange={e=>setPresetVersionId(e.target.value)}>{presets.map(p=><option key={p.id} value={p.versions.at(-1)!.id}>{p.name}</option>)}</NativeSelect></Field></>}<div className="modal-actions"><Button onClick={()=>setModal(null)}>取消</Button><Button primary type="submit" disabled={busy||!name.trim()}>创建并打开</Button></div></form></Modal>}
- </div>;
+        {page === 'settings' && settings && (
+          <SettingsPage
+            onCloud={() => navigate(() => setPage('cloud'))}
+            initialTab={settingsInitialTab}
+            settings={settings}
+            project={project}
+            workspace={workspace}
+            setGuard={(fn) => {
+              guard.current = fn;
+            }}
+            onDirtyChange={setHasUnsaved}
+            {...props}
+          />
+        )}
+        {page === 'project-settings' &&
+          (project ? (
+            <ProjectSettings project={project} settings={settings} videos={videos} {...props} />
+          ) : (
+            <Empty title="先创建一个项目">
+              <Button primary onClick={() => add('project')}>
+                新建项目
+              </Button>
+            </Empty>
+          ))}
+        {page === 'assets' &&
+          (project ? (
+            <AssetLibrary project={project} workspace={workspace} {...props} />
+          ) : (
+            <Empty title="先创建一个项目">
+              <Button primary onClick={() => add('project')}>
+                新建项目
+              </Button>
+            </Empty>
+          ))}
+        {page === 'videos' && (
+          <ProjectVideos
+            key={projectId}
+            project={project}
+            videos={videos}
+            busy={busy}
+            onDelete={async (video) => {
+              await unwrap(
+                window.studio.videos.remove({
+                  videoId: video.id,
+                  expectedRevision: video.revision,
+                }),
+              );
+              if (currentVideo.current === video.id) {
+                currentVideo.current = '';
+                setWorkspace(undefined);
+                setHasUnsaved(false);
+                guard.current = null;
+                setStage('brief');
+              }
+              await refresh();
+            }}
+            onCreate={() => add('video')}
+            onCreateProject={() => add('project')}
+            onOpen={(id, nextStage) =>
+              run(async () => {
+                await openVideo(id);
+                setStage(nextStage);
+              })
+            }
+          />
+        )}
+        {page === 'projects' && (
+          <>
+            <div className="page-heading">
+              <div>
+                <h1>我的项目</h1>
+                <p>每个项目拥有独立的素材库与制作设定。</p>
+              </div>
+              <Button primary onClick={() => add('project')}>
+                <Plus size={17} />
+                新建项目
+              </Button>
+            </div>
+            <div className="project-list">
+              {projects.map((p) => (
+                <button key={p.id} onClick={() => void run(() => openProject(p.id))}>
+                  <FolderOpen size={26} />
+                  <span>
+                    <strong>{p.name}</strong>
+                    <small>{p.style || '尚未设置视觉风格'}</small>
+                  </span>
+                  <span>{p.defaultSpec.aspectRatio}</span>
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </main>
+      <Toaster position="bottom-right" closeButton />
+      {modal && (
+        <Modal title={modal === 'project' ? '新建项目' : '新建视频'} onClose={() => setModal(null)}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              saveNew();
+            }}
+          >
+            <Field label={modal === 'project' ? '项目名称' : '视频名称'}>
+              <Input
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={modal === 'project' ? '例如：森林奇遇' : '例如：发光的门'}
+              />
+            </Field>
+            {modal === 'video' && (
+              <>
+                <Field label="制作方式">
+                  <NativeSelect
+                    value={productionMode}
+                    onChange={(e) => setProductionMode(e.target.value as ProductionMode)}
+                  >
+                    <option value="continuous">持续镜头</option>
+                    <option value="storyboard">分镜制作</option>
+                  </NativeSelect>
+                </Field>
+                <Field label="提示词模板套装">
+                  <NativeSelect
+                    value={presetVersionId}
+                    onChange={(e) => setPresetVersionId(e.target.value)}
+                  >
+                    {presets.map((p) => (
+                      <option key={p.id} value={p.versions.at(-1)!.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                </Field>
+              </>
+            )}
+            <div className="modal-actions">
+              <Button onClick={() => setModal(null)}>取消</Button>
+              <Button primary type="submit" disabled={busy || !name.trim()}>
+                创建并打开
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
 }

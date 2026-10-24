@@ -1,0 +1,185 @@
+.video-settings-dialog {
+  width: min(860px, calc(100vw - 32px));
+  max-width: 860px;
+  height: min(700px, calc(100dvh - 48px));
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.vs-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 24px 28px 20px;
+  flex-shrink: 0;
+}
+.vs-heading [data-slot='dialog-description'] {
+  margin-top: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.vs-heading > button {
+  flex-shrink: 0;
+}
+.vs-tabs {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+.vs-navigation {
+  flex-shrink: 0;
+  margin: 0 28px 16px;
+  width: calc(100% - 56px);
+}
+.vs-scroll {
+  overflow: auto;
+  min-height: 0;
+  flex: 1;
+  padding: 4px 28px 24px;
+  scrollbar-gutter: stable;
+}
+.vs-scroll [data-slot='tabs-content'] {
+  min-width: 0;
+}
+.vs-scroll .field {
+  margin: 0;
+}
+.vs-scroll p {
+  line-height: 1.6;
+  font-size: 13px;
+}
+.vs-scroll h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.vs-scroll section[aria-label='当前视频风格'] {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0 !important;
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.vs-scroll section[aria-label='当前视频风格'] > p {
+  margin: 0;
+}
+.vs-scroll section[aria-label='当前视频风格'] textarea {
+  min-height: 120px;
+}
+.vs-generation {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+.vs-effective {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.vs-effective > span:first-child {
+  overflow-wrap: anywhere;
+}
+.vs-service {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 16px;
+  margin-top: 28px;
+  background: var(--muted);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.vs-service strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.vs-template-intro p {
+  margin: 6px 0 18px;
+}
+.vs-template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.vs-template-grid button {
+  justify-content: space-between;
+  white-space: normal;
+  height: auto;
+  min-height: 44px;
+  text-align: left;
+}
+.vs-template-save {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 24px;
+  margin-top: 28px;
+}
+.vs-template-save p {
+  margin-top: 6px;
+}
+.vs-footer {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 28px;
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+.vs-footer > div:first-child {
+  min-width: 0;
+  font-size: 12px;
+}
+.vs-footer .inline-error {
+  margin: 0;
+  max-height: 64px;
+  overflow: auto;
+}
+.vs-footer-actions {
+  display: flex;
+  gap: 8px;
+  flex-shrink: 0;
+}
+@media (max-width: 640px) {
+  .vs-heading {
+    padding: 20px;
+  }
+  .vs-navigation {
+    margin: 0 20px 16px;
+    width: calc(100% - 40px);
+  }
+  .vs-scroll {
+    padding: 4px 20px 20px;
+  }
+  .vs-generation,
+  .vs-template-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .vs-footer {
+    padding: 14px 20px;
+    flex-wrap: wrap;
+  }
+  .vs-footer-actions {
+    margin-left: auto;
+  }
+  .vs-navigation [data-slot='tabs-trigger'] {
+    font-size: 12px;
+    gap: 4px;
+  }
+}

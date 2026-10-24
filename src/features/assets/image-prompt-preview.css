@@ -1,0 +1,14 @@
+.asset-final-prompt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 65dvh;
+  overflow: auto;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.8;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}

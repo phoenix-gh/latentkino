@@ -1,16 +1,126 @@
-import {test,expect,vi} from 'vitest';import {mkdtempSync,rmSync} from 'node:fs';import {tmpdir} from 'node:os';import {join} from 'node:path';
-import {openDatabase} from '../../src/storage/database';import {ProjectService} from '../../src/features/projects/service';import {SettingsService} from '../../src/features/settings/service';import {AuthoringService} from '../../src/features/authoring/service';import {PromptTemplateService} from '../../src/features/prompts/service';
-test('H3 sends exactly the configured pair and only includes context through explicit placeholders',async()=>{
- const root=mkdtempSync(join(tmpdir(),'mk-current-context-')),db=openDatabase(join(root,'db.sqlite'));
- try{const projects=new ProjectService(db),settings=new SettingsService(db,root,{get:()=>'',set:()=>{}}),templates=new PromptTemplateService(db),p=projects.create({name:'P'}),v=projects.createVideo({projectId:p.id,title:'V',brief:'whole video brief'});
- settings.saveProvider({name:'mock',baseUrl:'http://localhost/v1',headers:[],enabled:true,models:[{id:'m',name:'m',model:'mock',timeoutMs:1000}]});db.put('workflow','workflow',{enabled:true,maxSeconds:5,minSeconds:1,durationOptions:[]});const currentP=db.require<any>('project',p.id);projects.save({...currentP,videoWorkflowId:'workflow'});
- const generate=vi.fn(async(..._args:any[])=>JSON.stringify({zh:'当前段',en:'current segment'})),author=new AuthoringService(db,projects,settings,{generate} as any,templates);
- author.save({videoId:v.id,stage:'script',content:'script dialogue to preserve'});author.save({videoId:v.id,stage:'storyboard',content:[{title:'A',description:'first shot',seconds:3},{title:'B',description:'second shot with dialogue',seconds:8}]});
- const plan=[{title:'A',description:'first segment',seconds:3},{title:'B',description:'second segment',seconds:8}];author.save({videoId:v.id,stage:'plan',content:plan});author.applyPlan(v.id,plan);const video=db.require<any>('video',v.id);db.put('video',v.id,{...video,stageStates:{...video.stageStates,assets:'confirmed'}},video.revision);
- templates.save({key:'h3:T2VA',systemPrompt:'my H3 guide',taskPrompt:'Duration: {{target_seconds}}; Creative brief: {{brief}}',expectedRevision:0});const segments=projects.workspace(v.id).segments,target=segments[2];await author.generatePrompts({videoId:v.id,segmentId:target.id});
- const originalMessages=generate.mock.calls[0][2];expect(originalMessages).toEqual([{role:'system',content:'my H3 guide'},{role:'user',content:'Duration: 3; Creative brief: second segment'}]);
- templates.save({key:'h3:T2VA',systemPrompt:'my H3 guide',taskPrompt:'Duration: {{target_seconds}}; Creative brief: {{brief}}\n{{context_json}}',expectedRevision:1});await author.generatePrompts({videoId:v.id,segmentId:target.id});const messages=generate.mock.calls[1][2];expect(messages[0].content).toBe('my H3 guide');expect(messages[1].content).toContain('whole video brief');expect(messages[1].content).toContain('Duration: 3;');expect(messages).toHaveLength(2);
- const data=JSON.parse(messages[1].content.split('\n')[1]);expect(data.brief).toBe('second segment');expect(data.creative).toBe('second segment');expect(data.video_brief).toBe('whole video brief');expect(data.script).toBe('script dialogue to preserve');expect(data.storyboard[1].description).toBe('second shot with dialogue');expect(data.plan).toEqual(plan);expect(data.segment).toMatchObject({id:target.id,order:2,seconds:3,description:'second segment',partIndex:1,partCount:2});expect(data.segment.sourcePlanShot).toEqual(plan[1]);expect(data.segment.startSeconds).toBe(8);expect(data.segment.endSeconds).toBe(11);expect(data.scope).toBe('current_segment_only');expect(data.generation_mode).toBe('T2VA');expect(data.input_manifest).toEqual({imageCount:0,images:[],firstFrame:null,lastFrame:null});expect(data.mode_requirements).toContain('T2VA');expect(data.mode_requirements).toContain('无参考图');expect(projects.workspace(v.id).segments[0].prompts.en).toBe('');
- const legacy=projects.workspace(v.id).segments[1];db.put('segment',legacy.id,{...legacy,planSource:undefined},legacy.revision);await author.generatePrompts({videoId:v.id,segmentId:legacy.id});const legacyData=JSON.parse(generate.mock.calls[2][2][1].content.split('\n')[1]);expect(legacyData.segment.id).toBe(legacy.id);expect(legacyData.segment.seconds).toBe(5);expect(legacyData.script).toBe('script dialogue to preserve');
- }finally{db.close();rmSync(root,{recursive:true,force:true});}
+import { test, expect, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../../src/storage/database';
+import { ProjectService } from '../../src/features/projects/service';
+import { SettingsService } from '../../src/features/settings/service';
+import { AuthoringService } from '../../src/features/authoring/service';
+import { PromptTemplateService } from '../../src/features/prompts/service';
+test('H3 sends exactly the configured pair and only includes context through explicit placeholders', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mk-current-context-')),
+    db = openDatabase(join(root, 'db.sqlite'));
+  try {
+    const projects = new ProjectService(db),
+      settings = new SettingsService(db, root, { get: () => '', set: () => {} }),
+      templates = new PromptTemplateService(db),
+      p = projects.create({ name: 'P' }),
+      v = projects.createVideo({ projectId: p.id, title: 'V', brief: 'whole video brief' });
+    settings.saveProvider({
+      name: 'mock',
+      baseUrl: 'http://localhost/v1',
+      headers: [],
+      enabled: true,
+      models: [{ id: 'm', name: 'm', model: 'mock', timeoutMs: 1000 }],
+    });
+    db.put('workflow', 'workflow', {
+      enabled: true,
+      maxSeconds: 5,
+      minSeconds: 1,
+      durationOptions: [],
+    });
+    const currentP = db.require<any>('project', p.id);
+    projects.save({ ...currentP, videoWorkflowId: 'workflow' });
+    const generate = vi.fn(async (..._args: any[]) =>
+        JSON.stringify({ zh: '当前段', en: 'current segment' }),
+      ),
+      author = new AuthoringService(db, projects, settings, { generate } as any, templates);
+    author.save({ videoId: v.id, stage: 'script', content: 'script dialogue to preserve' });
+    author.save({
+      videoId: v.id,
+      stage: 'storyboard',
+      content: [
+        { title: 'A', description: 'first shot', seconds: 3 },
+        { title: 'B', description: 'second shot with dialogue', seconds: 8 },
+      ],
+    });
+    const plan = [
+      { title: 'A', description: 'first segment', seconds: 3 },
+      { title: 'B', description: 'second segment', seconds: 8 },
+    ];
+    author.save({ videoId: v.id, stage: 'plan', content: plan });
+    author.applyPlan(v.id, plan);
+    const video = db.require<any>('video', v.id);
+    db.put(
+      'video',
+      v.id,
+      { ...video, stageStates: { ...video.stageStates, assets: 'confirmed' } },
+      video.revision,
+    );
+    templates.save({
+      key: 'h3:T2VA',
+      systemPrompt: 'my H3 guide',
+      taskPrompt: 'Duration: {{target_seconds}}; Creative brief: {{brief}}',
+      expectedRevision: 0,
+    });
+    const segments = projects.workspace(v.id).segments,
+      target = segments[2];
+    await author.generatePrompts({ videoId: v.id, segmentId: target.id });
+    const originalMessages = generate.mock.calls[0][2];
+    expect(originalMessages).toEqual([
+      { role: 'system', content: 'my H3 guide' },
+      { role: 'user', content: 'Duration: 3; Creative brief: second segment' },
+    ]);
+    templates.save({
+      key: 'h3:T2VA',
+      systemPrompt: 'my H3 guide',
+      taskPrompt: 'Duration: {{target_seconds}}; Creative brief: {{brief}}\n{{context_json}}',
+      expectedRevision: 1,
+    });
+    await author.generatePrompts({ videoId: v.id, segmentId: target.id });
+    const messages = generate.mock.calls[1][2];
+    expect(messages[0].content).toBe('my H3 guide');
+    expect(messages[1].content).toContain('whole video brief');
+    expect(messages[1].content).toContain('Duration: 3;');
+    expect(messages).toHaveLength(2);
+    const data = JSON.parse(messages[1].content.split('\n')[1]);
+    expect(data.brief).toBe('second segment');
+    expect(data.creative).toBe('second segment');
+    expect(data.video_brief).toBe('whole video brief');
+    expect(data.script).toBe('script dialogue to preserve');
+    expect(data.storyboard[1].description).toBe('second shot with dialogue');
+    expect(data.plan).toEqual(plan);
+    expect(data.segment).toMatchObject({
+      id: target.id,
+      order: 2,
+      seconds: 3,
+      description: 'second segment',
+      partIndex: 1,
+      partCount: 2,
+    });
+    expect(data.segment.sourcePlanShot).toEqual(plan[1]);
+    expect(data.segment.startSeconds).toBe(8);
+    expect(data.segment.endSeconds).toBe(11);
+    expect(data.scope).toBe('current_segment_only');
+    expect(data.generation_mode).toBe('T2VA');
+    expect(data.input_manifest).toEqual({
+      imageCount: 0,
+      images: [],
+      firstFrame: null,
+      lastFrame: null,
+    });
+    expect(data.mode_requirements).toContain('T2VA');
+    expect(data.mode_requirements).toContain('无参考图');
+    expect(projects.workspace(v.id).segments[0].prompts.en).toBe('');
+    const legacy = projects.workspace(v.id).segments[1];
+    db.put('segment', legacy.id, { ...legacy, planSource: undefined }, legacy.revision);
+    await author.generatePrompts({ videoId: v.id, segmentId: legacy.id });
+    const legacyData = JSON.parse(generate.mock.calls[2][2][1].content.split('\n')[1]);
+    expect(legacyData.segment.id).toBe(legacy.id);
+    expect(legacyData.segment.seconds).toBe(5);
+    expect(legacyData.script).toBe('script dialogue to preserve');
+  } finally {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  }
 });

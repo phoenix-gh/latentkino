@@ -1,0 +1,13 @@
+node_modules/
+.vite/
+.cache/
+.superpowers/
+out/
+dist/
+coverage/
+test-results/
+playwright-report/
+resources/
+package-lock.json
+# Historical plans, reports and snapshots are not source formatting targets.
+docs/
