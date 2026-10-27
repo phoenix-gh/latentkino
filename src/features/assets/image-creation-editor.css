@@ -1,0 +1,83 @@
+.image-creation-editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  container-type: inline-size;
+}
+.image-creation-editor-heading {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.image-creation-editor-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.image-creation-editor-body {
+  min-width: 0;
+  min-height: 0;
+  padding: 18px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.image-creation-editor-body > .asset-image-creation {
+  height: 100%;
+}
+.image-creation-editor .image-studio {
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  gap: 18px;
+}
+.image-creation-editor .image-controls {
+  min-height: 0;
+  padding-right: 18px;
+}
+.image-creation-editor .image-stage {
+  flex-shrink: 0;
+}
+.ea-focused .asset-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 761px) {
+  .ea-focused > .ea-layout > .image-creation-editor {
+    height: 100%;
+    overflow: hidden;
+  }
+}
+@media (max-width: 760px) {
+  .ea-layout-editing {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ea-layout-editing > .image-creation-editor {
+    grid-row: 1;
+  }
+  .image-creation-editor-body {
+    overflow: visible;
+    padding: 14px;
+  }
+  .image-creation-editor-body > .asset-image-creation {
+    height: auto;
+  }
+}
+@container (max-width: 760px) {
+  .image-creation-editor .image-studio {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+  .image-creation-editor .image-controls {
+    padding: 0;
+    border: 0;
+  }
+}

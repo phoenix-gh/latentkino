@@ -1,19 +1,38 @@
+import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
+import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
 import { boardPlanSignature, assertBoardPlanSource } from '../storyboard/plan-source';
-import { applyExtractedAssets } from '../assets/extraction';
+import { extractedAssetsSchema, applyExtractedAssets } from '../assets/extraction';
 import type { AssetResolution } from '../../shared/asset-extraction';
 import { AssetService } from '../assets/service';
+import { AssetDraftService } from '../assets/draft-service';
 import { StoryboardService, storyboardImageNeedsReview } from '../storyboard/service';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
 import { parseGeneratedPrompts } from './parse-prompts';
 import { attachVisionInputs } from './vision-inputs';
 import { MediaStore } from '../../storage/media-store';
-import { h3PromptKey, H3_FORMATS } from '../prompts/h3-catalog';
+import { H3_FORMATS } from '../prompts/h3-catalog';
 import { assertModeInputs, modeReferences, MODE_REQUIREMENTS } from '../../shared/generation-modes';
 import { resolveKeyframes } from '../jobs/keyframes';
 import { PromptTemplateService } from '../prompts/service';
-import { authoringValues } from '../prompts/context';
+import { resolvePrompt } from '../prompts/prompt-resolver';
+import { assertRunStep, buildRewriteRequest } from '../prompts/adapter-runtime';
+import { PromptRunService } from '../prompts/run-service';
+import type { PromptRunStep } from '../../shared/prompt-adapter';
+import { PromptPresetService } from '../prompts/preset-service';
+import { AssetTemplateService } from '../prompts/asset-template-service';
+import {
+  ASSET_TEMPLATE_STAGES,
+  ASSET_TEMPLATE_TYPES,
+  assetDesignSignature,
+  type AssetTemplateStage,
+} from '../../shared/asset-template';
+import { PROMPT_DEFINITIONS, type PromptKey, type PromptPairTemplate } from '../prompts/catalog';
+import type { PromptOperation } from '../prompts/preset-types';
+import { outputRequirements } from '../prompts/output-requirements';
+import { renderTemplateTexts, type PromptValues } from '../prompts/template-runtime';
+import { authoringValues, characterInfoJson } from '../prompts/context';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
@@ -25,6 +44,7 @@ import {
   assert,
   type Stage,
   type StageRevision,
+  type Mode,
   type Project,
   type Video,
   type Segment,
@@ -52,16 +72,27 @@ const shots = z
   )
   .min(1)
   .max(100);
-const assetsSchema = z
-  .array(
-    z.object({
-      name: z.string().min(1),
-      type: z.enum(['character', 'scene', 'prop']),
-      description: z.string(),
-      prompt: z.string(),
-    }),
-  )
-  .max(100);
+const assetsSchema = extractedAssetsSchema;
+const imageCreationStageSchema = z
+  .object({
+    projectId: z.string().min(1),
+    assetType: z.enum(ASSET_TEMPLATE_TYPES),
+    name: z.string(),
+    stage: z.enum(ASSET_TEMPLATE_STAGES),
+    brief: z.string().optional(),
+    design: z.string().optional(),
+    prompt: z.string().optional(),
+    templateSelections: z
+      .object({
+        design: z.string().min(1).optional(),
+        imagePrompt: z.string().min(1).optional(),
+      })
+      .strict()
+      .optional(),
+    assetId: z.string().min(1).optional(),
+    draftRevision: z.number().int().nonnegative().optional(),
+  })
+  .strict();
 export class AuthoringService {
   constructor(
     private db: StudioDb,
@@ -245,7 +276,7 @@ export class AuthoringService {
           id: a.id,
           name: a.name,
           type: a.type,
-          description: a.description,
+          ...assetSummaryFields(a.type, assetSummary(a)),
           scope: a.videoId ? 'episode' : 'shared',
         })),
       projectName: w.project.name,
@@ -254,6 +285,131 @@ export class AuthoringService {
   }
   private model(project: Project) {
     return this.settings.resolveModel(project.defaultModelRef);
+  }
+
+  private stagePromptValues(workspace: Workspace, stage: string) {
+    const workflowId =
+      stage === 'plan'
+        ? resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId
+        : undefined;
+    const workflow = workflowId ? this.db.require<Workflow>('workflow', workflowId) : undefined;
+    const values = {
+      ...this.context(workspace),
+      workflow_limits: workflow
+        ? JSON.stringify({
+            maxSeconds: workflow.maxSeconds,
+            minSeconds: workflow.minSeconds,
+            durationOptions: workflow.durationOptions,
+          })
+        : '',
+    };
+    if (workflow)
+      values.context_json = JSON.stringify({
+        ...JSON.parse(values.context_json),
+        workflow_limits: JSON.parse(values.workflow_limits),
+      });
+    return values;
+  }
+
+  templateContext(input: {
+    videoId: string;
+    operation: PromptOperation;
+    segmentId?: string;
+    assetId?: string;
+    shotId?: string;
+    generationMode?: import('../../shared/domain').Mode;
+  }) {
+    const workspace = this.projects.workspace(input.videoId);
+    let values: PromptValues;
+    if (input.operation === 'promptGeneration') {
+      assert(input.segmentId, 'SEGMENT_REQUIRED', '请选择当前段落后查看真实预览。');
+      values = this.segmentPromptContext({
+        videoId: input.videoId,
+        segmentId: input.segmentId,
+        generationMode: input.generationMode,
+      }).values;
+    } else if (input.operation === 'storyboardImage') {
+      assert(input.shotId, 'SHOT_REQUIRED', '请选择具体分镜后查看真实预览。');
+      const storyboard = new StoryboardService(
+        this.db,
+        this.projects,
+        new AssetService(this.db, ''),
+        this.settings,
+        this.llm,
+        {} as any,
+      );
+      values = storyboard.promptContext({ videoId: input.videoId, shotId: input.shotId }).values;
+    } else if (input.operation === 'translate') {
+      assert(input.segmentId, 'SEGMENT_REQUIRED', '请选择具体段落后查看真实预览。');
+      const segment = workspace.segments.find((item) => item.id === input.segmentId);
+      assert(segment, 'NOT_FOUND');
+      const from = segment.prompts.submitLanguage;
+      values = {
+        ...this.context(workspace),
+        source_prompt: segment.prompts[from],
+        source_language: from === 'zh' ? '中文' : '英文',
+        target_language: from === 'zh' ? '英文' : '中文',
+      };
+      values.context_json = JSON.stringify({
+        ...JSON.parse(String(values.context_json)),
+        sourcePrompt: values.source_prompt,
+        sourceLanguage: values.source_language,
+        targetLanguage: values.target_language,
+      });
+    } else {
+      assert(PROMPT_DEFINITIONS[input.operation as PromptKey], 'INVALID_TEMPLATE');
+      values = this.stagePromptValues(workspace, input.operation);
+    }
+    return {
+      currentValues: { ...values, output_requirements: outputRequirements(input.operation) },
+    };
+  }
+
+  previewTemplate(
+    input: Parameters<AuthoringService['templateContext']>[0] & {
+      templateOverride?: PromptPairTemplate;
+    },
+  ) {
+    const { currentValues } = this.templateContext(input);
+    const pair =
+      input.templateOverride ??
+      this.prompts.forVideo(input.videoId).get(input.operation as PromptKey);
+    const definition = PROMPT_DEFINITIONS[input.operation as PromptKey];
+    assert(definition, 'INVALID_TEMPLATE');
+    const [system, task] = renderTemplateTexts(
+      [pair.systemPrompt, pair.taskPrompt],
+      currentValues,
+      { allowedVariables: definition.variables.map(([key]) => key) },
+    );
+    return {
+      messages: [
+        { role: 'system' as const, content: system },
+        { role: 'user' as const, content: task },
+      ],
+      currentValues,
+    };
+  }
+
+  /** 视频模板编辑器的“示例值”预览：使用当前视频画风，其余变量取示例数据，不读取真实任务。 */
+  previewExampleTemplate(input: {
+    videoId: string;
+    operation: PromptOperation;
+    templateOverride?: PromptPairTemplate;
+  }) {
+    const config = new PromptPresetService(this.db).getVideo(input.videoId);
+    const pair = input.templateOverride ?? config.bundle.operations[input.operation];
+    assert(pair, 'INVALID_TEMPLATE');
+    const workspace = this.projects.workspace(input.videoId);
+    const preview = this.prompts.preview(
+      { key: input.operation as PromptKey, ...pair },
+      resolveVisualStyle(workspace.video, workspace.project),
+    );
+    return {
+      messages: [
+        { role: 'system' as const, content: preview.system },
+        { role: 'user' as const, content: preview.task },
+      ],
+    };
   }
   async generate(input: { videoId: string; stage: Stage }): Promise<StageRevision> {
     const w = this.projects.workspace(input.videoId),
@@ -299,31 +455,12 @@ export class AuthoringService {
     }
     const beforeRevision = w.video.revision;
     const { provider, model } = this.model(w.project);
-    const workflow =
-      input.stage === 'plan'
-        ? this.db.require<Workflow>(
-            'workflow',
-            resolveStoredVideoSettings(this.db, w.video, w.project).workflowId!,
-          )
-        : undefined;
-    const values = {
-      ...this.context(w),
-      workflow_limits: workflow
-        ? JSON.stringify({
-            maxSeconds: workflow.maxSeconds,
-            minSeconds: workflow.minSeconds,
-            durationOptions: workflow.durationOptions,
-          })
-        : '',
-    };
-    if (workflow)
-      values.context_json = JSON.stringify({
-        ...JSON.parse(values.context_json),
-        workflow_limits: JSON.parse(values.workflow_limits),
-      });
-    const request = this.prompts
-      .forVideo(w.video.id)
-      .request(input.stage as 'script' | 'storyboard' | 'assets' | 'plan', values);
+    const values = this.stagePromptValues(w, input.stage);
+    const request = resolvePrompt(this.db, {
+      operation: input.stage as 'script' | 'storyboard' | 'assets' | 'plan',
+      videoId: w.video.id,
+      values,
+    });
     const text = await this.llm.generate(provider, model, request.messages, {
       stage: request.template.label,
       projectId: w.project.id,
@@ -457,26 +594,32 @@ export class AuthoringService {
       }
     });
   }
-  async generatePrompts(input: { videoId: string; segmentId: string }) {
-    const w = this.projects.workspace(input.videoId),
-      s = w.segments.find((s) => s.id === input.segmentId);
-    assert(s, 'NOT_FOUND');
+  private segmentPromptContext(input: {
+    videoId: string;
+    segmentId: string;
+    generationMode?: import('../../shared/domain').Mode;
+  }) {
+    const workspace = this.projects.workspace(input.videoId);
+    const selectedSegment = workspace.segments.find((segment) => segment.id === input.segmentId);
+    assert(selectedSegment, 'NOT_FOUND');
 
     assert(
-      this.latest(w.video.id, 'plan') && s.description.trim(),
+      this.latest(workspace.video.id, 'plan') && selectedSegment.description.trim(),
       'PLAN_REQUIRED',
       '请先规划段落并填写镜头描述。',
     );
-    assertBoardPlanSource(this.db, s);
-    const mode = s.generationMode ?? 'T2VA';
-    assertModeInputs(mode, s.references);
-    const inputs = modeReferences(mode, s.references),
-      { first, last } = resolveKeyframes(inputs);
+    assertBoardPlanSource(this.db, selectedSegment);
+    const mode = input.generationMode ?? selectedSegment.generationMode ?? 'T2VA';
+    assertModeInputs(mode, selectedSegment.references);
+    const inputs = modeReferences(mode, selectedSegment.references);
+    const { first, last } = resolveKeyframes(inputs);
     const references = inputs.map((ref, index) => {
-      const version = w.assetVersions.find((v) => v.id === ref.assetVersionId),
-        asset = w.assets.find((a) => a.id === version?.assetId);
+      const version = workspace.assetVersions.find(
+        (candidate) => candidate.id === ref.assetVersionId,
+      );
+      const asset = workspace.assets.find((candidate) => candidate.id === version?.assetId);
       assert(
-        version && asset && version.projectId === w.project.id,
+        version && asset && version.projectId === workspace.project.id,
         'MISSING_INPUT',
         '引用素材已不可用，请重新选择。',
       );
@@ -503,56 +646,57 @@ export class AuthoringService {
                 : ref.role,
         name: asset.name,
         type: asset.type,
-        description: asset.description,
+        ...assetSummaryFields(asset.type, assetSummary(asset)),
       };
     });
-    const plan = this.latest(w.video.id, 'plan'),
-      source = s.planSource
-        ? this.db.get<StageRevision>('stage', s.planSource.stageId)?.data
-        : undefined;
-    const startSeconds = w.segments
-      .filter((item) => item.order < s.order)
+    const plan = this.latest(workspace.video.id, 'plan');
+    const source = selectedSegment.planSource
+      ? this.db.get<StageRevision>('stage', selectedSegment.planSource.stageId)?.data
+      : undefined;
+    const startSeconds = workspace.segments
+      .filter((item) => item.order < selectedSegment.order)
       .reduce((sum, item) => sum + item.plannedSeconds, 0);
     const sourcePlanShot =
-      source && Array.isArray(source.content) ? source.content[s.planSource!.shotIndex] : undefined;
+      source && Array.isArray(source.content)
+        ? source.content[selectedSegment.planSource!.shotIndex]
+        : undefined;
     const segment = {
-        id: s.id,
-        order: s.order,
-        number: s.order + 1,
-        totalSegments: w.segments.length,
-        generationMode: mode,
-        title: s.title,
-        description: s.description,
-        seconds: s.plannedSeconds,
-        startSeconds,
-        endSeconds: startSeconds + s.plannedSeconds,
-        partIndex: s.planSource?.partIndex,
-        partCount: s.planSource?.partCount,
-        sourcePlanShot,
-        references,
-      },
-      values = {
-        ...this.context(w),
-        brief: s.description,
-        video_brief: w.video.brief,
-        target_seconds: s.plannedSeconds,
-        video_target_seconds: w.video.spec.targetSeconds,
-        segment: JSON.stringify(segment),
-        shot_description: s.description,
-        segment_seconds: s.plannedSeconds,
-        reference_assets: JSON.stringify(references),
-        generation_mode: mode,
-        mode_requirements: MODE_REQUIREMENTS[mode],
-        h3_format: H3_FORMATS[mode],
-        segment_seconds_fixed: s.plannedSeconds.toFixed(2),
-        first_frame: JSON.stringify(mode === 'I2VA' || mode === 'FL2VA' ? references[first] : null),
-        last_frame: JSON.stringify(mode === 'L2VA' || mode === 'FL2VA' ? references[last] : null),
-      };
+      id: selectedSegment.id,
+      order: selectedSegment.order,
+      number: selectedSegment.order + 1,
+      totalSegments: workspace.segments.length,
+      generationMode: mode,
+      title: selectedSegment.title,
+      description: selectedSegment.description,
+      seconds: selectedSegment.plannedSeconds,
+      startSeconds,
+      endSeconds: startSeconds + selectedSegment.plannedSeconds,
+      partIndex: selectedSegment.planSource?.partIndex,
+      partCount: selectedSegment.planSource?.partCount,
+      sourcePlanShot,
+      references,
+    };
+    // brief、target_seconds 沿用视频级含义（全片创意与目标时长）；当前段用 shot_description、segment_seconds。
+    const values = {
+      ...this.context(workspace),
+      video_brief: workspace.video.brief,
+      video_target_seconds: workspace.video.spec.targetSeconds,
+      segment: JSON.stringify(segment),
+      shot_description: selectedSegment.description,
+      segment_seconds: selectedSegment.plannedSeconds,
+      reference_assets: JSON.stringify(references),
+      generation_mode: mode,
+      mode_requirements: MODE_REQUIREMENTS[mode],
+      h3_format: H3_FORMATS[mode],
+      segment_seconds_fixed: selectedSegment.plannedSeconds.toFixed(2),
+      first_frame: JSON.stringify(mode === 'I2VA' || mode === 'FL2VA' ? references[first] : null),
+      last_frame: JSON.stringify(mode === 'L2VA' || mode === 'FL2VA' ? references[last] : null),
+    };
     values.context_json = JSON.stringify({
       ...JSON.parse(values.context_json),
-      creative: s.description,
-      brief: s.description,
-      video_brief: w.video.brief,
+      creative: selectedSegment.description,
+      brief: selectedSegment.description,
+      video_brief: workspace.video.brief,
       scope: 'current_segment_only',
       generation_mode: mode,
       mode_requirements: MODE_REQUIREMENTS[mode],
@@ -564,7 +708,7 @@ export class AuthoringService {
       },
       plan: plan?.content,
       segment,
-      segments: w.segments.map((item) => ({
+      segments: workspace.segments.map((item) => ({
         id: item.id,
         order: item.order,
         title: item.title,
@@ -572,94 +716,335 @@ export class AuthoringService {
         seconds: item.plannedSeconds,
       })),
       sourceRevisions: {
-        script: this.latest(w.video.id, 'script')?.id,
-        storyboard: this.latest(w.video.id, 'storyboard')?.id,
+        script: this.latest(workspace.video.id, 'script')?.id,
+        storyboard: this.latest(workspace.video.id, 'storyboard')?.id,
         plan: plan?.id,
         sourcePlan: source?.id,
       },
     });
-    const request = this.prompts
-      .forVideo(w.video.id)
-      .request(
-        resolveStoredVideoSettings(this.db, w.video, w.project).profileId === 'generic-video'
-          ? 'promptGeneration'
-          : h3PromptKey(mode),
-        values,
-      );
+    return { workspace, selectedSegment, mode, inputs, values };
+  }
+
+  /**
+   * 编写段落提示词，固定两步：
+   * - describe：第一步，只写中文描述，保存到 prompts.description。
+   * - adapt：第二步，所选适配器把中文描述改写为最终提示词。
+   */
+  async generatePrompts(input: {
+    videoId: string;
+    segmentId: string;
+    step: PromptRunStep;
+    adapterVersionId?: string;
+  }) {
+    assertRunStep(input.step);
+    const { workspace, selectedSegment, mode, inputs, values } = this.segmentPromptContext(input);
+    const request = this.segmentPromptRequest(input, workspace, selectedSegment, mode, values);
     const messages = await attachVisionInputs(
       request.messages,
       inputs.map(
-        (ref) => w.assetVersions.find((version) => version.id === ref.assetVersionId)!.fileId,
+        (ref) =>
+          workspace.assetVersions.find((version) => version.id === ref.assetVersionId)!.fileId,
       ),
       this.db,
       new MediaStore(this.db, ''),
     );
-    const { provider, model } = this.model(w.project),
-      text = await this.llm.generate(provider, model, messages, {
-        stage: 'H3 提示词编写',
-        projectId: w.project.id,
-        projectName: w.project.name,
-        videoId: w.video.id,
-        videoTitle: w.video.title,
-        segmentId: s.id,
-        segmentTitle: s.title,
-        mode,
-        template: request.template,
-      });
+    const { provider, model } = this.model(workspace.project);
+    const text = await this.llm.generate(provider, model, messages, {
+      stage: input.step === 'describe' ? '本段中文描述' : 'H3 提示词编写',
+      projectId: workspace.project.id,
+      projectName: workspace.project.name,
+      videoId: workspace.video.id,
+      videoTitle: workspace.video.title,
+      segmentId: selectedSegment.id,
+      segmentTitle: selectedSegment.title,
+      mode,
+      template: { ...request.template, step: input.step },
+    });
     assert(
-      this.db.require<Video>('video', w.video.id).revision === w.video.revision &&
-        this.db.require<Segment>('segment', s.id).revision === s.revision,
+      this.db.require<Video>('video', workspace.video.id).revision === workspace.video.revision &&
+        this.db.require<Segment>('segment', selectedSegment.id).revision ===
+          selectedSegment.revision,
       'REVISION_CONFLICT',
       '生成过程中内容已修改，结果未覆盖当前编辑。',
     );
+    if (input.adapterVersionId)
+      new PromptRunService(this.db).remember({
+        videoId: workspace.video.id,
+        operation: 'promptGeneration',
+        adapterVersionId: input.adapterVersionId,
+      });
+    if (input.step === 'describe')
+      return this.projects.saveSegment({
+        ...selectedSegment,
+        prompts: { ...selectedSegment.prompts, description: text.trim() },
+      });
     const parsed = parseGeneratedPrompts(text);
     return this.projects.saveSegment({
-      ...s,
+      ...selectedSegment,
       generationMode: mode,
       promptsForMode: mode,
       prompts: {
-        ...s.prompts,
+        ...selectedSegment.prompts,
         ...parsed,
-        submitLanguage: parsed.zh ? s.prompts.submitLanguage : 'en',
+        submitLanguage: parsed.zh ? selectedSegment.prompts.submitLanguage : 'en',
         syncState: parsed.zh ? 'synced' : 'outdated',
       },
     });
   }
 
-  async generateAssetPrompt(input: { videoId: string; assetId: string }) {
-    const w = this.projects.workspace(input.videoId),
-      a = w.assets.find((a) => a.id === input.assetId);
-    assert(
-      a && isEpisodeAsset(a, w.video.id),
-      'VIDEO_MISMATCH',
-      '请先将共享素材添加到本集再编辑。',
-    );
-    const values = this.context(w);
-    values.context_json = JSON.stringify({
-      ...JSON.parse(values.context_json),
-      asset: { name: a.name, type: a.type, description: a.description },
+  private segmentPromptRequest(
+    input: { step: PromptRunStep; adapterVersionId?: string },
+    workspace: ReturnType<AuthoringService['segmentPromptContext']>['workspace'],
+    selectedSegment: Segment,
+    mode: Mode,
+    values: PromptValues,
+  ) {
+    const videoId = workspace.video.id;
+    if (input.step === 'describe')
+      return resolvePrompt(this.db, { operation: 'promptGeneration', videoId, values });
+    assert(input.adapterVersionId, 'ADAPTER_REQUIRED', '请选择模型适配器。');
+    return buildRewriteRequest(this.db, {
+      adapterVersionId: input.adapterVersionId,
+      mode,
+      values,
+      description: selectedSegment.prompts.description,
     });
-    const request = this.prompts.forVideo(w.video.id).request('assetImage', values),
-      { provider, model } = this.model(w.project),
-      text = await this.llm.generate(provider, model, request.messages, {
-        stage: '素材图片提示词',
-        projectId: w.project.id,
-        videoId: w.video.id,
-        template: request.template,
-      });
+  }
+
+  /** 未存入素材的图片创作也复用两阶段模板，只返回正文，不提前创建或修改素材记录。 */
+  async generateImageCreationStage(input: {
+    projectId: string;
+    assetType: Asset['type'];
+    name: string;
+    stage: AssetTemplateStage;
+    brief?: string;
+    design?: string;
+    prompt?: string;
+    templateSelections?: Asset['templateSelections'];
+    assetId?: string;
+    draftRevision?: number;
+  }): Promise<{ text: string; templateVersionId: string; promptFormat?: 'complete' }> {
+    const parsed = imageCreationStageSchema.safeParse(input);
+    assert(parsed.success, 'INVALID_ASSET', '图片创作的类型或输入内容格式无效。');
+    const requestInput = parsed.data;
     assert(
-      this.db.require<Asset>('asset', a.id).revision === a.revision &&
-        this.db.require<Video>('video', w.video.id).revision === w.video.revision,
-      'REVISION_CONFLICT',
-      '编写期间内容已修改，返回结果未覆盖编辑。',
+      requestInput.draftRevision === undefined || requestInput.assetId,
+      'ASSET_REQUIRED',
+      '校验最近编辑时需要指定素材。',
     );
-    const pair = parseGeneratedPrompts(text);
-    return this.db.put(
-      'asset',
-      a.id,
-      { ...a, prompt: pair.zh || pair.en, promptEn: pair.en },
-      a.revision,
-    ).data as Asset;
+    const project = this.db.require<Project>('project', requestInput.projectId);
+    const savedAsset = requestInput.assetId
+      ? this.db.require<Asset>('asset', requestInput.assetId)
+      : undefined;
+    assert(!savedAsset || savedAsset.projectId === project.id, 'PROJECT_MISMATCH');
+    assert(!savedAsset?.deletedAt, 'ASSET_DELETED', '资产已删除。');
+    const assetDrafts = new AssetDraftService(this.db);
+    const draftState =
+      savedAsset && requestInput.draftRevision !== undefined
+        ? assetDrafts.readAsset({
+            assetId: savedAsset.id,
+            expectedRevision: requestInput.draftRevision,
+          })
+        : undefined;
+    const contextAsset = draftState?.asset ?? savedAsset;
+    assert(
+      !contextAsset || contextAsset.type === requestInput.assetType,
+      'ASSET_TEMPLATE_MISMATCH',
+      '素材类型已改变，请重新读取当前编辑内容。',
+    );
+    const description = requestInput.brief ?? (contextAsset ? assetSummary(contextAsset) : '');
+    const design = requestInput.design ?? contextAsset?.design ?? '';
+    const templateSelections = Object.hasOwn(requestInput, 'templateSelections')
+      ? requestInput.templateSelections
+      : contextAsset?.templateSelections;
+    assert(
+      requestInput.stage !== 'design' || description.trim(),
+      'EMPTY_ASSET_DESCRIPTION',
+      '请先填写简单描述。',
+    );
+    assert(
+      requestInput.stage !== 'imagePrompt' || design.trim(),
+      'ASSET_DESIGN_REQUIRED',
+      '请先填写或扩写画面描述。',
+    );
+    const templates = new AssetTemplateService(this.db);
+    templates.validateSelections(
+      requestInput.assetType,
+      templateSelections,
+      contextAsset?.templateSelections,
+    );
+    const request = templates.buildRequest({
+      projectId: project.id,
+      assetId: savedAsset?.id,
+      assetType: requestInput.assetType,
+      stage: requestInput.stage,
+      purpose: requestInput.stage === 'imagePrompt' ? 'image-generation' : 'text-generation',
+      assetOverrides: {
+        name: requestInput.name,
+        type: requestInput.assetType,
+        ...assetSummaryFields(requestInput.assetType, description),
+        design,
+        prompt: requestInput.prompt ?? contextAsset?.prompt ?? '',
+        templateSelections,
+      },
+    });
+    if (requestInput.stage === 'imagePrompt') {
+      // 图片提示词仅填充固定模板，不再额外调用文字模型改写用户确认过的画面描述。
+      const text = request.messages
+        .map((message) => message.content.trim())
+        .filter(Boolean)
+        .join('\n\n');
+      assert(text, 'EMPTY_PROMPT', '图片模板组装结果为空，请检查模板和画面描述。');
+      assert(text.length <= 64000, 'GENERATION_TOO_LARGE', '图片提示词超过 64000 字符。');
+      return { text, templateVersionId: request.version.id, promptFormat: 'complete' };
+    }
+    const modelSelection = this.model(project);
+    const text = await this.llm.generate(
+      modelSelection.provider,
+      modelSelection.model,
+      request.messages,
+      {
+        stage: '图片创作 · 画面描述扩写',
+        projectId: project.id,
+        projectName: project.name,
+        template: request.template,
+      },
+    );
+    assert(
+      typeof text === 'string' && text.trim(),
+      'EMPTY_GENERATION',
+      '模型没有返回正文，已有内容已保留。',
+    );
+    assert(text.length <= 64000, 'GENERATION_TOO_LARGE', '返回正文超过 64000 字符。');
+    // 弹窗中的晚到结果也必须遵守修订边界；此接口不代替前端确认并写入最近编辑。
+    assert(
+      this.db.get<Project>('project', project.id)?.revision === project.revision &&
+        (!savedAsset ||
+          this.db.get<Asset>('asset', savedAsset.id)?.revision === savedAsset.revision) &&
+        (!draftState ||
+          assetDrafts.get({ assetId: draftState.draft.assetId }).revision ===
+            draftState.draft.revision),
+      'REVISION_CONFLICT',
+      '编写期间项目或素材已修改，返回结果未覆盖编辑。',
+    );
+    return {
+      text,
+      templateVersionId: request.version.id,
+    };
+  }
+
+  async generateAssetStage(input: {
+    videoId?: string;
+    assetId: string;
+    stage: AssetTemplateStage;
+    draftRevision?: number;
+  }): Promise<Asset> {
+    const assetDrafts = new AssetDraftService(this.db);
+    const draftState =
+      input.draftRevision === undefined
+        ? undefined
+        : assetDrafts.readAsset({ assetId: input.assetId, expectedRevision: input.draftRevision });
+    const asset = draftState?.asset ?? this.db.require<Asset>('asset', input.assetId);
+    assert(!asset.deletedAt && asset.type !== 'frame', 'INVALID_ASSET', '请选择角色、场景或道具。');
+    if (input.videoId) {
+      assert(
+        isEpisodeAsset(asset, input.videoId),
+        'VIDEO_MISMATCH',
+        '请先将共享素材添加到本集再编辑。',
+      );
+    }
+    const project = this.db.require<Project>('project', asset.projectId);
+    const video = asset.videoId ? this.db.require<Video>('video', asset.videoId) : undefined;
+    assert(!video || video.projectId === project.id, 'PROJECT_MISMATCH');
+    assert(
+      input.stage !== 'imagePrompt' || asset.design?.trim(),
+      'ASSET_DESIGN_REQUIRED',
+      '请先填写或生成美术设定。',
+    );
+    const templates = new AssetTemplateService(this.db);
+    const request = templates.buildRequest({
+      projectId: project.id,
+      assetId: asset.id,
+      stage: input.stage,
+      ...(draftState ? { assetType: asset.type, assetOverrides: assetEditableContent(asset) } : {}),
+    });
+    const modelSelection = this.model(project);
+    const text = await this.llm.generate(
+      modelSelection.provider,
+      modelSelection.model,
+      request.messages,
+      {
+        stage: input.stage === 'design' ? '资产美术设计' : '资产图片提示词',
+        projectId: project.id,
+        videoId: video?.id,
+        template: request.template,
+      },
+    );
+    assert(
+      typeof text === 'string' && text.trim(),
+      'EMPTY_GENERATION',
+      '模型没有返回正文，已有内容已保留。',
+    );
+    assert(
+      text.length <= 64000,
+      'GENERATION_TOO_LARGE',
+      '返回正文超过 64000 字符，已有内容已保留。',
+    );
+    return this.db.transaction(() => {
+      // 请求期间的编辑或项目设定变化均不能被较晚返回的模型结果覆盖。
+      assert(
+        this.db.require<Asset>('asset', asset.id).revision === asset.revision &&
+          this.db.require<Project>('project', project.id).revision === project.revision &&
+          (!video || this.db.require<Video>('video', video.id).revision === video.revision),
+        'REVISION_CONFLICT',
+        '编写期间资产或项目已修改，返回结果未覆盖编辑。',
+      );
+      if (draftState) {
+        assert(
+          assetDrafts.get({ assetId: asset.id }).revision === draftState.draft.revision,
+          'REVISION_CONFLICT',
+          '编写期间草稿已修改，返回结果未覆盖编辑。',
+        );
+      }
+      const templateSelections = { ...asset.templateSelections, [input.stage]: request.version.id };
+      const patch =
+        input.stage === 'design'
+          ? { design: text }
+          : {
+              prompt: text,
+              promptFormat: 'complete' as const,
+              promptDesignRevision: assetDesignSignature(asset.design),
+            };
+      const editedAsset = { ...asset, ...patch, templateSelections };
+      // 共享编辑页的 AI 正文只回写 last edit；正式素材由图片采纳流程单独更新。
+      const savedAsset = draftState
+        ? assetWithDraft(
+            asset,
+            assetDrafts.save({
+              assetId: asset.id,
+              expectedRevision: draftState.draft.revision,
+              content: assetEditableContent(editedAsset),
+            }),
+          )
+        : (this.db.put('asset', asset.id, editedAsset, asset.revision).data as Asset);
+      this.db.put(
+        'asset_authoring_record',
+        randomUUID(),
+        {
+          assetId: asset.id,
+          projectId: project.id,
+          stage: input.stage,
+          templateVersionId: request.version.id,
+          previousText: input.stage === 'design' ? (asset.design ?? '') : asset.prompt,
+          generatedText: text,
+          assetRevision: asset.revision,
+          draftRevision: draftState?.draft.revision,
+        },
+        0,
+        asset.id,
+      );
+      return savedAsset;
+    });
   }
 
   async translate(input: { videoId: string; segmentId: string; from: 'zh' | 'en' }) {
@@ -679,7 +1064,7 @@ export class AuthoringService {
       sourceLanguage: values.source_language,
       targetLanguage: values.target_language,
     });
-    const request = this.prompts.forVideo(w.video.id).request('translate', values);
+    const request = resolvePrompt(this.db, { operation: 'translate', videoId: w.video.id, values });
     const text = await this.llm.generate(provider, model, request.messages, {
       stage: '提示词翻译',
       projectId: w.project.id,

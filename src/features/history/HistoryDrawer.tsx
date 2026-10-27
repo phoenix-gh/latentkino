@@ -1,4 +1,6 @@
+import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
+import { canRetryImageDownload } from '../settings/ImageGenerationHint';
 import React, { useEffect, useState } from 'react';
 import { Clock3, Play, Download, Check, RotateCcw, RefreshCw } from 'lucide-react';
 import type { Workspace, Segment, Job, GenerationResult, Composition } from '../../shared/domain';
@@ -128,7 +130,7 @@ export function HistoryDrawer({
               <article className="history-item" key={job.id}>
                 <div className="section-heading">
                   <strong>版本 {Math.max(1, total - offset - i)}</strong>
-                  <Status value={job.status} />
+                  <Status value={job.followUpStoppedAt ? '已停止跟进' : job.status} />
                 </div>
                 <div className="history-date">
                   <Clock3 size={13} />
@@ -199,9 +201,9 @@ export function HistoryDrawer({
                           onClick={() =>
                             void view.run(async () => {
                               if (
-                                !confirm(
+                                !(await confirmAction(
                                   '恢复这次生成时的描述、提示词和素材引用？当前未保存内容将被替换，不会自动开始生成。',
-                                )
+                                ))
                               )
                                 return;
                               onRestore(
@@ -224,11 +226,27 @@ export function HistoryDrawer({
                   </div>
                 ))}
                 {job.error && <p className="inline-error">{job.error}</p>}
+                {canRetryImageDownload(job) && (
+                  <Button
+                    small
+                    disabled={view.busy}
+                    onClick={() =>
+                      view.run(async () => {
+                        await unwrap(window.studio.jobs.retryImageDownload({ jobId: job.id }));
+                        await view.refresh();
+                      })
+                    }
+                  >
+                    重新下载图片
+                  </Button>
+                )}
                 <details className="history-details">
                   <summary>查看生成参数</summary>
                   <p>
-                    {job.snapshot.mode ?? '旧记录未记录方式'} · {job.snapshot.workflow.name} ·{' '}
-                    {job.snapshot.videoSpec.width} × {job.snapshot.videoSpec.height}
+                    {job.snapshot.imageApi ? 'API 图片' : (job.snapshot.mode ?? '旧记录未记录方式')}{' '}
+                    ·{' '}
+                    {job.snapshot.workflow?.name ?? job.snapshot.imageApi?.modelName ?? '生成任务'}{' '}
+                    · {job.snapshot.videoSpec.width} × {job.snapshot.videoSpec.height}
                   </p>
                   <p>
                     {job.snapshot.plannedSeconds} 秒 · 种子 {job.snapshot.seed} ·{' '}

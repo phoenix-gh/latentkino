@@ -44,11 +44,6 @@ test('continuous production reuses shared editor and segment cards with playable
         await expect(page.getByLabel('本段画面与运动描述')).toHaveValue('未保存的运动描述');
       }
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

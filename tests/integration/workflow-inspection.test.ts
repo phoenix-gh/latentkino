@@ -101,11 +101,36 @@ test('manual inspection reports persist across edits until another manual check,
         mappings: [],
         outputNodes: ['1'],
       });
+      const otherService = api.settings.saveComfyService({
+        name: '离线默认',
+        baseUrl: 'http://127.0.0.1:1',
+        headers: [],
+        enabled: true,
+      });
+      api.settings.setActiveComfyService({ serviceId: otherService.id });
+      const inherited = api.workflows.save({
+        ...w,
+        id: undefined,
+        revision: undefined,
+        serviceId: undefined,
+      });
+      const inheritedReport = await api.workflows.check({ workflowId: inherited.id });
+      expect(inheritedReport.serviceId).toBe(otherService.id);
+      expect(inheritedReport.issues[0].kind).toBe('connection');
+      const overrideReport = await api.workflows.check({
+        workflowId: inherited.id,
+        serviceId: s.id,
+      });
+      expect(overrideReport.serviceId).toBe(s.id);
+      expect(overrideReport.issues[0].kind).toBe('model');
       const report = await api.workflows.check({ workflowId: w.id });
+      expect(report.serviceId).toBe(s.id);
       expect(report.issues).toHaveLength(1);
       available = true;
       w = api.workflows.save({ ...w, name: 'renamed' });
-      expect(api.settings.list().inspections?.[0]).toEqual(report);
+      expect(api.settings.list().inspections?.find((item) => item.workflowId === w.id)).toEqual(
+        report,
+      );
       expect(
         api.jobs.trial({
           projectId: f.project.id,

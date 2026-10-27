@@ -63,18 +63,16 @@ test('extracted same-name assets can skip, overwrite, or generate a new image ve
       const page = await app.firstWindow(),
         errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
-      await page.evaluate(() => {
-        window.confirm = () => true;
-      });
       await page.getByRole('button', { name: '素材准备', exact: true }).click();
       for (const [i, choice] of ['放弃覆盖', '覆盖', '作为新版本'].entries()) {
         await page.getByRole('button', { name: '从脚本提取', exact: true }).click();
+        if (i > 0) {
+          const confirmation = page.getByRole('alertdialog', { name: '确认操作', exact: true });
+          await expect(confirmation).toContainText('重新提取将替换当前建议清单');
+          await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+          await expect(confirmation).toHaveCount(0);
+        }
         await expect(page.getByLabel('条目 1 名称')).toHaveValue('林间女孩');
-        if (i === 2)
-          await page
-            .locator('.ea-suggestion')
-            .getByLabel('图片提示词', { exact: true })
-            .fill('A girl wearing a new green raincoat');
         await page.getByRole('button', { name: '确认素材清单', exact: true }).click();
         const dialog = page.getByRole('dialog', { name: '处理同名资产', exact: true });
         await expect(dialog).toBeVisible();
@@ -96,33 +94,23 @@ test('extracted same-name assets can skip, overwrite, or generate a new image ve
         expect(current).toHaveLength(1);
         expect(current[0].id).toBe(asset.id);
         expect(current[0].adoptedVersionId).toBe(v.id);
-        expect(current[0].prompt).toBe(
-          i === 0
-            ? 'Old portrait'
-            : i === 1
-              ? 'A girl in a yellow raincoat'
-              : 'A girl wearing a new green raincoat',
-        );
+        expect(current[0].prompt).toBe(i === 0 ? 'Old portrait' : 'A girl in a yellow raincoat');
         if (i < 2) expect(state.jobs.filter((j) => j.assetId === asset.id)).toHaveLength(0);
       }
       await page.locator('.ea-card').filter({ hasText: '林间女孩' }).click();
-      await expect(page.getByRole('button', { name: '预览版本 2', exact: true })).toBeVisible({
+      const editor = page.getByRole('complementary', { name: '素材编辑', exact: true });
+      await expect(editor.getByRole('button', { name: '采纳', exact: true })).toBeVisible({
         timeout: 30000,
       });
-      await page.getByRole('button', { name: '预览版本 2', exact: true }).click();
-      await page.getByRole('button', { name: '采用此版本', exact: true }).click();
-      await expect(
-        page.getByRole('button', { name: '预览版本 2，已采用', exact: true }),
-      ).toBeVisible();
+      await editor.getByRole('button', { name: '采纳', exact: true }).click();
+      await expect(editor.locator('.image-asset-actions')).toContainText('已采纳');
       expect(server.submissions).toHaveLength(1);
-      expect(server.submissions[0].inputs.prompt).toBe('A girl wearing a new green raincoat');
+      expect(server.submissions[0].inputs.prompt).toContain('目的：制作角色参考图');
+      expect(server.submissions[0].inputs.prompt).toContain(
+        '图片提示词：A girl in a yellow raincoat',
+      );
       expect(errors).toEqual([]);
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
       await server.close();
     }

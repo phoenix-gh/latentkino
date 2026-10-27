@@ -35,13 +35,6 @@ export function validateGenerationSettings(db: StudioDb, value: VideoGenerationS
       '请选择可用的视频工作流。',
     );
   }
-  assert(
-    !value.promptProfileId || ['h3', 'generic-video'].includes(value.promptProfileId),
-    'PROFILE_NOT_FOUND',
-    '请选择有效的视频提示词规范。',
-  );
-  return {
-    videoWorkflowId: value.videoWorkflowId || undefined,
-    promptProfileId: value.promptProfileId || undefined,
-  };
+  // 早期保存的 promptProfileId（提示词模型规范）自第 4 期起不再使用，保存时清除。
+  return { videoWorkflowId: value.videoWorkflowId || undefined };
 }

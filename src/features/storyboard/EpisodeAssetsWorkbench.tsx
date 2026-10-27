@@ -1,14 +1,19 @@
+import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
+import { assetSummary, assetSummaryFields, changeAssetType } from '../../shared/asset-content';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { toast } from 'sonner';
+import { NoticeToast } from '../../renderer/NoticeToast';
 import { isEpisodeAsset } from '../../shared/asset-scope';
-import { assembleAssetImagePrompt } from '../../shared/asset-image-prompt';
-import { ImagePromptPreview } from '../assets/ImagePromptPreview';
-import { WorkflowWarning } from '../workflows/WorkflowWarning';
+import { ImageCreationEditor } from '../assets/ImageCreationEditor';
+import { AssetGenerationHistory } from '../assets/AssetGenerationHistory';
+import type { AssetEditorState } from '../assets/asset-editor-state';
 import { AssetConflictDialog } from './AssetConflictDialog';
 import {
   extractedAssetKey,
   extractionCandidates,
   type AssetResolution,
 } from '../../shared/asset-extraction';
-import React, { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -18,10 +23,6 @@ import {
   Settings2,
   Sparkles,
   Trash2,
-  Upload,
-  X,
-  MoreHorizontal,
-  ZoomIn,
   UserRound,
   Mountain,
   Package,
@@ -39,16 +40,6 @@ import {
 } from '../../renderer/ui';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '../../components/ui/tabs';
-import { Badge } from '../../components/ui/badge';
-import { Button as UiButton } from '../../components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-} from '../../components/ui/dropdown-menu';
 import { NativeSelect } from '../../components/ui/native-select';
 import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
 import { VideoTemplateDialog } from '../prompts/VideoTemplateDialog';
@@ -61,7 +52,16 @@ type ScopedAsset = Asset & {
   adoptedVersionId?: string;
 };
 type AssetType = 'character' | 'scene' | 'prop';
-type Suggestion = { name: string; type: AssetType; description: string; prompt: string };
+type Suggestion = {
+  name: string;
+  type: AssetType;
+  brief?: string;
+  description?: string;
+  prompt: string;
+  design?: Asset['design'];
+  templateSelections?: Asset['templateSelections'];
+  promptFormat?: Asset['promptFormat'];
+};
 type Props = Pick<ViewProps, 'refresh'> &
   Partial<Pick<ViewProps, 'busy' | 'run'>> & {
     workspace: Workspace;
@@ -71,18 +71,6 @@ type Props = Pick<ViewProps, 'refresh'> &
     setGuard: (fn: ((next: () => void) => void) | null) => void;
   };
 const TYPES: Record<AssetType, string> = { character: '角色', scene: '场景', prop: '道具' };
-const ACTIVE = [
-  'created',
-  'waiting_instance',
-  'waiting_service',
-  'uploading',
-  'submitting',
-  'queued',
-  'running',
-  'downloading',
-  'unknown',
-];
-const contentOf = (a: Suggestion) => JSON.stringify([a.name, a.type, a.description, a.prompt]);
 function suggestions(content: unknown): Suggestion[] {
   if (!Array.isArray(content)) return [];
   return content
@@ -93,17 +81,17 @@ function suggestions(content: unknown): Suggestion[] {
     .map((a) => ({
       name: a.name,
       type: a.type,
-      description: typeof a.description === 'string' ? a.description : '',
+      ...assetSummaryFields(a.type, assetSummary(a)),
       prompt: typeof a.prompt === 'string' ? a.prompt : '',
     }));
 }
 
-// The keyed session prevents drafts and late responses from crossing video boundaries.
+// 切换视频时重建会话，避免清单及迟到的请求响应串到其他视频。
 export function EpisodeAssetsWorkbench(props: Props) {
   return <EpisodeAssetsSession key={props.workspace.video.id} {...props} />;
 }
 function EpisodeAssetsSession({
-  workspace: w,
+  workspace,
   settings,
   refresh,
   onStage,
@@ -111,84 +99,93 @@ function EpisodeAssetsSession({
   setGuard,
   busy: externalBusy = false,
 }: Props) {
-  const latest = w.stages.filter((s) => s.stage === 'assets').at(-1);
-  const [rows, setRows] = useState(() => suggestions(latest?.content)),
-    [baseRows, setBaseRows] = useState(() => JSON.stringify(suggestions(latest?.content)));
-  const [drafts, setDrafts] = useState<Record<string, ScopedAsset>>({}),
-    [selectedId, setSelectedId] = useState(''),
-    [previewId, setPreviewId] = useState(''),
-    [zoom, setZoom] = useState<AssetVersion>();
-  const [filter, setFilter] = useState<'all' | 'missing' | 'ready'>('all'),
-    [search, setSearch] = useState(''),
-    [picker, setPicker] = useState(false),
-    [pickerSearch, setPickerSearch] = useState('');
-  const [pending, setPending] = useState(''),
-    [error, setError] = useState(''),
-    [notice, setNotice] = useState(''),
-    [showList, setShowList] = useState(latest?.status !== 'confirmed');
+  const latest = workspace.stages.filter((s) => s.stage === 'assets').at(-1);
+  const [rows, setRows] = useState(() => suggestions(latest?.content));
+  const [baseRows, setBaseRows] = useState(() => JSON.stringify(suggestions(latest?.content)));
+  const [selectedId, setSelectedId] = useState('');
+  const [zoom, setZoom] = useState<AssetVersion>();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [editorDirty, setEditorDirty] = useState(false);
+  const [editorPending, setEditorPending] = useState(false);
+  const editorState = useRef<AssetEditorState>({ dirty: false, pending: false });
+  const [filter, setFilter] = useState<'all' | 'missing' | 'ready'>('all');
+  const [search, setSearch] = useState('');
+  const [picker, setPicker] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pending, setPending] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [showList, setShowList] = useState(latest?.status !== 'confirmed');
   const [confirmation, setConfirmation] = useState<{
     stageId: string;
     rows: Suggestion[];
     assets: Asset[];
     versions: AssetVersion[];
   }>();
-  const [settingsOpen, setSettingsOpen] = useState(false),
-    [settingsDirty, setSettingsDirty] = useState(false),
-    [template, setTemplate] = useState<'assets' | 'assetImage'>(),
-    [templateDirty, setTemplateDirty] = useState(false),
-    [preset, setPreset] = useState(false);
-  const editorRef = useRef<HTMLElement>(null);
-  const mounted = useRef(true),
-    lock = useRef(false),
-    seenStage = useRef(latest?.id);
-  const assets = (w.assets as ScopedAsset[]).filter(
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [template, setTemplate] = useState<'assets'>();
+  const [templateDirty, setTemplateDirty] = useState(false);
+  const [preset, setPreset] = useState(false);
+  const reportEditorState = useCallback((state: AssetEditorState) => {
+    editorState.current = state;
+    setEditorDirty(state.dirty);
+    setEditorPending(state.pending);
+  }, []);
+  const mounted = useRef(true);
+  const lock = useRef(false);
+  const seenStage = useRef(latest?.id);
+  const assets = (workspace.assets as ScopedAsset[]).filter(
     (a) =>
       !a.deletedAt &&
-      a.projectId === w.project.id &&
+      a.projectId === workspace.project.id &&
       a.type !== 'frame' &&
-      (!a.videoId || a.videoId === w.video.id),
+      (!a.videoId || a.videoId === workspace.video.id),
   );
-  const shared = assets.filter((a) => !a.videoId),
-    episode = assets.filter((a) => isEpisodeAsset(a, w.video.id));
+  const shared = assets.filter((asset) => !asset.videoId);
+  const episode = assets.filter((asset) => isEpisodeAsset(asset, workspace.video.id));
   const rowsDirty = JSON.stringify(rows) !== baseRows;
-  const assetDirty = Object.values(drafts).some((a) => {
-    const original = assets.find((b) => b.id === a.id);
-    return !original || contentOf(a as Suggestion) !== contentOf(original as Suggestion);
-  });
-  const dirty = rowsDirty || assetDirty || settingsDirty || templateDirty,
-    busy = externalBusy || !!pending;
-  const selected = assets.find((a) => a.id === selectedId),
-    draft = selected && (drafts[selected.id] ?? selected);
+  const dirty = rowsDirty || settingsDirty || templateDirty || editorDirty;
+  const busy = externalBusy || !!pending || editorPending;
+  const selected = assets.find((asset) => asset.id === selectedId);
   const versionsFor = (a: ScopedAsset) =>
-    w.assetVersions.filter((v) => v.assetId === a.id || v.id === a.sourceAssetVersionId);
+    workspace.assetVersions.filter((v) => v.assetId === a.id || v.id === a.sourceAssetVersionId);
   const adopted = (a: ScopedAsset) =>
-    w.assetVersions.find(
+    workspace.assetVersions.find(
       (v) => v.id === a.adoptedVersionId && (v.assetId === a.id || v.id === a.sourceAssetVersionId),
     );
-  const versions = draft ? versionsFor(draft) : [],
-    preview =
-      versions.find((v) => v.id === previewId) ?? (draft && adopted(draft)) ?? versions.at(-1);
   const [trackedJobs, setTrackedJobs] = useState<Record<string, Job>>({});
-  const jobsById = new Map(w.jobs.map((j) => [j.id, j]));
+  const jobsById = new Map(workspace.jobs.map((j) => [j.id, j]));
   for (const job of Object.values(trackedJobs)) {
     const current = jobsById.get(job.id);
     if (!current || current.revision < job.revision) jobsById.set(job.id, job);
   }
   const assetJobs = [...jobsById.values()];
   const activeJob = (a: ScopedAsset) =>
-    assetJobs.find((j) => j.assetId === a.id && ACTIVE.includes(j.status));
-  const selectedJob = draft
-    ? (activeJob(draft) ??
-      assetJobs
-        .filter((j) => j.assetId === draft.id)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-        .at(-1))
-    : undefined;
+    assetJobs.find((job) => job.assetId === a.id && isJobFollowUpActive(job));
   const activeIds = assetJobs
-    .filter((j) => j.assetId && ACTIVE.includes(j.status))
+    .filter((job) => job.assetId && isJobFollowUpActive(job))
     .map((j) => j.id)
     .sort()
     .join(',');
+  const observedActiveJobs = useRef(new Map<string, boolean>());
+  useEffect(() => {
+    // 只报告本次页面中观察到的任务结束，避免打开素材时反复弹出历史结果。
+    for (const job of assetJobs) {
+      const wasActive = observedActiveJobs.current.get(job.id);
+      const active = isJobFollowUpActive(job);
+      observedActiveJobs.current.set(job.id, active);
+      if (!wasActive || active || job.followUpStoppedAt) continue;
+      const assetName = assets.find((asset) => asset.id === job.assetId)?.name ?? '素材';
+      if (job.status === 'succeeded') {
+        toast.success(`${assetName}：图片已生成，可预览后采用。`, { duration: 3500 });
+      } else if (job.status === 'failed' || job.status === 'interrupted') {
+        toast.error(`${assetName}：${STATUS[job.status]}${job.error ? ` · ${job.error}` : ''}`, {
+          duration: 6500,
+        });
+      }
+    }
+  }, [assetJobs, assets]);
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
   useEffect(() => {
@@ -209,8 +206,7 @@ function EpisodeAssetsSession({
           if (!next[job.id] || next[job.id].revision <= job.revision) next[job.id] = job;
         return next;
       });
-      if (jobs.some((job) => !ACTIVE.includes(job.status)))
-        void refreshRef.current().catch(() => {});
+      if (jobs.some((job) => !isJobFollowUpActive(job))) void refreshRef.current().catch(() => {});
       timer = setTimeout(() => void poll(), 1500);
     };
     timer = setTimeout(() => void poll(), 1500);
@@ -224,19 +220,21 @@ function EpisodeAssetsSession({
     ...episode,
     ...shared.filter(
       (a) =>
-        !isEpisodeAsset(a, w.video.id) &&
+        !isEpisodeAsset(a, workspace.video.id) &&
         relevant.has(`${a.type}:${a.name}`) &&
         !episode.some(
           (e) =>
             e.sourceAssetVersionId &&
-            w.assetVersions.some((v) => v.id === e.sourceAssetVersionId && v.assetId === a.id),
+            workspace.assetVersions.some(
+              (v) => v.id === e.sourceAssetVersionId && v.assetId === a.id,
+            ),
         ),
     ),
   ];
   const visible = cards.filter(
     (a) =>
       (filter === 'all' || (filter === 'ready') === !!adopted(a)) &&
-      `${a.name} ${a.description}`.toLowerCase().includes(search.toLowerCase()),
+      `${a.name} ${assetSummary(a)}`.toLowerCase().includes(search.toLowerCase()),
   );
   useEffect(() => {
     mounted.current = true;
@@ -255,26 +253,22 @@ function EpisodeAssetsSession({
   }, [latest?.id, rowsDirty]);
   useEffect(() => {
     onDirtyChange(dirty);
-    setGuard((next) => {
+    setGuard(async (next) => {
       if (lock.current) {
         setNotice('操作进行中，请稍候再离开。');
         return;
       }
-      if (!dirty || window.confirm('素材有未保存修改，放弃修改并离开？')) next();
+      if (!(await prepareEditorAction())) return;
+      if (!rowsDirty && !settingsDirty && !templateDirty) next();
+      else if (await confirmAction('素材有未保存修改，放弃修改并离开？')) next();
     });
-    const before = (e: BeforeUnloadEvent) => {
-      if (dirty || lock.current) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', before);
+    const unregisterUnsavedChanges = registerUnsavedChanges(() => dirty || lock.current);
     return () => {
       onDirtyChange(false);
       setGuard(null);
-      window.removeEventListener('beforeunload', before);
+      unregisterUnsavedChanges();
     };
-  }, [dirty, onDirtyChange, setGuard]);
+  }, [dirty, rowsDirty, settingsDirty, templateDirty, onDirtyChange, setGuard]);
   async function action(key: string, fn: () => Promise<void>) {
     if (lock.current || externalBusy) return;
     lock.current = true;
@@ -290,92 +284,47 @@ function EpisodeAssetsSession({
       if (mounted.current) setPending('');
     }
   }
+  async function prepareEditorAction() {
+    if (editorState.current.pending) return false;
+    try {
+      const saved = await editorState.current.flush?.();
+      if (saved?.dirty && !(await confirmAction('模板有未保存修改，放弃修改？'))) return false;
+      return true;
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : String(reason));
+      return false;
+    }
+  }
   function removeAsset(a: ScopedAsset) {
     return action('delete', async () => {
       if (
-        !window.confirm(
-          `删除本集资产「${drafts[a.id]?.name ?? a.name}」？将移除资产并放弃其未保存修改，已有分镜、视频和历史图片引用会保留。`,
-        )
+        !(await confirmAction(
+          `删除本集资产「${a.name}」？将移除资产并放弃其未保存修改，已有分镜、视频和历史图片引用会保留。`,
+        ))
       )
         return;
       await unwrap(window.studio.assets.remove({ assetId: a.id, revision: a.revision }));
-      setDrafts((current) => {
-        const next = { ...current };
-        delete next[a.id];
-        return next;
-      });
       if (selectedId === a.id) {
         setSelectedId('');
-        setPreviewId('');
       }
       await refresh();
       setNotice('资产已删除，已有作品引用保留。');
     });
   }
-  function select(a: ScopedAsset) {
-    if (busy) return;
-    setSelectedId(a.id);
-    setPreviewId('');
+  async function select(asset: ScopedAsset) {
+    if (busy || !(await prepareEditorAction())) return;
+    if (!isEpisodeAsset(asset, workspace.video.id)) {
+      await action('reuse', () => reuse(asset, adopted(asset) ?? versionsFor(asset).at(-1)));
+      return;
+    }
+    setSelectedId(asset.id);
     setShowList(false);
-  }
-  useEffect(() => {
-    if (!draft) return;
-    const scroller = editorRef.current?.closest('.main-workspace');
-    if (scroller) scroller.scrollTop = 0;
-  }, [!!draft]);
-  function edit(patch: Partial<ScopedAsset>) {
-    if (draft && !busy)
-      setDrafts((current) => ({ ...current, [draft.id]: { ...draft, ...patch } }));
-  }
-  async function saveAsset(a: ScopedAsset): Promise<ScopedAsset> {
-    if (!a.name.trim()) throw Error('请填写素材名称。');
-    if (!isEpisodeAsset(a, w.video.id)) {
-      const source = preview?.assetId === a.id ? preview : (adopted(a) ?? versionsFor(a).at(-1));
-      const input = {
-        projectId: w.project.id,
-        videoId: w.video.id,
-        type: a.type,
-        name: a.name.trim(),
-        description: a.description,
-        prompt: a.prompt,
-        sourceAssetVersionId: source?.id,
-        adoptedVersionId: source?.id,
-      };
-      const created = await unwrap(window.studio.assets.create(input));
-      if (mounted.current) {
-        setSelectedId(created.id);
-        setDrafts((current) => {
-          const next = { ...current };
-          delete next[a.id];
-          return next;
-        });
-      }
-      return created;
-    }
-    const original = assets.find((b) => b.id === a.id);
-    if (original && contentOf(a as Suggestion) === contentOf(original as Suggestion)) {
-      if (mounted.current)
-        setDrafts((current) => {
-          const next = { ...current };
-          delete next[a.id];
-          return next;
-        });
-      return a;
-    }
-    const saved = await unwrap(window.studio.assets.save({ ...a, name: a.name.trim() }));
-    if (mounted.current)
-      setDrafts((current) => {
-        const next = { ...current };
-        delete next[a.id];
-        return next;
-      });
-    return saved;
   }
   async function saveRows() {
     if (rows.some((a) => !a.name.trim())) throw Error('请补全清单中的素材名称。');
     const saved = await unwrap(
       window.studio.authoring.save({
-        videoId: w.video.id,
+        videoId: workspace.video.id,
         stage: 'assets',
         content: rows.map((a) => ({ ...a, name: a.name.trim() })),
       }),
@@ -388,18 +337,14 @@ function EpisodeAssetsSession({
     }
   }
   async function saveAll() {
-    for (const a of Object.values(drafts)) {
-      const original = assets.find((b) => b.id === a.id);
-      if (!original || contentOf(a as Suggestion) !== contentOf(original as Suggestion))
-        await saveAsset(a);
-    }
+    if (!(await prepareEditorAction())) return;
     if (rowsDirty) await saveRows();
     await refresh();
   }
   async function finishConfirmation(stageId: string, assetResolutions: AssetResolution[] = []) {
     await unwrap(
       window.studio.authoring.confirm({
-        videoId: w.video.id,
+        videoId: workspace.video.id,
         stage: 'assets',
         assetsStageId: stageId,
         assetResolutions,
@@ -407,7 +352,6 @@ function EpisodeAssetsSession({
     );
     await refresh();
     if (mounted.current) {
-      setDrafts({});
       setConfirmation(undefined);
       setShowList(false);
       setNotice(
@@ -423,10 +367,12 @@ function EpisodeAssetsSession({
       throw Error('清单中存在同类型同名条目，请合并或移除重复条目后确认。');
     await saveAll();
     await saveRows();
-    const fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id })),
+    const fresh = await unwrap(window.studio.videos.get({ videoId: workspace.video.id })),
       stage = fresh.stages.filter((s) => s.stage === 'assets').at(-1)!;
     const proposed = suggestions(stage.content);
-    if (proposed.some((row) => extractionCandidates(row, fresh.assets, w.video.id).length)) {
+    if (
+      proposed.some((row) => extractionCandidates(row, fresh.assets, workspace.video.id).length)
+    ) {
       setConfirmation({
         stageId: stage.id,
         rows: proposed,
@@ -439,30 +385,36 @@ function EpisodeAssetsSession({
   }
   async function reuse(a: ScopedAsset, v?: AssetVersion) {
     const input = {
-      projectId: w.project.id,
-      videoId: w.video.id,
+      projectId: workspace.project.id,
+      videoId: workspace.video.id,
       type: a.type,
       name: a.name,
-      description: a.description,
+      ...assetSummaryFields(a.type, assetSummary(a)),
       prompt: a.prompt,
+      design: a.design,
+      templateSelections: a.templateSelections,
+      promptFormat: a.promptFormat,
+      promptDesignRevision: a.promptDesignRevision,
+      copyFromAssetId: a.id,
       sourceAssetVersionId: v?.id,
       adoptedVersionId: v?.id,
     };
     const saved = await unwrap(window.studio.assets.create(input));
     await refresh();
     if (mounted.current) {
-      setDrafts((current) => {
-        const next = { ...current };
-        delete next[a.id];
-        return next;
-      });
       setPicker(false);
-      select(saved);
+      setSelectedId(saved.id);
+      setShowList(false);
       setNotice('已创建本集素材副本；共享素材保持原样。');
     }
   }
-  const navigate = (stage: Stage) => {
-    if (!busy && (!dirty || window.confirm('素材有未保存修改，放弃修改并离开？'))) onStage(stage);
+  const navigate = async (stage: Stage) => {
+    if (busy || !(await prepareEditorAction())) return;
+    if (
+      !(rowsDirty || settingsDirty || templateDirty) ||
+      (await confirmAction('素材有未保存修改，放弃修改并离开？'))
+    )
+      onStage(stage);
   };
   const extractionFields = (
     <>
@@ -477,7 +429,7 @@ function EpisodeAssetsSession({
                 onChange={(e) =>
                   setRows((current) =>
                     current.map((r, i) =>
-                      i === index ? { ...r, type: e.target.value as AssetType } : r,
+                      i === index ? changeAssetType(r, e.target.value as AssetType) : r,
                     ),
                   )
                 }
@@ -512,11 +464,11 @@ function EpisodeAssetsSession({
               <Textarea
                 rows={3}
                 disabled={busy}
-                value={row.description}
+                value={assetSummary(row)}
                 onChange={(e) =>
                   setRows((current) =>
                     current.map((r, i) =>
-                      i === index ? { ...r, description: e.target.value } : r,
+                      i === index ? { ...r, ...assetSummaryFields(r.type, e.target.value) } : r,
                     ),
                   )
                 }
@@ -540,7 +492,7 @@ function EpisodeAssetsSession({
     </>
   );
   return (
-    <div className={`episode-assets-workbench${draft ? ' ea-focused' : ''}`}>
+    <div className={`episode-assets-workbench${selected ? ' ea-focused' : ''}`}>
       <header className="ea-heading">
         <div>
           <p className="ea-eyebrow">故事脚本 / 素材准备 / 分镜设计</p>
@@ -557,7 +509,7 @@ function EpisodeAssetsSession({
             视频设置
           </Button>
           <Button
-            disabled={busy || (!assetDirty && !rowsDirty)}
+            disabled={busy || (!editorDirty && !rowsDirty)}
             loading={pending === 'save'}
             onClick={() => action('save', saveAll)}
           >
@@ -575,11 +527,7 @@ function EpisodeAssetsSession({
           {error}
         </p>
       )}
-      {notice && (
-        <p className="inline-notice" role="status">
-          {notice}
-        </p>
-      )}
+      <NoticeToast message={notice} />
       <section className="ea-extraction">
         <div className="ea-section-title">
           <div>
@@ -594,11 +542,16 @@ function EpisodeAssetsSession({
                 action('extract', async () => {
                   if (
                     (rowsDirty || rows.length) &&
-                    !window.confirm('重新提取将替换当前建议清单，已有素材和图片会保留。继续？')
+                    !(await confirmAction(
+                      '重新提取将替换当前建议清单，已有素材和图片会保留。继续？',
+                    ))
                   )
                     return;
                   const result = await unwrap(
-                    window.studio.authoring.generate({ videoId: w.video.id, stage: 'assets' }),
+                    window.studio.authoring.generate({
+                      videoId: workspace.video.id,
+                      stage: 'assets',
+                    }),
                   );
                   if (mounted.current) {
                     const next = suggestions(result.content);
@@ -619,7 +572,7 @@ function EpisodeAssetsSession({
               onClick={() => {
                 setRows((current) => [
                   ...current,
-                  { name: '', type: 'character', description: '', prompt: '' },
+                  { name: '', type: 'character', brief: '', prompt: '' },
                 ]);
                 setShowList(true);
               }}
@@ -634,9 +587,9 @@ function EpisodeAssetsSession({
             )}
           </div>
         </div>
-        {showList && !draft && extractionFields}
+        {showList && !selected && extractionFields}
       </section>
-      <div className={`ea-layout${draft ? ' ea-layout-editing' : ''}`}>
+      <div className={`ea-layout${selected ? ' ea-layout-editing' : ''}`}>
         <section className="ea-library">
           <div className="ea-toolbar">
             <Input
@@ -677,7 +630,7 @@ function EpisodeAssetsSession({
                     {group.map((a) => {
                       const image = adopted(a) ?? versionsFor(a).at(-1),
                         job = activeJob(a),
-                        name = drafts[a.id]?.name ?? a.name;
+                        name = a.name;
                       return (
                         <article
                           className={`ea-card${selectedId === a.id ? ' is-selected' : ''}${image ? ' has-image' : ' is-empty'}`}
@@ -690,7 +643,7 @@ function EpisodeAssetsSession({
                             onClick={() => select(a)}
                             aria-label={`编辑素材 ${name}`}
                             aria-pressed={selectedId === a.id}
-                            title={drafts[a.id]?.description ?? a.description}
+                            title={assetSummary(a)}
                           >
                             <div className="ea-card-image">
                               {image ? (
@@ -722,7 +675,7 @@ function EpisodeAssetsSession({
                               <span>
                                 {a.videoId
                                   ? '本集素材'
-                                  : isEpisodeAsset(a, w.video.id)
+                                  : isEpisodeAsset(a, workspace.video.id)
                                     ? '共享素材 · 本集使用'
                                     : '共享素材 · 待选择复用'}
                               </span>
@@ -749,353 +702,65 @@ function EpisodeAssetsSession({
             );
           })}
         </section>
-        {draft && (
-          <aside ref={editorRef} className="ea-editor" aria-label="素材编辑">
-            <header className="ea-editor-heading">
-              <div className="ea-editor-title">
-                <h2>{draft.name || '编辑素材'}</h2>
-                <Badge variant="secondary">{TYPES[draft.type as AssetType]}</Badge>
-                <span className="muted">
-                  {selected && contentOf(draft as Suggestion) !== contentOf(selected as Suggestion)
-                    ? '未保存修改'
-                    : '已保存'}
-                </span>
-              </div>
-              <div className="ea-actions">
-                <Button
-                  disabled={busy}
-                  loading={pending === 'asset-save'}
-                  onClick={() =>
-                    action('asset-save', async () => {
-                      await saveAsset(draft);
-                      await refresh();
-                    })
-                  }
-                >
-                  <Save size={16} />
-                  {isEpisodeAsset(draft, w.video.id) ? '保存素材' : '保存为本集变体'}
-                </Button>
-                <WorkflowWarning workflowId={w.project.imageWorkflowId} />
-                <Button
-                  primary
-                  disabled={busy || !!activeJob(draft)}
-                  loading={pending === 'generate' || !!activeJob(draft)}
-                  onClick={() =>
-                    action('generate', async () => {
-                      const saved = await saveAsset(draft);
-                      const job = await unwrap(
-                        window.studio.jobs.generateAsset({
-                          assetId: saved.id,
-                          videoId: w.video.id,
-                        }),
-                      );
-                      if (mounted.current)
-                        setTrackedJobs((current) => ({ ...current, [job.id]: job }));
-                      await refresh();
-                    })
-                  }
-                >
-                  <Sparkles size={16} />
-                  {pending === 'generate'
-                    ? '提交中…'
-                    : draft && activeJob(draft)
-                      ? (STATUS[activeJob(draft)!.status] ?? '生成中')
-                      : '生成图片'}
-                </Button>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <UiButton variant="outline" size="sm" disabled={busy} aria-label="更多素材操作">
-                      <MoreHorizontal />
-                      更多
-                    </UiButton>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuGroup>
-                      {draft.videoId && (
-                        <DropdownMenuItem
-                          disabled={busy}
-                          onSelect={() =>
-                            action('share', async () => {
-                              const saved = await saveAsset(draft);
-                              await unwrap(
-                                window.studio.assets.share({
-                                  assetId: saved.id,
-                                  expectedRevision: saved.revision,
-                                }),
-                              );
-                              await refresh();
-                              if (mounted.current)
-                                setNotice('已升级为共享素材，版本和本集引用已保留。');
-                            })
-                          }
-                        >
-                          升级为共享素材
-                        </DropdownMenuItem>
-                      )}
-                      {draft.videoId && (
-                        <DropdownMenuItem
-                          variant="destructive"
-                          disabled={busy || !!activeJob(draft)}
-                          onSelect={() => void removeAsset(selected!)}
-                        >
-                          <Trash2 />
-                          删除资产
-                        </DropdownMenuItem>
-                      )}
-                      {!draft.videoId && isEpisodeAsset(draft, w.video.id) && (
-                        <DropdownMenuItem disabled>已升级，可在共享库管理</DropdownMenuItem>
-                      )}
-                      {!isEpisodeAsset(draft, w.video.id) && (
-                        <DropdownMenuItem disabled>共享素材将保存为本集副本</DropdownMenuItem>
-                      )}
-                    </DropdownMenuGroup>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+        {selected && (
+          <ImageCreationEditor
+            key={selected.id}
+            project={workspace.project}
+            asset={selected}
+            busy={busy}
+            refresh={refresh}
+            run={(operation) =>
+              action('editor', async () => {
+                await operation();
+              })
+            }
+            onClose={() => {
+              setSelectedId('');
+              setHistoryOpen(false);
+            }}
+            editing={{
+              videoId: workspace.video.id,
+              versions: workspace.assetVersions,
+              jobs: assetJobs,
+              onRefresh: refresh,
+              onStateChange: reportEditorState,
+              onJob: (job) => setTrackedJobs((current) => ({ ...current, [job.id]: job })),
+              onHistory: () => setHistoryOpen(true),
+              headerActions: selected.videoId ? (
                 <Button
                   small
-                  disabled={busy}
-                  aria-label="收起素材编辑"
-                  onClick={() => setSelectedId('')}
+                  disabled={busy || !!activeJob(selected)}
+                  onClick={() =>
+                    action('share', async () => {
+                      if (!(await prepareEditorAction())) return;
+                      await unwrap(
+                        window.studio.assets.share({
+                          assetId: selected.id,
+                          expectedRevision: selected.revision,
+                        }),
+                      );
+                      await refresh();
+                      setNotice('已升级为共享素材，版本和本集引用已保留。');
+                    })
+                  }
                 >
-                  <X size={16} />
+                  升级为共享素材
                 </Button>
-              </div>
-            </header>
-            {!draft.videoId && isEpisodeAsset(draft, w.video.id) && (
-              <p className="inline-notice">
-                已升级为共享素材。修改设定会同步到共享库，已引用的图片版本保持不变。
-              </p>
-            )}
-            {!isEpisodeAsset(draft, w.video.id) && (
-              <p className="inline-notice">
-                这是共享素材。保存、导入或生成会创建本集副本，采用只影响本集。
-              </p>
-            )}
-            {selectedJob && (
-              <div
-                role="status"
-                aria-live="polite"
-                className={
-                  selectedJob.status === 'failed' || selectedJob.status === 'interrupted'
-                    ? 'inline-error'
-                    : 'inline-notice'
-                }
-              >
-                图片任务：{STATUS[selectedJob.status] ?? selectedJob.status}
-                {selectedJob.error
-                  ? ` · ${selectedJob.error}`
-                  : selectedJob.status === 'succeeded'
-                    ? ' · 新版本已生成，可预览后采用。'
-                    : ''}
-              </div>
-            )}
-            <Tabs defaultValue="image" className="ea-editor-tabs">
-              <TabsList className="ea-editor-tablist" aria-label="素材编辑分区">
-                <TabsTrigger value="image">参考图片</TabsTrigger>
-                <TabsTrigger value="details">素材设定</TabsTrigger>
-              </TabsList>
-              <div className="ea-editor-body">
-                <TabsContent
-                  forceMount
-                  value="image"
-                  className="ea-image-workspace"
-                  aria-label="图片预览与版本"
-                >
-                  <div className="ea-section-title">
-                    <h3>参考图片</h3>
-                    <Button
-                      small
-                      disabled={busy}
-                      loading={pending === 'import'}
-                      onClick={() =>
-                        action('import', async () => {
-                          const saved = await saveAsset(draft);
-                          const v = await unwrap(
-                            window.studio.assets.import({ assetId: saved.id }),
-                          );
-                          await refresh();
-                          if (v && mounted.current) setPreviewId(v.id);
-                        })
-                      }
-                    >
-                      <Upload size={16} />
-                      导入图片
-                    </Button>
-                  </div>
-                  <button
-                    type="button"
-                    className="ea-preview"
-                    disabled={!preview}
-                    aria-label="放大预览参考图"
-                    onClick={() => setZoom(preview)}
-                  >
-                    <MediaImage fileId={preview?.fileId} alt={draft.name} />
-                    {preview ? (
-                      <span className="ea-preview-zoom">
-                        <ZoomIn size={15} />
-                        放大预览
-                      </span>
-                    ) : (
-                      <span>生成或导入第一张参考图</span>
-                    )}
-                  </button>
-                  <div className="ea-image-adopt">
-                    <div>
-                      <strong>
-                        {preview ? `当前预览 v${versions.indexOf(preview) + 1}` : '暂无图片'}
-                      </strong>
-                      <span className="muted">
-                        {preview && draft.adoptedVersionId === preview.id
-                          ? '已用于本集分镜'
-                          : '预览满意后采用到本集'}
-                      </span>
-                    </div>
-                    {preview && (
-                      <Button
-                        primary
-                        small
-                        disabled={
-                          busy ||
-                          (isEpisodeAsset(draft, w.video.id) &&
-                            draft.adoptedVersionId === preview.id)
-                        }
-                        loading={pending === 'adopt'}
-                        onClick={() =>
-                          action('adopt', async () => {
-                            if (!isEpisodeAsset(draft, w.video.id)) {
-                              await reuse(draft, preview);
-                              return;
-                            }
-                            const saved = await saveAsset(draft);
-                            await unwrap(
-                              window.studio.assets.save({ ...saved, adoptedVersionId: preview.id }),
-                            );
-                            await refresh();
-                          })
-                        }
-                      >
-                        <Check size={16} />
-                        {isEpisodeAsset(draft, w.video.id) ? '采用此版本' : '采用此版本到本集'}
-                      </Button>
-                    )}
-                  </div>
-                  <div className="ea-versions" aria-label="图片版本">
-                    {versions.map((v, i) => (
-                      <button
-                        key={v.id}
-                        type="button"
-                        className={preview?.id === v.id ? 'is-selected' : ''}
-                        onClick={() => setPreviewId(v.id)}
-                        aria-label={`预览版本 ${i + 1}${draft.adoptedVersionId === v.id ? '，已采用' : ''}`}
-                        aria-pressed={preview?.id === v.id}
-                      >
-                        <MediaImage fileId={v.fileId} alt={`版本 ${i + 1}`} />
-                        <span>
-                          v{i + 1}
-                          {draft.adoptedVersionId === v.id ? ' · 已采用' : ''}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <p className="muted">每次生成保留新版本，已采用的图片不会自动替换。</p>
-                  {w.jobs.filter((j) => j.assetId === draft.id).at(-1) && (
-                    <ImagePromptPreview
-                      label="上次提交提示词"
-                      title="上次提交提示词"
-                      prompt={w.jobs.filter((j) => j.assetId === draft.id).at(-1)!.snapshot.prompt}
-                    />
-                  )}
-                </TabsContent>
-                <TabsContent
-                  forceMount
-                  value="details"
-                  className="ea-text-workspace"
-                  aria-label="素材设定与提示词"
-                >
-                  <h3>素材设定</h3>
-                  <fieldset disabled={busy} className="ea-fields">
-                    <div className="ea-name-type">
-                      <Field label="名称">
-                        <Input
-                          value={draft.name}
-                          onChange={(e) => edit({ name: e.target.value })}
-                        />
-                      </Field>
-                      <Field label="类型">
-                        <NativeSelect
-                          value={draft.type}
-                          onChange={(e) => edit({ type: e.target.value as AssetType })}
-                        >
-                          {Object.entries(TYPES).map(([key, label]) => (
-                            <option key={key} value={key}>
-                              {label}
-                            </option>
-                          ))}
-                        </NativeSelect>
-                      </Field>
-                    </div>
-                    <Field label="外观描述与本集用途">
-                      <Textarea
-                        rows={5}
-                        value={draft.description}
-                        onChange={(e) => edit({ description: e.target.value })}
-                      />
-                    </Field>
-                    <div className="ea-prompt-section">
-                      <div className="ea-section-title">
-                        <label htmlFor="episode-image-prompt">图片提示词</label>
-                        <div className="ea-actions">
-                          <ImagePromptPreview
-                            disabled={busy || !draft.prompt.trim()}
-                            prompt={assembleAssetImagePrompt({
-                              type: draft.type,
-                              prompt: draft.prompt,
-                              project: w.project,
-                              video: w.video,
-                            })}
-                          />
-                          <Button
-                            small
-                            disabled={busy}
-                            loading={pending === 'prompt'}
-                            onClick={() =>
-                              action('prompt', async () => {
-                                const saved = await saveAsset(draft);
-                                await unwrap(
-                                  window.studio.authoring.generateAssetPrompt({
-                                    videoId: w.video.id,
-                                    assetId: saved.id,
-                                  }),
-                                );
-                                await refresh();
-                              })
-                            }
-                          >
-                            <Sparkles size={16} />
-                            AI 编写提示词
-                          </Button>
-                        </div>
-                      </div>
-                      <Textarea
-                        id="episode-image-prompt"
-                        rows={9}
-                        value={draft.prompt}
-                        onChange={(e) => edit({ prompt: e.target.value })}
-                      />
-                    </div>
-                  </fieldset>
-                </TabsContent>
-              </div>
-            </Tabs>
-            {w.jobs.filter((j) => j.assetId === draft.id).at(-1)?.error && (
-              <p className="inline-error" role="alert">
-                {w.jobs.filter((j) => j.assetId === draft.id).at(-1)?.error}
-              </p>
-            )}
-          </aside>
+              ) : undefined,
+            }}
+          />
         )}
       </div>
-      {showList && draft && (
+      {historyOpen && selected && (
+        <AssetGenerationHistory
+          asset={selected}
+          versions={versionsFor(selected)}
+          jobs={assetJobs}
+          onClose={() => setHistoryOpen(false)}
+          onPreview={setZoom}
+        />
+      )}
+      {showList && selected && (
         <Modal
           title="本集素材清单"
           wide
@@ -1116,7 +781,7 @@ function EpisodeAssetsSession({
           rows={confirmation.rows}
           assets={confirmation.assets}
           versions={confirmation.versions}
-          videoId={w.video.id}
+          videoId={workspace.video.id}
           busy={busy}
           error={error}
           onClose={() => {
@@ -1147,7 +812,7 @@ function EpisodeAssetsSession({
             {shared
               .filter(
                 (a) =>
-                  !isEpisodeAsset(a, w.video.id) &&
+                  !isEpisodeAsset(a, workspace.video.id) &&
                   a.name.toLowerCase().includes(pickerSearch.toLowerCase()),
               )
               .map((a) => (
@@ -1155,7 +820,7 @@ function EpisodeAssetsSession({
                   <h3>
                     {a.name} · {TYPES[a.type as AssetType]}
                   </h3>
-                  <p>{a.description}</p>
+                  <p>{assetSummary(a)}</p>
                   <div className="ea-shared-versions">
                     {versionsFor(a).map((v, i) => (
                       <div key={v.id}>
@@ -1188,8 +853,8 @@ function EpisodeAssetsSession({
       {settingsOpen &&
         (settings ? (
           <VideoSettingsDialog
-            video={w.video}
-            project={w.project}
+            video={workspace.video}
+            project={workspace.project}
             settings={settings}
             onDirtyChange={setSettingsDirty}
             onSaved={refresh}
@@ -1209,13 +874,6 @@ function EpisodeAssetsSession({
                   setTemplate('assets');
                 },
               },
-              {
-                label: '素材图片提示词模板',
-                onClick: () => {
-                  setSettingsOpen(false);
-                  setTemplate('assetImage');
-                },
-              },
             ]}
           />
         ) : (
@@ -1232,14 +890,6 @@ function EpisodeAssetsSession({
               <Button
                 onClick={() => {
                   setSettingsOpen(false);
-                  setTemplate('assetImage');
-                }}
-              >
-                素材图片提示词模板
-              </Button>
-              <Button
-                onClick={() => {
-                  setSettingsOpen(false);
                   setPreset(true);
                 }}
               >
@@ -1250,8 +900,9 @@ function EpisodeAssetsSession({
         ))}
       {template && (
         <VideoTemplateDialog
-          videoId={w.video.id}
+          videoId={workspace.video.id}
           operation={template}
+          assetId={selected?.id}
           onDirtyChange={setTemplateDirty}
           onClose={() => {
             setTemplate(undefined);
@@ -1259,7 +910,7 @@ function EpisodeAssetsSession({
           }}
         />
       )}
-      {preset && <SavePresetDialog videoId={w.video.id} onClose={() => setPreset(false)} />}
+      {preset && <SavePresetDialog videoId={workspace.video.id} onClose={() => setPreset(false)} />}
     </div>
   );
 }

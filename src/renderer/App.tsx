@@ -1,3 +1,6 @@
+import { registerUnsavedChanges } from './dialogs';
+import { ComfyPage } from '../features/comfy/ComfyPage';
+import { TaskDrawer } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
 import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
 import { StoryboardWorkbench } from '../features/storyboard/StoryboardWorkbench';
@@ -18,13 +21,14 @@ import {
   Film,
   Folder,
   Cloud,
+  Workflow,
   Settings2,
   Plus,
   Check,
-  ChevronDown,
   FolderOpen,
   Save,
   CheckCircle2,
+  ListTodo,
 } from 'lucide-react';
 import type { Project, Video, Workspace, Settings, Stage } from '../shared/domain';
 import { STAGES, STAGE_LABELS } from '../shared/domain';
@@ -34,7 +38,8 @@ import { SettingsPage } from '../features/settings/SettingsPage';
 import { ProjectSettings } from '../features/projects/ProjectSettings';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
 export default function App() {
-  const [settingsInitialTab, setSettingsInitialTab] = useState('llm');
+  const [comfyInitialTab, setComfyInitialTab] = useState('workflow');
+  const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]),
     [projectId, setProjectId] = useState(''),
     [videos, setVideos] = useState<Video[]>([]),
@@ -55,25 +60,21 @@ export default function App() {
   useEffect(() => {
     if (modal !== 'video') return;
     let live = true;
-    void unwrap(window.studio.promptPresets.list({ productionMode })).then((p) => {
-      if (live) {
-        setPresets(p);
-        setPresetVersionId(p[0]?.versions.at(-1)?.id ?? '');
-      }
+    // 默认选中项目的默认创作方案；它不适用于当前制作方式时选第一个可用方案。
+    const projectSchemeId = projects.find((item) => item.id === projectId)?.creativeSchemeId;
+    void unwrap(window.studio.promptPresets.list({ productionMode })).then((schemes) => {
+      if (!live) return;
+      const preferred = schemes.find((scheme) => scheme.id === projectSchemeId) ?? schemes[0];
+      setPresets(schemes);
+      setPresetVersionId(preferred?.versions.at(-1)?.id ?? '');
     });
     return () => {
       live = false;
     };
-  }, [modal, productionMode]);
+  }, [modal, productionMode, projects, projectId]);
   const [hasUnsaved, setHasUnsaved] = useState(false);
   useEffect(() => {
-    if (!hasUnsaved) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', protect);
-    return () => window.removeEventListener('beforeunload', protect);
+    return registerUnsavedChanges(() => hasUnsaved);
   }, [hasUnsaved]);
   const guard = useRef<((next: () => void) => void) | null>(null),
     currentVideo = useRef(''),
@@ -215,7 +216,15 @@ export default function App() {
             <CheckCircle2 size={15} />
             {hasUnsaved ? '有未保存修改' : '已保存'}
           </span>
-          <button className="text-button" onClick={() => navigate(() => setPage('settings'))}>
+          <button className="text-button" aria-label="任务" onClick={() => setTaskDrawerOpen(true)}>
+            <ListTodo size={15} />
+            任务
+          </button>
+          <button
+            className="text-button"
+            aria-label="打开设置"
+            onClick={() => navigate(() => setPage('settings'))}
+          >
             <Settings2 size={15} />
             设置
           </button>
@@ -223,7 +232,6 @@ export default function App() {
       </header>
       <aside className="sidebar">
         <div className="project-switcher">
-          <FolderOpen size={20} />
           <NativeSelect
             aria-label="切换项目"
             value={projectId}
@@ -236,7 +244,7 @@ export default function App() {
               </option>
             ))}
           </NativeSelect>
-          <ChevronDown size={16} />
+          <FolderOpen size={18} aria-hidden="true" />
         </div>
         <div className="nav-label">
           项目
@@ -320,6 +328,14 @@ export default function App() {
         </nav>
         <nav className="sidebar-utilities" aria-label="全局工具">
           <button
+            className={`sidebar-utility${page === 'comfy' ? ' active' : ''}`}
+            aria-current={page === 'comfy' ? 'page' : undefined}
+            onClick={() => navigate(() => setPage('comfy'))}
+          >
+            <Workflow size={18} />
+            <span>ComfyUI</span>
+          </button>
+          <button
             className={`sidebar-utility${page === 'cloud' ? ' active' : ''}`}
             aria-current={page === 'cloud' ? 'page' : undefined}
             onClick={() => navigate(() => setPage('cloud'))}
@@ -333,18 +349,32 @@ export default function App() {
             onClick={() => navigate(() => setPage('settings'))}
           >
             <Settings2 size={18} />
-            <span>模型与工作流</span>
+            <span>设置</span>
           </button>
         </nav>
       </aside>
       <main className="main-workspace">
+        {page === 'comfy' && settings && (
+          <ComfyPage
+            initialTab={comfyInitialTab}
+            onCloud={() => navigate(() => setPage('cloud'))}
+            settings={settings}
+            project={project}
+            workspace={workspace}
+            setGuard={(nextGuard) => {
+              guard.current = nextGuard;
+            }}
+            onDirtyChange={setHasUnsaved}
+            {...props}
+          />
+        )}
         {page === 'cloud' && settings && (
           <CloudGpuPage
             settings={settings}
             onWorkflows={() =>
               navigate(() => {
-                setSettingsInitialTab('workflow');
-                setPage('settings');
+                setComfyInitialTab('workflow');
+                setPage('comfy');
               })
             }
             {...props}
@@ -380,11 +410,7 @@ export default function App() {
 
         {page === 'settings' && settings && (
           <SettingsPage
-            onCloud={() => navigate(() => setPage('cloud'))}
-            initialTab={settingsInitialTab}
             settings={settings}
-            project={project}
-            workspace={workspace}
             setGuard={(fn) => {
               guard.current = fn;
             }}
@@ -404,7 +430,16 @@ export default function App() {
           ))}
         {page === 'assets' &&
           (project ? (
-            <AssetLibrary project={project} workspace={workspace} {...props} />
+            <AssetLibrary
+              key={project.id}
+              project={project}
+              workspace={workspace}
+              {...props}
+              onDirtyChange={setHasUnsaved}
+              setGuard={(handler) => {
+                guard.current = handler;
+              }}
+            />
           ) : (
             <Empty title="先创建一个项目">
               <Button primary onClick={() => add('project')}>
@@ -472,6 +507,7 @@ export default function App() {
         )}
       </main>
       <Toaster position="bottom-right" closeButton />
+      {taskDrawerOpen && <TaskDrawer onClose={() => setTaskDrawerOpen(false)} />}
       {modal && (
         <Modal title={modal === 'project' ? '新建项目' : '新建视频'} onClose={() => setModal(null)}>
           <form
@@ -499,7 +535,7 @@ export default function App() {
                     <option value="storyboard">分镜制作</option>
                   </NativeSelect>
                 </Field>
-                <Field label="提示词模板套装">
+                <Field label="创作方案">
                   <NativeSelect
                     value={presetVersionId}
                     onChange={(e) => setPresetVersionId(e.target.value)}

@@ -1,77 +1,133 @@
 import { test, expect } from 'vitest';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { SettingsService } from '../../src/features/settings/service';
+import { WorkflowService } from '../../src/features/workflows/service';
 import { GenerationService } from '../../src/features/jobs/service';
 import type { Job } from '../../src/shared/domain';
-test('current ComfyUI routes all new task types and preserves already queued destinations', async () =>
-  withContinuousFixture(async (f) => {
-    const settings = new SettingsService(f.db, f.root, { get: () => '', set: () => {} }),
-      a = settings.saveComfyService({
-        name: 'A',
-        baseUrl: 'http://localhost:8188',
-        headers: [],
-        enabled: true,
-      }),
-      b = settings.saveComfyService({
-        name: 'B',
-        baseUrl: 'http://localhost:8189',
-        headers: [],
-        enabled: true,
-      });
-    const workflow = f.db.put('workflow', 'wf', {
-      name: 'test',
-      serviceId: a.id,
+
+test('workflows can be saved without a service and require a default only when executing', async () =>
+  withContinuousFixture(async (fixture) => {
+    const settings = new SettingsService(fixture.db, fixture.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const workflows = new WorkflowService(fixture.db);
+    const workflow = workflows.save({
+      name: '继承默认',
       outputType: 'video',
-      promptProfileId: 'generic-video',
+      template: { '1': { class_type: 'SaveVideo', inputs: {} } },
+      mappings: [],
+    });
+    expect(workflow.serviceId).toBeUndefined();
+    const jobs = new GenerationService(
+      fixture.db,
+      fixture.projects,
+      fixture.assets,
+      settings,
+      () => {},
+    );
+    expect(() =>
+      jobs.trial({
+        projectId: fixture.project.id,
+        workflowId: workflow.id,
+        parameters: { prompt: 'forward' },
+      }),
+    ).toThrow(/默认.*ComfyUI|ComfyUI.*默认/);
+    expect(() => workflows.save({ ...workflow, serviceId: 'missing' })).toThrow();
+  }));
+
+test('task override wins over workflow service and default; queued tasks keep their destinations', async () =>
+  withContinuousFixture(async (fixture) => {
+    const settings = new SettingsService(fixture.db, fixture.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const first = settings.saveComfyService({
+      name: 'A',
+      baseUrl: 'http://localhost:8188',
+      headers: [],
       enabled: true,
+    });
+    const second = settings.saveComfyService({
+      name: 'B',
+      baseUrl: 'http://localhost:8189',
+      headers: [],
+      enabled: true,
+    });
+    const workflows = new WorkflowService(fixture.db);
+    const workflow = workflows.save({
+      name: '继承默认',
+      outputType: 'video',
       modes: ['T2VA'],
       template: { '1': { class_type: 'SaveVideo', inputs: {} } },
       mappings: [],
-      outputNodes: ['1'],
-      minSeconds: 1,
-      maxSeconds: 10,
-      durationOptions: [],
       maxReferences: 0,
-    }).data;
-    const jobs = new GenerationService(f.db, f.projects, f.assets, settings, () => {}),
-      trial = () =>
-        jobs.trial({
-          projectId: f.project.id,
-          workflowId: workflow.id,
-          parameters: { prompt: 'forward' },
-        });
+    });
+    const pinned = workflows.save({
+      ...workflow,
+      id: undefined,
+      revision: undefined,
+      name: '固定 A',
+      serviceId: first.id,
+    });
+    const jobs = new GenerationService(
+      fixture.db,
+      fixture.projects,
+      fixture.assets,
+      settings,
+      () => {},
+    );
+    const trial = (workflowId = workflow.id, serviceId?: string) =>
+      jobs.trial({
+        projectId: fixture.project.id,
+        workflowId,
+        serviceId,
+        parameters: { prompt: 'forward' },
+      });
+    settings.setActiveComfyService({ serviceId: first.id });
     const queued = trial();
-    expect(queued.snapshot.serviceId).toBe(a.id);
-    settings.setActiveComfyService({ serviceId: b.id });
-    expect(settings.list().activeComfyServiceId).toBe(b.id);
-    expect(trial().snapshot.serviceId).toBe(b.id);
-    const segment = f.projects.workspace(f.video.id).segments[0];
-    f.projects.saveSegment({
+    settings.setActiveComfyService({ serviceId: second.id });
+    expect(trial().snapshot.serviceId).toBe(second.id);
+    expect(trial(pinned.id).snapshot.serviceId).toBe(first.id);
+    expect(trial(pinned.id, second.id).snapshot.serviceId).toBe(second.id);
+    expect(settings.list().activeComfyServiceId).toBe(second.id);
+    expect(fixture.db.require<Job>('job', queued.id).snapshot.serviceId).toBe(first.id);
+    expect(fixture.db.require<Job>('job', queued.id).snapshot.execution?.baseUrl).toBe(
+      first.baseUrl,
+    );
+    const segment = fixture.projects.workspace(fixture.video.id).segments[0];
+    fixture.projects.saveSegment({
       ...segment,
       generationMode: 'T2VA',
       plannedSeconds: 1,
       prompts: { zh: '向前', en: 'forward', submitLanguage: 'en', syncState: 'synced' },
     });
     expect(
-      jobs.enqueue({ videoId: f.video.id, segmentIds: [segment.id], workflowId: workflow.id })[0]
-        .snapshot.serviceId,
-    ).toBe(b.id);
-    f.db.put('workflow', 'image', { ...workflow, outputType: 'image' });
-    f.projects.save({ ...f.project, imageWorkflowId: 'image' });
-    const asset = f.assets.create({
-      projectId: f.project.id,
+      jobs.enqueue({
+        videoId: fixture.video.id,
+        segmentIds: [segment.id],
+        workflowId: pinned.id,
+      })[0].snapshot.serviceId,
+    ).toBe(first.id);
+    const imageWorkflow = workflows.save({
+      ...workflow,
+      id: undefined,
+      revision: undefined,
+      outputType: 'image',
+    });
+    fixture.projects.save({ ...fixture.project, imageWorkflowId: imageWorkflow.id });
+    const asset = fixture.assets.create({
+      projectId: fixture.project.id,
       type: 'scene',
       name: '场景',
       description: '',
       prompt: 'forest',
     });
-    expect(jobs.generateAsset({ assetId: asset.id }).snapshot.serviceId).toBe(b.id);
-    expect(f.db.require<Job>('job', queued.id).snapshot.serviceId).toBe(a.id);
-    expect(f.db.require<any>('workflow', workflow.id).serviceId).toBe(a.id);
-    settings.saveComfyService({ ...b, enabled: false });
-    expect(() => trial()).toThrow();
-    expect(() => settings.setActiveComfyService({ serviceId: b.id })).toThrow();
+    expect(jobs.generateAsset({ assetId: asset.id }).snapshot.serviceId).toBe(second.id);
+    settings.saveComfyService({ ...first, enabled: false });
+    expect(() => trial(pinned.id)).toThrow();
+    expect(trial().snapshot.serviceId).toBe(second.id);
+    expect(() => trial(workflow.id, first.id)).toThrow();
     settings.setActiveComfyService({});
-    expect(settings.list().activeComfyServiceId).toBeUndefined();
-    expect(trial().snapshot.serviceId).toBe(a.id);
+    expect(() => trial()).toThrow();
   }));

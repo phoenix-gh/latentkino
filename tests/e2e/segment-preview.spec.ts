@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -65,7 +66,7 @@ test('segment cards show adopted or latest video thumbnails and open playable pr
     });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await expect(
       page.getByRole('button', { name: '预览段落：采用段落', exact: true }).locator('img'),
     ).toBeVisible();
@@ -148,12 +149,7 @@ test('segment cards show adopted or latest video thumbnails and open playable pr
     await page.getByRole('button', { name: '关闭结果预览' }).click();
     await expect(page.getByLabel('镜头描述', { exact: true })).toHaveValue('unsaved text');
   } finally {
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

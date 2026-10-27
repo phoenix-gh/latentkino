@@ -1,4 +1,10 @@
-import { WorkflowWarning } from '../../features/workflows/WorkflowWarning';
+import { confirmAction } from '../dialogs';
+import {
+  canRetryImageDownload,
+  ImageGenerationHint,
+  useImageGenerationTarget,
+} from '../../features/settings/ImageGenerationHint';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import {
   Card,
   CardHeader,
@@ -9,10 +15,11 @@ import {
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import React, { useEffect, useState } from 'react';
-import type { Video, Workspace, Segment } from '../../shared/domain';
+import type { Video, Workspace, Segment, Settings } from '../../shared/domain';
 import { Button, Field, MediaImage, mediaUrl, Modal } from '../ui';
 export function ContinuousBrief({
   workspace: w,
+  settings,
   video,
   onChange,
   busy,
@@ -32,6 +39,7 @@ export function ContinuousBrief({
   segmentDirty,
 }: {
   workspace: Workspace;
+  settings?: Settings;
   video: Video;
   onChange: (v: Video) => void;
   busy: boolean;
@@ -50,25 +58,15 @@ export function ContinuousBrief({
   onSaveSegment: () => void;
   segmentDirty: boolean;
 }) {
+  const imageGeneration = useImageGenerationTarget(w.project, settings);
   const c = video.continuous ?? { firstMode: 'T2VA', motionIntent: '' },
     patch = (value: Partial<typeof c>) => onChange({ ...video, continuous: { ...c, ...value } }),
     frame = w.assetVersions.find((v) => v.id === c.firstFrameVersionId),
     asset = w.assets.find((a) => a.id === c.initialAssetId),
     imageJobs = w.jobs.filter((j) => j.assetId === asset?.id),
     versions = w.assetVersions.filter((v) => v.assetId === asset?.id);
-  const imageActive = imageJobs.some((j) =>
-    [
-      'created',
-      'waiting_instance',
-      'waiting_service',
-      'uploading',
-      'submitting',
-      'queued',
-      'running',
-      'downloading',
-      'unknown',
-    ].includes(j.status),
-  );
+  const imageActive = imageJobs.some(isJobFollowUpActive);
+  const recoveryAvailable = imageJobs.some(canRetryImageDownload);
   const planned = w.segments.filter((s) => s.continuousPlanned),
     hasPlan = planned.length > 0,
     started =
@@ -171,7 +169,7 @@ export function ContinuousBrief({
           </Field>
           <p className="muted">未填写时，由完整内容决定计划时长。</p>
           {planBlocked && (
-            <p role="status" className="inline-notice">
+            <p role="status" className="context-hint">
               {planBlocked}
             </p>
           )}
@@ -207,7 +205,7 @@ export function ContinuousBrief({
           ) : (
             <>
               {stale && (
-                <p className="inline-notice">
+                <p className="context-hint">
                   完整内容已修改，段落规划需要更新。可调整段落，或根据最新完整内容重新规划。
                 </p>
               )}
@@ -223,7 +221,7 @@ export function ContinuousBrief({
                 </Button>
               </div>
               {planBlocked && (
-                <p role="status" className="inline-notice">
+                <p role="status" className="context-hint">
                   {planBlocked}
                 </p>
               )}
@@ -232,11 +230,11 @@ export function ContinuousBrief({
                   <div className="creative-segment" key={s.id}>
                     <button
                       className="creative-segment-summary"
-                      onClick={() => {
+                      onClick={async () => {
                         if (
                           segmentDirty &&
                           draft?.id !== s.id &&
-                          !confirm('放弃当前段落未保存修改？')
+                          !(await confirmAction('放弃当前段落未保存修改？'))
                         )
                           return;
                         onSelectSegment(s);
@@ -330,19 +328,20 @@ export function ContinuousBrief({
                       onChange={(e) => onImagePromptChange(e.target.value)}
                     />
                   </Field>
-                  <WorkflowWarning workflowId={w.project.imageWorkflowId} />
+                  <ImageGenerationHint
+                    project={w.project}
+                    settings={imageGeneration.settings}
+                    spec={video.spec}
+                  />
                   <Button
-                    loading={imageActive}
-                    disabled={busy || !asset.prompt || !w.project.imageWorkflowId}
-                    onClick={() => onGenerateImage('generate')}
+                    loading={imageActive && !recoveryAvailable}
+                    disabled={
+                      busy || (!recoveryAvailable && (!asset.prompt || !imageGeneration.available))
+                    }
+                    onClick={() => onGenerateImage(recoveryAvailable ? 'recover' : 'generate')}
                   >
-                    生成起始图
+                    {recoveryAvailable ? '重新下载图片' : '生成起始图'}
                   </Button>
-                  {!w.project.imageWorkflowId && (
-                    <p className="muted">
-                      生成图片前，请在项目设置选择图片工作流；使用已有图片可跳过。
-                    </p>
-                  )}
                 </>
               )}
               {imageJobs

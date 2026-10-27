@@ -20,6 +20,12 @@ test('current segment confirmation ignores incomplete siblings without confirmin
     expect(w.segments[0].confirmedRevision).toBe(w.segments[0].revision);
     expect(w.segments[1].confirmedRevision).toBeUndefined();
     expect(w.video.stageStates.plan).not.toBe('confirmed');
+    db.put('comfy_service', 'service', {
+      name: '隔离服务',
+      baseUrl: 'http://127.0.0.1:1',
+      headers: [],
+      enabled: true,
+    });
     const workflow = db.put('workflow', 'workflow', {
       name: 'test',
       serviceId: 'service',

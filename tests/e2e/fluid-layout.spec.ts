@@ -33,11 +33,11 @@ test('workspace pages expand at large resolutions without horizontal page overfl
         expect(box).not.toBeNull();
         return box!;
       };
-      const fills = async (selector: string) => {
+      const fills = async (selector: string, containerSelector = '.main-workspace') => {
         await expect(page.locator(selector)).toBeVisible();
-        const main = await size('.main-workspace'),
-          content = await size(selector);
-        expect(content.width).toBeGreaterThan(main.width - 90);
+        const container = await size(containerSelector);
+        const content = await size(selector);
+        expect(content.width).toBeGreaterThan(container.width - 90);
         expect(
           await page.locator('.main-workspace').evaluate((el) => el.scrollWidth <= el.clientWidth),
         ).toBe(true);
@@ -69,18 +69,21 @@ test('workspace pages expand at large resolutions without horizontal page overfl
         .getByRole('button', { name: '项目设置', exact: true })
         .click();
       await fills('.settings-form');
-      await page.getByRole('button', { name: '模型与工作流', exact: true }).click();
-      await fills('[role=tabpanel][data-state=active]');
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      // 设置采用居中的限宽侧栏布局，面板应铺满右侧内容栏，而不是整个工作台。
+      expect((await size('.settings-page')).width).toBe(1500);
+      const settingsMargins = await page.locator('.settings-page').evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { left: parseFloat(style.marginLeft), right: parseFloat(style.marginRight) };
+      });
+      expect(settingsMargins.left).toBeGreaterThan(0);
+      expect(settingsMargins.left).toBeCloseTo(settingsMargins.right, 1);
+      await fills('[role=tabpanel][data-state=active]', '.settings-content');
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
       await fills('.editing-workbench');
       expect((await size('.edit-upper')).height).toBeGreaterThan(620);
       await page.screenshot({ path: 'docs/verification/screenshots/fluid-editing-4608.png' });
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

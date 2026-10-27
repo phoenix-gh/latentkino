@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron, type Locator } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -81,13 +82,16 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
       args: [process.env.MK_STUDIO_TEST_APP ?? '.'],
       env: { ...env, MK_STUDIO_DATA: data, MK_STUDIO_TEST: '1' },
     });
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBoxSync = () => 1;
-  });
   try {
     const page = await app.firstWindow(),
-      start = async (button: Locator, count: number) => {
+      start = async (button: Locator, count: number, confirmation = false) => {
         await button.click();
+        if (confirmation) {
+          await page
+            .getByRole('alertdialog')
+            .getByRole('button', { name: '确认', exact: true })
+            .click();
+        }
         await expect(button).toHaveAttribute('aria-busy', 'true');
         await expect(button.locator('.button-spinner')).toBeVisible();
         await expect(button).toBeDisabled();
@@ -100,56 +104,55 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
         await expect(button).not.toHaveAttribute('aria-busy', 'true');
         await expect(button.locator('.button-spinner')).toHaveCount(0);
       };
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await expect(page.getByRole('button', { name: '编辑翻译模板', exact: true })).toHaveCount(0);
-    const prompts = page.getByRole('button', { name: '编写当前提示词', exact: true });
-    await start(prompts, 1);
+    // 段落提示词分两步：先写中文描述，再用适配器改写为最终提示词。
+    const describe = page.getByRole('button', { name: '写中文描述', exact: true });
+    await start(describe, 1);
     await expect(page.getByRole('button', { name: '保存修改', exact: true })).not.toHaveAttribute(
       'aria-busy',
       'true',
     );
+    reply('镜头中文描述');
+    await done(describe);
+    const prompts = page.getByRole('button', { name: '适配为最终提示词', exact: true });
+    await start(prompts, 2);
     reply(JSON.stringify({ zh: '中文', en: 'English' }));
     await done(prompts);
     const translation = page.getByTitle('以英文为源更新中文', { exact: true });
-    await start(translation, 2);
+    await start(translation, 3);
     reply('翻译完成');
     await done(translation);
     await expect(page.getByLabel('最终提示词 · 中文')).toHaveValue('翻译完成');
-    page.once('dialog', (d) => d.accept());
-    await start(prompts, 3);
+    await start(prompts, 4, true);
     reply('', 500);
     await done(prompts);
     await expect(page.getByText(/模型服务返回 HTTP 500/)).toBeVisible();
     const plan = page.getByRole('button', { name: '重新规划', exact: true });
-    page.once('dialog', (d) => d.accept());
-    await start(plan, 4);
+    await start(plan, 5, true);
     reply(JSON.stringify([{ title: 'planned', description: 'planned shot', seconds: 5 }]));
     await done(plan);
     await page.getByRole('button', { name: '故事脚本', exact: true }).click();
     const generate = page.getByRole('button', { name: 'LLM 生成', exact: true });
-    await start(generate, 5);
+    await start(generate, 6);
     reply('script');
     await done(generate);
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const connection = page.getByRole('button', { name: '测试连接', exact: true });
-    await start(connection, 6);
+    await start(connection, 7);
     reply('OK');
     await done(connection);
+    await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     const binding = page.getByRole('button', { name: 'AI 自动绑定', exact: true });
-    await start(binding, 7);
+    await start(binding, 8);
     reply(JSON.stringify({ bindings: [], warnings: [] }));
     await done(binding);
     await page.getByRole('button', { name: '取消', exact: true }).click();
   } finally {
     for (const res of responses) res.end('{}');
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
-    await app.close();
+    await closeDesktop(app);
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

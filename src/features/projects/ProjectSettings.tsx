@@ -1,10 +1,15 @@
+import { confirmAction } from '../../renderer/dialogs';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
 import React, { useState, useEffect } from 'react';
 import { Save, LockKeyhole, UnlockKeyhole } from 'lucide-react';
-import type { Project, Settings, Video } from '../../shared/domain';
+import type { ImageGenerationTarget, Project, Settings, Video } from '../../shared/domain';
+import { ImageGenerationFields } from '../settings/ImageGenerationFields';
+import { AssetTemplateDefaults } from '../prompts/AssetTemplateDefaults';
+import { availableModelChoices } from '../../shared/model-selection';
 import { Button, Field, unwrap, type ViewProps } from '../../renderer/ui';
+import type { PromptPreset } from '../prompts/preset-types';
 export function ProjectSettings({
   project,
   settings,
@@ -12,8 +17,47 @@ export function ProjectSettings({
   ...view
 }: ViewProps & { project: Project; settings?: Settings; videos: Video[] }) {
   const [draft, setDraft] = useState(project);
+  const [schemes, setSchemes] = useState<PromptPreset[]>([]);
+  const imageTarget =
+    draft.imageGeneration ??
+    (draft.imageWorkflowId
+      ? { source: 'workflow' as const, workflowId: draft.imageWorkflowId }
+      : undefined);
+  const textModels = availableModelChoices(settings?.providers ?? []);
+  const selectedTextModelAvailable =
+    !draft.defaultModelRef ||
+    textModels.some(
+      ({ provider, model }) =>
+        provider.id === draft.defaultModelRef?.providerId &&
+        model.id === draft.defaultModelRef?.modelId,
+    );
+
   useEffect(() => setDraft(project), [project.id, project.revision]);
-  const patch = (value: Partial<Project>) => setDraft({ ...draft, ...value });
+  useEffect(() => {
+    let live = true;
+    void unwrap(window.studio.promptPresets.list()).then((rows) => {
+      if (live) setSchemes(rows);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  function patch(value: Partial<Project>) {
+    setDraft({ ...draft, ...value });
+  }
+
+  function changeImageGeneration(target: ImageGenerationTarget | undefined) {
+    if (!target) {
+      // 显式选择继承时同时清理旧绑定，避免旧项目继续覆盖工作站默认。
+      patch({ imageGeneration: undefined, imageWorkflowId: undefined });
+      return;
+    }
+    patch({
+      imageGeneration: target,
+      ...(target.source === 'workflow' ? { imageWorkflowId: target.workflowId } : {}),
+    });
+  }
   const save = () =>
     view.run(async () => {
       if (
@@ -21,9 +65,9 @@ export function ProjectSettings({
         (!project.ratioLocked ||
           draft.defaultSpec.aspectRatio !== project.defaultSpec.aspectRatio) &&
         videos.length &&
-        !confirm(
+        !(await confirmAction(
           `这会将本项目 ${videos.length} 个视频统一为 ${draft.defaultSpec.aspectRatio}，并标记受影响的制作内容需要更新。旧结果会保留。继续吗？`,
-        )
+        ))
       )
         return;
       await unwrap(window.studio.projects.save(draft));
@@ -113,23 +157,21 @@ export function ProjectSettings({
           <p className="muted">未锁定时，每个视频可自行调整；同一视频的所有段落使用同一比例。</p>
         </section>
         <section className="panel">
-          <h2>生成工作流</h2>
+          <h2>图片生成</h2>
+          {settings && (
+            <fieldset className="settings-default-fields" disabled={view.busy}>
+              <ImageGenerationFields
+                value={imageTarget}
+                settings={settings}
+                onChange={changeImageGeneration}
+                emptyLabel="继承工作站"
+              />
+            </fieldset>
+          )}
+        </section>
+        <section className="panel">
+          <h2>视频工作流与文字模型</h2>
           <div className="form-grid">
-            <Field label="参考图生成工作流">
-              <NativeSelect
-                value={draft.imageWorkflowId ?? ''}
-                onChange={(e) => patch({ imageWorkflowId: e.target.value || undefined })}
-              >
-                <option value="">请选择图片工作流</option>
-                {settings?.workflows
-                  .filter((w) => w.outputType === 'image')
-                  .map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} · {w.createdAt.slice(0, 16).replace('T', ' ')}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </Field>
             <Field label="视频生成工作流">
               <NativeSelect
                 value={draft.videoWorkflowId ?? ''}
@@ -146,14 +188,18 @@ export function ProjectSettings({
               </NativeSelect>
             </Field>
           </div>
-          <Field label="项目提示词规范">
+          <Field label="默认创作方案">
             <NativeSelect
-              value={draft.promptProfileId ?? ''}
-              onChange={(event) => patch({ promptProfileId: event.target.value || undefined })}
+              aria-label="默认创作方案"
+              value={draft.creativeSchemeId ?? ''}
+              onChange={(event) => patch({ creativeSchemeId: event.target.value || undefined })}
             >
-              <option value="">使用全局默认</option>
-              <option value="h3">MiniMax H3</option>
-              <option value="generic-video">通用视频</option>
+              <option value="">未设置（新建视频使用内置“通用”）</option>
+              {schemes.map((scheme) => (
+                <option key={scheme.id} value={scheme.id}>
+                  {scheme.builtin ? '内置' : '自定义'} · {scheme.name}
+                </option>
+              ))}
             </NativeSelect>
           </Field>
           <Field label="项目默认 LLM">
@@ -169,21 +215,28 @@ export function ProjectSettings({
               }}
             >
               <option value="">使用工作站默认模型</option>
-              {settings?.providers
-                .filter((p) => p.enabled)
-                .flatMap((p) =>
-                  p.models.map((m) => (
-                    <option key={p.id + '/' + m.id} value={p.id + '/' + m.id}>
-                      {p.name} / {m.name}
-                    </option>
-                  )),
-                )}
+              {!selectedTextModelAvailable && draft.defaultModelRef && (
+                <option
+                  value={`${draft.defaultModelRef.providerId}/${draft.defaultModelRef.modelId}`}
+                >
+                  原文字模型已不可用，请重新选择
+                </option>
+              )}
+              {textModels.map(({ provider, model }) => (
+                <option key={provider.id + '/' + model.id} value={provider.id + '/' + model.id}>
+                  {provider.name} / {model.name || model.model}
+                </option>
+              ))}
             </NativeSelect>
           </Field>
           <p className="muted">
-            工作流与模型在「模型与工作流」中添加。修改这里的默认配置不会覆盖生成历史。
+            工作流在「ComfyUI」中添加，模型在「设置」中添加。修改这里的默认配置不会覆盖生成历史。
           </p>
         </section>
+        <AssetTemplateDefaults
+          value={draft.assetTemplateDefaults}
+          onChange={(assetTemplateDefaults) => patch({ assetTemplateDefaults })}
+        />
       </div>
     </>
   );

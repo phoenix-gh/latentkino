@@ -15,11 +15,11 @@ export function SavePresetDialog({
     [description, setDescription] = useState(''),
     [error, setError] = useState('');
   return (
-    <Modal title="另存为提示词模板" onClose={onClose}>
+    <Modal title="另存为创作方案" onClose={onClose}>
       <p className="muted">
-        保存当前视频各环节的完整模板规则及模型规范，供下次制作选择。自动填入的视频内容、素材和切点不会保存到模板。
+        保存当前视频各环节的模板与模型规范为新的创作方案，供下次新建视频选择。视频内容、素材和切点不会保存。
       </p>
-      <Field label="模板名称">
+      <Field label="方案名称">
         <Input autoFocus value={name} onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field label="说明（可选）">
@@ -49,7 +49,7 @@ export function SavePresetDialog({
             }
           }}
         >
-          保存新模板
+          保存新方案
         </Button>
       </div>
     </Modal>

@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,7 +25,7 @@ test('segment duration edits save, update total and survive switching segments',
   const app = await electron.launch({ args: [process.env.MK_STUDIO_TEST_APP ?? '.'], env });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     const cards = page.getByTestId('segment-cards');
     await cards.getByRole('button').last().click();
     const seconds = page.getByLabel('当前段落秒数', { exact: true });
@@ -38,7 +39,7 @@ test('segment duration edits save, update total and survive switching segments',
     await cards.getByRole('button').last().click();
     await expect(seconds).toHaveValue('6.5');
   } finally {
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

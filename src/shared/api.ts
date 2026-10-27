@@ -1,14 +1,30 @@
 import type { Routes } from '../runner/router';
 import type { Result } from './domain';
+import type { DesktopApi } from './desktop-dialogs';
 type Facade<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R
     ? (...args: A) => Promise<Result<Awaited<R>>>
     : Facade<T[K]>;
 };
-export type StudioApi = Facade<Routes> & { subscribe(listener: (event: any) => void): () => void };
+export type StudioApi = Facade<Routes> & {
+  subscribe(listener: (event: any) => void): () => void;
+  desktop: DesktopApi;
+};
 export const API_METHODS = {
+  assetTemplates: [
+    'list',
+    'get',
+    'create',
+    'saveVersion',
+    'archive',
+    'resolve',
+    'setProjectDefault',
+    'preview',
+    'history',
+  ],
+  promptFragments: ['list', 'save', 'remove'],
   styles: ['list', 'save', 'remove'],
-  images: ['list', 'create', 'save', 'upload', 'retryDownload'],
+  images: ['list', 'create', 'save', 'upload', 'uploadReferences', 'retryDownload'],
   cloud: [
     'updateConnection',
     'list',
@@ -42,7 +58,9 @@ export const API_METHODS = {
   projects: ['create', 'list', 'save', 'lastOpened', 'rememberOpened'],
   videos: ['remove', 'summaries', 'saveGenerationSettings', 'create', 'list', 'get', 'save'],
   promptPresets: ['list', 'get', 'saveAs'],
-  videoPrompts: ['get', 'save', 'saveProfile', 'preview'],
+  promptAdapters: ['list', 'get', 'create', 'saveVersion', 'archive'],
+  promptRuns: ['choice'],
+  videoPrompts: ['get', 'save', 'preview', 'context'],
   continuous: [
     'ensureTailSource',
     'saveBrief',
@@ -54,8 +72,20 @@ export const API_METHODS = {
   ],
   frames: ['page', 'extract'],
   segments: ['save'],
-  assets: ['remove', 'share', 'create', 'save', 'list', 'import', 'previousTailFrame'],
+  assets: [
+    'remove',
+    'share',
+    'create',
+    'save',
+    'getDraft',
+    'saveDraft',
+    'adopt',
+    'list',
+    'import',
+    'previousTailFrame',
+  ],
   settings: [
+    'setImageGenerationDefaults',
     'removeComfyService',
     'setActiveComfyService',
     'setGenerationDefaults',
@@ -67,10 +97,28 @@ export const API_METHODS = {
     'testModel',
     'testComfy',
   ],
-  promptTemplates: ['list', 'save', 'preview'],
   workflows: ['save', 'remove', 'restore', 'check', 'autoBind'],
-  authoring: ['generateAssetPrompt', 'save', 'generate', 'generatePrompts', 'confirm', 'translate'],
-  jobs: ['enqueue', 'generateAsset', 'trial', 'refresh', 'get'],
+  authoring: [
+    'generateImageCreationStage',
+    'generateAssetStage',
+    'templateContext',
+    'previewTemplate',
+    'save',
+    'generate',
+    'generatePrompts',
+    'confirm',
+    'translate',
+  ],
+  jobs: [
+    'list',
+    'stopFollowUp',
+    'enqueue',
+    'generateAsset',
+    'trial',
+    'refresh',
+    'get',
+    'retryImageDownload',
+  ],
   history: ['list', 'adopt', 'restore'],
   media: ['preview', 'thumbnail', 'saveAs'],
   compositions: ['prepare', 'render', 'confirm', 'preview'],

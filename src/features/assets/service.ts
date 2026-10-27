@@ -3,11 +3,16 @@ import { join } from 'node:path';
 import { unlink } from 'node:fs/promises';
 import { probeMedia, resolveToolPath, runMediaTool } from '../media/process';
 import type { StudioDb } from '../../storage/database';
+import { AssetTemplateService } from '../prompts/asset-template-service';
 import { MediaStore } from '../../storage/media-store';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { assetEditableContent } from '../../shared/asset-editing';
+import type { ImageCreation } from './image-types';
 import {
   assert,
   type Asset,
   type AssetVersion,
+  type AssetEditableContent,
   type Segment,
   type Video,
   type GenerationResult,
@@ -36,30 +41,21 @@ export class AssetService {
         'INVALID_ASSET',
         '请选择未删除的角色、场景或道具。',
       );
-      const active = [
-        'created',
-        'waiting_instance',
-        'waiting_service',
-        'uploading',
-        'submitting',
-        'queued',
-        'running',
-        'downloading',
-        'unknown',
-      ];
       assert(
-        !this.db.list<Job>('job').some((j) => j.assetId === asset.id && active.includes(j.status)),
+        !this.db
+          .list<Job>('job')
+          .some((job) => job.assetId === asset.id && isJobFollowUpActive(job)),
         'ASSET_BUSY',
         '资产正在生成图片，请等待任务结束后再删除。',
       );
-      const creations = this.db.list<{ assetId?: string; jobId?: string; status: string }>(
-        'image_creation',
-      );
+      const creations = this.db.list<ImageCreation>('image_creation');
       assert(
         !creations.some(
-          (c) =>
-            c.assetId === asset.id &&
-            active.includes(c.jobId ? this.db.require<Job>('job', c.jobId).status : c.status),
+          (creation) =>
+            creation.assetId === asset.id &&
+            isJobFollowUpActive(
+              creation.jobId ? this.db.require<Job>('job', creation.jobId) : creation,
+            ),
         ),
         'ASSET_BUSY',
         '资产正在生成图片，请等待任务结束后再删除。',
@@ -74,11 +70,18 @@ export class AssetService {
     });
   }
   create(
-    input: Pick<Asset, 'projectId' | 'type' | 'name' | 'description'> & {
+    input: Pick<Asset, 'projectId' | 'type' | 'name'> & {
+      brief?: string;
+      description?: string;
       prompt?: string;
       videoId?: string;
       sourceAssetVersionId?: string;
       adoptedVersionId?: string;
+      design?: Asset['design'];
+      templateSelections?: Asset['templateSelections'];
+      promptFormat?: Asset['promptFormat'];
+      promptDesignRevision?: Asset['promptDesignRevision'];
+      copyFromAssetId?: string;
     },
   ): Asset {
     this.db.require('project', input.projectId);
@@ -103,10 +106,33 @@ export class AssetService {
         '复用图片请选择确定的来源版本。',
       );
     assert(input.name.trim(), 'INVALID_NAME', '请输入素材名称。');
+    const copySource = input.copyFromAssetId
+      ? this.db.require<Asset>('asset', input.copyFromAssetId)
+      : undefined;
+    assert(
+      !copySource ||
+        (!copySource.deletedAt &&
+          copySource.projectId === input.projectId &&
+          copySource.type === input.type &&
+          (!copySource.videoId || copySource.videoId === input.videoId)),
+      'INVALID_SOURCE',
+      '只能复用当前项目中可访问的同类资产。',
+    );
+    // 归档只阻止新的绑定；经来源校验的副本继续引用原资产已经固定的版本。
+    new AssetTemplateService(this.db).validateSelections(
+      input.type,
+      input.templateSelections,
+      copySource?.templateSelections,
+    );
+    assert(
+      !input.promptFormat || ['legacy-body', 'complete'].includes(input.promptFormat),
+      'INVALID_PROMPT_FORMAT',
+    );
+    const { copyFromAssetId: _copyFromAssetId, ...assetInput } = input;
     return this.db.put(
       'asset',
       randomUUID(),
-      { ...input, originVideoId: undefined, prompt: input.prompt ?? '' },
+      { ...assetInput, originVideoId: undefined, prompt: input.prompt ?? '' },
       0,
       input.projectId,
     ).data;
@@ -114,6 +140,16 @@ export class AssetService {
   save(input: Asset): Asset {
     const old = this.db.require<Asset>('asset', input.id);
     assert(!old.deletedAt, 'ASSET_DELETED', '资产已删除。');
+    assert(old.type === input.type, 'ASSET_TYPE_IMMUTABLE', '已有资产的类型不可变更。');
+    new AssetTemplateService(this.db).validateSelections(
+      input.type,
+      input.templateSelections,
+      old.templateSelections,
+    );
+    assert(
+      !input.promptFormat || ['legacy-body', 'complete'].includes(input.promptFormat),
+      'INVALID_PROMPT_FORMAT',
+    );
     assert(
       old.projectId === input.projectId &&
         old.videoId === input.videoId &&
@@ -132,20 +168,48 @@ export class AssetService {
     }
     return this.db.put('asset', input.id, input, input.revision).data;
   }
-  async addVersion(assetId: string, source: string, sourceJobId?: string): Promise<AssetVersion> {
+  async addVersion(
+    assetId: string,
+    source: string,
+    sourceJobId?: string,
+    contentSnapshot?: AssetEditableContent,
+  ): Promise<AssetVersion> {
     const asset = this.db.require<Asset>('asset', assetId);
     assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
+    if (!sourceJobId && contentSnapshot)
+      assert(contentSnapshot.name.trim(), 'INVALID_NAME', '请填写素材名称后再导入图片。');
+    const importSnapshot = sourceJobId
+      ? undefined
+      : structuredClone(contentSnapshot ?? assetEditableContent(asset));
     const file = await this.media.importFile(source);
     assert(file.mime.startsWith('image/'), 'INVALID_MEDIA', '参考素材必须是图片。');
-    return this.addFileVersion(assetId, file.id, sourceJobId);
+    return this.addFileVersion(assetId, file.id, sourceJobId, importSnapshot);
   }
-  addFileVersion(assetId: string, fileId: string, sourceJobId?: string): AssetVersion {
-    const a = this.db.require<Asset>('asset', assetId);
-    assert(!a.deletedAt, 'ASSET_DELETED', '资产已删除。');
+  addFileVersion(
+    assetId: string,
+    fileId: string,
+    sourceJobId?: string,
+    contentSnapshot?: AssetEditableContent | null,
+  ): AssetVersion {
+    const asset = this.db.require<Asset>('asset', assetId);
+    assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
+    // 生成结果只能复制提交时的内容，任务结束时的素材或草稿可能已经继续编辑。
+    // null 明确保留旧记录的快照缺失；undefined 才沿用导入时冻结正式内容的默认行为。
+    const snapshot = sourceJobId
+      ? this.db.require<Job>('job', sourceJobId).snapshot.assetContent
+      : contentSnapshot === undefined
+        ? assetEditableContent(asset)
+        : contentSnapshot;
     return this.db.put(
       'asset_version',
       randomUUID(),
-      { assetId, projectId: a.projectId, fileId, sourceJobId },
+      {
+        assetId,
+        projectId: asset.projectId,
+        fileId,
+        sourceJobId,
+        contentSnapshot: snapshot ? structuredClone(snapshot) : undefined,
+      },
       0,
       assetId,
     ).data;
@@ -186,18 +250,29 @@ export class AssetService {
   }
   list(projectId: string) {
     const assets = this.db
-        .list<Asset>('asset', projectId)
-        .filter((a) => !a.deletedAt && a.type !== 'frame' && !a.videoId),
-      sharedIds = new Set(assets.map((a) => a.id)),
-      linkedVersions = new Set(assets.map((a) => a.sourceAssetVersionId));
+      .list<Asset>('asset', projectId)
+      .filter((asset) => !asset.deletedAt && asset.type !== 'frame' && !asset.videoId);
+    const sharedIds = new Set(assets.map((asset) => asset.id));
+    const linkedVersions = new Set(assets.map((asset) => asset.sourceAssetVersionId));
+    const versions = this.db
+      .list<AssetVersion>('asset_version')
+      .filter(
+        (version) =>
+          version.projectId === projectId &&
+          (sharedIds.has(version.assetId) || linkedVersions.has(version.id)),
+      );
+    // 独立图片工作流的任务没有 assetId，仍需返回已保存图片的来源任务才能确认候选成功。
+    const sourceJobIds = new Set(versions.map((version) => version.sourceJobId));
     return {
       assets,
-      versions: this.db
-        .list<AssetVersion>('asset_version')
+      jobs: this.db
+        .list<Job>('job')
         .filter(
-          (v) =>
-            v.projectId === projectId && (sharedIds.has(v.assetId) || linkedVersions.has(v.id)),
+          (job) =>
+            job.projectId === projectId &&
+            ((!!job.assetId && sharedIds.has(job.assetId)) || sourceJobIds.has(job.id)),
         ),
+      versions,
     };
   }
   private previousResult(input: { videoId: string; segmentId: string; sourceResultId: string }) {

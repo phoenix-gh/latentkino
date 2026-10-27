@@ -1,10 +1,18 @@
+import { confirmAction } from '../dialogs';
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import {
+  canRetryImageDownload,
+  useImageGenerationTarget,
+} from '../../features/settings/ImageGenerationHint';
 import { VideoSettingsDialog } from '../../features/settings/VideoSettingsDialog';
 import React, { useState, useEffect, useRef } from 'react';
 import type { Workspace, Settings, Stage, Video, Segment } from '../../shared/domain';
 import { Button, unwrap, type ViewProps } from '../ui';
 import { ContinuousBrief } from './ContinuousBrief';
 import { ContinuousGeneration } from './ContinuousGeneration';
+import { usePromptRun } from './prompt-run';
+import type { PromptRunStep } from '../../shared/prompt-adapter';
 import { ContinuationDialog } from './ContinuationDialog';
 import { VideoTemplateDialog } from '../../features/prompts/VideoTemplateDialog';
 import { SavePresetDialog } from '../../features/prompts/SavePresetDialog';
@@ -77,12 +85,19 @@ export function ContinuousWorkbench({
     [notice, setNotice] = useState(''),
     [videoSettings, setVideoSettings] = useState(false),
     [settingsDirty, setSettingsDirty] = useState(false);
+  // 首段与续接是不同的创作环节，各自记住执行方式与适配器。
+  const segmentPromptOperation: PromptOperation =
+    draft && draft.order > 0 ? 'continuous:continue' : 'continuous:first';
+  const promptRun = usePromptRun(w.video.id, segmentPromptOperation);
   const resolved = resolveVideoGenerationSettings(
       w.video,
       w.project,
       settings ?? { workflows: [] },
     ),
     workflowId = resolved.workflowId ?? '';
+  const imageGeneration = useImageGenerationTarget(w.project, settings);
+  const imageWorkflowId =
+    imageGeneration.target?.source === 'workflow' ? imageGeneration.target.workflowId : undefined;
   const imageAsset = w.assets.find((a) => a.id === video.continuous?.initialAssetId),
     imageDirty = !!imageAsset && imagePrompt !== imageAsset.prompt;
   const selected = w.segments.find((s) => s.id === activeId) ?? w.segments.at(-1),
@@ -108,8 +123,8 @@ export function ContinuousWorkbench({
   }, [selected?.id, selected?.revision]);
   useEffect(() => {
     onDirtyChange(dirty);
-    setGuard((next) => {
-      if (!dirty || confirm('有未保存修改，放弃并离开？')) {
+    setGuard(async (next) => {
+      if (!dirty || (await confirmAction('有未保存修改，放弃并离开？'))) {
         setTemplate(undefined);
         setTemplateDirty(false);
         next();
@@ -196,12 +211,12 @@ export function ContinuousWorkbench({
   };
   const editTemplate = (op: PromptOperation) => {
     if (videoDirty || segmentDirty) {
-      setNotice('请先保存当前内容，再编辑模板或另存套装。');
+      setNotice('请先保存当前内容，再编辑模板或另存创作方案。');
       return;
     }
     setTemplate(op);
   };
-  const generate = async (op: PromptOperation) => {
+  const generate = async (op: PromptOperation, step?: PromptRunStep) => {
     const version = localEditVersion.current;
     if (op === 'continuous:idea' || op === 'continuous:image' || op === 'continuous:plan') {
       if (segmentDirty) await saveSegment();
@@ -216,7 +231,9 @@ export function ContinuousWorkbench({
         videoId: w.video.id,
         operation: op,
         segmentId: draft?.id,
-        workflowId: op === 'continuous:image' ? w.project.imageWorkflowId : undefined,
+        workflowId: op === 'continuous:image' ? imageWorkflowId : undefined,
+        step,
+        adapterVersionId: step ? promptRun.choice?.adapterVersionId : undefined,
       }),
     );
     if (localEditVersion.current !== version || !result.applied) {
@@ -325,7 +342,7 @@ export function ContinuousWorkbench({
         </div>
       </div>
       {notice && (
-        <p className="inline-notice">
+        <p className="context-hint">
           {notice}
           <button className="text-button" onClick={() => setNotice('')}>
             关闭
@@ -347,25 +364,9 @@ export function ContinuousWorkbench({
           planBlocked={
             !resolved.workflow
               ? '请在右上角“视频设置”中选择视频工作流。'
-              : !['h3', 'generic-video'].includes(resolved.profileId ?? '')
-                ? '请在右上角“视频设置”中选择提示词规范。'
-                : w.jobs.some(
-                      (j) =>
-                        j.segmentId &&
-                        [
-                          'created',
-                          'waiting_instance',
-                          'waiting_service',
-                          'uploading',
-                          'submitting',
-                          'queued',
-                          'running',
-                          'downloading',
-                          'unknown',
-                        ].includes(j.status),
-                    )
-                  ? '有视频生成任务尚未结束，请等待任务结束后重新规划。'
-                  : undefined
+              : w.jobs.some((job) => job.segmentId && isJobFollowUpActive(job))
+                ? '有视频生成任务尚未结束，请等待任务结束后重新规划。'
+                : undefined
           }
           draft={draft}
           onSegmentChange={(value) => {
@@ -417,6 +418,7 @@ export function ContinuousWorkbench({
             })
           }
           workspace={w}
+          settings={imageGeneration.settings}
           video={video}
           onChange={(value) => {
             localEditVersion.current++;
@@ -434,6 +436,16 @@ export function ContinuousWorkbench({
           onPick={() => setPicker(true)}
           onGenerateImage={(action) =>
             run(async () => {
+              if (action === 'recover') {
+                const job = w.jobs
+                  .filter((candidate) => candidate.assetId === video.continuous?.initialAssetId)
+                  .filter(canRetryImageDownload)
+                  .at(-1);
+                if (!job) throw Error('当前没有可重新下载的图片。');
+                await unwrap(window.studio.jobs.retryImageDownload({ jobId: job.id }));
+                await view.refresh();
+                return;
+              }
               if (action === 'prompt') {
                 await generate('continuous:image');
                 return;
@@ -482,7 +494,7 @@ export function ContinuousWorkbench({
           {latestOutput && (
             <>
               {latestOutput.outdated && (
-                <p className="inline-notice">
+                <p className="context-hint">
                   此成片来自旧的采用区间或规格，可查看历史结果，或重新生成当前成片。
                 </p>
               )}
@@ -591,22 +603,21 @@ export function ContinuousWorkbench({
               setDraft(value);
             }}
             workflowId={workflowId}
-            profileId={resolved.profileId}
             busy={view.busy}
-            onSelect={(s) => {
-              if (segmentDirty && !confirm('放弃当前段落未保存修改？')) return;
+            onSelect={async (s) => {
+              if (segmentDirty && !(await confirmAction('放弃当前段落未保存修改？'))) return;
               localEditVersion.current++;
               setActiveId(s.id);
               setDraft(s);
             }}
-            onGeneratePrompt={() =>
-              run(() => generate(draft.order > 0 ? 'continuous:continue' : 'continuous:first'))
-            }
-            onGenerate={() =>
+            promptRun={promptRun}
+            onGeneratePrompt={(step) => run(() => generate(segmentPromptOperation, step))}
+            onGenerate={(serviceId) =>
               run(async () => {
                 const s = await prepareForGeneration();
                 await unwrap(
                   window.studio.jobs.enqueue({
+                    serviceId,
                     videoId: w.video.id,
                     segmentIds: [s.id],
                     mode: s.generationMode ?? 'T2VA',
@@ -714,10 +725,9 @@ export function ContinuousWorkbench({
           videoId={w.video.id}
           operation={template}
           segmentId={draft?.id}
-          promptProfileId={template === 'continuous:image' ? undefined : resolved.profileId}
           workflowId={
             template === 'continuous:image'
-              ? w.project.imageWorkflowId
+              ? imageWorkflowId
               : template === 'continuous:idea'
                 ? undefined
                 : workflowId || undefined

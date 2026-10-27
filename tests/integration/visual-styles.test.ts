@@ -14,7 +14,7 @@ test('video settings persist a style snapshot and unrelated saves preserve it', 
     const next = f.projects.saveGenerationSettings({
       videoId: saved.id,
       expectedRevision: saved.revision,
-      promptProfileId: 'h3',
+      aspectRatio: '9:16',
     });
     expect(next).toMatchObject({ visualStyle });
     const sibling = f.projects.createVideo({ projectId: f.project.id, title: 'Other' });

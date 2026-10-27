@@ -5,8 +5,18 @@ import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
-import React, { useId } from 'react';
-import { Play, Sparkles, TriangleAlert, Folder, Image as ImageIcon, Languages } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import {
+  Play,
+  Sparkles,
+  TriangleAlert,
+  Folder,
+  Image as ImageIcon,
+  Languages,
+  Wand2,
+} from 'lucide-react';
+import type { PromptRunStep } from '../../shared/prompt-adapter';
+import { adapterOptions, type PromptRunControls } from './prompt-run';
 import type { Workspace, Segment } from '../../shared/domain';
 import { GENERATION_MODES, MODE_REQUIREMENTS, modeInputError } from '../../shared/generation-modes';
 import { Button, MediaImage, CopyButton, Status, STATUS } from '../ui';
@@ -70,7 +80,12 @@ export function SegmentCards({
                 className="segment-card-status"
                 data-adopted={!!s.adoptedResultId}
               >
-                {state ?? (job ? (STATUS[job.status] ?? job.status) : '待制作')}
+                {state ??
+                  (job?.followUpStoppedAt
+                    ? '已停止跟进'
+                    : job
+                      ? (STATUS[job.status] ?? job.status)
+                      : '待制作')}
               </Badge>
               <button
                 className={'segment-select ' + (result ? 'has-preview' : '')}
@@ -102,6 +117,7 @@ export function SegmentEditor({
   continuous = false,
   onPick,
   onPrompt,
+  promptRun,
   promptDisabled = false,
   promptNotice,
   onTranslate,
@@ -123,11 +139,13 @@ export function SegmentEditor({
   busy: boolean;
   continuous?: boolean;
   onPick?: () => void;
-  onPrompt: () => void;
+  /** 写中文描述或适配为最终提示词；适配器取自 promptRun。 */
+  onPrompt: (step: PromptRunStep) => void;
+  promptRun: PromptRunControls;
   promptDisabled?: boolean;
   promptNotice?: React.ReactNode;
   onTranslate: (from: 'zh' | 'en') => void;
-  onGenerate: () => void;
+  onGenerate: (serviceId?: string) => void;
   generateDisabled?: boolean;
   onPreview: (id: string) => void;
   tools?: React.ReactNode;
@@ -137,12 +155,15 @@ export function SegmentEditor({
   previewResultId?: string;
   resultActions?: React.ReactNode;
 }) {
+  const [taskServiceId, setTaskServiceId] = useState<string>();
   const id = useId(),
     warningId = id + '-warnings',
     mode = draft.generationMode ?? 'T2VA',
     result = segmentResult(w, draft),
     resultId = previewResultId ?? result?.id,
     disabled = busy && !continuous;
+  const runChoice = promptRun.choice;
+  const adapterUnavailable = !runChoice;
   const warnings = [
     (draft.prompts.zh || draft.prompts.en) && (draft.promptsForMode ?? 'T2VA') !== mode
       ? '生成类型已改变，请重新编写或核对最终提示词。'
@@ -302,17 +323,64 @@ export function SegmentEditor({
             <Button
               disabled={busy || promptDisabled}
               aria-describedby={promptNotice ? id + '-notice' : undefined}
-              onClick={onPrompt}
+              title="先写与模型无关的中文描述，再用右侧“适配为最终提示词”改写"
+              onClick={() => onPrompt('describe')}
             >
               <Sparkles size={17} />
-              {continuous ? '编写本段提示词' : '编写当前提示词'}
+              写中文描述
             </Button>
           </div>
+        </div>
+        <div className="prompt-run-bar">
+          <label className="prompt-run-adapter">
+            <span>模型适配</span>
+            <NativeSelect
+              aria-label="模型适配"
+              disabled={busy || adapterUnavailable}
+              value={runChoice?.adapterVersionId ?? ''}
+              onChange={(event) =>
+                runChoice && promptRun.onChoiceChange({ adapterVersionId: event.target.value })
+              }
+            >
+              {adapterOptions(promptRun.adapters, runChoice?.adapterVersionId).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
         </div>
         {promptNotice && <div id={id + '-notice'}>{promptNotice}</div>}
         {tools}
       </section>
       <section className="editor-panel prompt-panel">
+        <div className="prompt-block source-description-block">
+          <div className="section-heading">
+            <label htmlFor={id + '-source-description'}>中文描述</label>
+            <div className="row">
+              <Button
+                small
+                disabled={busy || promptDisabled || adapterUnavailable}
+                className="text-button"
+                title="用所选适配器把中文描述改写为最终提示词；描述为空时使用镜头描述"
+                onClick={() => onPrompt('adapt')}
+              >
+                <Wand2 size={15} />
+                适配为最终提示词
+              </Button>
+              <CopyButton text={draft.prompts.description ?? ''} />
+            </div>
+          </div>
+          <Textarea
+            disabled={disabled}
+            id={id + '-source-description'}
+            value={draft.prompts.description ?? ''}
+            onChange={(e) =>
+              onChange({ ...draft, prompts: { ...draft.prompts, description: e.target.value } })
+            }
+            placeholder="点击“写中文描述”生成，或直接填写；为空时适配使用镜头描述。"
+          />
+        </div>
         {(['zh', 'en'] as const).map((lang) => (
           <div className="prompt-block" key={lang}>
             <div className="section-heading">
@@ -351,7 +419,12 @@ export function SegmentEditor({
             />
           </div>
         ))}
-        <ExecutionTarget settings={settings} workflowId={workflowId} />
+        <ExecutionTarget
+          settings={settings}
+          workflowId={workflowId}
+          serviceId={taskServiceId}
+          onServiceChange={setTaskServiceId}
+        />
         <div className="submit-language">
           <span>本次提交：{draft.prompts.submitLanguage === 'zh' ? '中文' : '英文'}</span>
           {draft.prompts.syncState === 'outdated' && <small>双语内容需核对</small>}
@@ -369,11 +442,11 @@ export function SegmentEditor({
               </button>
             ))}
           </div>
-          <WorkflowWarning workflowId={workflowId} settings={settings} />
+          <WorkflowWarning workflowId={workflowId} settings={settings} serviceId={taskServiceId} />
           <Button
             loading={generationLoading}
             disabled={busy || generateDisabled}
-            onClick={onGenerate}
+            onClick={() => onGenerate(taskServiceId)}
           >
             <Play size={17} />
             生成当前段落

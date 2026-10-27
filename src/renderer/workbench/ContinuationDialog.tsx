@@ -1,3 +1,4 @@
+import { confirmAction } from '../dialogs';
 import React, { useState, useEffect } from 'react';
 import type { Workspace, Segment } from '../../shared/domain';
 import type { FramePoint } from '../../features/continuous/types';
@@ -220,8 +221,8 @@ export function ContinuationDialog({
     <Modal
       title={candidate ? '核对接缝与采用区间' : '选择接续点'}
       wide
-      onClose={() => {
-        if (!touched || confirm('接续点或区间尚未确认，放弃并关闭？')) onClose();
+      onClose={async () => {
+        if (!touched || (await confirmAction('接续点或区间尚未确认，放弃并关闭？'))) onClose();
       }}
     >
       <p className="muted">

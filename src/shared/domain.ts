@@ -1,4 +1,9 @@
 import type { ProductionMode } from './production-flows';
+import type {
+  AssetPromptFormat,
+  AssetTemplateAssetType,
+  AssetTemplateSelection,
+} from './asset-template';
 import type { VideoVisualStyle, StylePreset } from './visual-style';
 import type {
   ContinuousSettings,
@@ -52,10 +57,17 @@ export interface ModelRef {
   providerId: Id;
   modelId: Id;
 }
+export type ImageGenerationTarget =
+  { source: 'workflow'; workflowId: Id } | { source: 'openai'; modelRef: ModelRef; size?: string };
+export interface ImageModelOptions {
+  timeoutMs?: number;
+  sizes?: string[];
+  supportsReferences?: boolean;
+  maxReferences?: number;
+}
 export type Mode = 'T2VA' | 'I2VA' | 'FL2VA' | 'L2VA' | 'Reference';
 export interface VideoGenerationSettings {
   videoWorkflowId?: Id;
-  promptProfileId?: string;
 }
 export interface Project extends Entity, VideoGenerationSettings {
   name: string;
@@ -66,6 +78,10 @@ export interface Project extends Entity, VideoGenerationSettings {
   defaultModelRef?: ModelRef;
   mode?: Mode;
   imageWorkflowId?: Id;
+  imageGeneration?: ImageGenerationTarget;
+  assetTemplateDefaults?: Partial<Record<AssetTemplateAssetType, AssetTemplateSelection>>;
+  /** 新建视频默认使用的创作方案；视频创建后固定所选版本，修改这里只影响之后新建的视频。 */
+  creativeSchemeId?: string;
 }
 export interface Video extends Entity, VideoGenerationSettings {
   visualStyle?: VideoVisualStyle;
@@ -89,6 +105,8 @@ export interface PromptPair {
   en: string;
   submitLanguage: Language;
   syncState: 'synced' | 'outdated';
+  /** 两步方式第一步写出的中文描述，作为适配器改写的来源；可自由编辑。 */
+  description?: string;
 }
 export interface AssetRef {
   assetVersionId: Id;
@@ -134,8 +152,35 @@ export interface Asset extends Entity {
   projectId: Id;
   type: 'character' | 'scene' | 'prop' | 'frame';
   name: string;
-  description: string;
+  /** 角色内容字段；场景、道具及镜头画面使用 description。 */
+  brief?: string;
+  description?: string;
   prompt: string;
+  /** 美术设定与图片提示词独立保存，编辑其中一项不覆盖另一项。 */
+  design?: string;
+  templateSelections?: AssetTemplateSelection;
+  /** 旧记录缺省为正文拼接；新模板生成的完整提示词直接提交。 */
+  promptFormat?: AssetPromptFormat;
+  promptDesignRevision?: string;
+  referenceImages?: ReferenceImage[];
+}
+export type AssetEditableContent = Pick<
+  Asset,
+  | 'name'
+  | 'type'
+  | 'brief'
+  | 'description'
+  | 'design'
+  | 'prompt'
+  | 'promptFormat'
+  | 'promptDesignRevision'
+  | 'templateSelections'
+  | 'referenceImages'
+>;
+export interface AssetDraft extends Entity {
+  assetId: Id;
+  projectId: Id;
+  content: AssetEditableContent;
 }
 export interface AssetVersion extends Entity {
   assetId: Id;
@@ -145,6 +190,12 @@ export interface AssetVersion extends Entity {
   sourceResultId?: Id;
   sourceFrame?: 'last';
   sourceFramePoint?: FramePoint;
+  contentSnapshot?: AssetEditableContent;
+}
+export interface ReferenceImage extends Entity {
+  projectId: Id;
+  fileId: Id;
+  name: string;
 }
 export interface MediaFile extends Entity {
   root: string;
@@ -168,7 +219,12 @@ export interface Provider extends Entity {
   enabled: boolean;
   models: ModelConfig[];
 }
+export type ModelCapability = 'text' | 'image';
 export interface ModelConfig {
+  capabilities?: ModelCapability[];
+  /** 旧模型未标记用途时仍按文字模型处理。 */
+  kind?: 'text' | 'image';
+  imageOptions?: ImageModelOptions;
   id: Id;
   name: string;
   model: string;
@@ -205,7 +261,7 @@ export interface Mapping {
 }
 export interface Workflow extends Entity {
   name: string;
-  serviceId: Id;
+  serviceId?: Id;
   outputType: 'image' | 'video';
   modes: Mode[];
   template: ApiWorkflow;
@@ -219,7 +275,6 @@ export interface Workflow extends Entity {
   heightMultiple?: number;
   continuation: boolean;
   enabled: boolean;
-  promptProfileId?: string;
 }
 export type JobStatus =
   | 'waiting_instance'
@@ -235,21 +290,35 @@ export type JobStatus =
   | 'unknown'
   | 'interrupted';
 export interface GenerationSnapshot {
+  assetContent?: AssetEditableContent;
+  imageApi?: {
+    providerId: Id;
+    providerName: string;
+    baseUrl: string;
+    modelId?: Id;
+    model: string;
+    modelName: string;
+    size: string;
+    timeoutMs: number;
+    supportsReferences: boolean;
+    maxReferences: number;
+  };
   execution?: {
-    provider: 'xiangong' | 'comfyui';
+    provider: 'xiangong' | 'comfyui' | 'openai';
     serviceName: string;
     baseUrl: string;
     accountId?: string;
     instanceId?: string;
   };
   mode?: Mode;
-  workflow: Workflow;
-  serviceId: Id;
+  workflow?: Workflow;
+  serviceId?: Id;
   videoSpec: VideoSpec;
   prompt: string;
   prompts: PromptPair;
   description: string;
   references: AssetRef[];
+  referenceImageIds?: Id[];
   plannedSeconds: number;
   seed: number;
   parameters?: Record<string, unknown>;
@@ -258,6 +327,8 @@ export interface GenerationSnapshot {
   firstSource?: import('../features/continuous/types').FirstSource;
 }
 export interface Job extends Entity {
+  /** 只停止本地跟进，不代表远端取消；云资源保护仍依据原始 status。 */
+  followUpStoppedAt?: string;
   cancelRequested?: boolean;
   resultRecoveryNeeded?: boolean;
   resourceStartedAt?: string;
@@ -273,6 +344,24 @@ export interface Job extends Entity {
   progress?: number;
   sourceRevision: number;
   resultIds: Id[];
+}
+
+/** 抽屉使用统一摘要，不把图片创作记录伪装成 Job，也不暴露完整生成请求。 */
+export interface GenerationTaskSummary {
+  id: Id;
+  source: 'job' | 'image-creation';
+  status: JobStatus;
+  followUpStoppedAt?: string;
+  projectId: Id;
+  projectName: string;
+  targetName: string;
+  videoName?: string;
+  modelName: string;
+  serviceName: string;
+  createdAt: string;
+  updatedAt: string;
+  remotePromptId?: string;
+  error?: string;
 }
 export interface MediaInfo {
   width: number;
@@ -349,6 +438,7 @@ export interface Workspace {
   seams?: SeamConfirmation[];
 }
 export interface Settings {
+  imageGenerationDefaults?: ImageGenerationTarget;
   stylePresets?: StylePreset[];
   cloudConnections?: Record<
     string,

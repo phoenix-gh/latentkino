@@ -1,4 +1,5 @@
 import { ExecutionTarget } from '../cloud/ExecutionTarget';
+import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { WorkflowWarning } from '../workflows/WorkflowWarning';
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -7,6 +8,7 @@ import type { Mode, Workspace, Settings } from '../../shared/domain';
 import { GENERATION_MODES, modeInputError, modeReferences } from '../../shared/generation-modes';
 import { Button, Field, Modal } from '../../renderer/ui';
 export interface GenerationChoice {
+  serviceId?: string;
   mode: Mode;
   workflowId: string;
   workflowIds: Partial<Record<Mode, string>>;
@@ -16,6 +18,7 @@ export function GenerationDialog({
   settings,
   scope,
   segmentId,
+  initialServiceId,
   busy,
   onClose,
   onSubmit,
@@ -24,6 +27,7 @@ export function GenerationDialog({
   settings?: Settings;
   scope: 'current' | 'batch';
   segmentId?: string;
+  initialServiceId?: string;
   busy: boolean;
   onClose: () => void;
   onSubmit: (choice: GenerationChoice) => void;
@@ -34,6 +38,7 @@ export function GenerationDialog({
         : workspace.segments,
     modes = [...new Set(segments.map((s) => s.generationMode ?? 'T2VA'))],
     workflows = settings?.workflows.filter((w) => w.enabled && w.outputType === 'video') ?? [];
+  const [taskServiceId, setTaskServiceId] = useState(initialServiceId);
   const [choices, setChoices] = useState<Partial<Record<Mode, string>>>({});
   const selected = (mode: Mode) => {
     const compatible = workflows.filter((w) => w.modes.includes(mode));
@@ -100,7 +105,23 @@ export function GenerationDialog({
             </NativeSelect>
           </Field>
           {!selected(mode) && (
-            <p className="inline-error">没有支持 {mode} 的视频工作流，请先在设置中添加。</p>
+            <p className="inline-error">没有支持 {mode} 的视频工作流，请先在 ComfyUI 中添加。</p>
+          )}
+          {modes.length > 1 && (
+            <div className="muted">
+              执行服务：
+              <span aria-label={`${mode} 执行服务`}>
+                {settings?.services.find(
+                  (service) =>
+                    service.id ===
+                    resolveComfyServiceId(
+                      settings.activeComfyServiceId,
+                      selected(mode)?.serviceId,
+                      taskServiceId,
+                    ),
+                )?.name ?? '尚未配置可用服务'}
+              </span>
+            </div>
           )}
         </React.Fragment>
       ))}
@@ -109,13 +130,24 @@ export function GenerationDialog({
           {error}
         </p>
       ))}
-      <ExecutionTarget settings={settings} workflowId={selected(modes[0])?.id} />
+      <ExecutionTarget
+        settings={settings}
+        workflowId={modes.length === 1 ? selected(modes[0])?.id : undefined}
+        inheritLabel={modes.length > 1 ? '按各工作流指定或系统默认服务执行' : undefined}
+        serviceId={taskServiceId}
+        onServiceChange={setTaskServiceId}
+      />
       <div className="modal-actions">
         <Button disabled={busy} onClick={onClose}>
           取消
         </Button>
         {modes.map((mode) => (
-          <WorkflowWarning key={mode} workflowId={selected(mode)?.id} settings={settings} />
+          <WorkflowWarning
+            key={mode}
+            workflowId={selected(mode)?.id}
+            settings={settings}
+            serviceId={taskServiceId}
+          />
         ))}
         <Button
           primary
@@ -124,6 +156,7 @@ export function GenerationDialog({
           }
           onClick={() =>
             onSubmit({
+              serviceId: taskServiceId,
               mode: modes[0],
               workflowId: selected(modes[0])!.id,
               workflowIds: Object.fromEntries(modes.map((mode) => [mode, selected(mode)!.id])),

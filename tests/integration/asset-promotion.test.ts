@@ -95,7 +95,7 @@ test('promotion keeps identity, lineage, adopted image and episode references ac
       current = f.db.require<Asset>('asset', asset.id);
       expect(f.db.list('asset')).toHaveLength(count);
       expect(current.adoptedVersionId).toBe(version.id);
-      expect(current.description).toBe(action === 'skip' ? 'Original' : 'Updated');
+      expect(current.brief).toBe(action === 'skip' ? 'Original' : 'Updated');
       expect(generated).toEqual(action === 'new_version' ? [asset.id] : []);
     }
     expect(() => f.assets.save({ ...current, originVideoId: other.id })).toThrow();

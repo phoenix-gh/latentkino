@@ -1,4 +1,21 @@
 import type { VideoSpec } from '../../shared/domain';
+import { assetSummary } from '../../shared/asset-content';
+
+/** 只提供当前角色设定，场景或道具任务明确返回 null，避免误用其他角色。 */
+export function characterInfoJson(asset?: {
+  type: string;
+  name: string;
+  brief?: string;
+  description?: string;
+}) {
+  return JSON.stringify(
+    asset?.type === 'character'
+      ? { name: asset.name, type: 'character', brief: assetSummary(asset) }
+      : null,
+    null,
+    2,
+  );
+}
 const encode = (value: unknown) =>
   value === undefined || value === null
     ? ''
@@ -30,6 +47,7 @@ export function authoringValues(input: {
     script: encode(script),
     storyboard: encode(storyboard),
     assets: encode(assets),
+    character_json: characterInfoJson(),
     context_json: JSON.stringify({ creative, spec, style, script, storyboard, assets }),
   };
 }
@@ -41,10 +59,11 @@ export function exampleValues() {
       style: '温暖的电影光线',
       script: '女孩发现木门，推开门并走进森林。',
       storyboard: [{ title: '推开木门', description: '女孩轻轻推开木门', seconds: 5 }],
-      assets: [{ name: '小夏', type: 'character', description: '黄色雨衣的女孩' }],
+      assets: [{ name: '小夏', type: 'character', brief: '黄色雨衣的女孩' }],
       projectName: '示例项目',
       videoTitle: '发光的门',
     }),
+    character_json: characterInfoJson({ name: '小夏', type: 'character', brief: '黄色雨衣的女孩' }),
     generation_mode: 'T2VA',
     mode_requirements: '依据文字描述完整画面、动作、镜头和声音。',
     workflow_limits: JSON.stringify({ maxSeconds: 10, durationOptions: [] }),

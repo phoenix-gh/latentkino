@@ -1,3 +1,6 @@
+import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
+import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
+import { NoticeToast } from '../../renderer/NoticeToast';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -10,19 +13,10 @@ import { Button as MenuButton } from '../../components/ui/button';
 import { HeaderEditor } from '../settings/ProviderEditor';
 import { CloudPowerButton } from './CloudPowerButton';
 import React, { useEffect, useState, useRef } from 'react';
-import {
-  Cloud,
-  Plus,
-  RefreshCw,
-  ExternalLink,
-  Server,
-  Clock,
-  Settings2,
-  Ellipsis,
-} from 'lucide-react';
+import { Cloud, Plus, RefreshCw, ExternalLink, Clock, Settings2, Ellipsis } from 'lucide-react';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
-import { Button, Field, Modal, Empty, Status, unwrap, type ViewProps } from '../../renderer/ui';
+import { Button, Field, Modal, Empty, unwrap, type ViewProps } from '../../renderer/ui';
 import type { Settings, ComfyService } from '../../shared/domain';
 import {
   INSTANCE_STATUS,
@@ -38,14 +32,13 @@ export function CloudGpuPage({
   onWorkflows,
   ...view
 }: ViewProps & { settings: Settings; onWorkflows: () => void }) {
-  const [data, setData] = useState<CloudData>(),
-    [tab, setTab] = useState<'resources' | 'jobs'>('resources'),
-    [platformOpen, setPlatformOpen] = useState(false),
-    [connect, setConnect] = useState(false),
-    [detail, setDetail] = useState<string>(),
-    [notice, setNotice] = useState('');
-  const [shutdownChoice, setShutdownChoice] = useState<{ serviceId: string; release: boolean }>(),
-    [cancelTasks, setCancelTasks] = useState(false);
+  const [data, setData] = useState<CloudData>();
+  const [platformOpen, setPlatformOpen] = useState(false);
+  const [connect, setConnect] = useState(false);
+  const [detail, setDetail] = useState<string>();
+  const [notice, setNotice] = useState('');
+  const [shutdownChoice, setShutdownChoice] = useState<{ serviceId: string; release: boolean }>();
+  const [cancelTasks, setCancelTasks] = useState(false);
   const chooseShutdown = (serviceId: string, release: boolean) => {
     setCancelTasks(false);
     setShutdownChoice({ serviceId, release });
@@ -126,290 +119,236 @@ export function CloudGpuPage({
           </Button>
         </div>
       </div>
-      <div className="cloud-tabs">
-        <Button primary={tab === 'resources'} onClick={() => setTab('resources')}>
-          <Server size={16} />
-          资源管理
+      <NoticeToast message={notice} />
+      <section className="cloud-platform" aria-label="仙宫云平台">
+        <div className="cloud-platform-identity">
+          <Cloud size={20} />
+          <div>
+            <strong>仙宫云</strong>
+            <p className="muted">
+              {data?.platform.account ? `已配置 · ${data.platform.account.name}` : '未配置访问令牌'}
+            </p>
+          </div>
+        </div>
+        <Button small aria-label="仙宫云设置" onClick={() => setPlatformOpen(true)}>
+          <Settings2 size={15} />
+          设置
         </Button>
-        <Button primary={tab === 'jobs'} onClick={() => setTab('jobs')}>
-          <Clock size={16} />
-          任务队列
-        </Button>
-      </div>
-      {notice && <p className="inline-notice">{notice}</p>}
-      {tab === 'resources' && (
-        <>
-          <section className="cloud-platform" aria-label="仙宫云平台">
-            <div className="cloud-platform-identity">
-              <Cloud size={20} />
-              <div>
-                <strong>仙宫云</strong>
-                <p className="muted">
-                  {data?.platform.account
-                    ? `已配置 · ${data.platform.account.name}`
-                    : '未配置访问令牌'}
-                </p>
-              </div>
-            </div>
-            <Button small aria-label="仙宫云设置" onClick={() => setPlatformOpen(true)}>
-              <Settings2 size={15} />
-              设置
-            </Button>
-          </section>
-          {!data?.services.length ? (
-            <Empty
-              title="连接已有的仙宫云实例"
-              description="在仙宫云设置中填写访问令牌，然后选择已有实例连接。"
-            >
-              <Button
-                primary
-                onClick={() => (data?.platform.account ? setConnect(true) : setPlatformOpen(true))}
+      </section>
+      {!data?.services.length ? (
+        <Empty
+          title="连接已有的仙宫云实例"
+          description="在仙宫云设置中填写访问令牌，然后选择已有实例连接。"
+        >
+          <Button
+            primary
+            onClick={() => (data?.platform.account ? setConnect(true) : setPlatformOpen(true))}
+          >
+            {data?.platform.account ? '连接已有实例' : '配置仙宫云'}
+          </Button>
+        </Empty>
+      ) : (
+        <div className="cloud-grid">
+          {data.services.map((service) => {
+            const binding = service.cloud!,
+              state = data.runtimes.find((r) => r.id === cloudKey(binding)),
+              health = data.health.find((h) => h.serviceId === service.id),
+              jobs = data.jobs.filter(
+                (j) =>
+                  j.snapshot.serviceId === service.id &&
+                  !['succeeded', 'failed', 'interrupted'].includes(j.status),
+              ),
+              retrying = isBootRetryActive(state),
+              pending = !!state?.operation,
+              status = retrying
+                ? state?.bootRetry?.status === 'waiting'
+                  ? '等待 GPU'
+                  : '尝试开机'
+                : state?.error
+                  ? '状态待确认'
+                  : (INSTANCE_STATUS[state?.instance?.status ?? ''] ?? '尚未读取');
+            return (
+              <section
+                className="panel cloud-card"
+                key={service.id}
+                aria-label={`云实例：${service.name}`}
               >
-                {data?.platform.account ? '连接已有实例' : '配置仙宫云'}
-              </Button>
-            </Empty>
-          ) : (
-            <div className="cloud-grid">
-              {data.services.map((service) => {
-                const binding = service.cloud!,
-                  state = data.runtimes.find((r) => r.id === cloudKey(binding)),
-                  health = data.health.find((h) => h.serviceId === service.id),
-                  jobs = data.jobs.filter(
-                    (j) =>
-                      j.snapshot.serviceId === service.id &&
-                      !['succeeded', 'failed', 'interrupted'].includes(j.status),
-                  ),
-                  retrying = isBootRetryActive(state),
-                  pending = !!state?.operation,
-                  status = retrying
-                    ? state?.bootRetry?.status === 'waiting'
-                      ? '等待 GPU'
-                      : '尝试开机'
-                    : state?.error
-                      ? '状态待确认'
-                      : (INSTANCE_STATUS[state?.instance?.status ?? ''] ?? '尚未读取');
-                return (
-                  <section
-                    className="panel cloud-card"
-                    key={service.id}
-                    aria-label={`云实例：${service.name}`}
-                  >
-                    <div className="section-heading">
-                      <div>
-                        <h2>
-                          <Cloud size={20} />
-                          {service.name}
-                        </h2>
-                        <p className="muted">
-                          仙宫云 · {data.accounts.find((a) => a.id === binding.accountId)?.name}
-                        </p>
-                      </div>
-                      <div className="row">
-                        <Button
-                          small
-                          disabled={view.busy}
-                          onClick={() => setEditingConnection(service)}
-                        >
-                          连接设置
-                        </Button>
-                      </div>
+                <div className="section-heading">
+                  <div>
+                    <h2>
+                      <Cloud size={20} />
+                      {service.name}
+                    </h2>
+                    <p className="muted">
+                      仙宫云 · {data.accounts.find((a) => a.id === binding.accountId)?.name}
+                    </p>
+                  </div>
+                  <div className="row">
+                    <Button
+                      small
+                      disabled={view.busy}
+                      onClick={() => setEditingConnection(service)}
+                    >
+                      连接设置
+                    </Button>
+                  </div>
+                </div>
+                <dl className="cloud-facts">
+                  <div>
+                    <dt>实例</dt>
+                    <dd>
+                      {status}
+                      {pending && ' · 操作待完成'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>ComfyUI</dt>
+                    <dd>{health?.ready ? '已就绪' : (health?.message ?? '尚未检查连接')}</dd>
+                  </div>
+                  <div>
+                    <dt>GPU</dt>
+                    <dd>{state?.instance?.gpuModel ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>当前任务</dt>
+                    <dd>{jobs.length} 个</dd>
+                  </div>
+                  {state?.instance?.pricePerHour !== undefined && (
+                    <div>
+                      <dt>平台小时价格</dt>
+                      <dd>¥{state.instance.pricePerHour}</dd>
                     </div>
-                    <dl className="cloud-facts">
-                      <div>
-                        <dt>实例</dt>
-                        <dd>
-                          {status}
-                          {pending && ' · 操作待完成'}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt>ComfyUI</dt>
-                        <dd>{health?.ready ? '已就绪' : (health?.message ?? '尚未检查连接')}</dd>
-                      </div>
-                      <div>
-                        <dt>GPU</dt>
-                        <dd>{state?.instance?.gpuModel ?? '—'}</dd>
-                      </div>
-                      <div>
-                        <dt>当前任务</dt>
-                        <dd>{jobs.length} 个</dd>
-                      </div>
-                      {state?.instance?.pricePerHour !== undefined && (
-                        <div>
-                          <dt>平台小时价格</dt>
-                          <dd>¥{state.instance.pricePerHour}</dd>
-                        </div>
-                      )}
-                    </dl>
-                    <div className="cloud-card-actions">
-                      <CloudPowerButton
-                        state={state}
-                        busy={view.busy}
-                        onBoot={(advanced) =>
-                          action(() =>
+                  )}
+                </dl>
+                <div className="cloud-card-actions">
+                  <CloudPowerButton
+                    state={state}
+                    busy={view.busy}
+                    onBoot={(advanced) =>
+                      action(() =>
+                        unwrap(
+                          advanced
+                            ? window.studio.cloud.advancedBoot({ serviceId: service.id })
+                            : window.studio.cloud.boot({ serviceId: service.id }),
+                        ),
+                      )
+                    }
+                    onCancel={() =>
+                      action(() =>
+                        unwrap(window.studio.cloud.cancelBoot({ serviceId: service.id })),
+                      )
+                    }
+                  />
+                  <Button
+                    disabled={view.busy}
+                    onClick={() =>
+                      action(() => unwrap(window.studio.cloud.openComfy({ serviceId: service.id })))
+                    }
+                  >
+                    <ExternalLink size={15} />
+                    打开 ComfyUI
+                  </Button>
+                  <Button
+                    disabled={view.busy || pending}
+                    title="关机并释放 GPU"
+                    aria-label="关机并释放 GPU"
+                    onClick={() => chooseShutdown(service.id, true)}
+                  >
+                    关机
+                  </Button>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      disabled={view.busy}
+                      render={<MenuButton variant="ghost" size="icon" aria-label="更多实例操作" />}
+                    >
+                      <Ellipsis size={18} />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="cloud-more-menu">
+                      <DropdownMenuItem
+                        onSelect={() =>
+                          void action(() =>
+                            unwrap(window.studio.cloud.refresh({ serviceId: service.id })),
+                          )
+                        }
+                      >
+                        测试连接
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setDetail(service.id)}>
+                        实例详情
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={onWorkflows}>工作流设置</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuCheckboxItem
+                        checked={settings.activeComfyServiceId === service.id}
+                        disabled={!service.enabled}
+                        onCheckedChange={(checked) =>
+                          void action(() =>
                             unwrap(
-                              advanced
-                                ? window.studio.cloud.advancedBoot({ serviceId: service.id })
-                                : window.studio.cloud.boot({ serviceId: service.id }),
+                              window.studio.settings.setActiveComfyService({
+                                serviceId: checked ? service.id : undefined,
+                              }),
                             ),
                           )
                         }
-                        onCancel={() =>
-                          action(() =>
-                            unwrap(window.studio.cloud.cancelBoot({ serviceId: service.id })),
-                          )
-                        }
-                      />
-                      <Button
-                        disabled={view.busy}
-                        onClick={() =>
-                          action(() =>
-                            unwrap(window.studio.cloud.openComfy({ serviceId: service.id })),
+                      >
+                        默认执行位置
+                      </DropdownMenuCheckboxItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuCheckboxItem
+                        checked={binding.autoShutdown}
+                        onCheckedChange={(enabled) =>
+                          void action(() =>
+                            unwrap(
+                              window.studio.cloud.setAutoShutdown({
+                                serviceId: service.id,
+                                enabled,
+                              }),
+                            ),
                           )
                         }
                       >
-                        <ExternalLink size={15} />
-                        打开 ComfyUI
-                      </Button>
-                      <Button
-                        disabled={view.busy || pending}
-                        title="关机并释放 GPU"
-                        aria-label="关机并释放 GPU"
-                        onClick={() => chooseShutdown(service.id, true)}
+                        任务结束后自动关机
+                      </DropdownMenuCheckboxItem>
+                      <DropdownMenuCheckboxItem
+                        checked={!!state?.shutdownRequested}
+                        onCheckedChange={(enabled) =>
+                          void action(() =>
+                            unwrap(
+                              window.studio.cloud.scheduleShutdown({
+                                serviceId: service.id,
+                                enabled,
+                              }),
+                            ),
+                          )
+                        }
                       >
-                        关机
-                      </Button>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <MenuButton
-                            variant="ghost"
-                            size="icon"
-                            aria-label="更多实例操作"
-                            disabled={view.busy}
-                          >
-                            <Ellipsis size={18} />
-                          </MenuButton>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="cloud-more-menu">
-                          <DropdownMenuItem
-                            onSelect={() =>
-                              void action(() =>
-                                unwrap(window.studio.cloud.refresh({ serviceId: service.id })),
-                              )
-                            }
-                          >
-                            测试连接
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={() => setDetail(service.id)}>
-                            实例详情
-                          </DropdownMenuItem>
-                          <DropdownMenuItem onSelect={onWorkflows}>工作流设置</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuCheckboxItem
-                            checked={settings.activeComfyServiceId === service.id}
-                            disabled={!service.enabled}
-                            onCheckedChange={(checked) =>
-                              void action(() =>
-                                unwrap(
-                                  window.studio.settings.setActiveComfyService({
-                                    serviceId: checked ? service.id : undefined,
-                                  }),
-                                ),
-                              )
-                            }
-                          >
-                            默认执行位置
-                          </DropdownMenuCheckboxItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuCheckboxItem
-                            checked={binding.autoShutdown}
-                            onCheckedChange={(enabled) =>
-                              void action(() =>
-                                unwrap(
-                                  window.studio.cloud.setAutoShutdown({
-                                    serviceId: service.id,
-                                    enabled,
-                                  }),
-                                ),
-                              )
-                            }
-                          >
-                            任务结束后自动关机
-                          </DropdownMenuCheckboxItem>
-                          <DropdownMenuCheckboxItem
-                            checked={!!state?.shutdownRequested}
-                            onCheckedChange={(enabled) =>
-                              void action(() =>
-                                unwrap(
-                                  window.studio.cloud.scheduleShutdown({
-                                    serviceId: service.id,
-                                    enabled,
-                                  }),
-                                ),
-                              )
-                            }
-                          >
-                            本次完成后关机
-                          </DropdownMenuCheckboxItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    {(settings.activeComfyServiceId === service.id ||
-                      binding.autoShutdown ||
-                      state?.shutdownRequested) && (
-                      <div className="cloud-active-options">
-                        {settings.activeComfyServiceId === service.id && <span>默认执行</span>}
-                        {binding.autoShutdown && <span>自动关机</span>}
-                        {state?.shutdownRequested && (
-                          <span>
-                            <Clock size={12} />
-                            本次完成后关机
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </section>
-                );
-              })}
-            </div>
-          )}
-          <p className="muted cloud-footnote">
-            完成后关机需要应用保持运行。开关机命令需等待平台执行；关机释放 GPU
-            后，磁盘存储仍可能计费。
-          </p>
-        </>
-      )}
-      {tab === 'jobs' &&
-        (!data?.jobs.length ? (
-          <Empty
-            title="还没有云生成任务"
-            description="将云实例设为执行位置后，从视频工作台提交生成。"
-          />
-        ) : (
-          <div className="settings-list">
-            {data.jobs.map((job) => (
-              <section className="panel" key={job.id}>
-                <div className="section-heading">
-                  <div>
-                    <h3>{job.snapshot.workflow.name}</h3>
-                    <p className="muted">
-                      {job.snapshot.execution?.serviceName ??
-                        data.services.find((s) => s.id === job.snapshot.serviceId)?.name}{' '}
-                      · {new Date(job.createdAt).toLocaleString()}
-                    </p>
-                  </div>
-                  <Status value={job.status} />
+                        本次完成后关机
+                      </DropdownMenuCheckboxItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
-                <p>{job.snapshot.description || job.snapshot.prompt.slice(0, 120)}</p>
-                {job.error && <p className="inline-notice">{job.error}</p>}
-                <small className="muted">
-                  任务 {job.id}
-                  {job.remotePromptId && ` · 远端 ${job.remotePromptId}`}
-                </small>
+                {(settings.activeComfyServiceId === service.id ||
+                  binding.autoShutdown ||
+                  state?.shutdownRequested) && (
+                  <div className="cloud-active-options">
+                    {settings.activeComfyServiceId === service.id && <span>默认执行</span>}
+                    {binding.autoShutdown && <span>自动关机</span>}
+                    {state?.shutdownRequested && (
+                      <span>
+                        <Clock size={12} />
+                        本次完成后关机
+                      </span>
+                    )}
+                  </div>
+                )}
               </section>
-            ))}
-          </div>
-        ))}
+            );
+          })}
+        </div>
+      )}
+      <p className="muted cloud-footnote">
+        完成后关机需要应用保持运行。开关机命令需等待平台执行；关机释放 GPU 后，磁盘存储仍可能计费。
+      </p>
       {shutdownChoice && (
         <Modal
           title="关闭云实例"
@@ -509,7 +448,7 @@ export function CloudGpuPage({
           <h3>{selected.name}</h3>
           <p>实例 ID：{selected.cloud!.instanceId}</p>
           <p className="cloud-url">ComfyUI：{selected.baseUrl}</p>
-          <p className="muted">此连接由云 GPU 配置管理，模型与工作流中仅显示连接信息。</p>
+          <p className="muted">此连接由云 GPU 配置管理，ComfyUI 模块中仅显示连接信息。</p>
           <Button
             disabled={view.busy || !!runtime?.operation}
             onClick={() => chooseShutdown(selected.id, false)}
@@ -518,14 +457,14 @@ export function CloudGpuPage({
           </Button>
           {runtime?.operation && (
             <>
-              <p className="inline-notice">
+              <p className="context-hint">
                 命令{runtime.operation.uncertain ? '结果待确认' : '已发送，等待状态更新'}
                 。若长时间没有变化，请先在仙宫云控制台核对。
               </p>
               <Button
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    confirm(
+                    await confirmAction(
                       '已在仙宫云控制台确认上一条命令未执行，清除待确认状态？之后可以重新操作。',
                     )
                   )
@@ -540,7 +479,11 @@ export function CloudGpuPage({
           )}
           <h3>关联工作流</h3>
           {settings.workflows
-            .filter((w) => w.serviceId === selected.id)
+            .filter(
+              (workflow) =>
+                resolveComfyServiceId(settings.activeComfyServiceId, workflow.serviceId) ===
+                selected.id,
+            )
             .map((w) => (
               <p key={w.id}>{w.name}</p>
             ))}
@@ -563,13 +506,7 @@ export function CloudGpuPage({
 }
 function useFormUnloadGuard(dirty: boolean) {
   useEffect(() => {
-    if (!dirty) return;
-    const protect = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-      event.returnValue = '';
-    };
-    window.addEventListener('beforeunload', protect);
-    return () => window.removeEventListener('beforeunload', protect);
+    return registerUnsavedChanges(() => dirty);
   }, [dirty]);
 }
 function PlatformSettingsEditor({
@@ -815,8 +752,8 @@ function ExistingConnectionEditor({
     url !== service.baseUrl ||
     JSON.stringify(headers) !== JSON.stringify(service.headers);
   useFormUnloadGuard(dirty);
-  const close = () => {
-    if (!busy && (!dirty || confirm('放弃尚未保存的连接设置？'))) onClose();
+  const close = async () => {
+    if (!busy && (!dirty || (await confirmAction('放弃尚未保存的连接设置？')))) onClose();
   };
   return (
     <Modal title="云 GPU 连接设置" wide onClose={close}>

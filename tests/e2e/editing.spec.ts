@@ -1,3 +1,4 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import {
   withContinuousFixture,
@@ -5,6 +6,7 @@ import {
   seedResult,
 } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
+import { queueOpenDialog, queueSaveDialog } from './helpers/native-dialogs';
 import { runMediaTool, resolveToolPath, probeMedia } from '../../src/features/media/process';
 import { join, resolve } from 'node:path';
 import { existsSync } from 'node:fs';
@@ -77,13 +79,11 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await page.getByRole('button', { name: '撤销剪辑' }).click();
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(2);
       await page.getByRole('button', { name: '音乐与音效', exact: true }).click();
-      await app.evaluate(({ dialog }, path) => {
-        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
-      }, music);
+      await queueOpenDialog(app, { paths: [music] });
       await page.getByRole('button', { name: '导入音频', exact: true }).click();
       await page.getByRole('button', { name: '添加素材：music.wav', exact: true }).click();
       await page.getByLabel('音频开始时间（秒）').fill('0');
-      await page.getByLabel('音轨', { exact: true }).selectOption('sfx');
+      await selectOption(page.getByLabel('音轨', { exact: true }), 'sfx');
       await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
       await page.getByRole('button', { name: '播放剪辑预览', exact: true }).click();
@@ -106,9 +106,7 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await page.getByRole('button', { name: '外观设置' }).click();
       await page.getByRole('menuitemradio', { name: '深色', exact: true }).click();
       await page.screenshot({ path: 'docs/verification/screenshots/editing-dark.png' });
-      await app.evaluate(({ dialog }, path) => {
-        dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
-      }, exportPath);
+      await queueSaveDialog(app, { path: exportPath });
       await page.getByRole('button', { name: '导出成片', exact: true }).click();
       await expect.poll(() => existsSync(exportPath), { timeout: 30000 }).toBe(true);
       expect((await probeMedia(exportPath)).durationSeconds).toBeCloseTo(0.75, 1);
@@ -116,9 +114,7 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
         page.getByRole('button', { name: '成片剪辑', exact: true }).locator('.step-check'),
       ).toHaveCount(1);
       const secondExport = join(f.root, 'edited-again.mp4');
-      await app.evaluate(({ dialog }, path) => {
-        dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
-      }, secondExport);
+      await queueSaveDialog(app, { path: secondExport });
       await page.getByRole('button', { name: '导出成片', exact: true }).click();
       await expect.poll(() => existsSync(secondExport)).toBe(true);
       await page.getByRole('button', { name: '视频列表', exact: true }).click();
@@ -153,11 +149,6 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       ).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));
@@ -231,11 +222,6 @@ test('long editing timeline scrolls and the preview fits desktop and compact win
       await page.getByRole('menuitemradio', { name: '深色', exact: true }).click();
       await page.screenshot({ path: 'docs/verification/screenshots/editing-overview-dark.png' });
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

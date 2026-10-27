@@ -1,3 +1,5 @@
+import { closeDesktop } from './helpers/desktop';
+import { selectOption } from './helpers/select';
 import { openDatabase } from '../../src/storage/database';
 import { SettingsService } from '../../src/features/settings/service';
 import { test, expect, _electron as electron } from '@playwright/test';
@@ -6,6 +8,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 test('AI analyzes an imported draft through the configured model and fills editable binding controls', async () => {
+  // 隐藏 Electron 窗口的多轮下拉交互逐步完成约需一分钟，为后续输出节点勾选和保存留出总预算。
+  test.setTimeout(90000);
   const data = mkdtempSync(join(tmpdir(), 'mk-ai-bind-'));
   let calls = 0,
     hold = false;
@@ -64,7 +68,7 @@ test('AI analyzes an imported draft through the configured model and fills edita
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '新增工作流', exact: true }).first().click();
     await page.getByLabel('工作流名称', { exact: true }).fill('AI绑定验证');
@@ -75,32 +79,32 @@ test('AI analyzes an imported draft through the configured model and fills edita
         '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } },
       }),
     );
-    await page.getByLabel('映射 3 节点').selectOption('2');
-    await page.getByLabel('映射 3 输入').selectOption('width');
+    await selectOption(page.getByLabel('映射 3 节点'), '2');
+    await selectOption(page.getByLabel('映射 3 输入'), 'width');
     await page.getByRole('button', { name: 'AI 自动绑定', exact: true }).click();
-    await expect(page.getByLabel('映射 1 节点')).toHaveValue('1');
-    await expect(page.getByLabel('映射 2 输入')).toHaveValue('ratio');
-    await expect(page.getByLabel('映射 3 输入')).toHaveValue('width');
+    await expect(page.getByLabel('映射 1 节点')).toHaveAttribute('data-value', '1');
+    await expect(page.getByLabel('映射 2 输入')).toHaveAttribute('data-value', 'ratio');
+    await expect(page.getByLabel('映射 3 输入')).toHaveAttribute('data-value', 'width');
     await page.getByText('查看分析依据与需核对项', { exact: true }).click();
     await expect(page.getByText('忽略不存在的输入：missing.fps', { exact: true })).toBeVisible();
     hold = true;
     await page.getByRole('button', { name: 'AI 自动绑定', exact: true }).click();
     await expect.poll(() => calls).toBe(2);
-    await page.getByLabel('映射 1 节点').selectOption('2');
+    await selectOption(page.getByLabel('映射 1 节点'), '2');
     release?.();
     await expect(
       page.getByText('分析期间工作流内容已改变，未应用旧建议，请重新分析。', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByLabel('映射 1 节点')).toHaveValue('2');
-    await page.getByLabel('映射 1 节点').selectOption('1');
-    await page.getByLabel('映射 1 输入').selectOption('text');
+    await expect(page.getByLabel('映射 1 节点')).toHaveAttribute('data-value', '2');
+    await selectOption(page.getByLabel('映射 1 节点'), '1');
+    await selectOption(page.getByLabel('映射 1 输入'), 'text');
     await page.getByLabel('3 · SaveVideo', { exact: true }).check();
     await page.getByRole('button', { name: '保存工作流', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     expect(calls).toBe(2);
   } finally {
     release?.();
-    await app.close();
+    await closeDesktop(app);
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

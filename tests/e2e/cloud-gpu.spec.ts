@@ -1,3 +1,4 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
@@ -74,7 +75,7 @@ test('cloud account UI saves credentials and workflow inspection only warns besi
       await expect(page.getByLabel('访问令牌', { exact: true })).toHaveValue('');
       await page.getByRole('button', { name: '取消', exact: true }).click();
       await page.screenshot({ path: resolve('.cache/cloud-gpu-empty.png') });
-      await page.getByRole('button', { name: '模型与工作流', exact: true }).click();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();
       await page.getByRole('button', { name: '检查节点与模型', exact: true }).click();
       await page.getByText('1 项检查提示 · 查看详情', { exact: false }).click();
@@ -91,7 +92,7 @@ test('cloud account UI saves credentials and workflow inspection only warns besi
       await page.screenshot({ path: resolve('.cache/workflow-inspection-warning.png') });
       await page.getByRole('button', { name: '关闭工作流试运行' }).click();
       await page.reload();
-      await page.getByRole('button', { name: '模型与工作流', exact: true }).click();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();
       await expect(page.getByText('1 项检查提示 · 查看详情', { exact: false })).toBeVisible();
       expect(errors).toEqual([]);
@@ -253,12 +254,12 @@ test('selecting an instance fills GPU model and web URL and clears fields when a
         url = page.getByLabel('ComfyUI 访问地址', { exact: true });
       await expect(name).toHaveValue('RTX 4090');
       await expect(url).toHaveValue('https://one.example.test/comfy');
-      await page.getByLabel('已有实例', { exact: true }).selectOption('two');
+      await selectOption(page.getByLabel('已有实例', { exact: true }), 'two');
       await expect(name).toHaveValue('RTX 5090');
       await expect(url).toHaveValue('https://two.example.test');
       await name.fill('Custom name');
       await expect(name).toHaveValue('Custom name');
-      await page.getByLabel('已有实例', { exact: true }).selectOption('empty');
+      await selectOption(page.getByLabel('已有实例', { exact: true }), 'empty');
       await expect(name).toHaveValue('');
       await expect(url).toHaveValue('');
       await expect(page.getByRole('button', { name: '保存连接', exact: true })).toBeDisabled();

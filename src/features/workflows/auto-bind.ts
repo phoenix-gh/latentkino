@@ -1,4 +1,4 @@
-import { PromptTemplateService } from '../prompts/service';
+import { resolvePrompt } from '../prompts/prompt-resolver';
 import { z } from 'zod';
 import { assert, type ApiWorkflow, type Mapping, type ModelRef } from '../../shared/domain';
 import type { SettingsService } from '../settings/service';
@@ -36,7 +36,6 @@ export class WorkflowAutoBinder {
   constructor(
     private settings: SettingsService,
     private llm: LlmClient,
-    private prompts = new PromptTemplateService(),
   ) {}
   async analyze(input: {
     template: ApiWorkflow;
@@ -83,7 +82,8 @@ export class WorkflowAutoBinder {
       binding_sources: BINDING_SOURCES.join(', '),
       context_json: JSON.stringify({ outputType: input.outputType, workflow: safe }),
     };
-    const request = this.prompts.request('workflowBinding', values);
+    // 工作流绑定只使用内置模板，不读取旧版全局设置，因此不需要数据库。
+    const request = resolvePrompt(undefined, { operation: 'workflowBinding', values });
     const text = await this.llm.generate(provider, model, request.messages, {
       stage: 'AI 工作流绑定',
       template: request.template,

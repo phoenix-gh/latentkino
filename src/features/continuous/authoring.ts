@@ -1,4 +1,5 @@
 import { resolveVisualStyle } from '../../shared/visual-style';
+import { selectImageGenerationTarget } from '../../shared/image-generation';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
 import { randomUUID } from 'node:crypto';
 import {
@@ -21,17 +22,24 @@ import type { AssetService } from '../assets/service';
 import type { LlmClient } from '../authoring/llm-client';
 import { attachVisionInputs } from '../authoring/vision-inputs';
 import { parseGeneratedPrompts } from '../authoring/parse-prompts';
-import { resolveVideoRequest } from '../prompts/request-resolver';
+import { resolveVideoRequest, resolveVideoValues } from '../prompts/request-resolver';
 import { PromptPresetService } from '../prompts/preset-service';
-import type { PromptOperation, PromptProfile } from '../prompts/preset-types';
+import type { PromptOperation } from '../prompts/preset-types';
 import type { PromptPairTemplate } from '../prompts/catalog';
+import { assertRunStep, buildRewriteRequest } from '../prompts/adapter-runtime';
+import { PromptRunService } from '../prompts/run-service';
+import { H3_FORMATS } from '../prompts/h3-catalog';
+import { MODE_REQUIREMENTS } from '../../shared/generation-modes';
+import type { PromptRunStep } from '../../shared/prompt-adapter';
 export interface ContinuousAuthoringInput {
   videoId: string;
   operation: PromptOperation;
   segmentId?: string;
   workflowId?: string;
   templateOverride?: PromptPairTemplate;
-  profileOverride?: PromptProfile;
+  /** 仅首段 / 续接使用：写中文描述（默认）或适配为最终提示词。 */
+  step?: PromptRunStep;
+  adapterVersionId?: string;
 }
 export class ContinuousAuthoringService {
   constructor(
@@ -43,9 +51,9 @@ export class ContinuousAuthoringService {
     private presets = new PromptPresetService(db),
     private validateSource?: (s: Segment) => void,
   ) {}
-  private context(input: ContinuousAuthoringInput) {
-    const w = this.projects.workspace(input.videoId);
-    assert(w.video.productionMode === 'continuous', 'INVALID_MODE');
+  private contextData(input: ContinuousAuthoringInput) {
+    const workspace = this.projects.workspace(input.videoId);
+    assert(workspace.video.productionMode === 'continuous', 'INVALID_MODE');
     assert(
       [
         'continuous:plan',
@@ -57,16 +65,18 @@ export class ContinuousAuthoringService {
       ].includes(input.operation),
       'INVALID_TEMPLATE',
     );
-    const s = input.segmentId ? w.segments.find((s) => s.id === input.segmentId) : w.segments[0];
-    assert(s, 'NOT_FOUND');
+    const selectedSegment = input.segmentId
+      ? workspace.segments.find((selectedSegment) => selectedSegment.id === input.segmentId)
+      : workspace.segments[0];
+    assert(selectedSegment, 'NOT_FOUND');
     const isPlan = input.operation === 'continuous:plan';
-    if (isPlan) assertPlanEditable(w);
-    const isVideo = ['continuous:first', 'continuous:continue'].includes(input.operation),
-      mode = isPlan
-        ? (w.video.continuous?.firstMode ?? 'T2VA')
-        : isVideo
-          ? (s.generationMode ?? w.video.continuous?.firstMode ?? 'T2VA')
-          : undefined;
+    if (isPlan) assertPlanEditable(workspace);
+    const isVideo = ['continuous:first', 'continuous:continue'].includes(input.operation);
+    const mode = isPlan
+      ? (workspace.video.continuous?.firstMode ?? 'T2VA')
+      : isVideo
+        ? (selectedSegment.generationMode ?? workspace.video.continuous?.firstMode ?? 'T2VA')
+        : undefined;
     if (isVideo)
       assert(
         mode === 'T2VA' || mode === 'I2VA',
@@ -75,52 +85,63 @@ export class ContinuousAuthoringService {
       );
     if (input.operation === 'continuous:first')
       assert(
-        s.order === 0 && !s.continuationSource,
+        selectedSegment.order === 0 && !selectedSegment.continuationSource,
         'INVALID_OPERATION',
         '首段与续接使用各自的模板环节。',
       );
     if (input.operation === 'continuous:continue') {
-      assert(s.continuationSource, 'SOURCE_REQUIRED');
+      assert(selectedSegment.continuationSource, 'SOURCE_REQUIRED');
       assert(this.validateSource, 'SOURCE_REQUIRED');
-      this.validateSource(s);
+      this.validateSource(selectedSegment);
     }
+    const imageTarget =
+      input.operation === 'continuous:image'
+        ? selectImageGenerationTarget(workspace.project, this.settings.list())
+        : undefined;
     const workflowId =
-      input.operation === 'continuous:idea'
-        ? undefined
-        : (input.workflowId ??
-          (input.operation === 'continuous:image'
-            ? w.project.imageWorkflowId
-            : resolveStoredVideoSettings(this.db, w.video, w.project).workflowId));
-    if (isVideo || isPlan || input.operation === 'continuous:image')
+      input.operation === 'continuous:image'
+        ? imageTarget?.source === 'workflow'
+          ? (input.workflowId ?? imageTarget.workflowId)
+          : undefined
+        : input.operation === 'continuous:idea'
+          ? undefined
+          : (input.workflowId ??
+            resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId);
+    if (isVideo || isPlan)
       assert(workflowId, 'WORKFLOW_NOT_CONFIGURED', '请为当前操作选择工作流。');
     const workflow = workflowId
       ? this.db.require<import('../../shared/domain').Workflow>('workflow', workflowId)
       : undefined;
-    const refs = isVideo && mode === 'I2VA' ? s.references : [],
-      files = refs.map((ref) => {
-        const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
-        assert(version.projectId === w.project.id, 'PROJECT_MISMATCH');
-        return version.fileId;
-      });
+    const refs = isVideo && mode === 'I2VA' ? selectedSegment.references : [];
+    const files = refs.map((ref) => {
+      const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
+      assert(version.projectId === workspace.project.id, 'PROJECT_MISMATCH');
+      return version.fileId;
+    });
     if (isVideo && mode === 'I2VA') assert(files.length > 0, 'MISSING_INPUT', '请先选择起始帧。');
-    const duration = w.segments.reduce(
-        (n, s) =>
-          n + (s.adoptedSelection ? (s.adoptedSelection.outUs - s.adoptedSelection.inUs) / 1e6 : 0),
-        0,
-      ),
-      previous = s.continuationSource
-        ? w.segments.find((p) => p.id === s.continuationSource!.segmentId)
-        : undefined;
+    const duration = workspace.segments.reduce(
+      (totalSeconds, segment) =>
+        totalSeconds +
+        (segment.adoptedSelection
+          ? (segment.adoptedSelection.outUs - segment.adoptedSelection.inUs) / 1e6
+          : 0),
+      0,
+    );
+    const previous = selectedSegment.continuationSource
+      ? workspace.segments.find(
+          (segment) => segment.id === selectedSegment.continuationSource!.segmentId,
+        )
+      : undefined;
     const data = {
-      generation_plan: w.segments
-        .filter((s) => s.continuousPlanned)
-        .map((s) => ({
-          index: s.order + 1,
-          title: s.title,
-          description: s.description,
-          seconds: s.plannedSeconds,
+      generation_plan: workspace.segments
+        .filter((selectedSegment) => selectedSegment.continuousPlanned)
+        .map((selectedSegment) => ({
+          index: selectedSegment.order + 1,
+          title: selectedSegment.title,
+          description: selectedSegment.description,
+          seconds: selectedSegment.plannedSeconds,
         })),
-      segment_index: s.order + 1,
+      segment_index: selectedSegment.order + 1,
       workflow_limits: workflow
         ? {
             minSeconds: workflow.minSeconds ?? 1,
@@ -128,36 +149,117 @@ export class ContinuousAuthoringService {
             durationOptions: workflow.durationOptions,
           }
         : null,
-      creative: w.video.brief,
-      motion_intent: w.video.continuous?.motionIntent ?? '',
-      shot_description: s.description || w.video.brief,
-      segment_seconds: s.plannedSeconds,
+      creative: workspace.video.brief,
+      motion_intent: workspace.video.continuous?.motionIntent ?? '',
+      shot_description: selectedSegment.description || workspace.video.brief,
+      segment_seconds: selectedSegment.plannedSeconds,
       adopted_seconds: duration,
-      target_seconds: w.video.continuous?.targetSeconds ?? '',
+      target_seconds: workspace.video.continuous?.targetSeconds ?? '',
       generation_mode: mode ?? '',
       reference_assets: refs,
       first_frame: refs[0] ?? null,
       previous_prompt: previous?.prompts[previous.prompts.submitLanguage] ?? '',
-      source_frame: s.continuationSource ?? null,
-      visual_style: resolveVisualStyle(w.video, w.project),
-      aspect_ratio: w.video.spec.aspectRatio,
+      source_frame: selectedSegment.continuationSource ?? null,
+      visual_style: resolveVisualStyle(workspace.video, workspace.project),
+      aspect_ratio: workspace.video.spec.aspectRatio,
     };
     const values = Object.fromEntries(
       Object.entries(data).map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : v]),
     );
-    const request = resolveVideoRequest(this.db, {
-      ...input,
+    return {
+      workspace,
+      selectedSegment,
+      files,
+      mode,
+      workflow,
       workflowId,
-      generationMode: mode,
       values: { ...values, context_json: JSON.stringify(data) },
+      fingerprint: planFingerprint(workspace),
+    };
+  }
+  private context(input: ContinuousAuthoringInput) {
+    const context = this.contextData(input);
+    const request = this.request(input, context);
+    return { ...context, w: context.workspace, s: context.selectedSegment, request };
+  }
+  /** 按执行动作构造请求；适配改写也返回 operationRevision，供结果写回前的过期检查使用。 */
+  private request(
+    input: ContinuousAuthoringInput,
+    context: ReturnType<ContinuousAuthoringService['contextData']>,
+  ) {
+    const base = {
+      ...input,
+      workflowId: context.workflowId,
+      generationMode: context.mode,
+      values: context.values,
+    };
+    if (input.step === undefined) return resolveVideoRequest(this.db, base);
+    assertRunStep(input.step);
+    assert(
+      ['continuous:first', 'continuous:continue'].includes(input.operation) && context.mode,
+      'INVALID_OPERATION',
+      '只有首段与续接支持选择执行方式。',
+    );
+    if (input.step === 'describe') return resolveVideoRequest(this.db, base);
+    assert(input.adapterVersionId, 'ADAPTER_REQUIRED', '请选择模型适配器。');
+    const rewrite = buildRewriteRequest(this.db, {
+      adapterVersionId: input.adapterVersionId,
+      mode: context.mode,
+      values: this.rewriteValues(context),
+      description: context.selectedSegment.prompts.description,
     });
-    return { w, s, files, request, mode, workflow, fingerprint: planFingerprint(w) };
+    return { ...rewrite, operationRevision: `adapt:${input.adapterVersionId}` };
+  }
+  /**
+   * 适配改写沿用 H3 变量语义：target_seconds、brief 指当前段；全片信息放入 video_* 变量。
+   * 持续镜头的引用是 AssetRef，原样提供，图片内容另由 attachVisionInputs 附加。
+   */
+  private rewriteValues(context: ReturnType<ContinuousAuthoringService['contextData']>) {
+    const { workspace, selectedSegment, mode, values } = context;
+    const video = workspace.video;
+    return {
+      ...values,
+      project_name: workspace.project.name,
+      video_title: video.title,
+      video_brief: video.brief,
+      video_target_seconds: video.continuous?.targetSeconds ?? video.spec.targetSeconds,
+      target_seconds: selectedSegment.plannedSeconds,
+      segment_seconds_fixed: selectedSegment.plannedSeconds.toFixed(2),
+      width: video.spec.width,
+      height: video.spec.height,
+      fps: video.spec.fps,
+      video_spec: JSON.stringify(video.spec),
+      script: '',
+      storyboard: '',
+      assets: '',
+      segment: JSON.stringify({
+        index: selectedSegment.order + 1,
+        title: selectedSegment.title,
+        description: selectedSegment.description,
+        seconds: selectedSegment.plannedSeconds,
+        generationMode: mode,
+      }),
+      last_frame: 'null',
+      mode_requirements: mode ? MODE_REQUIREMENTS[mode] : '',
+      h3_format: mode ? H3_FORMATS[mode] : '',
+    };
   }
   async preview(input: ContinuousAuthoringInput) {
     const c = this.context(input);
     return {
       ...c.request,
       messages: await attachVisionInputs(c.request.messages, c.files, this.db, this.assets.media),
+    };
+  }
+  templateContext(input: ContinuousAuthoringInput) {
+    const context = this.contextData(input);
+    return {
+      currentValues: resolveVideoValues(this.db, {
+        ...input,
+        workflowId: context.workflowId,
+        generationMode: context.mode,
+        values: context.values,
+      }),
     };
   }
   async generate(
@@ -177,7 +279,7 @@ export class ContinuousAuthoringService {
       videoId: input.videoId,
       segmentId: before.s.id,
       mode: before.mode,
-      template: before.request.template,
+      template: { ...before.request.template, step: input.step },
     });
     const record = this.db.put(
       'authoring_response',
@@ -206,6 +308,29 @@ export class ContinuousAuthoringService {
       (input.operation === 'continuous:plan' && fresh.fingerprint !== before.fingerprint)
     )
       return { applied: false, content: text, reason: '模板或当前内容已变化；原始响应已保留。' };
+    if (input.step && input.adapterVersionId) {
+      new PromptRunService(this.db).remember({
+        videoId: input.videoId,
+        operation: input.operation,
+        adapterVersionId: input.adapterVersionId,
+      });
+    }
+    // 首段与续接环节本身只写中文描述；只有“适配”得到最终提示词。
+    const writesDescription =
+      ['continuous:first', 'continuous:continue'].includes(input.operation) &&
+      input.step !== 'adapt';
+    if (writesDescription) {
+      const description = text.trim();
+      this.db.put('authoring_response', record.id, { ...record, applied: true }, record.revision);
+      return {
+        applied: true,
+        content: description,
+        segmentRevision: this.projects.saveSegment({
+          ...fresh.s,
+          prompts: { ...fresh.s.prompts, description },
+        }).revision,
+      };
+    }
     let content: unknown = text,
       segmentRevision: number | undefined;
     if (input.operation === 'continuous:plan') {

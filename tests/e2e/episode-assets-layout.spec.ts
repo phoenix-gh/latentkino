@@ -3,130 +3,167 @@ import { resolve } from 'node:path';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
 
-test('asset list scrolls independently while the editor stays fixed and keeps drafts', async () =>
-  withContinuousFixture(async (f) => {
-    test.setTimeout(90000);
-    const old = f.projects.workspace(f.video.id).video;
-    f.db.put('video', old.id, { ...old, productionMode: 'storyboard' }, old.revision);
-    const a = f.assets.create({
-      projectId: f.project.id,
-      videoId: f.video.id,
+test('opening a shared suggestion creates an episode copy before editing and leaves its source unchanged', async () =>
+  withContinuousFixture(async (fixture) => {
+    fixture.db.put(
+      'video',
+      fixture.video.id,
+      { ...fixture.video, productionMode: 'storyboard' },
+      fixture.video.revision,
+    );
+    const source = fixture.assets.create({
+      projectId: fixture.project.id,
+      type: 'scene',
+      name: '共享森林',
+      design: '共享画面',
+      prompt: 'Forest',
+    });
+    const image = await fixture.assets.addVersion(
+      source.id,
+      resolve('tests/fixtures/visuals/forest.png'),
+    );
+    fixture.db.put(
+      'stage',
+      'episode-shared-suggestion',
+      {
+        videoId: fixture.video.id,
+        stage: 'assets',
+        status: 'confirmed',
+        content: [{ type: 'scene', name: source.name, description: '林地', prompt: 'Forest' }],
+      },
+      0,
+      fixture.video.id,
+    );
+    const application = await launchDesktop(fixture.root);
+    try {
+      const page = await application.firstWindow();
+      await page.getByRole('button', { name: '素材准备', exact: true }).click();
+      await page.getByRole('button', { name: `编辑素材 ${source.name}`, exact: true }).click();
+      const editor = page.getByRole('complementary', { name: '素材编辑', exact: true });
+      await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText('共享画面');
+      await editor.getByLabel('画面描述', { exact: true }).fill('本集独立画面');
+      await page.getByRole('button', { name: '收起图片创作', exact: true }).click();
+      const result = await page.evaluate(async (videoId) => {
+        const workspace = await window.studio.videos.get({ videoId });
+        if (!workspace.ok) throw Error(workspace.error.message);
+        const copy = workspace.value.assets.find(
+          (asset) => asset.videoId === videoId && asset.name === '共享森林',
+        );
+        if (!copy) throw Error('Missing episode copy');
+        const draft = await window.studio.assets.getDraft({ assetId: copy.id });
+        if (!draft.ok) throw Error(draft.error.message);
+        return { copy, draft: draft.value };
+      }, fixture.video.id);
+      expect(result.copy).toMatchObject({
+        sourceAssetVersionId: image.id,
+        adoptedVersionId: image.id,
+        design: '共享画面',
+      });
+      expect(result.draft.content.design).toBe('本集独立画面');
+      const library = await page.evaluate(async (projectId) => {
+        const response = await window.studio.assets.list({ projectId });
+        if (!response.ok) throw Error(response.error.message);
+        return response.value;
+      }, fixture.project.id);
+      expect(library.assets.find((asset) => asset.id === source.id)).toEqual(source);
+    } finally {
+      await application.close();
+    }
+  }));
+
+test('episode assets reuse the image creator and restore last edits without changing official snapshots', async () =>
+  withContinuousFixture(async (fixture) => {
+    test.setTimeout(120000);
+    fixture.db.put(
+      'video',
+      fixture.video.id,
+      { ...fixture.video, productionMode: 'storyboard' },
+      fixture.video.revision,
+    );
+    const asset = fixture.assets.create({
+      projectId: fixture.project.id,
+      videoId: fixture.video.id,
       type: 'character',
       name: '林间女孩',
-      description: '短发女孩，穿绿色雨衣。',
-      prompt: '森林中的女孩，柔和晨光。',
+      brief: '原简单描述',
+      design: '原画面描述',
+      prompt: '原提示词',
     });
-    f.assets.create({
-      projectId: f.project.id,
-      videoId: f.video.id,
-      type: 'scene',
-      name: '森林小路',
-      description: '薄雾中的林间小路。',
-      prompt: 'A forest path',
-    });
-    for (let i = 0; i < 12; i++)
-      f.assets.create({
-        projectId: f.project.id,
-        videoId: f.video.id,
-        type: 'prop',
-        name: `道具 ${i + 1}`,
-        description: '测试列表滚动',
-        prompt: 'Prop',
-      });
-    await f.assets.addVersion(a.id, resolve('tests/fixtures/visuals/forest.png'));
-    const app = await launchDesktop(f.root);
+    const version = await fixture.assets.addVersion(
+      asset.id,
+      resolve('tests/fixtures/visuals/forest.png'),
+    );
+    const application = await launchDesktop(fixture.root);
     try {
-      const page = await app.firstWindow();
+      const page = await application.firstWindow();
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
       await page.getByRole('button', { name: '素材准备', exact: true }).click();
-      const card = page.locator('.ea-card').filter({ hasText: '林间女孩' });
-      await expect(card.locator('img')).toBeVisible();
-      await expect(card).toContainText('待采用图片');
-      await card.getByRole('button', { name: '编辑素材 林间女孩', exact: true }).click();
-      const editor = page.getByRole('complementary', { name: '素材编辑', exact: true }),
-        library = page.locator('.ea-library');
-      const switchPanel = async (name: string) => {
-        const tab = editor.getByRole('tab', { name, exact: true });
-        if (await tab.isVisible()) await tab.click();
-      };
-      await switchPanel('素材设定');
-      await editor.getByLabel('外观描述与本集用途', { exact: true }).fill('保留未保存的外观修改');
-      await page
-        .locator('.ea-card')
-        .filter({ hasText: '森林小路' })
-        .getByRole('button', { name: '编辑素材 森林小路', exact: true })
-        .click();
-      await card.getByRole('button', { name: '编辑素材 林间女孩', exact: true }).click();
-      await expect(editor.getByLabel('外观描述与本集用途', { exact: true })).toHaveValue(
-        '保留未保存的外观修改',
-      );
-      await editor.getByRole('button', { name: '保存素材', exact: true }).click();
-      await expect(editor.getByText('已保存', { exact: true })).toBeVisible();
-      await switchPanel('参考图片');
-      await editor.getByRole('button', { name: '放大预览参考图', exact: true }).click();
+      const card = page.locator('.ea-card').filter({ hasText: asset.name });
+      await card.getByRole('button', { name: `编辑素材 ${asset.name}`, exact: true }).click();
+      const dialog = page.getByRole('region', { name: '图片创作', exact: true });
+      const editor = dialog.getByRole('complementary', { name: '素材编辑', exact: true });
+      await expect(editor.locator('.image-description-composer')).toBeVisible();
+      await expect(page.getByRole('dialog', { name: '图片创作', exact: true })).toHaveCount(0);
+      await expect(page.locator('.ea-layout > .image-creation-editor')).toHaveCount(1);
       await expect(
-        page.getByRole('dialog', { name: '参考图预览', exact: true }).getByRole('img'),
+        dialog.locator('.image-creation-editor-heading').getByText(asset.name, { exact: true }),
       ).toBeVisible();
-      await page.getByRole('button', { name: '关闭参考图预览', exact: true }).click();
-      await editor.getByRole('button', { name: '采用此版本', exact: true }).click();
-      await expect(card).toContainText('已采用');
-      await editor.getByRole('button', { name: '更多素材操作', exact: true }).click();
+      await expect(dialog.getByLabel('类型', { exact: true })).toHaveCount(0);
+      await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText('原画面描述');
+      await expect(dialog.getByRole('button', { name: '模板工具', exact: true })).toBeVisible();
+      await expect(editor.getByRole('button', { name: '保存素材', exact: true })).toHaveCount(0);
+      await editor.getByLabel('画面描述', { exact: true }).fill('继续编辑的画面描述');
+      await editor.getByRole('button', { name: '扩写', exact: true }).click();
+      const summary = page.getByRole('dialog', { name: '简单描述', exact: true });
+      await summary.getByLabel('简单描述', { exact: true }).fill('继续编辑的简单描述');
+      await summary.getByRole('button', { name: '关闭简单描述', exact: true }).click();
+      await dialog.getByRole('button', { name: '收起图片创作', exact: true }).click();
+      await card.getByRole('button', { name: `编辑素材 ${asset.name}`, exact: true }).click();
+      await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText('继续编辑的画面描述');
+      await editor.getByRole('button', { name: '采纳', exact: true }).click();
+      await expect(editor.locator('.image-asset-actions')).toContainText('已采纳');
+      await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText('继续编辑的画面描述');
+      await editor.getByRole('button', { name: '生成历史', exact: true }).click();
+      const history = page.getByRole('dialog', { name: `生成历史 · ${asset.name}`, exact: true });
       await expect(
-        page.getByRole('menuitem', { name: '升级为共享素材', exact: true }),
+        history.getByRole('button', { name: '预览历史图片 1', exact: true }),
       ).toBeVisible();
-      await page.keyboard.press('Escape');
-      for (const width of [1920, 1280, 900]) {
-        await page.setViewportSize({ width, height: 900 });
-        await switchPanel('参考图片');
-        const before = await editor.boundingBox();
-        await library.hover();
-        await page.mouse.wheel(0, 700);
-        await expect.poll(() => library.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
-        const after = await editor.boundingBox();
-        expect(after!.y).toBeCloseTo(before!.y, 0);
-        expect(after!.height).toBeCloseTo(before!.height, 0);
-        expect(after!.y + after!.height).toBeLessThanOrEqual(900);
-        expect(await page.locator('.main-workspace').evaluate((el) => el.scrollTop)).toBe(0);
-        expect(await editor.evaluate((el) => el.scrollTop)).toBe(0);
-        await expect(
-          editor.getByRole('button', { name: '保存素材', exact: true }),
-        ).toBeInViewport();
-        await expect(
-          editor.getByRole('button', { name: '采用此版本', exact: true }),
-        ).toBeInViewport();
-        await library.evaluate((el) => (el.scrollTop = 0));
-        await page.screenshot({ path: `.cache/episode-assets-fixed-${width}.png` });
+      await history.locator('summary').filter({ hasText: '生成快照' }).click();
+      await expect(history).toContainText('原画面描述');
+      await page.getByRole('button', { name: `关闭生成历史 · ${asset.name}`, exact: true }).click();
+      for (const width of [1920, 1280, 900, 700]) {
+        await page.setViewportSize({ width, height: 1000 });
+        await editor.getByLabel('画面描述', { exact: true }).scrollIntoViewIfNeeded();
+        await expect(editor.getByLabel('画面描述', { exact: true })).toBeVisible();
+        const bounds = await dialog.boundingBox();
+        expect(bounds!.x).toBeGreaterThanOrEqual(0);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);
+        if (width > 760) expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(1001);
       }
-      await switchPanel('素材设定');
-      const prompt = editor.getByLabel('图片提示词', { exact: true });
-      await prompt.fill('长提示词内容，验证固定编辑区。\n'.repeat(40));
-      const toolbarBefore = await editor.locator('.ea-editor-heading').boundingBox();
-      await prompt.evaluate((el) => (el.scrollTop = el.scrollHeight));
-      const toolbarAfter = await editor.locator('.ea-editor-heading').boundingBox();
-      expect(toolbarAfter!.y).toBeCloseTo(toolbarBefore!.y, 0);
-      await expect(editor.getByRole('button', { name: '保存素材', exact: true })).toBeInViewport();
-      await prompt.fill('森林中的女孩，柔和晨光。');
-      await page.getByRole('button', { name: '添加条目', exact: true }).click();
-      const list = page.getByRole('dialog', { name: '本集素材清单', exact: true });
-      await expect(list.getByLabel('条目 1 名称')).toBeVisible();
-      await list.getByRole('button', { name: '移除条目 1', exact: true }).click();
-      await page.getByRole('button', { name: '关闭本集素材清单', exact: true }).click();
-      await expect(list).toHaveCount(0);
-      await page.setViewportSize({ width: 1920, height: 900 });
-      await page.getByRole('button', { name: '外观设置', exact: true }).click();
-      await page.getByRole('menuitemradio', { name: '深色', exact: true }).click();
-      await page.screenshot({ path: '.cache/episode-assets-fixed-dark.png' });
-      const saved = await page.evaluate(async (id) => {
-        const result = await window.studio.videos.get({ videoId: id });
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await dialog.getByRole('button', { name: '收起图片创作', exact: true }).click();
+      const saved = await page.evaluate(async (assetId) => {
+        const draft = await window.studio.assets.getDraft({ assetId });
+        if (!draft.ok) throw Error(draft.error.message);
+        return draft.value;
+      }, asset.id);
+      expect(saved.content).toMatchObject({
+        brief: '继续编辑的简单描述',
+        design: '继续编辑的画面描述',
+      });
+      const workspace = await page.evaluate(async (videoId) => {
+        const result = await window.studio.videos.get({ videoId });
         if (!result.ok) throw Error(result.error.message);
-        return result.value.assets;
-      }, f.video.id);
-      expect(saved.find((x) => x.id === a.id)?.description).toBe('保留未保存的外观修改');
+        return result.value;
+      }, fixture.video.id);
+      expect(workspace.assets.find((item) => item.id === asset.id)).toMatchObject({
+        videoId: fixture.video.id,
+        adoptedVersionId: version.id,
+        design: '原画面描述',
+      });
+      expect(errors).toEqual([]);
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
-      await app.close();
+      await application.close();
     }
   }));

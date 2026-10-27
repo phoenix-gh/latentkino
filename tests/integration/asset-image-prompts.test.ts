@@ -6,6 +6,7 @@ import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { ImageCreationService } from '../../src/features/assets/image-service';
 import type { Asset, Job } from '../../src/shared/domain';
+import { applyExtractedAssets } from '../../src/features/assets/extraction';
 
 function setup(
   f: Parameters<Parameters<typeof withContinuousFixture>[0]>[0],
@@ -178,4 +179,70 @@ test('ComfyUI receives the frozen final prompt, including when parameter overrid
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
     }
+  }));
+
+test('complete template prompts remain complete through jobs, image creation and asset copies', async () =>
+  withContinuousFixture(async (fixture) => {
+    const jobs = setup(fixture);
+    const settings = new SettingsService(fixture.db, fixture.assets.media.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const images = new ImageCreationService(fixture.db, fixture.assets, settings, jobs, () => {});
+    const asset = fixture.assets.create({
+      projectId: fixture.project.id,
+      type: 'character',
+      name: '头像角色',
+      brief: '短发',
+      design: '黄色雨衣',
+      prompt: '单张头像\n黄色雨衣领口',
+      promptFormat: 'complete',
+    });
+    try {
+      expect(jobs.generateAsset({ assetId: asset.id }).snapshot.prompt).toBe(
+        '单张头像\n黄色雨衣领口',
+      );
+      const record = images.create({
+        projectId: fixture.project.id,
+        assetId: asset.id,
+        source: 'workflow',
+        workflowId: fixture.projects.workspace(fixture.video.id).project.imageWorkflowId,
+        prompt: asset.prompt,
+        name: asset.name,
+        assetType: asset.type,
+        size: '1024x1024',
+      });
+      expect(record.finalPrompt).toBe('单张头像\n黄色雨衣领口');
+      expect(record.promptFormat).toBe('complete');
+      const copy = fixture.assets.create({ ...asset, videoId: fixture.video.id });
+      expect(copy.design).toBe('黄色雨衣');
+      expect(jobs.generateAsset({ assetId: copy.id }).snapshot.prompt).toBe(
+        '单张头像\n黄色雨衣领口',
+      );
+    } finally {
+      images.dispose();
+    }
+  }));
+
+test('extracted legacy prompt replacement clears a previous complete marker', async () =>
+  withContinuousFixture(async (fixture) => {
+    const asset = fixture.assets.create({
+      projectId: fixture.project.id,
+      videoId: fixture.video.id,
+      type: 'character',
+      name: '小雨',
+      brief: '旧描述',
+      design: '保留设定',
+      prompt: '旧头像',
+      promptFormat: 'complete',
+    });
+    applyExtractedAssets(
+      fixture.db,
+      fixture.video,
+      [{ name: '小雨', type: 'character', brief: '新描述', prompt: '仅主体描述' }],
+      [{ rowIndex: 0, assetId: asset.id, expectedRevision: asset.revision, action: 'overwrite' }],
+    );
+    const updated = fixture.db.require<Asset>('asset', asset.id);
+    expect(updated.promptFormat).toBe('legacy-body');
+    expect(updated.design).toBe('保留设定');
   }));

@@ -1,3 +1,4 @@
+import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import React, { useEffect, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
 import type { Settings } from '../../shared/domain';
@@ -26,13 +27,15 @@ export function InspectionDetails({ report }: { report: WorkflowInspection }) {
 }
 export function WorkflowWarning({
   workflowId,
+  serviceId: taskServiceId,
   settings: provided,
 }: {
   workflowId?: string;
+  serviceId?: string;
   settings?: Settings;
 }) {
-  const [loaded, setLoaded] = useState<Settings>(),
-    [open, setOpen] = useState(false);
+  const [loaded, setLoaded] = useState<Settings>();
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     if (provided || !workflowId) return;
     let live = true;
@@ -44,19 +47,23 @@ export function WorkflowWarning({
         .catch(() => {});
     refresh();
     const unsub = window.studio.subscribe((e) => {
-      if (['workflow.inspected', 'cloud.updated'].includes(e.type)) refresh();
+      if (['workflow.inspected', 'cloud.updated', 'settings.updated'].includes(e.type)) refresh();
     });
     return () => {
       live = false;
       unsub();
     };
   }, [provided, workflowId]);
-  const settings = provided ?? loaded,
-    workflow = settings?.workflows.find((w) => w.id === workflowId),
-    serviceId = settings?.activeComfyServiceId ?? workflow?.serviceId,
-    report = settings?.inspections?.find(
-      (r) => r.workflowId === workflowId && r.serviceId === serviceId,
-    );
+  const settings = provided ?? loaded;
+  const workflow = settings?.workflows.find((item) => item.id === workflowId);
+  const serviceId = resolveComfyServiceId(
+    settings?.activeComfyServiceId,
+    workflow?.serviceId,
+    taskServiceId,
+  );
+  const report = settings?.inspections?.find(
+    (r) => r.workflowId === workflowId && r.serviceId === serviceId,
+  );
   if (!report?.issues.length) return null;
   const title = report.issues.map((i) => i.message).join('\n');
   return (

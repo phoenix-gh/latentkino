@@ -1,4 +1,10 @@
-import { WorkflowWarning } from '../workflows/WorkflowWarning';
+import { confirmAction } from '../../renderer/dialogs';
+import {
+  canRetryImageDownload,
+  ImageGenerationHint,
+  useImageGenerationTarget,
+} from '../settings/ImageGenerationHint';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
@@ -37,17 +43,6 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void;
   setGuard: (fn: ((next: () => void) => void) | null) => void;
 };
-const ACTIVE = [
-  'created',
-  'waiting_instance',
-  'waiting_service',
-  'uploading',
-  'submitting',
-  'queued',
-  'running',
-  'downloading',
-  'unknown',
-];
 const content = (shots: BoardShot[]) =>
   JSON.stringify(
     shots.map(({ revision, updatedAt, createdAt, imageNeedsReview, missingAssetNames, ...s }) => s),
@@ -83,6 +78,7 @@ function BoardSession({
     [template, setTemplate] = useState<'storyboard' | 'storyboardImage'>(),
     [templateDirty, setTemplateDirty] = useState(false),
     [preset, setPreset] = useState(false);
+  const imageGeneration = useImageGenerationTarget(w.project, settings);
   const live = useRef(true),
     locked = useRef(false),
     revision = useRef(w.video.revision),
@@ -100,9 +96,12 @@ function BoardSession({
       versions.find((v) => v.id === current?.adoptedVersionId) ??
       versions.at(-1);
   const active =
-      current &&
-      w.jobs.find((j) => j.assetId === current.imageAssetId && ACTIVE.includes(j.status)),
-    latestJob = current && w.jobs.filter((j) => j.assetId === current.imageAssetId).at(-1);
+    current &&
+    w.jobs.find((job) => job.assetId === current.imageAssetId && isJobFollowUpActive(job));
+  const latestJob = current && w.jobs.filter((job) => job.assetId === current.imageAssetId).at(-1);
+  const recoverableJob = canRetryImageDownload(active ?? latestJob)
+    ? (active ?? latestJob)
+    : undefined;
   const assets = w.assets.filter(
     (a) => a.type !== 'frame' && (!a.videoId || a.videoId === w.video.id),
   );
@@ -136,12 +135,12 @@ function BoardSession({
   }, [w.video.id]);
   useEffect(() => {
     onDirtyChange(anyDirty);
-    setGuard((next) => {
+    setGuard(async (next) => {
       if (locked.current) {
         setError('操作进行中，请稍候。');
         return;
       }
-      if (!anyDirty || confirm('分镜有未保存修改，放弃修改并离开？')) next();
+      if (!anyDirty || (await confirmAction('分镜有未保存修改，放弃修改并离开？'))) next();
     });
     return () => {
       onDirtyChange(false);
@@ -235,6 +234,15 @@ function BoardSession({
     );
     await reload();
   }
+  function generateOrRecoverImage() {
+    if (recoverableJob) {
+      return action('retry-image', async () => {
+        await unwrap(window.studio.jobs.retryImageDownload({ jobId: recoverableJob.id }));
+        await refresh();
+      });
+    }
+    return action('image', () => operation('generateImage'));
+  }
   function assetFor(id: string): Asset | undefined {
     return (
       assets.find(
@@ -264,7 +272,7 @@ function BoardSession({
     ) ?? [];
   function shotStatus(s: BoardShot) {
     if (s.imageNeedsReview) return '待核对';
-    if (w.jobs.some((j) => j.assetId === s.imageAssetId && ACTIVE.includes(j.status)))
+    if (w.jobs.some((job) => job.assetId === s.imageAssetId && isJobFollowUpActive(job)))
       return '生成中';
     return s.adoptedVersionId
       ? '已采用'
@@ -338,7 +346,9 @@ function BoardSession({
               action('plan', async () => {
                 if (
                   shots.length &&
-                  !confirm('重新规划将更新分镜，未匹配的镜头会归档，已有图片和视频保留。继续？')
+                  !(await confirmAction(
+                    '重新规划将更新分镜，未匹配的镜头会归档，已有图片和视频保留。继续？',
+                  ))
                 )
                   return;
                 await save();
@@ -475,7 +485,7 @@ function BoardSession({
                   )}
                 </button>
                 {current.imageNeedsReview && (
-                  <p className="inline-notice">
+                  <p className="context-hint">
                     镜头内容或引用已变化，已采用图片需要重新核对。可重新生成，或取消采用后使用文字生成视频。
                   </p>
                 )}
@@ -562,8 +572,8 @@ function BoardSession({
                       small
                       disabled={busy}
                       aria-label="移除当前镜头"
-                      onClick={() => {
-                        if (confirm('将当前镜头移出分镜？已有图片和视频会保留。'))
+                      onClick={async () => {
+                        if (await confirmAction('将当前镜头移出分镜？已有图片和视频会保留。'))
                           setShots((rows) =>
                             rows
                               .filter((s) => s.id !== current.id)
@@ -627,7 +637,7 @@ function BoardSession({
                   })}
                 </div>
                 {!!missing.length && (
-                  <div className="inline-notice">
+                  <div className="context-hint">
                     待补充：
                     {missing.map((name) => (
                       <span key={name}>
@@ -698,20 +708,30 @@ function BoardSession({
                     }
                   />
                 </Field>
-                <WorkflowWarning workflowId={w.project.imageWorkflowId} settings={settings} />
+                <ImageGenerationHint
+                  project={w.project}
+                  settings={imageGeneration.settings}
+                  spec={w.video.spec}
+                />
                 <Button
                   primary
                   disabled={
                     busy ||
-                    !!active ||
-                    !current.description.trim() ||
-                    (!current.imagePrompt.en.trim() && !current.imagePrompt.zh.trim())
+                    (!recoverableJob &&
+                      (!imageGeneration.available ||
+                        !!active ||
+                        !current.description.trim() ||
+                        (!current.imagePrompt.en.trim() && !current.imagePrompt.zh.trim())))
                   }
-                  loading={pending === 'image' || !!active}
-                  onClick={() => action('image', () => operation('generateImage'))}
+                  loading={
+                    pending === 'image' ||
+                    pending === 'retry-image' ||
+                    (!!active && !recoverableJob)
+                  }
+                  onClick={generateOrRecoverImage}
                 >
                   <Sparkles size={16} />
-                  生成分镜图
+                  {recoverableJob ? '重新下载图片' : '生成分镜图'}
                 </Button>
               </section>
             </div>
@@ -854,6 +874,7 @@ function BoardSession({
         <VideoTemplateDialog
           videoId={w.video.id}
           operation={template}
+          shotId={current?.id}
           onDirtyChange={setTemplateDirty}
           onClose={() => {
             setTemplate(undefined);

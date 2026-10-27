@@ -1,0 +1,51 @@
+type AssetContent = { type?: string; brief?: string; description?: string };
+
+/** 角色统一使用 brief；旧 description 仅作为导入兼容入口。空 brief 也是有效值。 */
+export function assetSummary(asset: AssetContent): string {
+  return asset.type === 'character'
+    ? (asset.brief ?? asset.description ?? '')
+    : (asset.description ?? asset.brief ?? '');
+}
+
+export function assetSummaryFields(type: string | undefined, summary: string) {
+  return type === 'character'
+    ? { brief: summary, description: undefined }
+    : { description: summary, brief: undefined };
+}
+
+export function normalizeAssetContent<T extends AssetContent>(asset: T): T {
+  const summary = assetSummary(asset);
+  const { description: _description, brief: _brief, ...rest } = asset;
+  return (
+    asset.type === 'character' ? { ...rest, brief: summary } : { ...rest, description: summary }
+  ) as T;
+}
+
+/** 类型切换保留当前内容，并同步切换字段名。 */
+export function changeAssetType<T extends AssetContent>(asset: T, type: T['type']): T {
+  return normalizeAssetContent({
+    ...asset,
+    type,
+    ...(asset.type !== type ? { templateSelections: undefined } : {}),
+    ...assetSummaryFields(type, assetSummary(asset)),
+  });
+}
+
+export function normalizeStoredAssetContent<T>(kind: string, input: T): T {
+  if (!input || typeof input !== 'object') return input;
+  if (kind === 'asset') return normalizeAssetContent(input as AssetContent) as T;
+  if (kind === 'stage') {
+    const stage = input as { stage?: string; content?: unknown };
+    if (stage.stage === 'assets' && Array.isArray(stage.content)) {
+      return {
+        ...input,
+        content: stage.content.map((row) =>
+          row && typeof row === 'object' && ['character', 'scene', 'prop'].includes(row.type)
+            ? normalizeAssetContent(row)
+            : row,
+        ),
+      };
+    }
+  }
+  return input;
+}

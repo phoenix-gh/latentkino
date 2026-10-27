@@ -53,7 +53,7 @@ test('video example previews substitute the effective style in placeholders and 
   expect(JSON.parse(result.task).style).toBe('本片风格');
 });
 
-test('asset and storyboard image prompts receive the same video style', async () =>
+test('storyboard image prompts receive the video style', async () =>
   withContinuousFixture(async (f) => {
     const video = f.projects.createVideo({ projectId: f.project.id, title: '分镜', brief: '木门' });
     f.projects.saveGenerationSettings({
@@ -68,15 +68,6 @@ test('asset and storyboard image prompts receive the same video style', async ()
         .mockResolvedValue(JSON.stringify({ zh: '女孩开门', en: 'Girl opens door' })),
     } as any;
     const author = new AuthoringService(f.db, f.projects, settings, llm);
-    const asset = f.assets.create({
-      projectId: f.project.id,
-      videoId: video.id,
-      type: 'character',
-      name: '女孩',
-      description: '黄色外套',
-    });
-    await author.generateAssetPrompt({ videoId: video.id, assetId: asset.id });
-    expect(JSON.stringify(llm.generate.mock.calls.at(-1)[2])).toContain('毛毡纤维柔光');
     author.save({
       videoId: video.id,
       stage: 'storyboard',

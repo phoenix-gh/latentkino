@@ -2,8 +2,17 @@ import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import React, { useState, useRef } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
-import type { Provider, HeaderConfig, ComfyService, ModelConfig } from '../../shared/domain';
+import type {
+  Provider,
+  HeaderConfig,
+  ComfyService,
+  ModelConfig,
+  ModelCapability,
+} from '../../shared/domain';
 import { Button, Field, Modal, unwrap, type ViewProps } from '../../renderer/ui';
+import { imageModelSizes, imageModelTimeoutMs } from '../../shared/image-generation';
+import { modelCapabilities, supportsModelCapability } from '../../shared/model-capabilities';
+import { NoticeToast } from '../../renderer/NoticeToast';
 export function HeaderEditor({
   headers,
   onChange,
@@ -81,18 +90,18 @@ export function ProviderEditor({
       ? { ...provider, apiKey: '' }
       : { name: '', baseUrl: '', apiKey: '', headers: [], models: [], enabled: true },
   );
-  const [available, setAvailable] = useState<string[]>([]),
-    [chosen, setChosen] = useState<string[]>([]),
-    [discoveryNotice, setDiscoveryNotice] = useState(''),
-    [query, setQuery] = useState('');
+  const [available, setAvailable] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [discoveryNotice, setDiscoveryNotice] = useState('');
+  const [query, setQuery] = useState('');
   const signature = JSON.stringify({
-      id: draft.id,
-      baseUrl: draft.baseUrl,
-      apiKey: draft.apiKey,
-      headers: draft.headers,
-      clearKey: draft.clearKey,
-    }),
-    latestSignature = useRef(signature);
+    id: draft.id,
+    baseUrl: draft.baseUrl,
+    apiKey: draft.apiKey,
+    headers: draft.headers,
+    clearKey: draft.clearKey,
+  });
+  const latestSignature = useRef(signature);
   latestSignature.current = signature;
   const discover = () =>
     view.run(async () => {
@@ -125,6 +134,7 @@ export function ProviderEditor({
     patch({ models: draft.models!.map((m, j) => (i === j ? { ...m, ...p } : m)) });
   return (
     <Modal title={provider ? '编辑 LLM 提供商' : '新增 LLM 提供商'} wide onClose={onClose}>
+      <NoticeToast message={discoveryNotice} />
       <div className="form-grid">
         <Field label="提供商名称">
           <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
@@ -137,7 +147,10 @@ export function ProviderEditor({
           />
         </Field>
       </div>
-      <Field label="接口类型" hint="请按服务商支持的接口选择；服务地址无需填写接口末尾路径。">
+      <Field
+        label="接口类型"
+        hint="用于文字模型；图片模型使用 OpenAI 兼容图片接口，服务地址无需填写接口末尾路径。"
+      >
         <NativeSelect
           value={draft.apiType ?? 'chat-completions'}
           onChange={(e) => patch({ apiType: e.target.value as Provider['apiType'] })}
@@ -200,7 +213,7 @@ export function ProviderEditor({
           </Button>
         </div>
       </div>
-      {discoveryNotice && <p className="muted">{discoveryNotice}</p>}
+      <p className="muted">模型用途可多选，请按服务商支持的能力勾选；至少保留一种用途。</p>
       {available.length > 0 && (
         <section className="panel">
           <Field label="筛选可用模型">
@@ -254,80 +267,18 @@ export function ProviderEditor({
           </Button>
         </section>
       )}
-      {draft.models?.map((m, i) => (
-        <section className="model-row" key={m.id}>
-          <div className="form-grid">
-            <Field label="显示名称">
-              <Input value={m.name} onChange={(e) => modelPatch(i, { name: e.target.value })} />
-            </Field>
-            <Field label="实际模型名称">
-              <Input value={m.model} onChange={(e) => modelPatch(i, { model: e.target.value })} />
-            </Field>
-          </div>
-          <details>
-            <summary>调用参数</summary>
-            <div className="form-grid three">
-              <Field label="温度（可选）">
-                <Input
-                  type="number"
-                  step="0.1"
-                  min={0}
-                  max={2}
-                  value={m.temperature ?? ''}
-                  onChange={(e) =>
-                    modelPatch(i, {
-                      temperature: e.target.value ? Number(e.target.value) : undefined,
-                    })
-                  }
-                />
-              </Field>
-              <Field label="最大输出 token（可选）">
-                <Input
-                  type="number"
-                  min={1}
-                  value={m.maxTokens ?? ''}
-                  onChange={(e) =>
-                    modelPatch(i, {
-                      maxTokens: e.target.value ? Number(e.target.value) : undefined,
-                    })
-                  }
-                />
-              </Field>
-              <Field label="超时（秒）">
-                <Input
-                  type="number"
-                  min={1}
-                  max={300}
-                  value={m.timeoutMs / 1000}
-                  onChange={(e) => modelPatch(i, { timeoutMs: Number(e.target.value) * 1000 })}
-                />
-              </Field>
-              <Field label="输出长度字段">
-                {draft.apiType === 'responses' ? (
-                  <Input readOnly value="max_output_tokens" />
-                ) : (
-                  <NativeSelect
-                    value={m.tokenLimitField ?? 'max_tokens'}
-                    onChange={(e) =>
-                      modelPatch(i, {
-                        tokenLimitField: e.target.value as ModelConfig['tokenLimitField'],
-                      })
-                    }
-                  >
-                    <option value="max_tokens">max_tokens</option>
-                    <option value="max_completion_tokens">max_completion_tokens</option>
-                  </NativeSelect>
-                )}
-              </Field>
-            </div>
-          </details>
-          <button
-            className="text-button danger"
-            onClick={() => patch({ models: draft.models!.filter((_, j) => j !== i) })}
-          >
-            移除此模型
-          </button>
-        </section>
+      {draft.models?.map((model, index) => (
+        <ProviderModelEditor
+          key={model.id}
+          model={model}
+          apiType={draft.apiType}
+          onChange={(changes) => modelPatch(index, changes)}
+          onRemove={() =>
+            patch({
+              models: draft.models!.filter((configuredModel) => configuredModel.id !== model.id),
+            })
+          }
+        />
       ))}
       <div className="modal-actions">
         <Button onClick={onClose}>取消</Button>
@@ -348,6 +299,229 @@ export function ProviderEditor({
     </Modal>
   );
 }
+
+function ProviderModelEditor({
+  model,
+  apiType,
+  onChange,
+  onRemove,
+}: {
+  model: ModelConfig;
+  apiType: Provider['apiType'];
+  onChange: (changes: Partial<ModelConfig>) => void;
+  onRemove: () => void;
+}) {
+  const capabilities = modelCapabilities(model);
+  const supportsText = supportsModelCapability(model, 'text');
+  const supportsImage = supportsModelCapability(model, 'image');
+
+  function changeCapability(capability: ModelCapability, enabled: boolean) {
+    const nextCapabilities = enabled
+      ? [...capabilities, capability]
+      : capabilities.filter((selected) => selected !== capability);
+    if (!nextCapabilities.length) return;
+    const changes: Partial<ModelConfig> = { capabilities: nextCapabilities, kind: undefined };
+    // 两种用途独立保留参数；旧图像模型的共享超时在增加文本能力时先迁到图片配置。
+    if (enabled && capability === 'image') {
+      changes.imageOptions = {
+        ...model.imageOptions,
+        timeoutMs: model.imageOptions?.timeoutMs ?? Math.max(model.timeoutMs, 600000),
+      };
+    }
+    if (enabled && capability === 'text' && supportsImage) {
+      changes.imageOptions = { ...model.imageOptions, timeoutMs: imageModelTimeoutMs(model) };
+      changes.timeoutMs = Math.min(model.timeoutMs, 300000);
+    }
+    onChange(changes);
+  }
+
+  return (
+    <section className="model-row" aria-label={`模型：${model.name || model.model || '新模型'}`}>
+      <div className="form-grid">
+        <Field label="显示名称">
+          <Input value={model.name} onChange={(event) => onChange({ name: event.target.value })} />
+        </Field>
+        <Field label="实际模型名称">
+          <Input
+            value={model.model}
+            onChange={(event) => onChange({ model: event.target.value })}
+          />
+        </Field>
+        <fieldset className="field model-capabilities">
+          <legend>模型用途（可多选）</legend>
+          <div className="model-capability-options">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={supportsText}
+                disabled={supportsText && capabilities.length === 1}
+                onChange={(event) => changeCapability('text', event.target.checked)}
+              />
+              <span>文本模型</span>
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={supportsImage}
+                disabled={supportsImage && capabilities.length === 1}
+                onChange={(event) => changeCapability('image', event.target.checked)}
+              />
+              <span>图像模型</span>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+      {supportsImage && <ImageModelOptionsEditor model={model} onChange={onChange} />}
+      {supportsText && (
+        <details>
+          <summary>调用参数</summary>
+          <div className="form-grid three">
+            <Field label="温度（可选）">
+              <Input
+                type="number"
+                step="0.1"
+                min={0}
+                max={2}
+                value={model.temperature ?? ''}
+                onChange={(event) =>
+                  onChange({
+                    temperature: event.target.value ? Number(event.target.value) : undefined,
+                  })
+                }
+              />
+            </Field>
+            <Field label="最大输出 token（可选）">
+              <Input
+                type="number"
+                min={1}
+                value={model.maxTokens ?? ''}
+                onChange={(event) =>
+                  onChange({
+                    maxTokens: event.target.value ? Number(event.target.value) : undefined,
+                  })
+                }
+              />
+            </Field>
+            <Field label="超时（秒）">
+              <Input
+                type="number"
+                min={1}
+                max={300}
+                value={model.timeoutMs / 1000}
+                onChange={(event) => onChange({ timeoutMs: Number(event.target.value) * 1000 })}
+              />
+            </Field>
+            <Field label="输出长度字段">
+              {apiType === 'responses' ? (
+                <Input readOnly value="max_output_tokens" />
+              ) : (
+                <NativeSelect
+                  value={model.tokenLimitField ?? 'max_tokens'}
+                  onChange={(event) =>
+                    onChange({
+                      tokenLimitField: event.target.value as ModelConfig['tokenLimitField'],
+                    })
+                  }
+                >
+                  <option value="max_tokens">max_tokens</option>
+                  <option value="max_completion_tokens">max_completion_tokens</option>
+                </NativeSelect>
+              )}
+            </Field>
+          </div>
+        </details>
+      )}
+      <button className="text-button danger" onClick={onRemove}>
+        移除此模型
+      </button>
+    </section>
+  );
+}
+
+function ImageModelOptionsEditor({
+  model,
+  onChange,
+}: {
+  model: ModelConfig;
+  onChange: (changes: Partial<ModelConfig>) => void;
+}) {
+  // 尺寸输入保留用户尚未输入完的分隔符，避免每次转换数组后吞掉逗号或空格。
+  const [sizesText, setSizesText] = useState(model.imageOptions?.sizes?.join(', ') ?? '');
+  const options = model.imageOptions ?? {};
+
+  function changeSizes(text: string) {
+    setSizesText(text);
+    const sizes = [...new Set(text.split(/[\s,，]+/).filter(Boolean))];
+    onChange({ imageOptions: { ...options, sizes: sizes.length ? sizes : undefined } });
+  }
+
+  function changeReferenceSupport(supportsReferences: boolean) {
+    onChange({
+      imageOptions: {
+        ...options,
+        supportsReferences,
+        maxReferences: supportsReferences ? (options.maxReferences ?? 1) : undefined,
+      },
+    });
+  }
+
+  return (
+    <div className="image-model-options">
+      <Field
+        label="支持的图片尺寸"
+        hint={`使用逗号或空格分隔，例如 1024x1024。留空使用 ${imageModelSizes({ ...model, imageOptions: undefined }).join('、')}。`}
+      >
+        <Input
+          value={sizesText}
+          onChange={(event) => changeSizes(event.target.value)}
+          placeholder="1024x1024, 1536x1024, 1024x1536, auto"
+        />
+      </Field>
+      <div className="form-grid">
+        <Field label="图片请求超时（秒）" hint="按服务生成耗时设置，最多等待 1200 秒。">
+          <Input
+            type="number"
+            min={1}
+            max={1200}
+            value={imageModelTimeoutMs(model) / 1000}
+            onChange={(event) =>
+              onChange({
+                imageOptions: { ...options, timeoutMs: Number(event.target.value) * 1000 },
+              })
+            }
+          />
+        </Field>
+        {options.supportsReferences && (
+          <Field label="最多参考图">
+            <Input
+              type="number"
+              min={1}
+              max={16}
+              value={options.maxReferences ?? 1}
+              onChange={(event) =>
+                onChange({
+                  imageOptions: { ...options, maxReferences: Number(event.target.value) },
+                })
+              }
+            />
+          </Field>
+        )}
+      </div>
+      <label
+        className="check-row"
+        title="仅在服务支持 OpenAI 兼容图片编辑接口时启用；不支持时不会忽略已有参考图。"
+      >
+        <input
+          type="checkbox"
+          checked={options.supportsReferences ?? false}
+          onChange={(event) => changeReferenceSupport(event.target.checked)}
+        />
+        支持参考图
+      </label>
+    </div>
+  );
+}
+
 export function ComfyServiceEditor({
   service,
   onClose,

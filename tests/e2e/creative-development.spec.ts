@@ -12,9 +12,7 @@ test('generation redirects unplanned and stale ungenerated videos back to creati
       await expect(
         page.getByRole('heading', { name: '先完成创意开发', exact: true }),
       ).toBeVisible();
-      await expect(page.getByRole('button', { name: '编写本段提示词', exact: true })).toHaveCount(
-        0,
-      );
+      await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: '返回创意开发', exact: true }).click();
       await expect(page.getByLabel('文字创意')).toBeVisible();
       const video = f.projects.workspace(f.video.id).video,
@@ -42,11 +40,6 @@ test('generation redirects unplanned and stale ungenerated videos back to creati
         page.getByRole('heading', { name: '先完成创意开发', exact: true }),
       ).toBeVisible();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

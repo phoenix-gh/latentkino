@@ -1,3 +1,4 @@
+import { confirmAction } from '../../renderer/dialogs';
 import React, { useState } from 'react';
 import type { StylePreset } from '../../shared/visual-style';
 import { Button, Empty, unwrap, type ViewProps } from '../../renderer/ui';
@@ -53,7 +54,10 @@ export function StylePresets({
                     disabled={view.busy}
                     onClick={() =>
                       view.run(async () => {
-                        if (!confirm(`删除风格“${p.name}”？已应用到视频的风格会保留。`)) return;
+                        if (
+                          !(await confirmAction(`删除风格“${p.name}”？已应用到视频的风格会保留。`))
+                        )
+                          return;
                         await unwrap(
                           window.studio.styles.remove({ id: p.id, expectedRevision: p.revision }),
                         );

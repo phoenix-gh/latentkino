@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { StudioError, type Entity } from '../shared/domain';
+import { normalizeStoredAssetContent } from '../shared/asset-content';
 export interface RecordRow<T> {
   id: string;
   revision: number;
@@ -28,6 +29,22 @@ export function openDatabase(path: string) {
   sql.exec(`CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, parent_id TEXT REFERENCES records(id), revision INTEGER NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS records_kind_parent ON records(kind,parent_id);
   CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);INSERT OR IGNORE INTO migrations VALUES(1);`);
+  if (!sql.prepare('SELECT version FROM migrations WHERE version=2').get()) {
+    transaction(() => {
+      // 只升级素材结构，不更改身份、版本号、时间及历史生成请求。
+      const rows = sql
+        .prepare("SELECT id,kind,data FROM records WHERE kind IN ('asset','stage')")
+        .all();
+      const update = sql.prepare('UPDATE records SET data=? WHERE id=?');
+      for (const row of rows) {
+        const migrated = JSON.stringify(
+          normalizeStoredAssetContent(String(row.kind), JSON.parse(String(row.data))),
+        );
+        if (migrated !== row.data) update.run(migrated, row.id);
+      }
+      sql.prepare('INSERT INTO migrations(version) VALUES(2)').run();
+    });
+  }
   function get<T>(kind: string, id: string): RecordRow<T> | undefined {
     const row = sql.prepare('SELECT * FROM records WHERE kind=? AND id=?').get(kind, id) as any;
     return row
@@ -48,7 +65,7 @@ export function openDatabase(path: string) {
       const now = new Date().toISOString(),
         revision = (old?.revision ?? 0) + 1;
       const data = {
-        ...input,
+        ...normalizeStoredAssetContent(kind, input),
         id,
         revision,
         createdAt: old?.data.createdAt ?? now,

@@ -1,0 +1,59 @@
+/**
+ * 各环节的输出约定。每条约定与对应结果解析器配套，界面说明与实际请求共用同一份文字。
+ */
+import type { Mode } from '../../../shared/domain';
+import type { AssetTemplateStage } from '../../../shared/asset-template';
+
+const BILINGUAL_JSON = '只返回 JSON 对象，包含 zh、en 两个非空字符串。';
+
+/** 两步方式第一步：只写与模型无关的中文描述，结构与语言交给适配器处理。 */
+export const DESCRIPTION_OUTPUT_CONTRACT =
+  '只返回中文的本段视频描述正文：写清主体、环境、动作过程、镜头运动、声音与时间安排，只引用实际提供的图片。不写目标模型专用的字段名、结构或英文提示词，不返回 JSON，不添加解释。';
+
+export const STORYBOARD_OUTPUT_CONTRACTS = {
+  script: '用中文写一个完整、适合目标时长的简短故事脚本。直接返回脚本正文。',
+  storyboardImage:
+    BILINGUAL_JSON +
+    '仅为当前镜头的静态起始画面编写图片提示词，使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不要将整段动作过程画成多格，不改变素材身份。',
+  storyboard:
+    '只返回 JSON 数组，每项包含 title、description、motionIntent、seconds、assetNames。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为秒数，合计接近目标时长，可浮动。',
+  assets:
+    '只返回 JSON 数组，每项包含 name、type(character/scene/prop)、prompt。角色（character）使用 brief 描述外貌与用途，不输出 description；场景和道具使用 description，不输出 brief。直接从故事脚本提取需要保持一致的角色、场景和关键道具；无需已有分镜。结合提供的素材建议复用，但不要改写共享设定。prompt 为生成参考图的中文提示词。',
+  plan: '只返回 JSON 数组，每项包含 title、description、seconds、assetNames。依据已确认分镜规划视频段落、镜头描述、时长和引用素材，不编写最终提示词。按参考素材名称选择 assetNames。考虑 workflow_limits 中的单次时长限制。',
+  // 段落提示词的第一步只写中文描述，最终提示词由模型适配改写。
+  promptGeneration: DESCRIPTION_OUTPUT_CONTRACT,
+  translate: '只返回翻译后的提示词正文。',
+  workflowBinding:
+    '只返回 JSON 对象：bindings 为绑定数组，warnings 为中文提示数组。每项绑定包含 source、nodeId、input，可附带 required、transform、referenceIndex、multiplier、offset、reason。',
+} as const;
+
+export const H3_FORMATS: Record<Mode, string> = {
+  T2VA: 'integrated_multimodal_description → overall_soundscape → non_diegetic_music',
+  I2VA: '首帧对齐指令 → integrated_multimodal_description → overall_soundscape → non_diegetic_music',
+  FL2VA:
+    '首尾帧对齐指令 → integrated_multimodal_description → overall_soundscape → non_diegetic_music',
+  L2VA: '尾帧对齐指令 → integrated_multimodal_description → overall_soundscape → non_diegetic_music',
+  Reference:
+    'subject_definitions → summary → retention_analysis → detailed_description → overall_soundscape → non_diegetic_music',
+};
+
+const CONTINUOUS_BILINGUAL_JSON =
+  '只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。';
+
+export const CONTINUOUS_OUTPUT_CONTRACTS = {
+  'continuous:plan':
+    '只返回 JSON 对象：{"segments":[{"title":"段落名称","description":"本段具体画面、动作、运镜及与前后段衔接","seconds":8}]}。至少一个段落，每段 seconds 必须符合 workflow_limits 的最短、最长及可选时长；有 target_seconds 时所有段落时长之和必须等于该目标。',
+  'continuous:idea': '只返回中文的持续画面与运动描述正文。',
+  'continuous:image': CONTINUOUS_BILINGUAL_JSON,
+  'continuous:first': DESCRIPTION_OUTPUT_CONTRACT,
+  'continuous:continue': DESCRIPTION_OUTPUT_CONTRACT,
+} as const;
+
+/** 两步方式第二步：适配器改写的输出与原有最终提示词一致，解析器同时兼容纯正文。 */
+export const ADAPTER_REWRITE_OUTPUT_CONTRACT = CONTINUOUS_BILINGUAL_JSON;
+
+export const ASSET_STAGE_OUTPUT_CONTRACTS: Record<AssetTemplateStage, string> = {
+  design: '直接返回可自由编辑的美术设定正文，不返回 JSON，不添加解释或代码围栏。',
+  imagePrompt:
+    '直接返回可提交给图片模型的完整提示词正文，不返回 JSON，不添加解释或代码围栏。提示词包含所需画风、主体、展示方式与构图。',
+};

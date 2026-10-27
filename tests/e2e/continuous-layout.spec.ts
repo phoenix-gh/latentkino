@@ -1,3 +1,4 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { PromptPresetService } from '../../src/features/prompts/preset-service';
@@ -18,7 +19,6 @@ test('continuous workbench and template dialog remain usable at desktop and smal
         serviceId: service.id,
         outputType: 'video',
         modes: ['T2VA'],
-        promptProfileId: 'generic-video',
         enabled: true,
         template: { '1': { class_type: 'SaveVideo', inputs: { prompt: '' } } },
         mappings: [{ source: 'prompt', nodeId: '1', input: 'prompt' }],
@@ -71,7 +71,7 @@ test('continuous workbench and template dialog remain usable at desktop and smal
       await expect(page.getByRole('heading', { name: '创意开发', exact: true })).toBeVisible();
       await page.screenshot({ path: 'docs/verification/screenshots/creative-development.png' });
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
-      await page.getByLabel('画幅比例').selectOption('9:16');
+      await selectOption(page.getByLabel('画幅比例'), '9:16');
       await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
       await expect(page.getByRole('button', { name: '编辑拆分模板', exact: true })).toBeVisible();
       await page.getByRole('button', { name: '保存视频设置', exact: true }).click();
@@ -116,7 +116,10 @@ test('continuous workbench and template dialog remain usable at desktop and smal
         await page.getByRole('button', { name: '视频设置', exact: true }).click();
         const options = page.getByRole('dialog', { name: '视频设置', exact: true });
         await options.getByRole('tab', { name: '生成设置', exact: true }).click();
-        await expect(options.getByLabel('视频生成工作流', { exact: true })).toHaveValue('');
+        await expect(options.getByLabel('视频生成工作流', { exact: true })).toHaveAttribute(
+          'data-value',
+          '',
+        );
         await expect(options.getByText(/生效工作流：持续镜头/)).toBeVisible();
         await options.getByRole('button', { name: '取消', exact: true }).click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -141,11 +144,6 @@ test('continuous workbench and template dialog remain usable at desktop and smal
       await expect(page.getByLabel('系统提示词模板')).toBeVisible();
       await page.screenshot({ path: 'docs/verification/screenshots/continuous-template-1280.png' });
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

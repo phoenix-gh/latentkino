@@ -12,10 +12,15 @@ export interface LlmLogContext {
     label: string;
     revision: number;
     customized: boolean;
+    /** 模板实际来源：override / video / global / builtin。 */
+    source?: string;
     sourcePresetVersionId?: string;
     operationRevision?: string;
     profileId?: string;
     profileRevision?: number;
+    /** 本次使用的模型适配器版本与执行动作（oneStep / describe / adapt）。 */
+    adapterVersionId?: string;
+    step?: string;
     productionMode?: string;
   };
 }

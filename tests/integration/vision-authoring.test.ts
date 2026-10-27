@@ -9,7 +9,8 @@ import { SettingsService } from '../../src/features/settings/service';
 import { AssetService } from '../../src/features/assets/service';
 import { AuthoringService } from '../../src/features/authoring/service';
 import { LlmClient } from '../../src/features/authoring/llm-client';
-import { PromptTemplateService } from '../../src/features/prompts/service';
+import { PromptAdapterService } from '../../src/features/prompts/adapter-service';
+import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import { CapturedLlmLogs } from '../helpers/llm-log';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 import type { Mode } from '../../src/shared/domain';
@@ -41,7 +42,6 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
     const projects = new ProjectService(db),
       settings = new SettingsService(db, root, { get: () => '', set: () => {} }),
       assets = new AssetService(db, join(root, 'media')),
-      templates = new PromptTemplateService(db),
       logs = new CapturedLlmLogs(),
       p = projects.create({ name: 'P' }),
       v = projects.createVideo({ projectId: p.id, title: 'V', brief: 'whole video' });
@@ -80,17 +80,29 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
       });
       urls.push('data:image/png;base64,' + readFileSync(path).toString('base64'));
     }
-    const author = new AuthoringService(db, projects, settings, new LlmClient(logs), templates);
+    const author = new AuthoringService(db, projects, settings, new LlmClient(logs));
+    const adapters = new PromptAdapterService(db);
+    const copy = adapters.create({
+      sourceVersionId: BUILTIN_ADAPTER_IDS.genericVideo + ':v1',
+      name: '看图',
+    });
+    const rewrite = {
+      systemPrompt: 'my system',
+      taskPrompt: 'my task {{generation_mode}} | {{source_description}} | {{video_brief}}',
+    };
+    const adapterVersionId = adapters
+      .saveVersion({
+        adapterId: copy.id,
+        expectedRevision: copy.revision,
+        rewrites: Object.fromEntries(copy.modes.map((mode) => [mode, rewrite])),
+      })
+      .versions.at(-1)!.id;
+    const adapt = (segmentId: string) =>
+      author.generatePrompts({ videoId: v.id, segmentId, step: 'adapt', adapterVersionId });
     const video = db.require<any>('video', v.id);
     db.put('video', v.id, { ...video, stageStates: { assets: 'confirmed' } }, video.revision);
     author.save({ videoId: v.id, stage: 'plan', content: [] });
     for (const mode of ['T2VA', 'I2VA', 'L2VA', 'FL2VA', 'Reference'] as Mode[]) {
-      templates.save({
-        key: `h3:${mode}`,
-        systemPrompt: 'my system',
-        taskPrompt: 'my task {{generation_mode}} | {{brief}} | {{video_brief}}',
-        expectedRevision: 0,
-      });
       let s = projects.workspace(v.id).segments[0];
       s = projects.saveSegment({
         ...s,
@@ -98,7 +110,7 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
         description: 'shot',
         references: [refs[1], refs[0]],
       });
-      await author.generatePrompts({ videoId: v.id, segmentId: s.id });
+      await adapt(s.id);
       const messages = requests.at(-1).messages;
       expect(messages).toHaveLength(2);
       expect(messages[0]).toEqual({ role: 'system', content: 'my system' });
@@ -127,7 +139,7 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
     s = projects.saveSegment({ ...s, generationMode: 'I2VA' });
     const before = requests.length;
     rejectImages = true;
-    await expect(author.generatePrompts({ videoId: v.id, segmentId: s.id })).rejects.toMatchObject({
+    await expect(adapt(s.id)).rejects.toMatchObject({
       code: 'LLM_REQUEST_FAILED',
     });
     expect(requests).toHaveLength(before + 1);
@@ -135,7 +147,7 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
     const version = db.require<any>('asset_version', refs[0].assetVersionId);
     unlinkSync(assets.media.resolve(version.fileId));
     const unchanged = projects.workspace(v.id).segments[0];
-    await expect(author.generatePrompts({ videoId: v.id, segmentId: s.id })).rejects.toMatchObject({
+    await expect(adapt(s.id)).rejects.toMatchObject({
       code: 'MISSING_INPUT',
     });
     expect(requests).toHaveLength(before + 1);

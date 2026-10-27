@@ -1,8 +1,10 @@
+import { writeSegmentPrompt } from './helpers/segment-prompt';
 import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launchDesktop } from './helpers/desktop';
+import { queueOpenDialog } from './helpers/native-dialogs';
 import { continuousServer } from './helpers/continuous-server';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 test('optional generated or imported start image feeds I2VA without making image workflow mandatory', async () => {
@@ -54,7 +56,6 @@ test('optional generated or imported start image feeds I2VA without making image
             name: '图片',
             serviceId: service.id,
             outputType: 'image',
-            promptProfileId: 'generic-image',
             template: { '1': { class_type: 'SaveImage', inputs: { prompt: '' } } },
             mappings: [{ source: 'prompt', nodeId: '1', input: 'prompt', required: true }],
             outputNodes: ['1'],
@@ -66,7 +67,6 @@ test('optional generated or imported start image feeds I2VA without making image
             serviceId: service.id,
             outputType: 'video',
             modes: ['I2VA'],
-            promptProfileId: 'h3',
             template: {
               '1': { class_type: 'SaveVideo', inputs: { prompt: '', mode: '', image: '' } },
             },
@@ -112,7 +112,7 @@ test('optional generated or imported start image feeds I2VA without making image
     await expect(page.locator('.creative-segment-summary')).toHaveCount(3);
     await page.getByRole('button', { name: '确认并进入生成', exact: true }).click();
     await expect(page.locator('[data-testid=segment-cards] .segment-select')).toHaveCount(3);
-    await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+    await writeSegmentPrompt(page);
     await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
     await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeVisible({
       timeout: 20000,
@@ -142,9 +142,7 @@ test('optional generated or imported start image feeds I2VA without making image
     await expect(page.locator('.breadcrumb strong')).toHaveText('直接导入');
     await page.locator('.creative-optional>summary').click();
     await page.getByLabel('使用起始图（可选）').check();
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
-    }, image);
+    await queueOpenDialog(app, { paths: [image] });
     await page.getByRole('button', { name: '导入起始图', exact: true }).click();
     await page.getByRole('heading', { name: '完整内容', exact: true }).click();
     await page.getByLabel('完整视频内容与运镜').fill('森林小路，持续向前。');
@@ -152,7 +150,7 @@ test('optional generated or imported start image feeds I2VA without making image
     await expect(page.locator('.creative-segment-summary')).toHaveCount(3);
     await page.getByRole('button', { name: '确认并进入生成', exact: true }).click();
     await expect(page.locator('[data-testid=segment-cards] .segment-select')).toHaveCount(3);
-    await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+    await writeSegmentPrompt(page);
     await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
     await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeVisible({
       timeout: 20000,
@@ -160,11 +158,6 @@ test('optional generated or imported start image feeds I2VA without making image
     expect(server.submissions.filter((s) => s.class_type === 'SaveImage')).toHaveLength(1);
     expect(server.submissions[2].inputs.mode).toBe('I2VA');
   } finally {
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
     await app.close();
     await server.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

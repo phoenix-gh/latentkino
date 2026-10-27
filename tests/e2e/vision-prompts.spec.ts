@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
@@ -7,10 +8,21 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { AssetService } from '../../src/features/assets/service';
-import { PromptTemplateService } from '../../src/features/prompts/service';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
+import type { LlmLogEntry } from '../../src/shared/llm-log';
+
+function isLlmLogEntry(value: unknown): value is LlmLogEntry {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'id' in value &&
+    'request' in value &&
+    'status' in value
+  );
+}
+
 for (const apiType of ['chat-completions', 'responses'] as const)
-  test(`${apiType}: frame prompting sends the actual two images and displays both in Log without adding messages`, async () => {
+  test(`${apiType}: frame prompting logs both actual images in Console without adding messages`, async () => {
     test.setTimeout(60000);
     const data = mkdtempSync(join(tmpdir(), 'mk-vision-ui-')),
       requests: any[] = [],
@@ -53,7 +65,6 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       ps = new ProjectService(db),
       assets = new AssetService(db, join(data, 'media')),
       settings = new SettingsService(db, join(data, 'media'), { get: () => '', set: () => {} }),
-      templates = new PromptTemplateService(db),
       p = ps.create({ name: 'Vision' }),
       v = ps.createVideo({ projectId: p.id, title: 'Frames' }),
       s = ps.workspace(v.id).segments[0],
@@ -93,12 +104,13 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       enabled: true,
       models: [{ id: 'm', name: 'vision', model: 'mock', timeoutMs: 10000 }],
     });
-    templates.save({
-      key: 'h3:FL2VA',
-      systemPrompt: 'exact system',
-      taskPrompt: 'exact task {{generation_mode}}',
-      expectedRevision: 0,
-    });
+    // 早期版本的全局 H3 模板记录，启动后迁移为“MiniMax H3（我的模板）”并被默认选中。
+    db.put(
+      'preference',
+      'llm-template:h3:FL2VA',
+      { systemPrompt: 'exact system', taskPrompt: 'exact task {{generation_mode}}' },
+      0,
+    );
     db.put('video', v.id, { ...v, stageStates: { assets: 'confirmed' } }, v.revision);
     db.put(
       'segment',
@@ -125,17 +137,24 @@ for (const apiType of ['chat-completions', 'responses'] as const)
           : { args: [process.env.MK_STUDIO_TEST_APP ?? '.'] }),
         env: { ...env, MK_STUDIO_DATA: data, MK_STUDIO_TEST: '1' },
       });
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBoxSync = () => 1;
-    });
     try {
       const page = await app.firstWindow();
-      await page.getByRole('button', { name: '生成方案', exact: true }).click();
-      await page.getByRole('button', { name: '编写当前提示词', exact: true }).click();
+      const consoleValues: Promise<unknown[]>[] = [];
+      page.on('console', (message) => {
+        consoleValues.push(Promise.all(message.args().map((argument) => argument.jsonValue())));
+      });
+      const capturedEntries = async () =>
+        (await Promise.all(consoleValues)).flat().filter(isLlmLogEntry);
+      await page.getByRole('button', { name: '视频生成', exact: true }).click();
+      // 第一步写中文描述，第二步由迁移得到的 H3 适配器（含自定义 FL2VA 模板）改写。
+      await page.getByRole('button', { name: '写中文描述', exact: true }).click();
+      await expect(page.getByLabel('中文描述', { exact: true })).not.toHaveValue('');
+      await page.getByRole('button', { name: '适配为最终提示词', exact: true }).click();
       await expect(page.getByLabel('最终提示词 · English')).toHaveValue('I can see both frames.');
-      expect(requests).toHaveLength(1);
+      expect(requests).toHaveLength(2);
+      const adaptRequest = requests[1];
       if (apiType === 'responses') {
-        expect(requests[0].input).toEqual([
+        expect(adaptRequest.input).toEqual([
           { role: 'system', content: [{ type: 'input_text', text: 'exact system' }] },
           {
             role: 'user',
@@ -146,41 +165,33 @@ for (const apiType of ['chat-completions', 'responses'] as const)
           },
         ]);
       } else {
-        expect(requests[0].messages).toHaveLength(2);
-        expect(requests[0].messages[0]).toEqual({ role: 'system', content: 'exact system' });
-        expect(requests[0].messages[1].content).toEqual([
+        expect(adaptRequest.messages).toHaveLength(2);
+        expect(adaptRequest.messages[0]).toEqual({ role: 'system', content: 'exact system' });
+        expect(adaptRequest.messages[1].content).toEqual([
           { type: 'text', text: 'exact task FL2VA' },
           ...urls.map((url) => ({ type: 'image_url', image_url: { url } })),
         ]);
       }
-      await page.getByRole('button', { name: 'Log', exact: true }).click();
-      await expect(page.getByLabel('本次请求图片').locator('img')).toHaveCount(2);
       await expect
-        .poll(() =>
-          page
-            .getByAltText('请求图片 1', { exact: true })
-            .evaluate((image: HTMLImageElement) => image.naturalWidth),
-        )
-        .toBe(64);
-      await expect(page.getByAltText('请求图片 2', { exact: true })).toHaveAttribute(
-        'src',
-        urls[1],
-      );
-      const logged = JSON.parse(await page.getByLabel('实际请求 JSON').inputValue());
-      expect(apiType === 'responses' ? logged.input : logged.messages).toEqual(
-        apiType === 'responses' ? requests[0].input : requests[0].messages,
-      );
-      await expect(page.getByRole('button', { name: '复制英文提示词', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: '关闭LLM 请求日志' }).click();
+        .poll(async () => (await capturedEntries()).map((entry) => entry.status))
+        .toEqual(['pending', 'succeeded', 'pending', 'succeeded']);
+      const entries = (await capturedEntries()).slice(2);
+      expect(entries[0].id).toBe(entries[1].id);
+      expect(entries[1].httpStatus).toBe(200);
+      expect(entries[0].request).toEqual(adaptRequest);
+      expect(entries[1].request).toEqual(adaptRequest);
+      // 完整日志保留真实图片数据；正文输出不再依赖已移除的日志预览面板。
+      for (const imageUrl of urls) {
+        expect(JSON.stringify(entries[1].request)).toContain(imageUrl);
+        const image = Buffer.from(imageUrl.split(',')[1], 'base64');
+        expect(image.readUInt32BE(16)).toBe(64);
+        expect(image.readUInt32BE(20)).toBe(64);
+      }
+      await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
-      await app.close();
+      await closeDesktop(app);
       server.closeAllConnections();
       await new Promise<void>((r) => server.close(() => r()));
       rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

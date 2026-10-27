@@ -1,0 +1,3 @@
+@import 'tailwindcss';
+/* 从源码根目录扫描，避免 Windows 下父目录匹配漏掉基础控件的类名。 */
+@source './';

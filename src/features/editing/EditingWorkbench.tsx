@@ -1,3 +1,4 @@
+import { confirmAction } from '../../renderer/dialogs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
@@ -170,8 +171,8 @@ export function EditingWorkbench({
   }, [active?.id]);
   useEffect(() => {
     onDirtyChange(dirty);
-    setGuard((next) => {
-      if (!dirty || confirm('剪辑有未保存修改，放弃修改并离开？')) next();
+    setGuard(async (next) => {
+      if (!dirty || (await confirmAction('剪辑有未保存修改，放弃修改并离开？'))) next();
     });
     return () => {
       onDirtyChange(false);
@@ -479,7 +480,7 @@ export function EditingWorkbench({
             disabled={busy}
             onClick={() =>
               action(async () => {
-                if (dirty && !confirm('放弃本地剪辑修改并重新载入？')) return;
+                if (dirty && !(await confirmAction('放弃本地剪辑修改并重新载入？'))) return;
                 const next = await load();
                 setDoc(next.document);
                 setPast([]);
@@ -501,8 +502,8 @@ export function EditingWorkbench({
           <Button
             small
             disabled={busy}
-            onClick={() => {
-              if (confirm('使用最新采用段落替换视频轨？配乐与音效会保留，可撤销。'))
+            onClick={async () => {
+              if (await confirmAction('使用最新采用段落替换视频轨？配乐与音效会保留，可撤销。'))
                 edit({
                   ...doc,
                   spec: w.video.spec,

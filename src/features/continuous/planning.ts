@@ -1,4 +1,5 @@
 import type { StudioDb } from '../../storage/database';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { assert, type Workspace, type Workflow, type Segment } from '../../shared/domain';
 import type { ProjectService } from '../projects/service';
 export interface PlannedPart {
@@ -15,21 +16,7 @@ export function planFingerprint(w: Workspace) {
 }
 export function assertPlanEditable(w: Workspace) {
   assert(
-    !w.jobs.some(
-      (j) =>
-        j.segmentId &&
-        [
-          'created',
-          'waiting_instance',
-          'waiting_service',
-          'uploading',
-          'submitting',
-          'queued',
-          'running',
-          'downloading',
-          'unknown',
-        ].includes(j.status),
-    ),
+    !w.jobs.some((job) => job.segmentId && isJobFollowUpActive(job)),
     'PLAN_IN_USE',
     '有视频生成任务尚未结束，请等待任务结束后重新规划。',
   );

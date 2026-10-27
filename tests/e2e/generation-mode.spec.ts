@@ -1,3 +1,5 @@
+import { closeDesktop } from './helpers/desktop';
+import { selectOption } from './helpers/select';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,10 +20,16 @@ test('project has no generation mode and segment mode persists and generation us
       headers: [],
       enabled: true,
     }).data;
+  const remoteService = db.put('comfy_service', randomUUID(), {
+    name: '远程 B',
+    baseUrl: 'http://127.0.0.1:2',
+    headers: [],
+    enabled: true,
+  }).data;
   const create = (name: string, mode: string) =>
     db.put('workflow', randomUUID(), {
       name,
-      serviceId: service.id,
+      serviceId: mode === 'I2VA' ? remoteService.id : service.id,
       outputType: 'video',
       enabled: true,
       modes: [mode],
@@ -98,17 +106,17 @@ test('project has no generation mode and segment mode persists and generation us
     await page.setViewportSize({ width: 1672, height: 1000 });
     await page.getByRole('button', { name: '项目设置', exact: true }).first().click();
     await expect(page.getByLabel('生成方式', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await expect(page.getByLabel('本次生成方式')).toHaveCount(0);
     await expect(page.getByRole('heading', { name: '引用素材', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '选择素材', exact: true })).toHaveCount(0);
     await expect(
       page
         .locator('.description-input-wrap')
-        .getByRole('button', { name: '编写当前提示词', exact: true }),
+        .getByRole('button', { name: '写中文描述', exact: true }),
     ).toBeVisible();
     await expect(
-      page.locator('.top-actions').getByRole('button', { name: '编写当前提示词', exact: true }),
+      page.locator('.top-actions').getByRole('button', { name: '写中文描述', exact: true }),
     ).toHaveCount(0);
     const placement = await page.locator('.description-input-wrap').evaluate((element) => {
       const box = element.querySelector('textarea')!.getBoundingClientRect(),
@@ -116,26 +124,39 @@ test('project has no generation mode and segment mode persists and generation us
       return { rightInside: button.right <= box.right, bottomInside: button.bottom <= box.bottom };
     });
     expect(placement).toEqual({ rightInside: true, bottomInside: true });
+    await page.getByRole('button', { name: '确认并生成', exact: true }).click();
+    const batchDialog = page.getByRole('dialog', { name: '本次视频生成', exact: true });
+    await expect(batchDialog.getByLabel('T2VA 执行服务', { exact: true })).toHaveText('test');
+    await expect(batchDialog.getByLabel('I2VA 执行服务', { exact: true })).toHaveText('远程 B');
+    await selectOption(batchDialog.getByLabel('本次执行位置', { exact: true }), service.id);
+    await expect(batchDialog.getByLabel('I2VA 执行服务', { exact: true })).toHaveText('test');
+    await batchDialog.getByRole('button', { name: '取消', exact: true }).click();
+    await selectOption(page.getByLabel('本次执行位置', { exact: true }), remoteService.id);
     await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
-    let warning = '';
-    page.once('dialog', async (dialog) => {
-      warning = dialog.message();
-      await dialog.dismiss();
-    });
+    await expect(
+      page
+        .getByRole('dialog', { name: '本次视频生成' })
+        .getByLabel('本次执行位置', { exact: true }),
+    ).toHaveAttribute('data-value', remoteService.id);
     await page.getByRole('button', { name: '确认生成', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '本次视频生成' })).toHaveCount(0);
-    expect(warning).toBe('');
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
     expect(
       await page.evaluate((id) => window.studio.videos.get({ videoId: id }), v.id),
     ).toMatchObject({
       ok: true,
       value: {
-        jobs: [expect.objectContaining({ segmentId: segment.id })],
+        jobs: [
+          expect.objectContaining({
+            segmentId: segment.id,
+            snapshot: expect.objectContaining({ serviceId: remoteService.id }),
+          }),
+        ],
         video: { stageStates: { plan: 'pending_confirmation' } },
       },
     });
     await page.getByRole('button', { name: '关闭历史', exact: true }).click();
-    await page.getByLabel('当前段生成类型').selectOption('I2VA');
+    await selectOption(page.getByLabel('当前段生成类型'), 'I2VA');
     await expect(page.getByRole('heading', { name: '引用素材', exact: true })).toBeVisible();
     await expect(page.getByRole('tooltip')).toBeHidden();
     await page.getByRole('button', { name: '查看提示词警示' }).hover();
@@ -149,13 +170,11 @@ test('project has no generation mode and segment mode persists and generation us
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '本次视频生成' })).toBeVisible();
-    await expect(page.getByLabel('本次生成方式')).toHaveValue('I2VA');
+    await expect(page.getByLabel('本次生成方式')).toHaveAttribute('data-value', 'I2VA');
     await expect(page.getByLabel('本次生成方式')).toBeDisabled();
     await expect(page.getByRole('button', { name: '确认生成', exact: true })).toBeDisabled();
-    await expect(page.getByLabel('本次视频工作流')).toHaveValue(image.id);
-    await expect(
-      page.getByLabel('本次视频工作流').getByRole('option', { name: '文字工作流', exact: true }),
-    ).toHaveCount(0);
+    await expect(page.getByLabel('本次视频工作流')).toHaveAttribute('data-value', image.id);
+    await expect(page.getByLabel('本次视频工作流')).toContainText(image.name);
     await page.getByRole('button', { name: '取消', exact: true }).click();
     const current = await page.evaluate((id) => window.studio.videos.get({ videoId: id }), v.id);
     expect(current).toMatchObject({
@@ -166,10 +185,10 @@ test('project has no generation mode and segment mode persists and generation us
       },
     });
     await page.reload();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
-    await expect(page.getByLabel('当前段生成类型')).toHaveValue('I2VA');
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
+    await expect(page.getByLabel('当前段生成类型')).toHaveAttribute('data-value', 'I2VA');
   } finally {
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

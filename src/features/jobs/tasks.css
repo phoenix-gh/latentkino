@@ -1,0 +1,54 @@
+.task-drawer-tools {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.task-drawer-tools .field {
+  flex: 1;
+  margin: 0;
+}
+
+.task-drawer-list {
+  display: grid;
+  gap: 14px;
+}
+
+.task-drawer-card h3 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.task-drawer-card p {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.task-drawer-card-actions {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.task-drawer-card-actions details {
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+}
+
+.task-drawer-card-actions dd {
+  margin: 4px 0 10px;
+  overflow-wrap: anywhere;
+}
+
+.task-drawer-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+}

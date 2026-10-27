@@ -1,18 +1,25 @@
-import { NativeSelect } from '../../components/ui/native-select';
+import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
 import { Textarea } from '../../components/ui/textarea';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Button, Modal, unwrap, Field } from '../../renderer/ui';
 import { TemplateFields } from './TemplateFields';
-import { CONTINUOUS_LABELS, CONTINUOUS_VARIABLES } from './continuous-catalog';
-import { PROMPT_DEFINITIONS, type PromptPairTemplate } from './catalog';
-import type { VideoPromptConfig, PromptOperation, PromptProfile } from './preset-types';
+import { OutputRequirementsHelp } from './OutputRequirementsHelp';
+import { outputRequirements } from './output-requirements';
+import type { PromptPairTemplate } from './catalog';
+import { getOperation, operationVariableKeys } from './operations';
+import type { VideoPromptConfig, PromptOperation } from './preset-types';
 import type { Mode } from '../../shared/domain';
+import { buildTemplateEditorContext, previewMessages, previewValue } from './placeholder-catalog';
+import { renderTemplateTexts } from './template-runtime';
+import type { PromptValues, TemplateEditorPreview } from './editor-types';
+import { NoticeToast } from '../../renderer/NoticeToast';
 export function VideoTemplateDialog({
   videoId,
   operation,
   segmentId,
+  assetId,
+  shotId,
   workflowId,
-  promptProfileId,
   generationMode,
   onClose,
   onSaved,
@@ -21,26 +28,84 @@ export function VideoTemplateDialog({
   videoId: string;
   operation: PromptOperation;
   segmentId?: string;
+  assetId?: string;
+  shotId?: string;
   workflowId?: string;
-  promptProfileId?: string;
   generationMode?: Mode;
   onClose: () => void;
   onSaved?: () => void;
   onDirtyChange?: (value: boolean) => void;
 }) {
   const [sourceName, setSourceName] = useState('所选模板');
-  const [config, setConfig] = useState<VideoPromptConfig>(),
-    [pair, setPair] = useState<PromptPairTemplate>({ systemPrompt: '', taskPrompt: '' }),
-    [profileId, setProfileId] = useState(''),
-    [profile, setProfile] = useState<PromptProfile>(),
-    [error, setError] = useState(''),
-    [preview, setPreview] = useState('');
-  const original = config?.bundle.operations[operation],
-    originalProfile = config?.bundle.profiles.find((p) => p.id === profileId),
-    dirty =
-      !!config &&
-      (JSON.stringify(original) !== JSON.stringify(pair) ||
-        JSON.stringify(profile) !== JSON.stringify(originalProfile));
+  const [config, setConfig] = useState<VideoPromptConfig>();
+  const [pair, setPair] = useState<PromptPairTemplate>({ systemPrompt: '', taskPrompt: '' });
+  const [error, setError] = useState('');
+  const [preview, setPreview] = useState('');
+  const [currentValues, setCurrentValues] = useState<PromptValues>();
+  const [unavailableReason, setUnavailableReason] = useState('正在读取当前任务上下文…');
+  const previewGeneration = useRef(0);
+  const original = config?.bundle.operations[operation];
+  const dirty = !!config && JSON.stringify(original) !== JSON.stringify(pair);
+  const editorContext = useMemo(
+    () =>
+      buildTemplateEditorContext(operation, { generationMode, currentValues, unavailableReason }),
+    [operation, generationMode, currentValues, unavailableReason],
+  );
+  const requestInput = useMemo(
+    () => ({
+      videoId,
+      operation,
+      segmentId,
+      assetId,
+      shotId,
+      workflowId,
+      generationMode,
+      templateOverride: pair,
+    }),
+    [videoId, operation, segmentId, assetId, shotId, workflowId, generationMode, pair],
+  );
+
+  const providePreview = useCallback(
+    async ({
+      mode,
+    }: {
+      mode: 'example' | 'current';
+      template: string;
+    }): Promise<TemplateEditorPreview> => {
+      if (mode === 'example') {
+        const values = { ...editorContext.exampleValues };
+        const [system, task] = renderTemplateTexts([pair.systemPrompt, pair.taskPrompt], values, {
+          allowedVariables: editorContext.allowedVariables,
+        });
+        return { system, task };
+      }
+      const result = await unwrap(
+        window.studio.videoPrompts.preview({ ...requestInput, example: false }),
+      );
+      return previewMessages(result.messages);
+    },
+    [editorContext, pair, requestInput],
+  );
+
+  useEffect(() => {
+    let live = true;
+    setCurrentValues(undefined);
+    setUnavailableReason('正在读取当前任务上下文…');
+    setPreview('');
+    previewGeneration.current += 1;
+    void unwrap(window.studio.videoPrompts.context(requestInput))
+      .then((result) => {
+        if (!live) return;
+        setCurrentValues(result.currentValues);
+        setUnavailableReason('当前操作缺少必要输入，暂时无法提供此变量。');
+      })
+      .catch((failure: Error) => {
+        if (live) setUnavailableReason(failure.message);
+      });
+    return () => {
+      live = false;
+    };
+  }, [requestInput]);
   useEffect(() => {
     let live = true;
     void unwrap(window.studio.videoPrompts.get({ videoId }))
@@ -66,36 +131,14 @@ export function VideoTemplateDialog({
   }, [videoId, operation]);
   useEffect(() => {
     onDirtyChange?.(dirty);
-    const before = (e: BeforeUnloadEvent) => {
-      if (dirty) {
-        e.preventDefault();
-        e.returnValue = '';
-      }
-    };
-    window.addEventListener('beforeunload', before);
+    const unregisterUnsavedChanges = registerUnsavedChanges(() => dirty);
     return () => {
       onDirtyChange?.(false);
-      window.removeEventListener('beforeunload', before);
+      unregisterUnsavedChanges();
     };
   }, [dirty]);
-  useEffect(() => {
-    if (!config || !workflowId) return;
-    let live = true;
-    void unwrap(window.studio.settings.list()).then((settings) => {
-      const id =
-          promptProfileId ?? settings.workflows.find((w) => w.id === workflowId)?.promptProfileId,
-        p = config.bundle.profiles.find((p) => p.id === id);
-      if (live && p) {
-        setProfileId(p.id);
-        setProfile(p);
-      }
-    });
-    return () => {
-      live = false;
-    };
-  }, [config?.id, workflowId, promptProfileId]);
-  const close = () => {
-    if (!dirty || confirm('模板有未保存修改，放弃并关闭？')) onClose();
+  const close = async () => {
+    if (!dirty || (await confirmAction('模板有未保存修改，放弃并关闭？'))) onClose();
   };
   const perform = async (fn: () => Promise<void>) => {
     try {
@@ -105,14 +148,11 @@ export function VideoTemplateDialog({
       setError((e as Error).message);
     }
   };
-  const label =
-    CONTINUOUS_LABELS[operation] ?? (PROMPT_DEFINITIONS as any)[operation]?.label ?? operation;
-  const variables = operation.startsWith('continuous:')
-    ? CONTINUOUS_VARIABLES
-    : ((PROMPT_DEFINITIONS as any)[operation]?.variables.map((v: string[]) => v[0]) ?? []);
+  const label = getOperation(operation)?.label ?? operation;
+  const variables = operationVariableKeys(operation);
   return (
     <Modal title={`编辑模板 · ${label}`} wide onClose={close}>
-      <p className="inline-notice">仅对当前视频有效</p>
+      <p className="context-hint">仅对当前视频有效</p>
       {config ? (
         <>
           <p className="muted">
@@ -120,6 +160,7 @@ export function VideoTemplateDialog({
             的模板提示词。保存后用于本视频后续编写；不会覆盖已生成的具体提示词。来源模板：
             {sourceName}
           </p>
+          <OutputRequirementsHelp requirements={outputRequirements(operation)} />
           <TemplateFields
             value={pair}
             onChange={(p) => {
@@ -127,69 +168,9 @@ export function VideoTemplateDialog({
               setPreview('');
             }}
             variables={variables}
+            editorContext={editorContext}
+            previewProvider={providePreview}
           />
-          {operation.startsWith('continuous:') && (
-            <details>
-              <summary>模型规范（当前视频副本）</summary>
-              <Field label="模型规范">
-                <NativeSelect
-                  value={profileId}
-                  onChange={(e) => {
-                    if (
-                      JSON.stringify(profile) !== JSON.stringify(originalProfile) &&
-                      profileId &&
-                      !confirm('先放弃当前模型规范的未保存修改？')
-                    )
-                      return;
-                    const id = e.target.value;
-                    setProfileId(id);
-                    setProfile(config.bundle.profiles.find((p) => p.id === id));
-                  }}
-                >
-                  <option value="">选择规范以查看或编辑</option>
-                  {config.bundle.profiles.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              </Field>
-              {profile && (
-                <>
-                  <p className="muted">
-                    此修改影响当前视频中引用该规范的操作：
-                    {profile.outputType === 'image'
-                      ? '起始画面'
-                      : Object.keys(config.bundle.operations)
-                          .filter(
-                            (k) =>
-                              k.startsWith('h3:') ||
-                              k === 'continuous:first' ||
-                              k === 'continuous:continue',
-                          )
-                          .map((k) => CONTINUOUS_LABELS[k as PromptOperation] ?? k)
-                          .join('、')}
-                    。其他视频保持各自副本。
-                  </p>
-                  {Object.entries(profile.guides).map(([mode, text]) => (
-                    <Field key={mode} label={`${mode} 写作规范`}>
-                      <Textarea
-                        className="code-input"
-                        rows={5}
-                        value={text}
-                        onChange={(e) =>
-                          setProfile({
-                            ...profile,
-                            guides: { ...profile.guides, [mode]: e.target.value },
-                          })
-                        }
-                      />
-                    </Field>
-                  ))}
-                </>
-              )}
-            </details>
-          )}
           <div className="row">
             <Button
               onClick={() =>
@@ -206,19 +187,15 @@ export function VideoTemplateDialog({
             <Button
               onClick={() =>
                 perform(async () => {
-                  const r = await unwrap(
+                  const generation = ++previewGeneration.current;
+                  const result = await unwrap(
                     window.studio.videoPrompts.preview({
-                      videoId,
-                      operation,
-                      segmentId,
-                      workflowId,
-                      generationMode,
-                      templateOverride: pair,
-                      profileOverride: profile,
-                      example: !operation.startsWith('continuous:'),
+                      ...requestInput,
+                      example: false,
                     }),
                   );
-                  setPreview(JSON.stringify(r.messages, null, 2));
+                  if (previewGeneration.current === generation)
+                    setPreview(previewValue(JSON.stringify(result.messages, null, 2)));
                 })
               }
             >
@@ -226,13 +203,7 @@ export function VideoTemplateDialog({
             </Button>
           </div>
           {preview && (
-            <Field
-              label={
-                operation.startsWith('continuous:')
-                  ? '展开后的完整请求（当前视频）'
-                  : '展开后的完整请求（示例内容，使用当前视频风格）'
-              }
-            >
+            <Field label="展开后的完整请求（当前视频）">
               <Textarea className="code-input" rows={9} readOnly value={preview} />
             </Field>
           )}
@@ -248,10 +219,6 @@ export function VideoTemplateDialog({
                       operation,
                       ...pair,
                       expectedRevision: config.revision,
-                      profile:
-                        JSON.stringify(profile) !== JSON.stringify(originalProfile)
-                          ? profile
-                          : undefined,
                     }),
                   );
                   onDirtyChange?.(false);
@@ -267,11 +234,7 @@ export function VideoTemplateDialog({
       ) : (
         <p>正在读取模板…</p>
       )}
-      {error && (
-        <p role="alert" className="inline-error">
-          {error}
-        </p>
-      )}
+      <NoticeToast message={error} />
     </Modal>
   );
 }

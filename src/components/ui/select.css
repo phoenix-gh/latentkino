@@ -1,0 +1,29 @@
+/* 业务布局只决定控件在工作台中的宽度与位置，基础外观由统一 Select 组件维护。 */
+.studio-select-wrapper {
+  position: relative;
+  width: fit-content;
+  min-width: 0;
+}
+.field .studio-select-wrapper {
+  width: 100%;
+}
+.execution-target .studio-select-wrapper {
+  max-width: 260px;
+}
+.prompt-full-preview .studio-select-wrapper {
+  margin-top: 8px;
+}
+.project-switcher .studio-select-trigger {
+  padding-inline-start: 38px;
+}
+.mapping-row .studio-select-trigger {
+  padding: 8px;
+  font-size: 12px;
+}
+.video-spec-bar .studio-select-trigger {
+  min-width: 80px;
+  padding: 4px 9px;
+}
+.reference-roles .studio-select-trigger {
+  padding: 5px 12px;
+}

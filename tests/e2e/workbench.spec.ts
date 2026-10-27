@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,7 +23,7 @@ test('single/multi segment editor preserves content and opens history only on de
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await expect(page.getByTestId('segment-cards')).toHaveCount(0);
     await expect(page.getByLabel('镜头描述', { exact: true })).toBeVisible();
     await page.getByLabel('镜头描述', { exact: true }).fill('女孩推开森林之门');
@@ -32,12 +33,12 @@ test('single/multi segment editor preserves content and opens history only on de
     await expect(page.getByLabel('镜头描述', { exact: true })).toHaveValue('女孩推开森林之门');
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await page.getByRole('button', { name: '多段视频', exact: true }).click();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await expect(page.getByTestId('segment-cards').getByRole('button')).toHaveCount(2);
     await expect(page.getByTestId('segment-cards').getByRole('spinbutton')).toHaveCount(0);
     await page.screenshot({ path: 'test-results/workbench.png' });
   } finally {
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

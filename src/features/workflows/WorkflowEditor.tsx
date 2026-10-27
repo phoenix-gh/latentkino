@@ -5,6 +5,7 @@ import { mergeSuggestedBindings } from './binding-merge';
 import React, { useState, useRef } from 'react';
 import { Plus, Trash2, Upload, Sparkles } from 'lucide-react';
 import type { Settings, Workflow, Mapping, ApiWorkflow, Mode } from '../../shared/domain';
+import { availableModelChoices } from '../../shared/model-selection';
 import { Button, Field, Modal, unwrap, type ViewProps } from '../../renderer/ui';
 const SOURCES = [
   ['generationMode', '本次生成方式'],
@@ -44,51 +45,52 @@ export function WorkflowEditor({
   ...view
 }: ViewProps & { workflow?: Workflow; settings: Settings; onClose: () => void }) {
   const [draft, setDraft] = useState<Partial<Workflow>>(
-      workflow ?? {
-        name: '',
-        serviceId: settings.services[0]?.id ?? '',
-        outputType: 'video',
-        modes: ['I2VA'],
-        template: {},
-        mappings: initialMappings(),
-        outputNodes: [],
-        maxSeconds: 10,
-        minSeconds: 1,
-        durationOptions: [],
-        maxReferences: 4,
-        continuation: false,
-        widthMultiple: 8,
-        heightMultiple: 8,
-        enabled: true,
-      },
-    ),
-    [json, setJson] = useState(workflow ? JSON.stringify(workflow.template, null, 2) : ''),
-    [options, setOptions] = useState(workflow?.durationOptions.join(', ') ?? ''),
-    [error, setError] = useState('');
+    workflow ?? {
+      name: '',
+      serviceId: undefined,
+      outputType: 'video',
+      modes: ['I2VA'],
+      template: {},
+      mappings: initialMappings(),
+      outputNodes: [],
+      maxSeconds: 10,
+      minSeconds: 1,
+      durationOptions: [],
+      maxReferences: 4,
+      continuation: false,
+      widthMultiple: 8,
+      heightMultiple: 8,
+      enabled: true,
+    },
+  );
+  const [json, setJson] = useState(workflow ? JSON.stringify(workflow.template, null, 2) : '');
+  const [options, setOptions] = useState(workflow?.durationOptions.join(', ') ?? '');
+  const [error, setError] = useState('');
   const [analysisModel, setAnalysisModel] = useState(
-      settings.defaultModelRef
-        ? `${settings.defaultModelRef.providerId}/${settings.defaultModelRef.modelId}`
-        : '',
-    ),
-    [analysis, setAnalysis] = useState<{
-      modelName: string;
-      warnings: string[];
-      notes: string[];
-    } | null>(null);
+    settings.defaultModelRef &&
+      availableModelChoices(settings.providers).some(
+        ({ provider, model }) =>
+          provider.id === settings.defaultModelRef?.providerId &&
+          model.id === settings.defaultModelRef?.modelId,
+      )
+      ? `${settings.defaultModelRef.providerId}/${settings.defaultModelRef.modelId}`
+      : '',
+  );
+  const [analysis, setAnalysis] = useState<{
+    modelName: string;
+    warnings: string[];
+    notes: string[];
+  } | null>(null);
   const fingerprint = useRef('');
   fingerprint.current = JSON.stringify({
     json,
     outputType: draft.outputType,
     mappings: draft.mappings,
   });
-  const models = settings.providers
-    .filter((p) => p.enabled)
-    .flatMap((p) =>
-      p.models.map((m) => ({
-        value: p.id + '/' + m.id,
-        label: p.name + ' / ' + (m.name || m.model),
-      })),
-    );
+  const models = availableModelChoices(settings.providers).map(({ provider, model }) => ({
+    value: provider.id + '/' + model.id,
+    label: provider.name + ' / ' + (model.name || model.model),
+  }));
   const autoBind = () =>
     view.run(async () => {
       setError('');
@@ -120,6 +122,19 @@ export function WorkflowEditor({
       setAnalysis(result);
     });
   const patch = (p: Partial<Workflow>) => setDraft({ ...draft, ...p });
+  function importJson() {
+    return view.run(async () => {
+      const selected = await unwrap(
+        window.studio.desktop.chooseFiles({
+          title: '选择工作流 JSON',
+          kind: 'open',
+          extensions: ['json'],
+        }),
+      );
+      if (selected)
+        setJson(await unwrap(window.studio.desktop.readJson({ path: selected.paths[0] })));
+    });
+  }
   let template: ApiWorkflow = {};
   try {
     const parsed = JSON.parse(json);
@@ -136,10 +151,14 @@ export function WorkflowEditor({
         </Field>
         <Field label="ComfyUI 服务">
           <NativeSelect
-            value={draft.serviceId}
-            onChange={(e) => patch({ serviceId: e.target.value })}
+            value={draft.serviceId ?? ''}
+            onChange={(event) => patch({ serviceId: event.target.value || undefined })}
           >
-            <option value="">请选择服务</option>
+            <option value="">使用系统默认服务</option>
+            {draft.serviceId &&
+              !settings.services.some(
+                (service) => service.id === draft.serviceId && service.enabled,
+              ) && <option value={draft.serviceId}>指定服务不可用，请重新选择</option>}
             {settings.services
               .filter((s) => s.enabled)
               .map((s) => (
@@ -161,18 +180,10 @@ export function WorkflowEditor({
       </div>
       <div className="section-heading">
         <h3>API 格式工作流</h3>
-        <label className="button small file-button">
+        <Button small onClick={importJson}>
           <Upload size={14} />
           选择 JSON 文件
-          <input
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              if (f) void f.text().then(setJson);
-            }}
-          />
-        </label>
+        </Button>
       </div>
       <Textarea
         className="code-input"
@@ -182,22 +193,6 @@ export function WorkflowEditor({
         onChange={(e) => setJson(e.target.value)}
         placeholder="粘贴 ComfyUI 导出的 API 格式工作流 JSON"
       />
-      <Field label="提示词模型规范">
-        <NativeSelect
-          value={draft.promptProfileId ?? ''}
-          onChange={(e) => patch({ promptProfileId: e.target.value || undefined })}
-        >
-          <option value="">未指定（旧流程兼容）</option>
-          {draft.outputType === 'image' ? (
-            <option value="generic-image">通用图片</option>
-          ) : (
-            <>
-              <option value="generic-video">通用视频</option>
-              <option value="h3">MiniMax H3</option>
-            </>
-          )}
-        </NativeSelect>
-      </Field>
       {draft.outputType === 'video' && (
         <div className="mode-checkboxes">
           {['T2VA', 'I2VA', 'FL2VA', 'L2VA', 'Reference'].map((mode) => (

@@ -1,3 +1,4 @@
+import { writeSegmentPrompt } from './helpers/segment-prompt';
 import { test, expect } from '@playwright/test';
 import {
   withContinuousFixture,
@@ -46,7 +47,6 @@ test('next segments generate from the tail and adopt without opening a seam dial
         serviceId: service.id,
         outputType: 'video',
         modes: ['T2VA', 'I2VA'],
-        promptProfileId: 'h3',
         template: { '1': { class_type: 'SaveVideo', inputs: { prompt: '', mode: '', image: '' } } },
         mappings: [
           { source: 'prompt', nodeId: '1', input: 'prompt', required: true },
@@ -76,11 +76,9 @@ test('next segments generate from the tail and adopt without opening a seam dial
       await page.getByRole('button', { name: '视频生成', exact: true }).click();
       for (const index of [1, 2]) {
         await page.locator('[data-testid=segment-cards] .segment-select').nth(index).click();
-        await expect(
-          page.getByRole('button', { name: '编写本段提示词', exact: true }),
-        ).toBeEnabled();
+        await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toBeEnabled();
         await expect(page.getByText('默认尾帧续接', { exact: true })).toBeVisible();
-        await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+        await writeSegmentPrompt(page);
         await expect(page.getByLabel('最终提示词 · English')).toHaveValue(/Continue moving/);
         await expect(page.getByRole('dialog')).toHaveCount(0);
         await expect(page.getByText('上一段第 24 帧 · 0.958 秒', { exact: true })).toBeVisible();
@@ -110,11 +108,6 @@ test('next segments generate from the tail and adopt without opening a seam dial
       expect(w.segments.map((s) => s.adoptedSelection?.outUs)).toEqual([1000000, 1000000, 1000000]);
       expect(server.uploads).toBe(2);
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
       await server.close();
     }

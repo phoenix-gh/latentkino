@@ -1,3 +1,5 @@
+import { confirmAction } from '../../renderer/dialogs';
+import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import type { VideoVisualStyle } from '../../shared/visual-style';
 import { VideoStyleFields } from '../styles/VideoStyleFields';
 import React, { useEffect, useState } from 'react';
@@ -32,31 +34,32 @@ export function VideoSettingsDialog({
   templateActions?: { label: string; onClick: () => void }[];
 }) {
   const [initial, setInitial] = useState<VideoGenerationSettings>({
-      videoWorkflowId: video.videoWorkflowId,
-      promptProfileId: video.promptProfileId,
-    }),
-    [draft, setDraft] = useState(initial),
-    [revision, setRevision] = useState(video.revision),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
-  const [aspectRatio, setAspectRatio] = useState(video.spec.aspectRatio),
-    [initialRatio, setInitialRatio] = useState(video.spec.aspectRatio);
-  const [style, setStyle] = useState<VideoVisualStyle>(video.visualStyle ?? { mode: 'inherit' }),
-    [initialStyle, setInitialStyle] = useState(style),
-    [editingStyle, setEditingStyle] = useState(false);
+    videoWorkflowId: video.videoWorkflowId,
+  });
+  const [draft, setDraft] = useState(initial);
+  const [revision, setRevision] = useState(video.revision);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [aspectRatio, setAspectRatio] = useState(video.spec.aspectRatio);
+  const [initialRatio, setInitialRatio] = useState(video.spec.aspectRatio);
+  const [style, setStyle] = useState<VideoVisualStyle>(video.visualStyle ?? { mode: 'inherit' });
+  const [initialStyle, setInitialStyle] = useState(style);
+  const [editingStyle, setEditingStyle] = useState(false);
+  // 编辑风格期间会禁用导航；保留当前分区，避免自动取消选中项并卸载子编辑器。
+  const [activeSection, setActiveSection] = useState('basic');
   const dirty =
-      editingStyle ||
-      JSON.stringify(style) !== JSON.stringify(initialStyle) ||
-      aspectRatio !== initialRatio ||
-      JSON.stringify(draft) !== JSON.stringify(initial),
-    effective = resolveVideoGenerationSettings(draft, project, settings);
+    editingStyle ||
+    JSON.stringify(style) !== JSON.stringify(initialStyle) ||
+    aspectRatio !== initialRatio ||
+    JSON.stringify(draft) !== JSON.stringify(initial);
+  const effective = resolveVideoGenerationSettings(draft, project, settings);
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
   }, [dirty]);
-  const close = () => {
+  const close = async () => {
     if (busy || editingStyle) return;
-    if (!dirty || confirm('视频设置有未保存修改，放弃并关闭？')) onClose();
+    if (!dirty || (await confirmAction('视频设置有未保存修改，放弃并关闭？'))) onClose();
   };
   const save = async () => {
     setBusy(true);
@@ -91,11 +94,7 @@ export function VideoSettingsDialog({
         if (!open) close();
       }}
     >
-      <DialogContent
-        className="video-settings-dialog"
-        showCloseButton={false}
-        onPointerDownOutside={(e) => e.preventDefault()}
-      >
+      <DialogContent className="video-settings-dialog" showCloseButton={false}>
         <header className="vs-heading">
           <div>
             <DialogTitle>视频设置</DialogTitle>
@@ -107,7 +106,7 @@ export function VideoSettingsDialog({
             <X size={16} />
           </Button>
         </header>
-        <Tabs defaultValue="basic" className="vs-tabs">
+        <Tabs value={activeSection} onValueChange={setActiveSection} className="vs-tabs">
           <TabsList className="vs-navigation" aria-label="视频设置分区">
             <TabsTrigger value="basic" disabled={editingStyle}>
               <SlidersHorizontal />
@@ -165,23 +164,6 @@ export function VideoSettingsDialog({
                       {source(SETTING_SOURCES[effective.workflowSource])}
                     </div>
                   }
-                  profileHint={
-                    <div className="vs-effective">
-                      <span>
-                        生效提示词规范：
-                        {effective.profileId === 'h3'
-                          ? 'MiniMax H3'
-                          : effective.profileId === 'generic-video'
-                            ? '通用视频'
-                            : '尚未配置'}
-                      </span>
-                      {source(
-                        effective.usesWorkflowProfile
-                          ? '工作流规范'
-                          : SETTING_SOURCES[effective.profileSource],
-                      )}
-                    </div>
-                  }
                 />
               </fieldset>
               <section className="vs-service" aria-label="生成服务">
@@ -189,10 +171,14 @@ export function VideoSettingsDialog({
                 <strong>
                   {settings.services.find(
                     (s) =>
-                      s.id === (settings.activeComfyServiceId || effective.workflow?.serviceId),
+                      s.id ===
+                      resolveComfyServiceId(
+                        settings.activeComfyServiceId,
+                        effective.workflow?.serviceId,
+                      ),
                   )?.name ?? '尚未配置'}
                 </strong>
-                {source(settings.activeComfyServiceId ? '当前生成服务' : '工作流绑定')}
+                {source(effective.workflow?.serviceId ? '工作流指定' : '系统默认服务')}
               </section>
             </TabsContent>
             <TabsContent value="templates">
@@ -213,11 +199,13 @@ export function VideoSettingsDialog({
               )}
               <section className="vs-template-save">
                 <div>
-                  <h3>保存为模板套装</h3>
-                  <p className="muted">将当前视频的提示词模板保存下来，下次制作时直接选用。</p>
+                  <h3>另存为创作方案</h3>
+                  <p className="muted">
+                    将当前视频各环节的模板保存为新的创作方案，下次新建视频时直接选用。
+                  </p>
                 </div>
                 <Button disabled={busy || dirty} onClick={onSaveAs}>
-                  另存为提示词模板
+                  另存为创作方案
                 </Button>
               </section>
               {dirty && <p className="muted">请先保存设置，再编辑或另存模板。</p>}

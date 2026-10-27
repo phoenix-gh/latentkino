@@ -108,22 +108,25 @@ export function Modal({
   children,
   wide = false,
   drawer = false,
+  headerActions,
 }: React.PropsWithChildren<{
   title: string;
   onClose: () => void;
   wide?: boolean;
   drawer?: boolean;
+  headerActions?: React.ReactNode;
 }>) {
-  const previous = useRef(document.activeElement as HTMLElement | null),
-    closeLabel = title === '生成历史' ? '关闭历史' : `关闭${title}`;
-  const restore = (event: Event) => {
-    event.preventDefault();
-    if (previous.current?.isConnected) previous.current.focus();
-  };
-  const Root = drawer ? Sheet : Dialog,
-    Content = drawer ? SheetContent : DialogContent,
-    Title = drawer ? SheetTitle : DialogTitle,
-    Close = drawer ? SheetClose : DialogClose;
+  const previous = useRef(document.activeElement as HTMLElement | null);
+  const closeLabel = title === '生成历史' ? '关闭历史' : `关闭${title}`;
+  const Root = drawer ? Sheet : Dialog;
+  const Content = drawer ? SheetContent : DialogContent;
+  const Title = drawer ? SheetTitle : DialogTitle;
+  const Close = drawer ? SheetClose : DialogClose;
+
+  function restoreFocus() {
+    return previous.current?.isConnected ? previous.current : false;
+  }
+
   return (
     <Root
       open
@@ -134,8 +137,7 @@ export function Modal({
       <Content
         showCloseButton={false}
         aria-describedby={undefined}
-        onPointerDownOutside={(event) => event.preventDefault()}
-        onCloseAutoFocus={restore}
+        finalFocus={restoreFocus}
         className={
           drawer
             ? 'studio-sheet w-full gap-0 overflow-hidden sm:max-w-[520px]'
@@ -147,11 +149,18 @@ export function Modal({
       >
         <div className="modal-title">
           <Title>{title}</Title>
-          <Close asChild>
-            <UiButton variant="ghost" size="icon-sm" aria-label={closeLabel}>
+          {headerActions ? (
+            <div className="modal-title-actions">
+              {headerActions}
+              <Close render={<UiButton variant="ghost" size="icon-sm" aria-label={closeLabel} />}>
+                <X />
+              </Close>
+            </div>
+          ) : (
+            <Close render={<UiButton variant="ghost" size="icon-sm" aria-label={closeLabel} />}>
               <X />
-            </UiButton>
-          </Close>
+            </Close>
+          )}
         </div>
         <div className="modal-body">{children}</div>
       </Content>

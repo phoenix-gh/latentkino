@@ -1,8 +1,10 @@
+import { writeSegmentPrompt } from './helpers/segment-prompt';
 import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { launchDesktop } from './helpers/desktop';
+import { queueSaveDialog } from './helpers/native-dialogs';
 import { continuousServer } from './helpers/continuous-server';
 import { runMediaTool, resolveToolPath, probeMedia } from '../../src/features/media/process';
 test('text-only first, exact manual continuation, failure recovery and native range export', async () => {
@@ -73,7 +75,6 @@ test('text-only first, exact manual continuation, failure recovery and native ra
             serviceId: service.id,
             outputType: 'video',
             modes: ['T2VA', 'I2VA'],
-            promptProfileId: 'h3',
             template: {
               '1': { class_type: 'SaveVideo', inputs: { prompt: '', mode: '', image: '' } },
             },
@@ -137,14 +138,14 @@ test('text-only first, exact manual continuation, failure recovery and native ra
     await expect(page.locator('[data-testid=segment-cards] .segment-select')).toHaveCount(3);
     await page.locator('[data-testid=segment-cards] .segment-select').nth(2).click();
     await expect(page.getByLabel('本段画面与运动描述')).toHaveValue('沿溪流继续前行');
-    await expect(page.getByRole('button', { name: '编写本段提示词', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toBeDisabled();
     await page.locator('[data-testid=segment-cards] .segment-select').first().click();
     await page.screenshot({ path: 'docs/verification/screenshots/continuous-generation-plan.png' });
     await page.getByLabel('本次生成时长（秒）').fill('1');
     const release = server.holdNext();
-    await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+    await page.getByRole('button', { name: '写中文描述', exact: true }).click();
     await expect.poll(() => server.requests.length).toBe(2);
-    await expect(page.getByRole('button', { name: '编写本段提示词', exact: true })).toHaveAttribute(
+    await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toHaveAttribute(
       'data-loading',
       'true',
     );
@@ -152,10 +153,10 @@ test('text-only first, exact manual continuation, failure recovery and native ra
     await page.getByLabel('最终提示词 · English').fill('Keep my manual edit.');
     await page.getByLabel('本段画面与运动描述').fill('保留我新编辑的持续运动。');
     release();
-    await expect(page.getByRole('button', { name: '编写本段提示词', exact: true })).toBeEnabled();
+    await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toBeEnabled();
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue('Keep my manual edit.');
     await expect(page.getByLabel('本段画面与运动描述')).toHaveValue('保留我新编辑的持续运动。');
-    await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+    await writeSegmentPrompt(page);
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue(/Continue moving/);
     await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
     await expect(page.getByRole('button', { name: '生成当前段落', exact: true })).toHaveAttribute(
@@ -172,7 +173,7 @@ test('text-only first, exact manual continuation, failure recovery and native ra
       for (let n = 0; n < 11; n++) await slider.press('ArrowRight');
       await expect(slider).toHaveValue('11');
       await page.getByRole('button', { name: '准备下一段', exact: true }).click();
-      await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+      await writeSegmentPrompt(page);
       if (i === 1) server.failNext();
       await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
       if (i === 1) {
@@ -198,16 +199,21 @@ test('text-only first, exact manual continuation, failure recovery and native ra
     }
     expect(server.submissions.map((s) => s.inputs.mode)).toEqual(['T2VA', 'I2VA', 'I2VA', 'I2VA']);
     expect(server.uploads).toBe(3);
-    const contexts = server.requests.map((r) =>
-      JSON.parse(
+    // 适配请求的任务正文是改写说明而非 JSON，只检查创作请求携带的上下文。
+    const contexts = server.requests.flatMap((r) => {
+      const text =
         typeof r.messages[1].content === 'string'
           ? r.messages[1].content
           : r.messages[1].content
               .filter((p: any) => p.type === 'text')
               .map((p: any) => p.text)
-              .join(''),
-      ),
-    );
+              .join('');
+      try {
+        return [JSON.parse(text)];
+      } catch {
+        return [];
+      }
+    });
     expect(contexts[0].motion_intent).toContain('抵达溪边');
     expect(contexts.filter((c) => c.segment_index === 2).at(-1).shot_description).toBe(
       '保持前进抵达溪边',
@@ -217,19 +223,12 @@ test('text-only first, exact manual continuation, failure recovery and native ra
     );
     await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
     await expect(page.locator('.timeline-editor')).toBeVisible();
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
-    }, target);
+    await queueSaveDialog(app, { path: target });
     await page.getByRole('button', { name: '导出成片', exact: true }).click();
     await expect.poll(() => existsSync(target), { timeout: 30000 }).toBe(true);
     expect(Math.abs((await probeMedia(target)).durationSeconds - 2)).toBeLessThanOrEqual(1 / 24);
     await page.screenshot({ path: 'docs/verification/screenshots/continuous-export.png' });
   } finally {
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
     await app.close();
     await server.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

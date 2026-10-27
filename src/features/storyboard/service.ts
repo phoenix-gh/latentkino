@@ -17,7 +17,7 @@ import type { ProjectService } from '../projects/service';
 import type { AssetService } from '../assets/service';
 import type { SettingsService } from '../settings/service';
 import type { LlmClient } from '../authoring/llm-client';
-import { PromptTemplateService } from '../prompts/service';
+import { resolvePrompt } from '../prompts/prompt-resolver';
 import { authoringValues } from '../prompts/context';
 import type { BoardShot, StoryboardSource, StoryboardState, VideoAsset } from './types';
 import { invalidateBoardPlanSegments } from './plan-source';
@@ -436,10 +436,10 @@ export class StoryboardService {
       ).data;
     });
   }
-  async generatePrompt(input: ShotInput): Promise<StoryboardState> {
-    const video = this.video(input.videoId, input.expectedRevision),
-      shot = this.shot(video.id, input.shotId),
-      w = this.projects.workspace(video.id);
+  promptContext(input: Pick<ShotInput, 'videoId' | 'shotId'> & { expectedRevision?: number }) {
+    const video = this.video(input.videoId, input.expectedRevision);
+    const shot = this.shot(video.id, input.shotId);
+    const workspace = this.projects.workspace(video.id);
     assert(shot.description.trim(), 'EMPTY_DESCRIPTION');
     const references = this.references(shot, video).map((ref) => {
       const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
@@ -449,9 +449,9 @@ export class StoryboardService {
       ...authoringValues({
         creative: video.brief,
         spec: video.spec,
-        style: resolveVisualStyle(w.video, w.project),
+        style: resolveVisualStyle(workspace.video, workspace.project),
         assets: references,
-        projectName: w.project.name,
+        projectName: workspace.project.name,
         videoTitle: video.title,
       }),
       shot: JSON.stringify(shot),
@@ -463,15 +463,22 @@ export class StoryboardService {
       shot,
       references,
       spec: video.spec,
-      style: resolveVisualStyle(w.video, w.project),
+      style: resolveVisualStyle(workspace.video, workspace.project),
     });
-    const request = new PromptTemplateService(this.db)
-      .forVideo(video.id)
-      .request('storyboardImage', values);
-    const { provider, model } = this.settings.resolveModel(w.project.defaultModelRef);
+    return { video, shot, workspace, references, values };
+  }
+
+  async generatePrompt(input: ShotInput): Promise<StoryboardState> {
+    const { video, shot, workspace, values } = this.promptContext(input);
+    const request = resolvePrompt(this.db, {
+      operation: 'storyboardImage',
+      videoId: video.id,
+      values,
+    });
+    const { provider, model } = this.settings.resolveModel(workspace.project.defaultModelRef);
     const text = await this.llm.generate(provider, model, request.messages, {
       stage: request.template.label,
-      projectId: w.project.id,
+      projectId: workspace.project.id,
       videoId: video.id,
       template: request.template,
     });

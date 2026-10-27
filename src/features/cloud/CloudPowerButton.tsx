@@ -72,15 +72,13 @@ export function CloudPowerButton({
         <span aria-live="polite">{label}</span>
       </Button>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button
-            type="button"
-            className="button cloud-power-menu"
-            aria-label="开机选项"
-            disabled={busy && !retrying}
-          >
-            <ChevronDown size={14} aria-hidden="true" />
-          </Button>
+        <DropdownMenuTrigger
+          disabled={busy && !retrying}
+          render={
+            <Button type="button" className="button cloud-power-menu" aria-label="开机选项" />
+          }
+        >
+          <ChevronDown size={14} aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="cloud-power-options">
           <DropdownMenuItem disabled={blocked} onSelect={() => void boot(false)}>

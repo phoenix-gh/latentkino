@@ -1,3 +1,4 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import {
   withContinuousFixture,
@@ -109,7 +110,7 @@ test('project library shows real covers, compact cards, filters and resumes the 
       await page.getByRole('button', { name: '外观设置' }).click();
       await page.getByRole('menuitemradio', { name: '深色', exact: true }).click();
       await page.screenshot({ path: 'docs/verification/screenshots/project-videos-dark.png' });
-      await library.getByLabel('筛选制作方式').selectOption('storyboard');
+      await selectOption(library.getByLabel('筛选制作方式'), 'storyboard');
       await expect(library.locator('.library-card')).toHaveCount(2);
       await library.getByLabel('搜索视频').fill('不存在');
       await expect(library.getByText('没有找到匹配的视频')).toBeVisible();
@@ -120,11 +121,6 @@ test('project library shows real covers, compact cards, filters and resumes the 
       await library.getByRole('button', { name: '继续制作' }).click();
       await expect(page.getByRole('heading', { name: '视频生成', exact: true })).toBeVisible();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

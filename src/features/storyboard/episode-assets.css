@@ -3,7 +3,7 @@
   flex-direction: column;
   gap: 24px;
   min-width: 0;
-  padding: 24px;
+  padding: 0;
   color: var(--foreground);
 }
 .episode-assets-workbench h1 {
@@ -21,6 +21,13 @@
 }
 .episode-assets-workbench p {
   overflow-wrap: anywhere;
+}
+/* 页面外边距由主内容区统一提供，打开编辑器不能再叠加或缩小一层间距。 */
+.main-workspace:has(> .episode-assets-workbench) {
+  scrollbar-gutter: stable;
+}
+.episode-assets-workbench > .ea-heading {
+  margin-bottom: 0;
 }
 .ea-heading,
 .ea-section-title,
@@ -463,7 +470,6 @@
 }
 @media (max-width: 600px) {
   .episode-assets-workbench {
-    padding: 14px;
     gap: 16px;
   }
   .ea-extraction,
@@ -792,43 +798,18 @@
 @media (min-width: 761px) {
   .main-workspace:has(> .ea-focused) {
     overflow: hidden;
-    padding: 16px;
     min-height: 0;
   }
   .ea-focused {
     height: 100%;
     min-height: 0;
-    padding: 0;
-    gap: 12px;
     overflow: hidden;
   }
   .ea-focused > .ea-heading,
   .ea-focused > .ea-extraction,
   .ea-focused > .inline-error,
-  .ea-focused > .inline-notice {
+  .ea-focused > .context-hint {
     flex-shrink: 0;
-  }
-  .ea-focused > .ea-heading {
-    flex-direction: row;
-    align-items: center;
-    gap: 12px;
-  }
-  .ea-focused > .ea-heading h1 {
-    font-size: 22px;
-    margin: 0;
-  }
-  .ea-focused > .ea-heading .ea-eyebrow,
-  .ea-focused > .ea-heading .muted {
-    display: none;
-  }
-  .ea-focused > .ea-extraction {
-    padding: 12px 16px;
-  }
-  .ea-focused > .ea-extraction .ea-section-title > div > p {
-    display: none;
-  }
-  .ea-focused > .ea-extraction .ea-section-title {
-    gap: 8px;
   }
   .ea-focused > .ea-layout {
     flex: 1;
@@ -845,15 +826,15 @@
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
     scroll-padding-block: 168px 8px;
-    padding: 3px 10px 3px 3px;
+    padding: 0;
   }
   .ea-focused .ea-toolbar {
     position: sticky;
-    top: -3px;
+    top: 0;
     z-index: 3;
     background: var(--background);
-    padding: 3px 0 12px;
-    margin-bottom: 4px;
+    padding: 0;
+    margin-bottom: 24px;
   }
   .ea-focused .ea-toolbar > input {
     flex-basis: 100%;
@@ -962,7 +943,7 @@
     flex-shrink: 0;
   }
   .ea-focused .ea-editor > .inline-error,
-  .ea-focused .ea-editor > .inline-notice {
+  .ea-focused .ea-editor > .context-hint {
     flex-shrink: 0;
     max-height: 64px;
     overflow: auto;

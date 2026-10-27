@@ -1,3 +1,4 @@
+import { confirmAction } from '../../renderer/dialogs';
 import React, { useEffect, useState } from 'react';
 import type { StylePreset } from '../../shared/visual-style';
 import { Input } from '../../components/ui/input';
@@ -27,8 +28,8 @@ export function StylePresetEditor({
     onDirtyChange?.(dirty || busy);
     return () => onDirtyChange?.(false);
   }, [dirty, busy, onDirtyChange]);
-  const close = () => {
-    if (!busy && (!dirty || confirm('风格有未保存修改，放弃并关闭？'))) onClose();
+  const close = async () => {
+    if (!busy && (!dirty || (await confirmAction('风格有未保存修改，放弃并关闭？')))) onClose();
   };
   const save = async () => {
     setBusy(true);

@@ -13,11 +13,12 @@ const PURPOSES: Record<Exclude<Asset['type'], 'frame'>, string> = {
 export function assembleAssetImagePrompt(input: {
   type: Asset['type'];
   prompt: string;
+  promptFormat?: Asset['promptFormat'];
   project: Pick<Project, 'style'>;
   video?: Pick<Video, 'visualStyle'>;
 }): string {
   // Storyboard frames already contain a complete shot prompt and have a separate authoring flow.
-  if (input.type === 'frame') return input.prompt;
+  if (input.type === 'frame' || input.promptFormat === 'complete') return input.prompt;
   const style = resolveVisualStyle(input.video ?? {}, input.project).trim();
   return [
     style ? `风格：${style}` : '',

@@ -1,3 +1,5 @@
+import { closeDesktop } from './helpers/desktop';
+import { selectOption } from './helpers/select';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -37,8 +39,8 @@ test('provider model discovery allows selecting models and saving without duplic
     const page = await app.firstWindow();
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('button', { name: '新增提供商', exact: true }).first().click();
-    await expect(page.getByLabel(/^接口类型/)).toHaveValue('chat-completions');
-    await page.getByLabel(/^接口类型/).selectOption('responses');
+    await expect(page.getByLabel(/^接口类型/)).toHaveAttribute('data-value', 'chat-completions');
+    await selectOption(page.getByLabel(/^接口类型/), 'responses');
     await page.getByLabel('提供商名称', { exact: true }).fill('Test');
     await page.getByLabel(/API 基址/).fill(`http://127.0.0.1:${(server.address() as any).port}/v1`);
     await page.getByLabel(/API Key/).fill('mock-key');
@@ -72,22 +74,17 @@ test('provider model discovery allows selecting models and saving without duplic
     await expect(page.getByText('Test / model-a 连接测试通过。', { exact: true })).toBeVisible();
     expect(requests.at(-1).url).toBe('/v1/responses');
     await page.getByRole('button', { name: '编辑', exact: true }).first().click();
-    await expect(page.getByLabel(/^接口类型/)).toHaveValue('responses');
+    await expect(page.getByLabel(/^接口类型/)).toHaveAttribute('data-value', 'responses');
     await page.getByText('调用参数', { exact: true }).first().click();
     await expect(page.getByLabel('输出长度字段', { exact: true }).first()).toHaveValue(
       'max_output_tokens',
     );
-    await page.getByLabel(/^接口类型/).selectOption('chat-completions');
+    await selectOption(page.getByLabel(/^接口类型/), 'chat-completions');
     await page.getByRole('button', { name: '保存提供商', exact: true }).click();
     await page.getByRole('button', { name: '测试连接', exact: true }).first().click();
     await expect.poll(() => requests.at(-1).url).toBe('/v1/chat/completions');
   } finally {
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
-    await app.close();
+    await closeDesktop(app);
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

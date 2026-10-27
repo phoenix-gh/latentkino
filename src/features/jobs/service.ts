@@ -1,4 +1,9 @@
+import { assetSummary } from '../../shared/asset-content';
+import { assetEditableContent } from '../../shared/asset-editing';
+import { ReferenceImageService } from '../assets/reference-image-service';
+import { AssetDraftService } from '../assets/draft-service';
 import { assembleAssetImagePrompt } from '../../shared/asset-image-prompt';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { CloudService } from '../cloud/service';
 import { assertBoardPlanSource } from '../storyboard/plan-source';
 import { assertStoryboardSource } from '../storyboard/continuation';
@@ -6,7 +11,6 @@ import { resolveStoredVideoSettings } from '../settings/video-settings';
 import { assertMode, assertModeInputs, modeReferences } from '../../shared/generation-modes';
 import { resolveKeyframes } from './keyframes';
 import { assertContinuationSource, firstSourceIdentity } from '../continuous/dependencies';
-import { PromptPresetService } from '../prompts/preset-service';
 import { randomUUID, randomInt } from 'node:crypto';
 import { mkdir, rename, unlink } from 'node:fs/promises';
 import { join, extname } from 'node:path';
@@ -26,11 +30,16 @@ import {
   type AssetVersion,
   type MediaFile,
   type GenerationResult,
+  type GenerationTaskSummary,
+  type Provider,
   type Mode,
 } from '../../shared/domain';
+import type { ImageCreation } from '../assets/image-types';
 import { compileWorkflow } from '../workflows/compiler';
 import { ComfyClient } from './comfy-client';
 import { probeMedia } from '../media/process';
+import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
+import { ImageApiJobRunner } from './image-api-runner';
 const ACTIVE = [
   'created',
   'waiting_instance',
@@ -47,6 +56,7 @@ export class GenerationService {
   private inFlight = new Map<string, Promise<void>>();
   private ticking = false;
   private timer?: ReturnType<typeof setInterval>;
+  private imageApi: ImageApiJobRunner;
   constructor(
     private db: StudioDb,
     private projects: ProjectService,
@@ -54,24 +64,134 @@ export class GenerationService {
     private settings: SettingsService,
     private notify: (event: unknown) => void,
     private cloud?: CloudService,
-  ) {}
+  ) {
+    this.imageApi = new ImageApiJobRunner(db, assets, settings, (job, patch) =>
+      this.update(job, patch),
+    );
+  }
   start() {
-    for (const j of this.db.list<Job>('job'))
-      if (j.cancelRequested && ACTIVE.includes(j.status))
-        this.update(j, {
+    for (const job of this.db.list<Job>('job')) {
+      if (job.followUpStoppedAt) continue;
+      if (job.snapshot.imageApi) this.imageApi.recover(job);
+      else if (job.cancelRequested && ACTIVE.includes(job.status))
+        this.update(job, {
           status:
-            !j.remotePromptId && ['submitting', 'unknown'].includes(j.status)
+            !job.remotePromptId && ['submitting', 'unknown'].includes(job.status)
               ? 'unknown'
               : 'interrupted',
           error: '取消任务流程已中断，后续提交已停止，请核对实例后重试关机。',
         });
-      else if (['uploading', 'submitting'].includes(j.status))
-        this.update(j, { status: j.status === 'submitting' ? 'unknown' : 'created' });
+      else if (['uploading', 'submitting'].includes(job.status))
+        this.update(job, { status: job.status === 'submitting' ? 'unknown' : 'created' });
+    }
     this.timer = setInterval(() => void this.tick(), 2000);
     void this.tick();
   }
   stop() {
     clearInterval(this.timer);
+    this.imageApi.stop();
+  }
+  retryImageDownload(input: { jobId: string }) {
+    const job = this.imageApi.retry(this.db.require<Job>('job', input.jobId));
+    void this.tick();
+    return job;
+  }
+  list(input?: { scope?: 'active' | 'all'; offset?: number; limit?: number }): {
+    items: GenerationTaskSummary[];
+    total: number;
+  } {
+    const offset = Math.max(0, Math.trunc(input?.offset ?? 0));
+    const limit = Math.min(100, Math.max(1, Math.trunc(input?.limit ?? 50)));
+    const creations = this.db.list<ImageCreation>('image_creation');
+    const creationsByJob = new Map(
+      creations.filter((creation) => creation.jobId).map((creation) => [creation.jobId, creation]),
+    );
+    const jobTasks = this.db.list<Job>('job').map((job): GenerationTaskSummary => {
+      const project = this.db.get<Project>('project', job.projectId)?.data;
+      const asset = job.assetId ? this.db.get<Asset>('asset', job.assetId)?.data : undefined;
+      const segment = job.segmentId
+        ? this.db.get<Segment>('segment', job.segmentId)?.data
+        : undefined;
+      const video = job.videoId ? this.db.get<Video>('video', job.videoId)?.data : undefined;
+      const creation = creationsByJob.get(job.id);
+      return {
+        id: job.id,
+        source: 'job',
+        status: job.status,
+        followUpStoppedAt: job.followUpStoppedAt,
+        projectId: job.projectId,
+        projectName: project?.name || '已删除项目',
+        targetName:
+          creation?.name ||
+          asset?.name ||
+          segment?.title ||
+          video?.title ||
+          job.snapshot.workflow?.name ||
+          job.snapshot.description ||
+          '生成任务',
+        videoName: video?.title,
+        modelName:
+          job.snapshot.imageApi?.modelName ||
+          job.snapshot.imageApi?.model ||
+          job.snapshot.workflow?.name ||
+          '生成任务',
+        serviceName:
+          job.snapshot.execution?.serviceName ||
+          job.snapshot.imageApi?.providerName ||
+          (job.snapshot.imageApi ? '图片 API' : 'ComfyUI'),
+        createdAt: job.createdAt,
+        updatedAt: job.updatedAt,
+        remotePromptId: job.remotePromptId,
+        error: job.error,
+      };
+    });
+    const imageTasks = creations
+      .filter((creation) => creation.source === 'openai' && !creation.jobId)
+      .map((creation): GenerationTaskSummary => {
+        const project = this.db.get<Project>('project', creation.projectId)?.data;
+        const asset = creation.assetId
+          ? this.db.get<Asset>('asset', creation.assetId)?.data
+          : undefined;
+        const video = asset?.videoId ? this.db.get<Video>('video', asset.videoId)?.data : undefined;
+        const provider = creation.providerId
+          ? this.db.get<Provider>('provider', creation.providerId)?.data
+          : undefined;
+        const model = provider?.models.find((candidate) => candidate.id === creation.modelId);
+        return {
+          id: creation.id,
+          source: 'image-creation',
+          status: creation.status,
+          followUpStoppedAt: creation.followUpStoppedAt,
+          projectId: creation.projectId,
+          projectName: project?.name || '已删除项目',
+          targetName: creation.name || asset?.name || '图片创作',
+          videoName: video?.title,
+          modelName: model?.name || model?.model || creation.model || '图片模型',
+          serviceName: provider?.name || '图片 API',
+          createdAt: creation.createdAt,
+          updatedAt: creation.updatedAt,
+          error: creation.error,
+        };
+      });
+    // 一次创作可同时有界面记录和 Job；只保留执行来源，再统一筛选和分页。
+    const tasks = [...jobTasks, ...imageTasks]
+      .filter((task) => input?.scope !== 'active' || isJobFollowUpActive(task))
+      .sort(
+        (left, right) =>
+          right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id),
+      );
+    return { items: tasks.slice(offset, offset + limit), total: tasks.length };
+  }
+  stopFollowUp(input: { jobId: string }): Job {
+    const job = this.db.require<Job>('job', input.jobId);
+    if (job.followUpStoppedAt) return job;
+    assert(
+      job.status === 'unknown',
+      'JOB_FOLLOW_UP_UNAVAILABLE',
+      '只有待核实任务可以停止跟进，请刷新任务状态。',
+    );
+    // 停止本地核查不代表远端取消；保留 unknown 让云关机继续核实未确认提交。
+    return this.update(job, { followUpStoppedAt: new Date().toISOString() });
   }
   private update(job: Job, patch: Partial<Job>): Job {
     const current = this.db.require<Job>('job', job.id),
@@ -87,6 +207,7 @@ export class GenerationService {
   enqueue(input: {
     videoId: string;
     segmentIds: string[];
+    serviceId?: string;
     mode?: Mode;
     workflowId?: string;
     workflowIds?: Partial<Record<Mode, string>>;
@@ -151,29 +272,16 @@ export class GenerationService {
             input.workflowIds?.[mode] ?? input.workflowId,
           ),
           workflowId = resolved.workflowId,
-          original = workflowId ? this.db.require<Workflow>('workflow', workflowId) : undefined,
-          workflow = original ? { ...original, promptProfileId: resolved.profileId } : undefined;
+          workflow = workflowId ? this.db.require<Workflow>('workflow', workflowId) : undefined;
         assert(workflow, 'WORKFLOW_NOT_CONFIGURED', '请为当前段落类型选择视频工作流。');
         assert(
           workflow.enabled && workflow.outputType === 'video' && workflow.modes.includes(mode),
           'MODE_MISMATCH',
           '所选工作流不支持当前段落类型，请选择兼容的工作流。',
         );
-        if (continuous) {
-          const profile = new PromptPresetService(this.db)
-            .getVideo(w.video.id)
-            .bundle.profiles.find((p) => p.id === workflow.promptProfileId);
-          assert(
-            profile?.outputType === 'video' &&
-              profile.modes.includes(mode) &&
-              profile.guides[mode]?.trim(),
-            'PROFILE_NOT_FOUND',
-            '请为工作流选择兼容的提示词模型规范。',
-          );
-        }
         const active = this.db
           .list<Job>('job')
-          .find((j) => j.segmentId === id && ACTIVE.includes(j.status));
+          .find((job) => job.segmentId === id && isJobFollowUpActive(job));
         assert(!active, 'JOB_ACTIVE', '此段落已有任务，请在历史中查看状态。');
         assert(
           s.plannedSeconds <= workflow.maxSeconds &&
@@ -215,8 +323,8 @@ export class GenerationService {
         const snapshot = {
           mode,
           workflow: structuredClone(workflow),
-          serviceId: this.settings.generationServiceId(workflow.serviceId),
-          execution: this.settings.generationTarget(workflow.serviceId),
+          serviceId: this.settings.generationServiceId(workflow.serviceId, input.serviceId),
+          execution: this.settings.generationTarget(workflow.serviceId, input.serviceId),
           videoSpec: structuredClone(w.video.spec),
           prompt,
           prompts: structuredClone(s.prompts),
@@ -258,122 +366,246 @@ export class GenerationService {
   }
   generateAsset(input: {
     assetId: string;
+    draftRevision?: number;
+    serviceId?: string;
     videoId?: string;
     references?: import('../../shared/domain').AssetRef[];
+    referenceImageIds?: string[];
     parameters?: Record<string, unknown>;
+    imageGeneration?: import('../../shared/domain').ImageGenerationTarget;
   }): Job {
-    const a = this.db.require<Asset>('asset', input.assetId),
-      p = this.db.require<Project>('project', a.projectId),
-      workflow = p.imageWorkflowId
-        ? this.db.require<Workflow>('workflow', p.imageWorkflowId)
-        : undefined;
+    const asset =
+      input.draftRevision === undefined
+        ? this.db.require<Asset>('asset', input.assetId)
+        : new AssetDraftService(this.db).readAsset({
+            assetId: input.assetId,
+            expectedRevision: input.draftRevision,
+          }).asset;
+    if (input.draftRevision !== undefined) {
+      assert(asset.name.trim(), 'INVALID_NAME', '请输入素材名称。');
+    }
+    const project = this.db.require<Project>('project', asset.projectId);
+    const target = this.settings.resolveImageGeneration(project, input.imageGeneration);
+    assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
+    assert(asset.prompt.trim(), 'EMPTY_PROMPT', '请先编辑并确认素材提示词。');
     assert(
-      workflow && workflow.enabled && workflow.outputType === 'image',
-      'WORKFLOW_NOT_CONFIGURED',
-      '请在项目设置中选择图片工作流。',
-    );
-    assert(!a.deletedAt, 'ASSET_DELETED', '资产已删除。');
-    assert(a.prompt.trim(), 'EMPTY_PROMPT', '请先编辑并确认素材提示词。');
-    assert(
-      !this.db.list<Job>('job').some((j) => j.assetId === a.id && ACTIVE.includes(j.status)),
+      !this.db.list<Job>('job').some((job) => job.assetId === asset.id && isJobFollowUpActive(job)),
       'JOB_ACTIVE',
     );
-    const videoId = input.videoId ?? a.videoId,
-      video = videoId ? this.db.require<Video>('video', videoId) : undefined;
-    assert(!video || video.projectId === p.id, 'PROJECT_MISMATCH');
-    assert(!a.videoId || a.videoId === videoId, 'VIDEO_MISMATCH');
+    const videoId = input.videoId ?? asset.videoId;
+    const video = videoId ? this.db.require<Video>('video', videoId) : undefined;
+    assert(!video || video.projectId === project.id, 'PROJECT_MISMATCH');
+    assert(!asset.videoId || asset.videoId === videoId, 'VIDEO_MISMATCH');
     const references =
       input.references ??
-      (a.sourceAssetVersionId
-        ? [{ assetVersionId: a.sourceAssetVersionId, role: a.type, slot: 0 }]
+      (asset.sourceAssetVersionId
+        ? [{ assetVersionId: asset.sourceAssetVersionId, role: asset.type, slot: 0 }]
         : []);
-    assert(
-      references.length <= workflow.maxReferences,
-      'REFERENCE_LIMIT',
-      '图片工作流支持的参考图数量不足，请调整工作流或引用素材。',
+    const uploadedReferences = new ReferenceImageService(this.db, this.assets.media).resolve(
+      project.id,
+      input.referenceImageIds ?? [],
     );
-    for (const [i, ref] of references.entries()) {
-      const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId),
-        source = this.db.require<Asset>('asset', version.assetId);
+    const referenceCount = references.length + uploadedReferences.length;
+    if (target.source === 'workflow') {
       assert(
-        version.projectId === p.id && (!source.videoId || source.videoId === videoId),
-        'PROJECT_MISMATCH',
+        referenceCount <= target.workflow.maxReferences,
+        'REFERENCE_LIMIT',
+        '图片工作流支持的参考图数量不足，请调整工作流或引用素材。',
+      );
+    } else {
+      assert(
+        !referenceCount || target.model.imageOptions?.supportsReferences,
+        'IMAGE_REFERENCES_UNSUPPORTED',
+        '此图片模型未启用参考图支持，请选择支持参考图的 API 模型或 ComfyUI 工作流。',
       );
       assert(
-        this.db.require<MediaFile>('file', version.fileId).mime.startsWith('image/'),
-        'INVALID_MEDIA',
-      );
-      assert(
-        workflow.mappings.some(
-          (m) =>
-            (m.source === 'referenceImages' && (m.referenceIndex ?? 0) === i) ||
-            (m.source === 'firstFrame' && i === 0) ||
-            (m.source === 'lastFrame' && i === references.length - 1),
-        ),
-        'REFERENCE_BINDING_REQUIRED',
-        `图片工作流未绑定第 ${i + 1} 张参考图，请在工作流设置中配置图片输入。`,
+        referenceCount <= (target.model.imageOptions?.maxReferences ?? 1),
+        'REFERENCE_LIMIT',
+        '参考图数量超过所选图片模型的上限。',
       );
     }
-    const prompt = assembleAssetImagePrompt({ type: a.type, prompt: a.prompt, project: p, video });
+    for (const [index, reference] of references.entries()) {
+      const version = this.db.require<AssetVersion>('asset_version', reference.assetVersionId);
+      const source = this.db.require<Asset>('asset', version.assetId);
+      assert(
+        version.projectId === project.id && (!source.videoId || source.videoId === videoId),
+        'PROJECT_MISMATCH',
+      );
+      const file = this.db.require<MediaFile>('file', version.fileId);
+      assert(file.mime.startsWith('image/'), 'INVALID_MEDIA');
+      if (target.source === 'workflow') {
+        assert(
+          target.workflow.mappings.some(
+            (mapping) =>
+              (mapping.source === 'referenceImages' && (mapping.referenceIndex ?? 0) === index) ||
+              (mapping.source === 'firstFrame' && index === 0) ||
+              (mapping.source === 'lastFrame' && index === referenceCount - 1),
+          ),
+          'REFERENCE_BINDING_REQUIRED',
+          `图片工作流未绑定第 ${index + 1} 张参考图，请在工作流设置中配置图片输入。`,
+        );
+      } else {
+        assert(
+          ['image/png', 'image/jpeg', 'image/webp'].includes(file.mime),
+          'INVALID_MEDIA',
+          'API 参考图仅支持 PNG、JPEG 和 WebP。',
+        );
+      }
+    }
+    for (const [index] of uploadedReferences.entries()) {
+      const slot = references.length + index;
+      if (target.source === 'workflow') {
+        assert(
+          target.workflow.mappings.some(
+            (mapping) =>
+              (mapping.source === 'referenceImages' && (mapping.referenceIndex ?? 0) === slot) ||
+              (mapping.source === 'firstFrame' && slot === 0) ||
+              (mapping.source === 'lastFrame' && slot === referenceCount - 1),
+          ),
+          'REFERENCE_BINDING_REQUIRED',
+          `图片工作流未绑定第 ${slot + 1} 张参考图，请在工作流设置中配置图片输入。`,
+        );
+      }
+    }
+    const prompt = assembleAssetImagePrompt({
+      type: asset.type,
+      prompt: asset.prompt,
+      promptFormat: asset.promptFormat,
+      project,
+      video,
+    });
+    const videoSpec = structuredClone(video?.spec ?? project.defaultSpec);
     const parameters =
-      input.parameters && a.type !== 'frame' ? { ...input.parameters, prompt } : input.parameters;
-    const snapshot = {
-      workflow: structuredClone(workflow),
-      serviceId: this.settings.generationServiceId(workflow.serviceId),
-      execution: this.settings.generationTarget(workflow.serviceId),
-      videoSpec: structuredClone(video?.spec ?? p.defaultSpec),
+      input.parameters && asset.type !== 'frame'
+        ? { ...input.parameters, prompt }
+        : input.parameters;
+    const snapshot: Job['snapshot'] = {
+      // 保存提交时的编辑内容；任务完成时继续输入的草稿不能改变图片对应的设定。
+      assetContent: structuredClone(assetEditableContent(asset)),
+      videoSpec,
       prompt,
-      prompts: { zh: prompt, en: '', submitLanguage: 'zh' as const, syncState: 'synced' as const },
-      description: a.description,
+      prompts: { zh: prompt, en: '', submitLanguage: 'zh', syncState: 'synced' },
+      description: assetSummary(asset),
       references: structuredClone(references),
+      referenceImageIds: uploadedReferences.map(({ image }) => image.id),
       plannedSeconds: 0,
       seed: randomInt(0, 2147483647),
       parameters,
     };
-    compileWorkflow(
-      workflow,
-      this.parameters(
-        snapshot,
-        references.map((_, i) => `input-${i}.png`),
-      ),
-    );
+    if (target.source === 'workflow') {
+      snapshot.workflow = structuredClone(target.workflow);
+      snapshot.serviceId = this.settings.generationServiceId(
+        target.workflow.serviceId,
+        input.serviceId,
+      );
+      snapshot.execution = this.settings.generationTarget(
+        target.workflow.serviceId,
+        input.serviceId,
+      );
+      compileWorkflow(
+        target.workflow,
+        this.parameters(
+          snapshot,
+          Array.from({ length: referenceCount }, (_, index) => `input-${index}.png`),
+        ),
+      );
+    } else {
+      const requestedSpec = {
+        width: Number(input.parameters?.width ?? videoSpec.width),
+        height: Number(input.parameters?.height ?? videoSpec.height),
+      };
+      assert(
+        Number.isFinite(requestedSpec.width) &&
+          requestedSpec.width > 0 &&
+          Number.isFinite(requestedSpec.height) &&
+          requestedSpec.height > 0,
+        'INVALID_IMAGE_SIZE',
+      );
+      const explicitSize =
+        typeof input.parameters?.size === 'string' ? input.parameters.size : target.size;
+      snapshot.imageApi = {
+        providerId: target.provider.id,
+        providerName: target.provider.name,
+        baseUrl: target.provider.baseUrl,
+        modelId: target.model.id,
+        model: target.model.model,
+        modelName: target.model.name || target.model.model,
+        size: resolveApiImageSize(target.model, requestedSpec, explicitSize),
+        timeoutMs: imageModelTimeoutMs(target.model),
+        supportsReferences: target.model.imageOptions?.supportsReferences ?? false,
+        maxReferences: target.model.imageOptions?.maxReferences ?? 1,
+      };
+      snapshot.execution = {
+        provider: 'openai',
+        serviceName: target.provider.name,
+        baseUrl: target.provider.baseUrl,
+      };
+    }
     return this.db.put(
       'job',
       randomUUID(),
       {
-        assetId: a.id,
+        assetId: asset.id,
         videoId,
-        projectId: p.id,
+        projectId: project.id,
         status: 'created',
         snapshot,
         correlationId: randomUUID(),
-        sourceRevision: a.revision,
+        sourceRevision: asset.revision,
         resultIds: [],
       },
       0,
-      a.id,
+      asset.id,
     ).data as Job;
   }
+
   trial(input: {
     projectId: string;
     workflowId: string;
+    serviceId?: string;
     parameters: Record<string, unknown>;
     references?: { assetVersionId: string; role: string; slot: number }[];
+    referenceImageIds?: string[];
   }): Job {
     const p = this.db.require<Project>('project', input.projectId),
       workflow = this.db.require<Workflow>('workflow', input.workflowId),
       prompt = String(input.parameters.prompt ?? '');
     assert(workflow.enabled, 'WORKFLOW_DISABLED', '工作流已移除，请重新选择。');
     assert(prompt.trim(), 'EMPTY_PROMPT');
+    const uploadedReferences = new ReferenceImageService(this.db, this.assets.media).resolve(
+      input.projectId,
+      input.referenceImageIds ?? [],
+    );
+    const existingReferenceCount = input.references?.length ?? 0;
+    const referenceCount = existingReferenceCount + uploadedReferences.length;
+    assert(
+      referenceCount <= workflow.maxReferences,
+      'REFERENCE_LIMIT',
+      '图片工作流支持的参考图数量不足。',
+    );
+    for (const [index] of uploadedReferences.entries()) {
+      const slot = existingReferenceCount + index;
+      assert(
+        workflow.mappings.some(
+          (mapping) =>
+            (mapping.source === 'referenceImages' && (mapping.referenceIndex ?? 0) === slot) ||
+            (mapping.source === 'firstFrame' && slot === 0) ||
+            (mapping.source === 'lastFrame' && slot === referenceCount - 1),
+        ),
+        'REFERENCE_BINDING_REQUIRED',
+        `图片工作流未绑定第 ${slot + 1} 张参考图。`,
+      );
+    }
     const snapshot = {
       workflow: structuredClone(workflow),
-      serviceId: this.settings.generationServiceId(workflow.serviceId),
-      execution: this.settings.generationTarget(workflow.serviceId),
+      serviceId: this.settings.generationServiceId(workflow.serviceId, input.serviceId),
+      execution: this.settings.generationTarget(workflow.serviceId, input.serviceId),
       videoSpec: structuredClone(p.defaultSpec),
       prompt,
       prompts: { zh: prompt, en: '', submitLanguage: 'zh' as const, syncState: 'synced' as const },
       description: '工作流试运行',
       references: input.references ?? [],
+      referenceImageIds: uploadedReferences.map(({ image }) => image.id),
       plannedSeconds: Number(input.parameters.durationSeconds ?? Math.min(5, workflow.maxSeconds)),
       seed: randomInt(0, 2147483647),
       parameters: input.parameters,
@@ -382,7 +614,10 @@ export class GenerationService {
       workflow,
       this.parameters(
         snapshot,
-        snapshot.references.map((_, i) => `input-${i}.png`),
+        Array.from(
+          { length: snapshot.references.length + uploadedReferences.length },
+          (_, index) => `input-${index}.png`,
+        ),
       ),
     );
     return this.db.put(
@@ -401,7 +636,15 @@ export class GenerationService {
     ).data as Job;
   }
   private parameters(snapshot: Job['snapshot'], names: string[]): Record<string, unknown> {
-    const { first, last } = resolveKeyframes(snapshot.references);
+    const referenceSlots = [
+      ...snapshot.references,
+      ...(snapshot.referenceImageIds ?? []).map((id, index) => ({
+        assetVersionId: id,
+        role: 'reference',
+        slot: snapshot.references.length + index,
+      })),
+    ];
+    const { first, last } = resolveKeyframes(referenceSlots);
     return {
       generationMode: snapshot.mode,
       prompt: snapshot.prompt,
@@ -421,7 +664,12 @@ export class GenerationService {
     for (const id of serviceIds) this.pausedServices.add(id);
     const targets = this.db
       .list<Job>('job')
-      .filter((job) => serviceIds.includes(job.snapshot.serviceId) && ACTIVE.includes(job.status));
+      .filter(
+        (job) =>
+          !!job.snapshot.serviceId &&
+          serviceIds.includes(job.snapshot.serviceId) &&
+          ACTIVE.includes(job.status),
+      );
     for (const job of targets) this.update(job, { cancelRequested: true });
     const resume = () => {
       for (const id of serviceIds) this.pausedServices.delete(id);
@@ -433,6 +681,7 @@ export class GenerationService {
         let job = this.db.require<Job>('job', target.id);
         if (job.status === 'succeeded') continue;
         if (['unknown', 'submitting'].includes(job.status) && !job.remotePromptId) {
+          assert(job.snapshot.serviceId, 'INVALID_WORKFLOW');
           const remotePromptId = await new ComfyClient(
             this.settings.resolveComfyForManagement(job.snapshot.serviceId),
           ).findAccepted(job.correlationId);
@@ -464,22 +713,43 @@ export class GenerationService {
     this.ticking = true;
     try {
       const busy = new Set<string>();
-      for (const candidate of this.db.list<Job>('job').filter((j) => ACTIVE.includes(j.status))) {
+      for (const candidate of this.db.list<Job>('job').filter(isJobFollowUpActive)) {
+        const currentCandidate = this.db.require<Job>('job', candidate.id);
+        if (!isJobFollowUpActive(currentCandidate)) continue;
+        if (candidate.snapshot.imageApi) {
+          // 结果不明的任务只保留待核对；它没有可执行步骤，不能阻塞同提供商的新任务或下载恢复。
+          if (!['created', 'downloading'].includes(candidate.status)) continue;
+          const apiKey = `image-api:${candidate.snapshot.imageApi.providerId}`;
+          if (this.inFlight.has(apiKey) || busy.has(apiKey)) continue;
+          busy.add(apiKey);
+          // 图片 API 可能持续数分钟，只限制同一提供商并发，不占住 ComfyUI 的轮询循环。
+          const processing = this.imageApi
+            .process(candidate)
+            .catch(() => {
+              // 常见失败由执行器持久化；兜底只记录任务标识，避免未捕获异常或认证信息泄漏。
+              console.error('[图片生成] 后台任务处理异常，请查看任务记录。', candidate.id);
+            })
+            .finally(() => this.inFlight.delete(apiKey));
+          this.inFlight.set(apiKey, processing);
+          continue;
+        }
+        const candidateServiceId = candidate.snapshot.serviceId;
+        if (!candidateServiceId) continue;
         if (
-          busy.has(candidate.snapshot.serviceId) ||
-          this.pausedServices.has(candidate.snapshot.serviceId) ||
-          this.db.require<Job>('job', candidate.id).cancelRequested ||
-          !ACTIVE.includes(this.db.require<Job>('job', candidate.id).status)
+          busy.has(candidateServiceId) ||
+          this.pausedServices.has(candidateServiceId) ||
+          currentCandidate.cancelRequested
         )
           continue;
-        busy.add(candidate.snapshot.serviceId);
+        busy.add(candidateServiceId);
         try {
           const processing = this.process(candidate);
-          this.inFlight.set(candidate.snapshot.serviceId, processing);
+          this.inFlight.set(candidateServiceId, processing);
           await processing;
         } catch (error) {
           const e = error as any;
           const current = this.db.require<Job>('job', candidate.id);
+          if (current.followUpStoppedAt) continue;
           this.update(current, {
             resultRecoveryNeeded:
               [
@@ -505,7 +775,7 @@ export class GenerationService {
             error: e instanceof StudioError ? e.message : '处理未完成，请检查服务连接和媒体文件。',
           });
         } finally {
-          this.inFlight.delete(candidate.snapshot.serviceId);
+          this.inFlight.delete(candidateServiceId);
         }
       }
       await this.cloud?.afterTick();
@@ -514,15 +784,18 @@ export class GenerationService {
     }
   }
   private async process(job: Job) {
-    const service = this.settings.resolveComfy(job.snapshot.serviceId),
+    const serviceId = job.snapshot.serviceId;
+    const workflow = job.snapshot.workflow;
+    assert(serviceId && workflow && !job.snapshot.imageApi, 'INVALID_WORKFLOW');
+    const service = this.settings.resolveComfy(serviceId),
       client = new ComfyClient(service);
     if (['created', 'waiting_instance', 'waiting_service', 'uploading'].includes(job.status)) {
       if (this.cloud && service.cloud) {
         if (!job.resourceStartedAt) {
-          this.cloud.armAutoShutdown(job.snapshot.serviceId);
+          this.cloud.armAutoShutdown(serviceId);
           job = this.update(job, { resourceStartedAt: new Date().toISOString() });
         }
-        const preparation = await this.cloud.prepare(job.snapshot.serviceId);
+        const preparation = await this.cloud.prepare(serviceId);
         if (preparation !== 'ready') {
           assert(
             Date.now() - Date.parse(job.resourceStartedAt!) < 15 * 60 * 1000,
@@ -541,7 +814,13 @@ export class GenerationService {
         const file = this.db.require<MediaFile>('file', version.fileId);
         names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
       }
-      const prompt = compileWorkflow(job.snapshot.workflow, this.parameters(job.snapshot, names));
+      for (const { file } of new ReferenceImageService(this.db, this.assets.media).resolve(
+        job.projectId,
+        job.snapshot.referenceImageIds ?? [],
+      )) {
+        names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+      }
+      const prompt = compileWorkflow(workflow, this.parameters(job.snapshot, names));
       job = this.update(job, { status: 'submitting' });
       try {
         const remotePromptId = await client.submit(prompt, job.correlationId);
@@ -557,6 +836,11 @@ export class GenerationService {
     }
     if (!job.remotePromptId) {
       const id = await client.findAccepted(job.correlationId);
+      if (this.db.require<Job>('job', job.id).followUpStoppedAt) {
+        // 核查请求可能早于停止操作；迟到编号只补全历史，不能恢复轮询或下载。
+        if (id) this.update(job, { remotePromptId: id });
+        return;
+      }
       if (!id) {
         this.update(job, {
           status: 'unknown',
@@ -567,6 +851,7 @@ export class GenerationService {
       job = this.update(job, { remotePromptId: id, status: 'queued', error: undefined });
     }
     const remote = await client.query(job.remotePromptId!);
+    if (this.db.require<Job>('job', job.id).followUpStoppedAt) return;
     if (remote.state === 'failed') {
       this.update(job, {
         status: 'failed',
@@ -581,7 +866,7 @@ export class GenerationService {
       });
       return;
     }
-    const outputs = client.outputs(remote.history, job.snapshot.workflow.outputNodes);
+    const outputs = client.outputs(remote.history, workflow.outputNodes);
     assert(outputs.length, 'NO_OUTPUT', '任务已结束，但所选输出节点没有媒体结果。');
     job = this.update(job, { status: 'downloading' });
     await mkdir(this.assets.media.root, { recursive: true });
@@ -610,9 +895,7 @@ export class GenerationService {
         const info = await probeMedia(temp);
         const isImage = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(extension);
         assert(
-          job.snapshot.workflow.outputType === 'image'
-            ? isImage
-            : !isImage && info.durationSeconds > 0,
+          workflow.outputType === 'image' ? isImage : !isImage && info.durationSeconds > 0,
           'OUTPUT_TYPE_MISMATCH',
           '工作流输出与声明的图片/视频类型不一致，请检查输出节点。',
         );

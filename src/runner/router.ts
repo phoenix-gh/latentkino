@@ -1,4 +1,5 @@
-import { resolveVisualStyle } from '../shared/visual-style';
+import { supportsModelCapability } from '../shared/model-capabilities';
+import { resolveComfyServiceId } from '../shared/comfy-service-selection';
 import { StylePresetService } from '../features/styles/service';
 import { ImageCreationService } from '../features/assets/image-service';
 import { CloudService } from '../features/cloud/service';
@@ -9,7 +10,11 @@ import { StoryboardContinuation } from '../features/storyboard/continuation';
 import { ConsoleLlmLogger } from '../features/logs/console';
 import { EditingService } from '../features/editing/service';
 import { PromptTemplateService } from '../features/prompts/service';
+import { AssetTemplateService } from '../features/prompts/asset-template-service';
+import { PromptFragmentService } from '../features/prompts/fragment-service';
 import { PromptPresetService } from '../features/prompts/preset-service';
+import { PromptAdapterService } from '../features/prompts/adapter-service';
+import { PromptRunService } from '../features/prompts/run-service';
 import type { ProductionMode } from '../shared/production-flows';
 import { FrameService } from '../features/media/frame-service';
 import { ContinuousService } from '../features/continuous/service';
@@ -20,6 +25,7 @@ import { z } from 'zod';
 import type { StudioDb } from '../storage/database';
 import { ProjectService } from '../features/projects/service';
 import { AssetService } from '../features/assets/service';
+import { AssetDraftService } from '../features/assets/draft-service';
 import { SettingsService } from '../features/settings/service';
 import { EncryptedSecretStore } from '../storage/secret-store';
 import type { Project, Video, Segment, Asset, Provider, ComfyService } from '../shared/domain';
@@ -57,6 +63,11 @@ export function createRouter(
   }
   assets.media.root = settings.list().mediaRoot;
   const presets = new PromptPresetService(db);
+  const assetDrafts = new AssetDraftService(db);
+  const assetTemplates = new AssetTemplateService(db);
+  const promptFragments = new PromptFragmentService(db);
+  const promptAdapters = new PromptAdapterService(db);
+  const promptRuns = new PromptRunService(db);
   const frames = new FrameService(db, assets),
     continuous = new ContinuousService(db, projects, frames);
   const logs = new ConsoleLlmLogger((entry) => notify({ type: 'console.llm', entry })),
@@ -84,6 +95,43 @@ export function createRouter(
   const images = new ImageCreationService(db, assets, settings, jobs, notify);
   const styles = new StylePresetService(db);
   const routes = {
+    promptAdapters: {
+      list: (input?: Parameters<PromptAdapterService['list']>[0]) => promptAdapters.list(input),
+      get: (input: Parameters<PromptAdapterService['get']>[0]) => promptAdapters.get(input),
+      create: (input: Parameters<PromptAdapterService['create']>[0]) =>
+        promptAdapters.create(input),
+      saveVersion: (input: Parameters<PromptAdapterService['saveVersion']>[0]) =>
+        promptAdapters.saveVersion(input),
+      archive: (input: Parameters<PromptAdapterService['archive']>[0]) =>
+        promptAdapters.archive(input),
+    },
+    promptRuns: {
+      choice: (input: Parameters<PromptRunService['choice']>[0]) => promptRuns.choice(input),
+    },
+    assetTemplates: {
+      list: (input?: Parameters<AssetTemplateService['list']>[0]) => assetTemplates.list(input),
+      get: (input: Parameters<AssetTemplateService['get']>[0]) => assetTemplates.get(input),
+      create: (input: Parameters<AssetTemplateService['create']>[0]) =>
+        assetTemplates.create(input),
+      saveVersion: (input: Parameters<AssetTemplateService['saveVersion']>[0]) =>
+        assetTemplates.saveVersion(input),
+      archive: (input: Parameters<AssetTemplateService['archive']>[0]) =>
+        assetTemplates.archive(input),
+      resolve: (input: Parameters<AssetTemplateService['resolve']>[0]) =>
+        assetTemplates.resolve(input),
+      setProjectDefault: (input: Parameters<AssetTemplateService['setProjectDefault']>[0]) =>
+        assetTemplates.setProjectDefault(input),
+      preview: (input: Parameters<AssetTemplateService['preview']>[0]) =>
+        assetTemplates.preview(input),
+      history: (input: Parameters<AssetTemplateService['history']>[0]) =>
+        assetTemplates.history(input),
+    },
+    promptFragments: {
+      list: (input?: Parameters<PromptFragmentService['list']>[0]) => promptFragments.list(input),
+      save: (input: Parameters<PromptFragmentService['save']>[0]) => promptFragments.save(input),
+      remove: (input: Parameters<PromptFragmentService['remove']>[0]) =>
+        promptFragments.remove(input),
+    },
     styles: {
       list: () => styles.list(),
       save: (input: Parameters<StylePresetService['save']>[0]) => styles.save(input),
@@ -95,6 +143,8 @@ export function createRouter(
       create: (input: Parameters<ImageCreationService['create']>[0]) => images.create(input),
       save: (input: Parameters<ImageCreationService['save']>[0]) => images.save(input),
       upload: (input: Parameters<ImageCreationService['upload']>[0]) => images.upload(input),
+      uploadReferences: (input: Parameters<ImageCreationService['uploadReferences']>[0]) =>
+        images.uploadReferences(input),
     },
     cloud: {
       updateConnection: (input: Parameters<CloudService['updateConnection']>[0]) =>
@@ -189,48 +239,25 @@ export function createRouter(
     },
     videoPrompts: {
       get: (input: { videoId: string }) => presets.getVideo(input.videoId),
-      save: (
-        input: Parameters<PromptPresetService['saveOperation']>[0] & {
-          profile?: import('../features/prompts/preset-types').PromptProfile;
-        },
+      context: (
+        input: Parameters<AuthoringService['templateContext']>[0] &
+          Parameters<ContinuousAuthoringService['templateContext']>[0],
       ) =>
-        db.transaction(() => {
-          const saved = presets.saveOperation(input);
-          return input.profile
-            ? presets.saveProfile({
-                videoId: input.videoId,
-                profile: input.profile,
-                expectedRevision: saved.revision,
-              })
-            : saved;
-        }),
-      saveProfile: (input: Parameters<PromptPresetService['saveProfile']>[0]) =>
-        presets.saveProfile(input),
+        input.operation.startsWith('continuous:')
+          ? continuousAuthoring.templateContext(input)
+          : authoring.templateContext(input),
+      save: (input: Parameters<PromptPresetService['saveOperation']>[0]) =>
+        presets.saveOperation(input),
       preview: (
         input: Parameters<ContinuousAuthoringService['preview']>[0] & {
           generationMode?: import('../shared/domain').Mode;
+          assetId?: string;
+          shotId?: string;
           example?: boolean;
         },
       ) => {
-        if (
-          input.example ||
-          db.require<Video>('video', input.videoId).productionMode !== 'continuous'
-        ) {
-          const c = presets.getVideo(input.videoId),
-            pair = input.templateOverride ?? c.bundle.operations[input.operation];
-          assert(pair, 'INVALID_TEMPLATE');
-          const w = projects.workspace(input.videoId),
-            p = promptTemplates.preview(
-              { key: input.operation as import('../features/prompts/catalog').PromptKey, ...pair },
-              resolveVisualStyle(w.video, w.project),
-            );
-          return {
-            messages: [
-              { role: 'system', content: p.system },
-              { role: 'user', content: p.task },
-            ],
-          };
-        }
+        if (input.example) return authoring.previewExampleTemplate(input);
+        if (!input.operation.startsWith('continuous:')) return authoring.previewTemplate(input);
         return continuousAuthoring.preview(input);
       },
     },
@@ -270,13 +297,33 @@ export function createRouter(
         assets.previousTailFrame(input),
       create: (input: Parameters<AssetService['create']>[0]) => assets.create(input),
       save: (input: Asset) => assets.save(input),
+      getDraft: (input: Parameters<AssetDraftService['get']>[0]) =>
+        assetDrafts.get({ ...input, assetId: id(input.assetId) }),
+      saveDraft: (input: Parameters<AssetDraftService['save']>[0]) =>
+        assetDrafts.save({ ...input, assetId: id(input.assetId) }),
+      adopt: (input: Parameters<AssetDraftService['adopt']>[0]) => {
+        const result = assetDrafts.adopt({
+          ...input,
+          assetId: id(input.assetId),
+          versionId: id(input.versionId),
+        });
+        notify({ type: 'asset.adopted', entityId: result.id });
+        return result;
+      },
       list: (input: { projectId: string }) => assets.list(id(input.projectId)),
-      import: (input: { assetId: string; path?: string }) => {
+      import: (input: { assetId: string; path?: string; draftRevision?: number }) => {
         assert(input.path, 'INVALID_PATH');
-        return assets.addVersion(id(input.assetId), input.path);
+        const assetId = id(input.assetId);
+        const draft =
+          input.draftRevision !== undefined
+            ? assetDrafts.readAsset({ assetId, expectedRevision: input.draftRevision }).draft
+            : undefined;
+        return assets.addVersion(assetId, input.path, undefined, draft?.content);
       },
     },
     settings: {
+      setImageGenerationDefaults: (input?: import('../shared/domain').ImageGenerationTarget) =>
+        settings.setImageGenerationDefaults(input),
       removeComfyService: (input: { serviceId: string; revision: number }) =>
         settings.removeComfyService(input),
       setActiveComfyService: (input: { serviceId?: string }) => {
@@ -308,6 +355,11 @@ export function createRouter(
         const p = settings.resolveProvider(input.providerId),
           m = p.models.find((m) => m.id === input.modelId);
         assert(m, 'MODEL_NOT_FOUND');
+        assert(
+          supportsModelCapability(m, 'text'),
+          'IMAGE_MODEL_REQUIRES_GENERATION',
+          '图片模型使用生图接口，请在图片生成中选择后生成。',
+        );
         await llm.generate(p, m, [{ role: 'user', content: 'Reply OK.' }], {
           stage: '模型连接测试',
         });
@@ -316,24 +368,26 @@ export function createRouter(
       testComfy: (input: { serviceId: string }) =>
         new ComfyClient(settings.resolveComfy(input.serviceId)).check(),
     },
-    promptTemplates: {
-      list: (input?: { scope?: 'general' | 'h3' }) => promptTemplates.list(input?.scope),
-      save: (input: Parameters<PromptTemplateService['save']>[0]) => promptTemplates.save(input),
-      preview: (input: Parameters<PromptTemplateService['preview']>[0]) =>
-        promptTemplates.preview(input),
-    },
     workflows: {
       remove: (input: { workflowId: string; revision: number }) => workflows.remove(input),
       restore: (input: { workflowId: string; revision: number }) => workflows.restore(input),
       autoBind: (input: Parameters<WorkflowAutoBinder['analyze']>[0]) =>
-        new WorkflowAutoBinder(settings, llm, promptTemplates).analyze(input),
+        new WorkflowAutoBinder(settings, llm).analyze(input),
       save: (
-        input: Partial<Workflow> &
-          Pick<Workflow, 'name' | 'serviceId' | 'outputType' | 'template' | 'mappings'>,
+        input: Partial<Workflow> & Pick<Workflow, 'name' | 'outputType' | 'template' | 'mappings'>,
       ) => workflows.save(input),
-      check: async (input: { workflowId: string }) => {
-        const w = db.require<Workflow>('workflow', input.workflowId),
-          serviceId = settings.list().activeComfyServiceId || w.serviceId;
+      check: async (input: { workflowId: string; serviceId?: string }) => {
+        const workflow = db.require<Workflow>('workflow', input.workflowId);
+        const serviceId = resolveComfyServiceId(
+          settings.list().activeComfyServiceId,
+          workflow.serviceId,
+          input.serviceId,
+        );
+        assert(
+          serviceId,
+          'COMFY_SERVICE_REQUIRED',
+          '请设置系统默认 ComfyUI 服务，或为工作流指定服务。',
+        );
         let result: Pick<WorkflowInspection, 'nodeCount' | 'modelCount' | 'issues'>;
         try {
           const info = await new ComfyClient(settings.resolveComfy(serviceId)).json('/object_info');
@@ -341,7 +395,7 @@ export function createRouter(
             info && typeof info === 'object' && !Array.isArray(info),
             'COMFY_INVALID_RESPONSE',
           );
-          result = inspectWorkflow(w.template, info);
+          result = inspectWorkflow(workflow.template, info);
         } catch (e) {
           result = {
             nodeCount: 0,
@@ -354,9 +408,9 @@ export function createRouter(
             ],
           };
         }
-        const report = db.put('workflow_inspection', `inspection:${w.id}:${serviceId}`, {
+        const report = db.put('workflow_inspection', `inspection:${workflow.id}:${serviceId}`, {
           ...result,
-          workflowId: w.id,
+          workflowId: workflow.id,
           serviceId,
           checkedAt: new Date().toISOString(),
         }).data;
@@ -365,9 +419,16 @@ export function createRouter(
       },
     },
     authoring: {
-      generateAssetPrompt: (input: { videoId: string; assetId: string }) =>
-        authoring.generateAssetPrompt(input),
-      generatePrompts: async (input: { videoId: string; segmentId: string }) => {
+      generateImageCreationStage: (
+        input: Parameters<AuthoringService['generateImageCreationStage']>[0],
+      ) => authoring.generateImageCreationStage(input),
+      generateAssetStage: (input: Parameters<AuthoringService['generateAssetStage']>[0]) =>
+        authoring.generateAssetStage(input),
+      templateContext: (input: Parameters<AuthoringService['templateContext']>[0]) =>
+        authoring.templateContext(input),
+      previewTemplate: (input: Parameters<AuthoringService['previewTemplate']>[0]) =>
+        authoring.previewTemplate(input),
+      generatePrompts: async (input: Parameters<AuthoringService['generatePrompts']>[0]) => {
         await storyboardContinuation.ensure(input);
         return authoring.generatePrompts(input);
       },
@@ -381,6 +442,26 @@ export function createRouter(
         authoring.translate(input),
     },
     jobs: {
+      list: (input?: Parameters<GenerationService['list']>[0]) =>
+        jobs.list(
+          z
+            .object({
+              scope: z.enum(['active', 'all']).optional(),
+              offset: z.number().int().min(0).optional(),
+              limit: z.number().int().min(1).optional(),
+            })
+            .optional()
+            .parse(input),
+        ),
+      stopFollowUp: (input: { jobId: string; source?: 'job' | 'image-creation' }) => {
+        const source = z.enum(['job', 'image-creation']).default('job').parse(input.source);
+        const taskId = id(input.jobId);
+        return source === 'image-creation'
+          ? images.stopFollowUp({ creationId: taskId })
+          : jobs.stopFollowUp({ jobId: taskId });
+      },
+      retryImageDownload: (input: { jobId: string }) =>
+        jobs.retryImageDownload({ jobId: id(input.jobId) }),
       enqueue: async (input: Parameters<GenerationService['enqueue']>[0]) => {
         for (const segmentId of input.segmentIds)
           await storyboardContinuation.ensure({ videoId: input.videoId, segmentId });

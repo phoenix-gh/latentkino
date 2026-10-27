@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +32,7 @@ test('packaged Windows application keeps projects across restart without develop
       if (!v.ok) throw Error(v.error.message);
       return r.value;
     });
-    await app.close();
+    await closeDesktop(app);
     app = await launch();
     page = await app.firstWindow();
     const result = await page.evaluate(() => window.studio.projects.list());
@@ -43,7 +44,7 @@ test('packaged Windows application keeps projects across restart without develop
     });
     await expect(page.getByText('本地视频', { exact: true }).first()).toBeVisible();
   } finally {
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

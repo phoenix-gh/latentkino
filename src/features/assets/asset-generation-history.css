@@ -1,0 +1,153 @@
+.studio-sheet:has(.asset-generation-history) .modal-title > h2 {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-sheet:has(.asset-generation-history) .modal-title > button {
+  flex-shrink: 0;
+}
+
+.asset-generation-history {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.asset-history-description {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.asset-history-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.asset-history-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.asset-history-thumbnail {
+  position: relative;
+  flex: 0 0 104px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.asset-history-thumbnail .media-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.asset-history-thumbnail > span {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  padding: 3px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 55%);
+  color: white;
+  pointer-events: none;
+}
+
+.asset-history-thumbnail:focus-visible {
+  outline-offset: -3px;
+}
+
+.asset-history-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.asset-history-info time {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+
+.asset-history-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.asset-history-snapshot {
+  min-width: 0;
+  margin-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.asset-history-snapshot > summary {
+  padding-top: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.asset-history-snapshot-fields,
+.asset-history-submission-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 12px 0 0;
+}
+
+.asset-history-snapshot-fields + .asset-history-submission-fields {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.asset-history-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.asset-history-field dt {
+  color: var(--muted-foreground);
+}
+
+.asset-history-field dd {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.asset-history-missing-snapshot {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 420px) {
+  .asset-history-item {
+    padding: 10px;
+  }
+
+  .asset-history-thumbnail {
+    flex-basis: 88px;
+  }
+}

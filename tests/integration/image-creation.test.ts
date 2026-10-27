@@ -45,6 +45,53 @@ function setup(f: any, url: string) {
     },
   };
 }
+test('configured image creation honors custom model sizes and rejects unsupported sizes before submission', async () =>
+  withContinuousFixture(async (fixture) => {
+    const requests: unknown[] = [];
+    const server = createServer(async (request, response) => {
+      let body = '';
+      for await (const chunk of request) body += chunk;
+      requests.push(JSON.parse(body));
+      response.end(JSON.stringify({ data: [{ b64_json: png }] }));
+    });
+    await new Promise<void>((complete) => server.listen(0, '127.0.0.1', complete));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Invalid server address');
+    const context = setup(fixture, `http://127.0.0.1:${address.port}`);
+    context.settings.saveProvider({
+      ...context.provider,
+      models: [
+        {
+          id: 'artist',
+          name: 'Custom artist',
+          model: 'custom-image',
+          kind: 'image',
+          timeoutMs: 120000,
+          imageOptions: { sizes: ['512x768'] },
+        },
+      ],
+    });
+    try {
+      const input = { ...context.input, modelId: 'artist', model: 'custom-image' };
+      expect(() => context.images.create({ ...input, size: '1024x1024' })).toThrow(
+        expect.objectContaining({ code: 'INVALID_IMAGE_SIZE' }),
+      );
+      expect(context.images.list(fixture.project.id)).toHaveLength(0);
+      const record = context.images.create({ ...input, size: '512x768' });
+      await vi.waitFor(
+        () => expect(context.images.list(fixture.project.id)[0].status).toBe('succeeded'),
+        { timeout: 10000 },
+      );
+      expect(requests).toEqual([
+        { model: 'custom-image', prompt: record.finalPrompt, n: 1, size: '512x768' },
+      ]);
+      expect(fixture.assets.list(fixture.project.id).versions).toHaveLength(0);
+    } finally {
+      context.images.dispose();
+      server.closeAllConnections();
+      await new Promise<void>((complete) => server.close(() => complete()));
+    }
+  }));
 test('image API persists candidates, saves one immutable version idempotently and never forwards auth to image download', async () =>
   withContinuousFixture(async (f) => {
     let count = 0,
@@ -74,7 +121,10 @@ test('image API persists candidates, saves one immutable version idempotently an
     try {
       f.projects.save({ ...f.project, style: '清透水彩，柔和色彩' });
       const record = x.images.create(x.input);
-      await vi.waitFor(() => expect(x.images.list(f.project.id)[0].status).toBe('succeeded'));
+      // 下载完成还需启动 FFprobe 校验图片；全量并发测试时不能用默认的 1 秒等待判断失败。
+      await vi.waitFor(() => expect(x.images.list(f.project.id)[0].status).toBe('succeeded'), {
+        timeout: 10000,
+      });
       expect(count).toBe(1);
       expect(auth).toBe('Bearer private-key');
       expect(downloadAuth).toBe('');
@@ -125,7 +175,7 @@ test('uncertain requests are never retried and persisted running requests become
       x.images.dispose();
     }
   }));
-test('retry download recovers a paid result without repeating image generation', async () =>
+test('retry download recovers a paid result after its provider is disabled without repeating image generation', async () =>
   withContinuousFixture(async (f) => {
     let generated = 0,
       downloads = 0;
@@ -157,6 +207,7 @@ test('retry download recovers a paid result without repeating image generation',
           recoveryAvailable: true,
         }),
       );
+      x.settings.saveProvider({ ...x.provider, enabled: false });
       x.images.retryDownload(record.id);
       expect(() => x.images.retryDownload(record.id)).toThrow();
       await vi.waitFor(() =>
@@ -178,6 +229,9 @@ test.each([
   { size: '1024x1024', width: 1024, height: 1024, aspectRatio: '1:1' },
   { size: '1536x864', width: 1536, height: 864, aspectRatio: '16:9' },
   { size: '864x1536', width: 864, height: 1536, aspectRatio: '9:16' },
+  { size: '1344x1008', width: 1344, height: 1008, aspectRatio: '4:3' },
+  { size: '1680x720', width: 1680, height: 720, aspectRatio: '21:9' },
+  { size: '1600x640', width: 1600, height: 640, aspectRatio: '5:2' },
 ])(
   'workflow creation preserves $aspectRatio and only saves selected outputs',
   async ({ size, width, height, aspectRatio }) =>
@@ -278,5 +332,59 @@ test('startup reconciles a persisted receipt when recovery flag was not committe
     } finally {
       resumed.dispose();
       x.images.dispose();
+    }
+  }));
+
+test('standalone creation submits uploaded references to the image edit endpoint', async () =>
+  withContinuousFixture(async (fixture) => {
+    const { ReferenceImageService } =
+      await import('../../src/features/assets/reference-image-service');
+    const { readFile } = await import('node:fs/promises');
+    const { resolve } = await import('node:path');
+    let requestPath = '';
+    let received: Buffer | undefined;
+    const server = createServer(async (request, response) => {
+      requestPath = request.url ?? '';
+      const chunks: Buffer[] = [];
+      for await (const chunk of request) chunks.push(chunk);
+      const form = await new Request('http://images.test', {
+        method: 'POST',
+        headers: { 'Content-Type': request.headers['content-type']! },
+        body: Buffer.concat(chunks),
+      }).formData();
+      const image = form.get('image[]');
+      if (image && typeof image !== 'string') received = Buffer.from(await image.arrayBuffer());
+      response.end(JSON.stringify({ data: [{ b64_json: png }] }));
+    });
+    await new Promise<void>((complete) => server.listen(0, '127.0.0.1', complete));
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Invalid server address');
+    const context = setup(fixture, `http://127.0.0.1:${address.port}`);
+    const path = resolve('tests/fixtures/visuals/forest.png');
+    const [image] = await new ReferenceImageService(fixture.db, fixture.assets.media).upload({
+      projectId: fixture.project.id,
+      paths: [path],
+    });
+    try {
+      context.images.create({ ...context.input, referenceImageIds: [image.id] });
+      await vi.waitFor(
+        () => expect(context.images.list(fixture.project.id)[0].status).toBe('succeeded'),
+        { timeout: 10000 },
+      );
+      expect(requestPath).toBe('/images/edits');
+      expect(received).toEqual(await readFile(path));
+      const record = context.images.list(fixture.project.id)[0];
+      expect(record.contentSnapshot?.referenceImages?.[0].id).toBe(image.id);
+      const version = context.images.save({ creationId: record.id, fileId: record.fileIds[0] }) as {
+        assetId: string;
+      };
+      expect(
+        fixture.db.require<import('../../src/shared/domain').Asset>('asset', version.assetId)
+          .referenceImages?.[0].id,
+      ).toBe(image.id);
+    } finally {
+      context.images.dispose();
+      server.closeAllConnections();
+      await new Promise<void>((complete) => server.close(() => complete()));
     }
   }));

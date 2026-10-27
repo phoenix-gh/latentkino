@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { StudioDb } from '../../storage/database';
 import {
   assert,
@@ -427,21 +428,7 @@ export class ContinuousService {
       assert(s.revision === input.expectedRevision, 'REVISION_CONFLICT');
       assert(!w.segments.some((x) => x.continuationSource?.segmentId === s.id), 'HAS_DEPENDENTS');
       assert(
-        !w.jobs.some(
-          (j) =>
-            j.segmentId === s.id &&
-            [
-              'created',
-              'waiting_instance',
-              'waiting_service',
-              'uploading',
-              'submitting',
-              'queued',
-              'running',
-              'downloading',
-              'unknown',
-            ].includes(j.status),
-        ),
+        !w.jobs.some((job) => job.segmentId === s.id && isJobFollowUpActive(job)),
         'JOB_ACTIVE',
       );
       this.db.put(

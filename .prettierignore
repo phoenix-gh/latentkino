@@ -9,5 +9,7 @@ test-results/
 playwright-report/
 resources/
 package-lock.json
+# 由 scripts/builtin-prompts.mjs 生成的内置提示词模块。
+src/prompts/builtin/files.generated.ts
 # Historical plans, reports and snapshots are not source formatting targets.
 docs/

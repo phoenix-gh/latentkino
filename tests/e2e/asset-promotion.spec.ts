@@ -27,21 +27,28 @@ test('upgrade saves drafts and keeps the same asset selected and editable after 
       const card = page.locator('.ea-card').filter({ hasText: asset.name });
       await card.getByRole('button', { name: `编辑素材 ${asset.name}`, exact: true }).click();
       const editor = page.getByRole('complementary', { name: '素材编辑', exact: true });
-      const details = editor.getByRole('tab', { name: '素材设定', exact: true });
-      if (await details.isVisible()) await details.click();
-      await editor.getByLabel('图片提示词', { exact: true }).fill('Draft saved during promotion');
-      await editor.getByRole('button', { name: '更多素材操作', exact: true }).click();
-      await page.getByRole('menuitem', { name: '升级为共享素材', exact: true }).click();
+      await editor.getByLabel('画面描述', { exact: true }).fill('Draft saved during promotion');
+      await page.getByRole('button', { name: '升级为共享素材', exact: true }).click();
       await expect(
         page.getByText('已升级为共享素材，版本和本集引用已保留。', { exact: true }),
       ).toBeVisible();
       await expect(card).toHaveCount(1);
       await expect(card).toContainText('共享素材 · 本集使用');
+      const promotionToast = page
+        .locator('[data-sonner-toast]')
+        .filter({ hasText: '已升级为共享素材，版本和本集引用已保留。' });
+      await expect(promotionToast).toBeVisible();
+      await expect(page.locator('.inline-notice')).toHaveCount(0);
+      await page.mouse.move(0, 0);
+      await expect(promotionToast).toHaveCount(0, { timeout: 7000 });
       await expect(card).toContainText('已采用');
-      await expect(editor.getByRole('button', { name: '保存素材', exact: true })).toBeVisible();
-      await editor.getByLabel('图片提示词', { exact: true }).fill('Edited after promotion');
-      await editor.getByRole('button', { name: '保存素材', exact: true }).click();
-      await expect(editor.getByText('已保存', { exact: true })).toBeVisible();
+      await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText(
+        'Draft saved during promotion',
+      );
+      await editor.getByLabel('画面描述', { exact: true }).fill('Edited after promotion');
+      await expect(
+        page.locator('.image-creation-editor-heading').getByText('已自动保存', { exact: true }),
+      ).toBeVisible({ timeout: 15000 });
       const saved = await page.evaluate(
         async ({ videoId, projectId }) => {
           const workspace = await window.studio.videos.get({ videoId }),
@@ -53,7 +60,7 @@ test('upgrade saves drafts and keeps the same asset selected and editable after 
       );
       expect(saved.workspace.assets.filter((a) => a.name === asset.name)).toHaveLength(1);
       expect(saved.library.assets.find((a) => a.id === asset.id)).toMatchObject({
-        prompt: 'Edited after promotion',
+        prompt: 'Original portrait',
         originVideoId: f.video.id,
         adoptedVersionId: version.id,
       });
@@ -62,16 +69,10 @@ test('upgrade saves drafts and keeps the same asset selected and editable after 
       await page.getByRole('button', { name: '素材准备', exact: true }).click();
       await expect(card).toContainText('共享素材 · 本集使用');
       await card.getByRole('button', { name: `编辑素材 ${asset.name}`, exact: true }).click();
-      if (await details.isVisible()) await details.click();
-      await expect(editor.getByLabel('图片提示词', { exact: true })).toHaveValue(
+      await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText(
         'Edited after promotion',
       );
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

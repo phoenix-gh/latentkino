@@ -1,78 +1,91 @@
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
-import { assert, type Video } from '../../shared/domain';
+import { assert, type Project, type Video } from '../../shared/domain';
 import { getProductionFlow, type ProductionMode } from '../../shared/production-flows';
-import { PROMPT_DEFINITIONS, type PromptPairTemplate } from './catalog';
+import { PROMPT_DEFINITIONS, PROMPT_KEYS, type PromptPairTemplate } from './catalog';
+import { getOperation, operationVariableKeys } from './operations';
 import { PromptTemplateService } from './service';
-import {
-  CONTINUOUS_OPERATIONS,
-  CONTINUOUS_VARIABLES,
-  continuousDefaults,
-  defaultProfiles,
-} from './continuous-catalog';
+import { CONTINUOUS_OPERATIONS, continuousDefaults } from './continuous-catalog';
 import type {
   PromptOperation,
   PromptBundle,
   PromptPreset,
   PromptPresetVersion,
   VideoPromptConfig,
-  PromptProfile,
 } from './preset-types';
+import { validateTemplateText } from './template-runtime';
+import { GENERAL_SCHEME_ID, builtinSchemes, type BuiltinScheme } from './scheme-catalog';
+
+/**
+ * 创作方案包含两种制作方式的全部环节；视频副本只允许编辑与本视频制作方式相关的环节，翻译两者通用。
+ */
+function operationAppliesTo(mode: ProductionMode, operation: PromptOperation): boolean {
+  const family = getOperation(operation)?.family;
+  if (operation === 'translate') return true;
+  return mode === 'continuous' ? family === 'continuous' : family === 'storyboard';
+}
+
+/**
+ * 创作方案（界面名称；数据沿用 prompt_preset）：一整套创作环节模板。
+ * 内置方案来自 src/prompts/builtin/schemes，用户可从视频副本另存新方案。
+ */
 export class PromptPresetService {
   constructor(private db: StudioDb) {}
-  private bundle(mode: ProductionMode): PromptBundle {
-    const legacy = new PromptTemplateService(this.db),
-      keys =
-        mode === 'continuous'
-          ? (['translate'] as const)
-          : ([
-              ...legacy.list().map((t) => t.key),
-              ...legacy.list('h3').map((t) => t.key),
-              'promptGeneration',
-              'storyboardImage',
-              'assetImage',
-            ] as const);
-    const operations: PromptBundle['operations'] =
-      mode === 'continuous' ? continuousDefaults() : {};
-    for (const key of keys) {
-      const t = legacy.get(key);
-      operations[key] = { systemPrompt: t.systemPrompt, taskPrompt: t.taskPrompt };
-    }
-    return { schemaVersion: 1, productionMode: mode, operations, profiles: defaultProfiles() };
-  }
   private ensureBuiltins() {
-    for (const mode of ['continuous', 'storyboard'] as const) {
-      const id = `builtin:${mode}`,
-        versionId = id + ':v1';
-      if (!this.db.get('prompt_preset', id)) {
-        this.db.transaction(() => {
-          this.db.put(
-            'prompt_preset',
-            id,
-            {
-              name: mode === 'continuous' ? '持续镜头 · 默认' : '分镜制作 · 现有模板',
-              description: '内置方案',
-              builtin: true,
-              productionMode: mode,
-            },
-            0,
-          );
-          this.db.put(
-            'prompt_preset_version',
-            versionId,
-            { presetId: id, bundle: this.bundle(mode) },
-            0,
-            id,
-          );
-        });
-      }
-    }
+    this.db.transaction(() => {
+      for (const mode of ['continuous', 'storyboard'] as const) this.archiveLegacyBuiltin(mode);
+      for (const scheme of builtinSchemes()) this.syncBuiltinScheme(scheme);
+    });
   }
+  /** 第 3 期之前按制作方式区分的内置套装：已有数据库中保留供旧视频读取来源版本，但不再出现在列表中。 */
+  private archiveLegacyBuiltin(mode: ProductionMode) {
+    const id = `builtin:${mode}`;
+    const stored = this.db.get<PromptPreset>('prompt_preset', id);
+    if (stored && !stored.data.archived)
+      this.db.put('prompt_preset', id, { ...stored.data, archived: true }, stored.revision);
+  }
+  /** 内置方案与文件保持一致：元信息变化时更新；模板内容变化时追加新版本，旧版本保留。 */
+  private syncBuiltinScheme(scheme: BuiltinScheme) {
+    const stored = this.db.get<PromptPreset>('prompt_preset', scheme.id);
+    const metadata = {
+      name: scheme.name,
+      description: scheme.description,
+      builtin: true,
+      sourceDirectory: scheme.directory,
+    };
+    if (
+      !stored ||
+      stored.data.archived ||
+      stored.data.name !== metadata.name ||
+      stored.data.description !== metadata.description ||
+      stored.data.sourceDirectory !== metadata.sourceDirectory
+    )
+      this.db.put('prompt_preset', scheme.id, metadata, stored?.revision ?? 0);
+    const versions = this.versionsOf(scheme.id);
+    const latest = versions.at(-1);
+    if (latest && JSON.stringify(latest.bundle) === JSON.stringify(scheme.bundle)) return;
+    this.db.put(
+      'prompt_preset_version',
+      `${scheme.id}:v${versions.length + 1}`,
+      { presetId: scheme.id, bundle: scheme.bundle },
+      0,
+      scheme.id,
+    );
+  }
+  private versionsOf(presetId: string): PromptPresetVersion[] {
+    return this.db.list<PromptPresetVersion>('prompt_preset_version', presetId);
+  }
+  /** 方案的最新版本；用于新建视频与项目默认。 */
+  latestVersionId(presetId: string): string | undefined {
+    this.ensureBuiltins();
+    return this.versionsOf(presetId).at(-1)?.id;
+  }
+  /** 列出可选的创作方案：未归档，且适用于指定制作方式（未限定制作方式的方案都适用）。 */
   list(mode?: ProductionMode) {
     this.ensureBuiltins();
     return this.db
       .list<PromptPreset>('prompt_preset')
-      .filter((p) => !mode || p.productionMode === mode)
+      .filter((p) => !p.archived && (!mode || !p.productionMode || p.productionMode === mode))
       .map((p) => ({
         ...p,
         versions: this.db
@@ -86,8 +99,8 @@ export class PromptPresetService {
   }
   initializeVideo(videoId: string, presetVersionId?: string): VideoPromptConfig {
     return this.db.transaction(() => {
-      const v = this.db.require<Video>('video', videoId),
-        mode = getProductionFlow(v).mode;
+      const v = this.db.require<Video>('video', videoId);
+      const mode = getProductionFlow(v).mode;
       this.ensureBuiltins();
       const old = this.db.get<VideoPromptConfig>(
         'video_prompt_config',
@@ -101,11 +114,11 @@ export class PromptPresetService {
         );
         return old;
       }
-      const version = this.getVersion(presetVersionId ?? `builtin:${mode}:v1`);
+      const version = this.getVersion(presetVersionId ?? this.defaultVersionId(v));
       assert(
-        version.bundle.productionMode === mode,
+        !version.bundle.productionMode || version.bundle.productionMode === mode,
         'PRESET_INCOMPATIBLE',
-        '模板不适用于当前制作方式。',
+        '创作方案不适用于当前制作方式。',
       );
       return this.db.put(
         'video_prompt_config',
@@ -129,9 +142,29 @@ export class PromptPresetService {
       ).data;
     });
   }
+  /** 新建视频未指定方案时：项目默认方案的最新版本，否则内置“通用”方案。 */
+  private defaultVersionId(video: Video): string {
+    const project = this.db.require<Project>('project', video.projectId);
+    const projectScheme = project.creativeSchemeId
+      ? this.db.get<PromptPreset>('prompt_preset', project.creativeSchemeId)?.data
+      : undefined;
+    const mode = getProductionFlow(video).mode;
+    const usable =
+      projectScheme &&
+      !projectScheme.archived &&
+      (!projectScheme.productionMode || projectScheme.productionMode === mode);
+    const versionId = usable ? this.latestVersionId(projectScheme.id) : undefined;
+    return versionId ?? this.latestVersionId(GENERAL_SCHEME_ID)!;
+  }
+  /** 项目默认方案的边界校验：必须存在且未归档。 */
+  assertSelectableScheme(presetId: string) {
+    this.ensureBuiltins();
+    const preset = this.db.get<PromptPreset>('prompt_preset', presetId)?.data;
+    assert(preset && !preset.archived, 'PRESET_NOT_FOUND', '请选择可用的创作方案。');
+  }
   getVideo(videoId: string): VideoPromptConfig {
-    const v = this.db.require<Video>('video', videoId),
-      mode = getProductionFlow(v).mode;
+    const v = this.db.require<Video>('video', videoId);
+    const mode = getProductionFlow(v).mode;
     this.ensureBuiltins();
     const old = this.db.get<VideoPromptConfig>(
       'video_prompt_config',
@@ -144,7 +177,6 @@ export class PromptPresetService {
           ...old.bundle,
           operations: {
             storyboardImage: PROMPT_DEFINITIONS.storyboardImage.defaults,
-            assetImage: PROMPT_DEFINITIONS.assetImage.defaults,
             promptGeneration: PROMPT_DEFINITIONS.promptGeneration.defaults,
             ...old.bundle.operations,
           },
@@ -163,14 +195,16 @@ export class PromptPresetService {
             },
           }
         : old;
+    // 尚未创建副本的视频直接使用内置“通用”方案的最新版本。
+    const versionId = this.latestVersionId(GENERAL_SCHEME_ID)!;
     return {
       id: `video-prompt:${videoId}`,
       revision: 0,
       createdAt: v.createdAt,
       updatedAt: v.updatedAt,
       videoId,
-      sourcePresetVersionId: `builtin:${mode}:v1`,
-      bundle: this.bundle(mode),
+      sourcePresetVersionId: versionId,
+      bundle: structuredClone(this.getVersion(versionId).bundle),
     };
   }
   private persist(current: VideoPromptConfig, bundle: PromptBundle, expectedRevision: number) {
@@ -208,24 +242,10 @@ export class PromptPresetService {
       'INVALID_TEMPLATE',
       '此流程不包含该模板环节。',
     );
-    const variables = operation.startsWith('continuous:')
-      ? CONTINUOUS_VARIABLES
-      : ((PROMPT_DEFINITIONS as any)[operation]?.variables.map((v: string[]) => v[0]) ?? []);
-    assert(
-      typeof pair.systemPrompt === 'string' &&
-        typeof pair.taskPrompt === 'string' &&
-        pair.systemPrompt.length <= 64000 &&
-        pair.taskPrompt.length <= 64000,
-      'INVALID_TEMPLATE',
-    );
+    const variables = operationVariableKeys(operation);
+    validateTemplateText(pair.systemPrompt, variables);
+    validateTemplateText(pair.taskPrompt, variables);
     assert(pair.systemPrompt.trim() || pair.taskPrompt.trim(), 'EMPTY_TEMPLATE', '模板不能为空。');
-    for (const text of [pair.systemPrompt, pair.taskPrompt]) {
-      const rest = text.replace(/\{\{([\s\S]*?)\}\}/g, (_, key: string) => {
-        assert(variables.includes(key.trim()), 'UNKNOWN_PLACEHOLDER', `未知变量：${key}`);
-        return '';
-      });
-      assert(!rest.includes('{{'), 'INVALID_PLACEHOLDER');
-    }
   }
   saveOperation(input: {
     videoId: string;
@@ -235,39 +255,18 @@ export class PromptPresetService {
     expectedRevision: number;
   }) {
     return this.db.transaction(() => {
-      const c = this.getVideo(input.videoId),
-        pair = { systemPrompt: input.systemPrompt, taskPrompt: input.taskPrompt };
+      const c = this.getVideo(input.videoId);
+      const mode = getProductionFlow(this.db.require<Video>('video', input.videoId)).mode;
+      assert(
+        operationAppliesTo(mode, input.operation),
+        'INVALID_TEMPLATE',
+        '此制作方式不包含该模板环节。',
+      );
+      const pair = { systemPrompt: input.systemPrompt, taskPrompt: input.taskPrompt };
       this.validate(input.operation, pair, c.bundle);
       return this.persist(
         c,
         { ...c.bundle, operations: { ...c.bundle.operations, [input.operation]: pair } },
-        input.expectedRevision,
-      );
-    });
-  }
-  saveProfile(input: { videoId: string; profile: PromptProfile; expectedRevision: number }) {
-    return this.db.transaction(() => {
-      const c = this.getVideo(input.videoId),
-        old = c.bundle.profiles.find((p) => p.id === input.profile.id);
-      assert(old, 'PROFILE_NOT_FOUND');
-      const p = input.profile;
-      assert(
-        p.outputType === old.outputType && p.modes.every((m) => old.modes.includes(m)),
-        'PROFILE_INCOMPATIBLE',
-      );
-      assert(
-        Object.values(p.guides).every((g) => typeof g === 'string' && g.length <= 64000),
-        'INVALID_TEMPLATE',
-      );
-      const profile = {
-        ...old,
-        name: p.name.trim() || old.name,
-        guides: p.guides,
-        revision: old.revision + 1,
-      };
-      return this.persist(
-        c,
-        { ...c.bundle, profiles: c.bundle.profiles.map((p) => (p.id === old.id ? profile : p)) },
         input.expectedRevision,
       );
     });
@@ -279,14 +278,14 @@ export class PromptPresetService {
     expectedRevision: number;
   }): PromptPresetVersion {
     return this.db.transaction(() => {
-      const c = this.getVideo(input.videoId),
-        name = input.name.trim();
-      assert(name && name.length <= 100, 'INVALID_NAME', '请填写模板名称。');
+      const c = this.getVideo(input.videoId);
+      const name = input.name.trim();
+      assert(name && name.length <= 100, 'INVALID_NAME', '请填写方案名称。');
       assert(c.revision === input.expectedRevision, 'REVISION_CONFLICT');
       assert(
         !this.list().some((p) => p.name.toLocaleLowerCase() === name.toLocaleLowerCase()),
         'PRESET_NAME_EXISTS',
-        '模板名称已存在，请换一个名称。',
+        '方案名称已存在，请换一个名称。',
       );
       const preset = this.db.put(
         'prompt_preset',

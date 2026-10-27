@@ -8,6 +8,12 @@ import { resolveStoredVideoSettings } from '../../src/features/settings/video-se
 test('persisted video/project/global defaults drive real prompts and job snapshots without editing shared workflows', async () =>
   withContinuousFixture(async (f) => {
     const settings = new SettingsService(f.db, f.root, { get: () => '', set: () => {} });
+    f.db.put('comfy_service', 'svc', {
+      name: '隔离服务',
+      baseUrl: 'http://127.0.0.1:1',
+      headers: [],
+      enabled: true,
+    });
     const workflow = (id: string) =>
       f.db.put('workflow', id, {
         name: id,
@@ -15,7 +21,6 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
         outputType: 'video',
         serviceId: 'svc',
         modes: ['T2VA'],
-        promptProfileId: 'h3',
         minSeconds: 1,
         maxSeconds: 10,
         durationOptions: [],
@@ -28,21 +33,15 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
     workflow('global');
     workflow('project');
     const shared = workflow('video');
-    settings.setGenerationDefaults({ videoWorkflowId: 'global', promptProfileId: 'generic-video' });
+    settings.setGenerationDefaults({ videoWorkflowId: 'global' });
     expect(resolveStoredVideoSettings(f.db, f.video, f.project)).toMatchObject({
       workflowId: 'global',
-      profileId: 'generic-video',
     });
-    const project = f.projects.save({
-      ...f.project,
-      videoWorkflowId: 'project',
-      promptProfileId: 'h3',
-    });
+    const project = f.projects.save({ ...f.project, videoWorkflowId: 'project' });
     const configured = f.projects.saveGenerationSettings({
       videoId: f.video.id,
       expectedRevision: f.video.revision,
       videoWorkflowId: 'video',
-      promptProfileId: 'generic-video',
     });
     new PromptPresetService(f.db).initializeVideo(configured.id);
     const author = new ContinuousAuthoringService(
@@ -52,8 +51,8 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
       { generate: async () => JSON.stringify({ zh: '向前', en: 'Move forward' }) } as any,
       f.assets,
     );
+    // 首段只写中文描述，不带任何模型写法。
     const preview = await author.preview({ videoId: configured.id, operation: 'continuous:first' });
-    expect(preview.template.profileId).toBe('generic-video');
     expect(preview.messages[0].content).not.toContain('MiniMax H3');
     const segment = f.projects.workspace(configured.id).segments[0];
     f.projects.saveSegment({
@@ -66,10 +65,7 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
       videoId: configured.id,
       segmentIds: [segment.id],
     });
-    expect(jobs[0].snapshot.workflow).toMatchObject({
-      id: 'video',
-      promptProfileId: 'generic-video',
-    });
+    expect(jobs[0].snapshot.workflow).toMatchObject({ id: 'video' });
     expect(f.db.require('workflow', 'video')).toEqual(shared);
     const sibling = f.projects.createVideo({
       projectId: project.id,
@@ -78,7 +74,6 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
     });
     expect(resolveStoredVideoSettings(f.db, sibling, project)).toMatchObject({
       workflowId: 'project',
-      profileId: 'h3',
     });
     const current = f.projects.workspace(configured.id).video;
     const cleared = f.projects.saveGenerationSettings({
@@ -87,13 +82,12 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
     });
     expect(resolveStoredVideoSettings(f.db, cleared, project)).toMatchObject({
       workflowId: 'project',
-      profileId: 'h3',
     });
     expect(() =>
       f.projects.saveGenerationSettings({
         videoId: configured.id,
         expectedRevision: configured.revision,
-        promptProfileId: 'h3',
+        videoWorkflowId: 'video',
       }),
     ).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
   }));
@@ -104,11 +98,11 @@ test('video settings save ratio with overrides and reject locked project changes
       videoId: f.video.id,
       expectedRevision: f.video.revision,
       aspectRatio: '9:16',
-      promptProfileId: 'generic-video',
+      visualStyle: { mode: 'none' },
     });
     expect(changed.spec).toMatchObject({ aspectRatio: '9:16', width: 90, height: 160 });
     expect(changed.brief).toBe(f.video.brief);
-    expect(changed.promptProfileId).toBe('generic-video');
+    expect(changed.visualStyle).toEqual({ mode: 'none' });
     const project = f.projects.save({ ...f.project, ratioLocked: true });
     const current = f.projects.workspace(changed.id).video;
     expect(() =>
@@ -116,12 +110,12 @@ test('video settings save ratio with overrides and reject locked project changes
         videoId: changed.id,
         expectedRevision: current.revision,
         aspectRatio: '1:1',
-        promptProfileId: 'h3',
+        visualStyle: { mode: 'inherit' },
       }),
     ).toThrow(expect.objectContaining({ code: 'RATIO_LOCKED' }));
     expect(f.projects.workspace(changed.id).video).toMatchObject({
       spec: project.defaultSpec,
-      promptProfileId: 'generic-video',
+      visualStyle: { mode: 'none' },
       revision: current.revision,
     });
   }));

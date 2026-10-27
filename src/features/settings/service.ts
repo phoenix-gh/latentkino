@@ -1,3 +1,5 @@
+import { supportsModelCapability } from '../../shared/model-capabilities';
+import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { StylePresetService } from '../styles/service';
 import { cloudKey, isBootRetryActive, type CloudRuntime } from '../cloud/types';
 import { generationDefaults, validateGenerationSettings } from './video-settings';
@@ -5,20 +7,23 @@ import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import {
   assert,
-  StudioError,
   type Provider,
   type ComfyService,
   type Settings,
   type HeaderConfig,
   type ModelRef,
   type Workflow,
+  type Project,
+  type ImageGenerationTarget,
 } from '../../shared/domain';
-import { buildHeaders } from './headers';
-export interface SecretStore {
-  set(key: string, value: string): void;
-  get(key: string): string;
-}
-export const MASK = '••••••••';
+import { SettingsCredentials, type SecretStore } from './credentials';
+import { fetchAvailableModels } from './model-discovery';
+import { availableModelChoices } from '../../shared/model-selection';
+import { selectImageGenerationTarget } from '../../shared/image-generation';
+import { validateImageGenerationTarget, validateImageModelOptions } from './image-generation';
+
+export { MASK, type SecretStore } from './credentials';
+
 function checkUrl(raw: string) {
   const url = new URL(raw);
   assert(
@@ -28,12 +33,19 @@ function checkUrl(raw: string) {
   );
   return raw.replace(/\/+$/, '');
 }
+
+// 保留设置模块的统一入口，协调配置校验、凭据处理与持久化；网络协议由专用模块负责。
 export class SettingsService {
+  private credentials: SettingsCredentials;
+
   constructor(
     private db: StudioDb,
     private mediaRoot: string,
-    private secrets: SecretStore,
-  ) {}
+    secrets: SecretStore,
+  ) {
+    this.credentials = new SettingsCredentials(secrets);
+  }
+
   async fetchModels(input: {
     id?: string;
     baseUrl: string;
@@ -43,94 +55,11 @@ export class SettingsService {
   }): Promise<string[]> {
     const baseUrl = checkUrl(input.baseUrl);
     if (input.id) this.db.require<Provider>('provider', input.id);
-    const key = input.clearKey
-      ? ''
-      : input.apiKey && input.apiKey !== MASK
-        ? input.apiKey
-        : input.id
-          ? this.secrets.get(`provider:${input.id}:key`)
-          : '';
-    const headers = input.headers.map((h) => {
-      if (h.value !== MASK) return h;
-      assert(input.id, 'SECRET_REQUIRED', '请填写请求头密钥。');
-      const value = this.secrets.get(`${input.id}:header:${h.name.toLowerCase()}`);
-      assert(value, 'SECRET_REQUIRED', '请求头名称已改变，请重新填写对应的敏感值。');
-      return { ...h, value };
-    });
-    let response: Response;
-    try {
-      response = await fetch(baseUrl + '/models', {
-        method: 'GET',
-        headers: buildHeaders(key ? { Authorization: `Bearer ${key}` } : {}, headers),
-        signal: AbortSignal.timeout(30000),
-        redirect: 'error',
-      });
-    } catch {
-      throw new StudioError(
-        'MODEL_LIST_FAILED',
-        '无法获取模型列表，请检查地址、网络和自定义请求头。',
-      );
-    }
-    assert(
-      response.ok,
-      'MODEL_LIST_FAILED',
-      `获取模型列表失败（HTTP ${response.status}），请检查接口地址、认证及服务是否支持 /models。`,
-    );
-    let body: any;
-    try {
-      body = await response.json();
-    } catch {
-      throw new StudioError('MODEL_LIST_FAILED', '服务未返回有效的模型列表 JSON。');
-    }
-    assert(
-      Array.isArray(body?.data),
-      'MODEL_LIST_FAILED',
-      '服务返回的模型列表格式不受支持，应包含 data 数组。',
-    );
-    return [
-      ...new Set<string>(
-        body.data
-          .filter((m: any) => typeof m?.id === 'string' && m.id.trim())
-          .map((m: any) => m.id.trim()),
-      ),
-    ].sort();
+    const apiKey = this.credentials.resolveProviderDraftKey(input);
+    const headers = this.credentials.resolveDraftHeaders(input.id, input.headers);
+    return fetchAvailableModels(baseUrl, apiKey, headers);
   }
-  private storeSecret(key: string, value: string, clear = false) {
-    if (clear) this.secrets.set(key, '');
-    else if (value && value !== MASK) this.secrets.set(key, value);
-    return this.secrets.get(key) ? MASK : '';
-  }
-  private headerValues(prefix: string, headers: HeaderConfig[], resolve = false): HeaderConfig[] {
-    return headers.map((h) => {
-      const key = `${prefix}:header:${h.name.toLowerCase()}`,
-        sensitive = h.sensitive ?? /authorization|token|secret|api.?key/i.test(h.name);
-      return {
-        ...h,
-        sensitive,
-        value: sensitive
-          ? resolve
-            ? this.secrets.get(key)
-            : this.storeSecret(key, h.value)
-          : h.value,
-      };
-    });
-  }
-  private validateHeaders(id: string, headers: HeaderConfig[]) {
-    buildHeaders(
-      {},
-      headers.map((h) => {
-        if (h.value !== MASK) return h;
-        assert(
-          h.sensitive !== false,
-          'SECRET_REQUIRED',
-          '取消隐藏时请重新填写请求头值，避免保存密码占位符。',
-        );
-        const value = this.secrets.get(`${id}:header:${h.name.toLowerCase()}`);
-        assert(value, 'SECRET_REQUIRED', '请求头名称已改变，请重新填写对应的敏感值。');
-        return { ...h, value };
-      }),
-    );
-  }
+
   saveProvider(
     input: Partial<Provider> &
       Pick<Provider, 'name' | 'baseUrl' | 'headers' | 'models' | 'enabled'> & {
@@ -138,8 +67,9 @@ export class SettingsService {
       },
   ): Provider {
     assert(input.name.trim(), 'INVALID_NAME');
+    validateImageModelOptions(input);
     const id = input.id ?? randomUUID();
-    this.validateHeaders(id, input.headers);
+    this.credentials.validateHeaders(id, input.headers);
     assert(
       input.apiType === undefined ||
         input.apiType === 'chat-completions' ||
@@ -161,48 +91,54 @@ export class SettingsService {
         apiType: input.apiType ?? 'chat-completions',
         id,
         baseUrl,
-        apiKey: this.storeSecret(`provider:${id}:key`, input.apiKey ?? '', clearKey),
-        headers: this.headerValues(id, input.headers),
+        apiKey: this.credentials.storeProviderKey(id, input.apiKey ?? '', clearKey),
+        headers: this.credentials.storeHeaders(id, input.headers),
       };
       return this.db.put('provider', id, value, input.id ? input.revision : 0).data as Provider;
     });
   }
   resolveProvider(id: string): Provider {
-    const p = this.db.require<Provider>('provider', id);
-    assert(p.enabled, 'PROVIDER_DISABLED');
+    const provider = this.db.require<Provider>('provider', id);
+    assert(provider.enabled, 'PROVIDER_DISABLED');
     return {
-      ...p,
-      apiKey: this.secrets.get(`provider:${id}:key`),
-      headers: this.headerValues(id, p.headers, true),
+      ...provider,
+      apiKey: this.credentials.resolveProviderKey(id),
+      headers: this.credentials.resolveHeaders(id, provider.headers),
     };
   }
   resolveModel(projectRef?: ModelRef) {
     const settings = this.list();
-    let ref = projectRef ?? settings.defaultModelRef;
-    if (!ref) {
-      const candidates = settings.providers
-        .filter((p) => p.enabled)
-        .flatMap((p) =>
-          p.models.filter((m) => m.model.trim()).map((m) => ({ providerId: p.id, modelId: m.id })),
-        );
+    let modelRef = projectRef ?? settings.defaultModelRef;
+    if (!modelRef) {
+      const candidates = availableModelChoices(settings.providers);
       assert(candidates.length, 'MODEL_NOT_CONFIGURED', '请在设置中添加并启用 LLM 提供商和模型。');
       assert(
         candidates.length === 1,
         'MODEL_SELECTION_REQUIRED',
         '系统已配置多个 LLM 模型，请在设置中指定默认模型，或在项目设置中选择模型。',
       );
-      ref = candidates[0];
+      modelRef = { providerId: candidates[0].provider.id, modelId: candidates[0].model.id };
     }
-    const selected = settings.providers.find((p) => p.id === ref.providerId);
+    const selectedProvider = settings.providers.find(
+      (provider) => provider.id === modelRef.providerId,
+    );
     assert(
-      selected?.enabled && selected.models.some((m) => m.id === ref.modelId && m.model.trim()),
+      selectedProvider?.enabled &&
+        selectedProvider.models.some(
+          (model) =>
+            model.id === modelRef.modelId &&
+            supportsModelCapability(model, 'text') &&
+            model.model.trim(),
+        ),
       'MODEL_UNAVAILABLE',
       projectRef
         ? '项目指定的模型不可用，请在项目设置中重新选择 LLM。'
         : '默认模型不可用，请在设置中重新指定默认模型。',
     );
-    const provider = this.resolveProvider(ref.providerId),
-      model = provider.models.find((m) => m.id === ref.modelId)!;
+    const provider = this.resolveProvider(modelRef.providerId);
+    const model = provider.models.find(
+      (configuredModel) => configuredModel.id === modelRef.modelId,
+    )!;
     return { provider, model };
   }
   saveComfyService(
@@ -211,7 +147,7 @@ export class SettingsService {
   ): ComfyService {
     assert(input.name.trim(), 'INVALID_NAME');
     const id = input.id ?? randomUUID();
-    this.validateHeaders(id, input.headers);
+    this.credentials.validateHeaders(id, input.headers);
     if (input.cloud) {
       assert(
         input.cloud.provider === 'xiangong' &&
@@ -222,10 +158,10 @@ export class SettingsService {
       this.db.require('cloud_account', input.cloud.accountId);
     }
     if (input.id) {
-      const old = this.db.require<ComfyService>('comfy_service', input.id);
-      assert(!old.deletedAt, 'SERVICE_REMOVED', '此服务已删除。');
+      const existingService = this.db.require<ComfyService>('comfy_service', input.id);
+      assert(!existingService.deletedAt, 'SERVICE_REMOVED', '此服务已删除。');
       assert(
-        !old.cloud || allowCloudEdit,
+        !existingService.cloud || allowCloudEdit,
         'CLOUD_SERVICE_READONLY',
         '云 GPU 连接由云 GPU 管理，不支持在这里编辑。',
       );
@@ -242,7 +178,7 @@ export class SettingsService {
         this.db.put(
           'comfy_service',
           id,
-          { ...input, id, baseUrl, headers: this.headerValues(id, input.headers) },
+          { ...input, id, baseUrl, headers: this.credentials.storeHeaders(id, input.headers) },
           input.id ? input.revision : 0,
         ).data as ComfyService,
     );
@@ -251,21 +187,25 @@ export class SettingsService {
     const service = this.db.require<ComfyService>('comfy_service', input.serviceId);
     assert(service.revision === input.revision, 'REVISION_CONFLICT', '服务已更新，请刷新后重试。');
     assert(!service.deletedAt, 'SERVICE_REMOVED');
-    const ids = new Set(
+    const relatedServiceIds = new Set(
       service.cloud
         ? this.db
             .list<ComfyService>('comfy_service')
-            .filter((s) => s.cloud && cloudKey(s.cloud) === cloudKey(service.cloud!))
-            .map((s) => s.id)
+            .filter(
+              (connection) =>
+                connection.cloud && cloudKey(connection.cloud) === cloudKey(service.cloud!),
+            )
+            .map((connection) => connection.id)
         : [service.id],
     );
     assert(
       !this.db
         .list<import('../../shared/domain').Job>('job')
         .some(
-          (j) =>
-            ids.has(j.snapshot.serviceId) &&
-            !['succeeded', 'failed', 'interrupted'].includes(j.status),
+          (job) =>
+            !!job.snapshot.serviceId &&
+            relatedServiceIds.has(job.snapshot.serviceId) &&
+            !['succeeded', 'failed', 'interrupted'].includes(job.status),
         ),
       'SERVICE_BUSY',
       '此服务仍有未完成任务，请先完成或取消任务再删除。',
@@ -282,26 +222,26 @@ export class SettingsService {
       );
     }
     return this.db.transaction(() => {
-      const saved = this.db.put(
+      this.db.put(
         'comfy_service',
         service.id,
         { ...service, deletedAt: new Date().toISOString(), enabled: false },
         service.revision,
-      ).data;
+      );
       if (this.list().activeComfyServiceId === service.id)
         this.db.put('preference', 'active-comfy-service', { value: undefined });
       return { removed: true };
     });
   }
   resolveComfyForManagement(id: string): ComfyService {
-    const s = this.db.require<ComfyService>('comfy_service', id);
-    assert(!s.deletedAt, 'SERVICE_REMOVED', '此连接已删除，请重新选择 ComfyUI 服务。');
-    return { ...s, headers: this.headerValues(id, s.headers, true) };
+    const service = this.db.require<ComfyService>('comfy_service', id);
+    assert(!service.deletedAt, 'SERVICE_REMOVED', '此连接已删除，请重新选择 ComfyUI 服务。');
+    return { ...service, headers: this.credentials.resolveHeaders(id, service.headers) };
   }
   resolveComfy(id: string): ComfyService {
-    const s = this.resolveComfyForManagement(id);
-    assert(s.enabled, 'SERVICE_DISABLED');
-    return s;
+    const service = this.resolveComfyForManagement(id);
+    assert(service.enabled, 'SERVICE_DISABLED', '此 ComfyUI 服务已停用，请选择其他服务。');
+    return service;
   }
   setActiveComfyService(input: { serviceId?: string }) {
     const serviceId = input.serviceId || undefined;
@@ -309,18 +249,16 @@ export class SettingsService {
     this.db.put('preference', 'active-comfy-service', { value: serviceId });
     return { serviceId };
   }
-  generationServiceId(workflowServiceId: string) {
-    const selected = this.db.get<{ value?: string }>('preference', 'active-comfy-service')?.data
-        .value,
-      id = selected || workflowServiceId,
-      service = selected
-        ? this.resolveComfy(id)
-        : this.db.get<ComfyService>('comfy_service', id)?.data;
+  generationServiceId(workflowServiceId?: string, taskServiceId?: string) {
+    const selectedServiceId = this.db.get<{ value?: string }>('preference', 'active-comfy-service')
+      ?.data.value;
+    const serviceId = resolveComfyServiceId(selectedServiceId, workflowServiceId, taskServiceId);
     assert(
-      !service?.deletedAt,
-      'SERVICE_REMOVED',
-      '工作流绑定的连接已删除，请重新选择服务或设置默认服务。',
+      serviceId,
+      'COMFY_SERVICE_REQUIRED',
+      '请设置系统默认 ComfyUI 服务，或为工作流指定服务。',
     );
+    const service = this.resolveComfy(serviceId);
     if (service?.cloud) {
       const runtime = this.db.get<CloudRuntime>('cloud_runtime', cloudKey(service.cloud))?.data;
       assert(!runtime?.cancellingTasks, 'CLOUD_STOPPING', '正在取消此实例任务并关机，请稍后提交。');
@@ -331,12 +269,12 @@ export class SettingsService {
         '实例正在关机，请等待操作完成后再提交。',
       );
     }
-    return id;
+    return serviceId;
   }
-  generationTarget(workflowServiceId: string) {
+  generationTarget(workflowServiceId?: string, taskServiceId?: string) {
     const service = this.db.get<ComfyService>(
       'comfy_service',
-      this.generationServiceId(workflowServiceId),
+      this.generationServiceId(workflowServiceId, taskServiceId),
     )?.data;
     if (!service) return undefined;
     return {
@@ -348,9 +286,11 @@ export class SettingsService {
     };
   }
   setDefaultModel(ref: ModelRef) {
-    const p = this.db.require<Provider>('provider', ref.providerId);
+    const provider = this.db.require<Provider>('provider', ref.providerId);
     assert(
-      p.models.some((m) => m.id === ref.modelId),
+      provider.models.some(
+        (model) => model.id === ref.modelId && supportsModelCapability(model, 'text'),
+      ),
       'MODEL_NOT_FOUND',
     );
     this.db.put('preference', 'default-model', { value: ref });
@@ -361,30 +301,63 @@ export class SettingsService {
     this.db.put('preference', 'generation-defaults', { value });
     return value;
   }
+  setImageGenerationDefaults(input?: ImageGenerationTarget) {
+    const value = validateImageGenerationTarget(this.db, input);
+    this.db.put('preference', 'image-generation-defaults', { value });
+    return value;
+  }
+  resolveImageGeneration(
+    project: Pick<Project, 'imageGeneration' | 'imageWorkflowId'>,
+    override?: ImageGenerationTarget,
+  ) {
+    const target = selectImageGenerationTarget(project, this.list(), override);
+    assert(
+      target,
+      'IMAGE_GENERATION_NOT_CONFIGURED',
+      '请在图片生成设置或项目设置中选择 API 图片模型或 ComfyUI 图片工作流。',
+    );
+    const validated = validateImageGenerationTarget(this.db, target)!;
+    if (validated.source === 'workflow') {
+      return {
+        source: 'workflow' as const,
+        workflow: this.db.require<Workflow>('workflow', validated.workflowId),
+      };
+    }
+    const provider = this.resolveProvider(validated.modelRef.providerId);
+    const model = provider.models.find((candidate) => candidate.id === validated.modelRef.modelId)!;
+    return { source: 'openai' as const, provider, model, size: validated.size };
+  }
   setMediaRoot(root: string) {
     this.mediaRoot = root;
     this.db.put('preference', 'media-root', { value: root });
     return root;
   }
   list(): Settings {
+    const services = this.db
+      .list<ComfyService>('comfy_service')
+      .filter((service) => !service.deletedAt);
+    const workflows = this.db.list<Workflow>('workflow');
     return {
+      imageGenerationDefaults: this.db.get<{ value?: ImageGenerationTarget }>(
+        'preference',
+        'image-generation-defaults',
+      )?.data.value,
       stylePresets: new StylePresetService(this.db).list(),
       inspections: this.db.list('workflow_inspection'),
       activeComfyServiceId: this.db.get<{ value?: string }>('preference', 'active-comfy-service')
         ?.data.value,
       generationDefaults: generationDefaults(this.db),
       providers: this.db.list('provider'),
-      services: this.db.list<ComfyService>('comfy_service').filter((s) => !s.deletedAt),
+      services,
       cloudConnections: Object.fromEntries(
-        this.db
-          .list<ComfyService>('comfy_service')
-          .filter((s) => s.cloud && !s.deletedAt)
-          .map((s) => {
-            const binding = s.cloud!,
-              runtime = this.db.get<CloudRuntime>('cloud_runtime', cloudKey(binding))?.data,
-              account = this.db.get<{ name: string }>('cloud_account', binding.accountId)?.data;
+        services
+          .filter((service) => service.cloud)
+          .map((service) => {
+            const binding = service.cloud!;
+            const runtime = this.db.get<CloudRuntime>('cloud_runtime', cloudKey(binding))?.data;
+            const account = this.db.get<{ name: string }>('cloud_account', binding.accountId)?.data;
             return [
-              s.id,
+              service.id,
               {
                 accountName: account?.name ?? '仙宫云',
                 instanceId: binding.instanceId,
@@ -394,8 +367,8 @@ export class SettingsService {
             ];
           }),
       ),
-      workflows: this.db.list<Workflow>('workflow').filter((w) => w.enabled),
-      removedWorkflows: this.db.list<Workflow>('workflow').filter((w) => !w.enabled),
+      workflows: workflows.filter((workflow) => workflow.enabled),
+      removedWorkflows: workflows.filter((workflow) => !workflow.enabled),
       defaultModelRef: this.db.get<{ value: ModelRef }>('preference', 'default-model')?.data.value,
       mediaRoot:
         this.db.get<{ value: string }>('preference', 'media-root')?.data.value ?? this.mediaRoot,

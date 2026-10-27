@@ -1,3 +1,4 @@
+import { writeSegmentPrompt } from './helpers/segment-prompt';
 import { test, expect } from '@playwright/test';
 import {
   withContinuousFixture,
@@ -43,7 +44,6 @@ test('second segment prepares its image from previous result inside the source a
         serviceId: service.id,
         outputType: 'video',
         modes: ['T2VA', 'I2VA'],
-        promptProfileId: 'h3',
         template: { '1': { class_type: 'SaveVideo', inputs: { prompt: '', mode: '', image: '' } } },
         mappings: [
           { source: 'prompt', nodeId: '1', input: 'prompt', required: true },
@@ -62,9 +62,7 @@ test('second segment prepares its image from previous result inside the source a
       await page.locator('[data-testid=segment-cards] .segment-select').nth(1).click();
       const source = page.getByRole('region', { name: '本段起始画面', exact: true });
       await expect(source).toBeVisible();
-      await expect(
-        page.getByRole('button', { name: '编写本段提示词', exact: true }),
-      ).toBeDisabled();
+      await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toBeDisabled();
       await page.getByLabel('本段画面与运动描述').fill('保留本段新编辑，继续向溪边运动');
       await source.getByRole('button', { name: '采用上一段结果并使用尾帧', exact: true }).click();
       await expect(source.getByText('接续帧已就绪', { exact: true })).toBeVisible();
@@ -109,18 +107,13 @@ test('second segment prepares its image from previous result inside the source a
       }, f.video.id);
       expect(s.references[0].assetVersionId).toBe(s.continuationSource!.assetVersionId);
       expect(s.continuationSource!.point.index).toBe(11);
-      await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+      await writeSegmentPrompt(page);
       await expect(page.getByLabel('最终提示词 · English')).toHaveValue(/Continue moving/);
       await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
       await expect.poll(() => server.uploads).toBe(1);
       await expect.poll(() => server.submissions.length).toBe(1);
       expect(server.submissions[0].inputs.mode).toBe('I2VA');
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
       await server.close();
     }

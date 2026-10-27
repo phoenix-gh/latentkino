@@ -1,4 +1,4 @@
-import { app, BrowserWindow, Menu, ipcMain, protocol, dialog, safeStorage, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, protocol, safeStorage, shell } from 'electron';
 import { join } from 'node:path';
 import {
   mkdirSync,
@@ -8,14 +8,16 @@ import {
   appendFileSync,
   createReadStream,
   statSync,
-  constants,
 } from 'node:fs';
-import { copyFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import squirrelStartup from 'electron-squirrel-startup';
 import { Readable } from 'node:stream';
 import { createRunnerHost } from './main/runner-host';
 import { isAllowedMethod } from './shared/api';
+import { DesktopFiles } from './main/desktop-files';
+import { createDesktopDialogs } from './main/desktop-dialogs';
+import { createDevelopmentControl } from './main/development-control';
+import { createWorkspaceReadiness } from './main/workspace-readiness';
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
@@ -25,16 +27,162 @@ protocol.registerSchemesAsPrivileged([
 if (process.env.MK_STUDIO_DATA) app.setPath('userData', process.env.MK_STUDIO_DATA);
 const single = !squirrelStartup && app.requestSingleInstanceLock();
 if (!single) app.quit();
-let window: BrowserWindow | undefined, host: ReturnType<typeof createRunnerHost> | undefined;
+let window: BrowserWindow | undefined;
+let host: ReturnType<typeof createRunnerHost> | undefined;
+let desktopDialogs: ReturnType<typeof createDesktopDialogs> | undefined;
+let startupFailed = false;
+let desktopFailure: { title: string; message: string } | null = null;
+const developmentControl = createDevelopmentControl({
+  enabled: !app.isPackaged && process.env.MK_STUDIO_DEV_MANAGED === '1',
+  transport: {
+    get connected() {
+      return process.connected === true;
+    },
+    on: (event, listener) => process.on(event, listener),
+    off: (event, listener) => process.off(event, listener),
+    send: process.send
+      ? (message, callback) => process.send?.(message, callback ?? (() => {}))
+      : undefined,
+  },
+  requestClose: async () => {
+    await startup;
+    if (desktopDialogs) return desktopDialogs.requestClose();
+    if (window && !window.isDestroyed()) window.close();
+    else app.quit();
+    return true;
+  },
+});
+const workspaceReadiness = createWorkspaceReadiness({
+  timeoutMs: 30000,
+  onTimeout: () => {
+    const message = '工作台未能在规定时间内加载，请重新加载。项目和设置仍保留。';
+    void showFailure('工作台加载超时', message);
+  },
+});
+
+async function loadWorkspace() {
+  if (!window) return;
+  workspaceReadiness.start();
+  if (MAIN_WINDOW_VITE_DEV_SERVER_URL) await window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
+  else await window.loadFile(join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+}
+
+/** 即使工作台尚未启动或已崩溃，也使用应用窗口保留错误信息，不调用系统错误框。 */
+async function showFailure(title: string, message: string) {
+  workspaceReadiness.complete();
+  developmentControl.reportFailure(`${title}：${message}`);
+  desktopFailure = { title, message };
+  desktopDialogs?.disableGuards();
+  if (!window || window.isDestroyed()) {
+    window = new BrowserWindow({
+      width: 760,
+      height: 440,
+      title: 'MK Video Studio',
+      backgroundColor: '#0d151d',
+      webPreferences: {
+        preload: join(__dirname, 'preload.cjs'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+      },
+    });
+  }
+  // 入口或其依赖本身已不可用时，错误页不能再次依赖同一套工作台资源。
+  const escapeHtml = (value: string) =>
+    value.replace(
+      /[&<>"']/g,
+      (character) =>
+        ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!,
+    );
+  const fallbackHtml = `<!doctype html>
+    <html lang="zh-CN">
+      <head>
+        <meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+        <title>MK Video Studio</title>
+        <style>
+          body {
+            margin: 0;
+            background: #0d151d;
+            color: #edf2f7;
+            font: 15px/1.7 system-ui;
+            display: grid;
+            min-height: 100vh;
+            place-items: center;
+          }
+          main { max-width: 640px; padding: 32px; }
+          h1 { font-size: 23px; }
+          pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #cbd5e1; }
+          button {
+            border: 1px solid #476071;
+            border-radius: 7px;
+            padding: 8px 18px;
+            background: #1b3446;
+            color: inherit;
+            cursor: pointer;
+          }
+        </style>
+      </head>
+      <body>
+        <main>
+          <h1>${escapeHtml(title)}</h1>
+          <pre>${escapeHtml(message)}</pre>
+          <p>项目和设置仍保留，可重新加载界面。</p>
+          <button onclick="window.studio.desktop.recover()">重新加载</button>
+        </main>
+      </body>
+    </html>`;
+  await window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(fallbackHtml));
+  window.show();
+}
 app.on('second-instance', () => {
   window?.show();
   window?.focus();
 });
-app
+const startup = app
   .whenReady()
   .then(async () => {
     if (!single) return;
     Menu.setApplicationMenu(null);
+    ipcMain.handle('studio:failure', (event) => {
+      if (
+        event.sender !== window?.webContents ||
+        event.senderFrame !== window.webContents.mainFrame
+      )
+        return null;
+      return desktopFailure;
+    });
+    ipcMain.handle('studio:loading-failed', (event, message: unknown) => {
+      if (
+        event.sender !== window?.webContents ||
+        event.senderFrame !== window.webContents.mainFrame ||
+        typeof message !== 'string'
+      )
+        return;
+      workspaceReadiness.complete();
+      desktopDialogs?.disableGuards();
+      const reason = message.slice(0, 2000);
+      desktopFailure = { title: '工作台加载异常', message: reason };
+      developmentControl.reportFailure(reason);
+    });
+    ipcMain.handle('studio:recover', async (event) => {
+      if (
+        event.sender !== window?.webContents ||
+        event.senderFrame !== window.webContents.mainFrame
+      )
+        return;
+      if (await developmentControl.requestRestart()) return;
+      if (startupFailed && MAIN_WINDOW_VITE_DEV_SERVER_URL) {
+        await showFailure('开发环境需要重新启动', '请正常关闭当前应用，再重新启动开发环境。');
+      } else if (startupFailed) {
+        app.relaunch();
+        app.quit();
+      } else {
+        desktopFailure = null;
+        await loadWorkspace();
+        desktopDialogs?.enableGuards();
+      }
+    });
     const root = app.getPath('userData');
     mkdirSync(root, { recursive: true });
     const vault = join(root, 'vault.key');
@@ -113,6 +261,20 @@ app
         sandbox: true,
       },
     });
+    const files = new DesktopFiles();
+    desktopDialogs = createDesktopDialogs(window, host, files, {
+      onReady: () => {
+        workspaceReadiness.complete();
+        developmentControl.reportReady({
+          userDataPath: root,
+          dbPath: join(root, 'studio.sqlite'),
+        });
+      },
+      onLoadStarted: (url) => {
+        if (!url.startsWith('data:')) workspaceReadiness.start();
+      },
+    });
+    window.on('closed', () => workspaceReadiness.complete());
     const logStartup = (event: string, details: unknown) => {
       try {
         appendFileSync(
@@ -129,7 +291,7 @@ app
     });
     window.webContents.on('render-process-gone', (_event, details) => {
       logStartup('renderer-exited', details);
-      dialog.showErrorBox(
+      void showFailure(
         '界面进程已退出',
         '请重新打开应用。错误原因已写入启动日志，项目和设置仍保留。',
       );
@@ -137,50 +299,6 @@ app
     window.webContents.on('preload-error', (_event, _path, error) =>
       logStartup('preload-failed', { message: error.message }),
     );
-    window.webContents.on('will-prevent-unload', (event) => {
-      if (!window || window.isDestroyed()) return;
-      const choice = dialog.showMessageBoxSync(window, {
-        type: 'question',
-        title: '尚有未保存修改',
-        message: '当前内容尚未保存。继续编辑，或放弃修改并离开？',
-        buttons: ['继续编辑', '放弃修改并离开'],
-        defaultId: 0,
-        cancelId: 0,
-        noLink: true,
-      });
-      if (choice === 1) event.preventDefault();
-    });
-    let cloudCloseAllowed = false,
-      cloudCloseChecking = false;
-    window.on('close', (event) => {
-      if (cloudCloseAllowed) return;
-      event.preventDefault();
-      if (cloudCloseChecking) return;
-      cloudCloseChecking = true;
-      void host!
-        .request('cloud.exitNotice')
-        .then((result) => {
-          if (result.ok && result.value.pending) {
-            const choice = dialog.showMessageBoxSync(window!, {
-              type: 'question',
-              title: '云实例仍需处理',
-              message:
-                '还有高级开机重试、待完成的云实例关机或待确认命令。退出应用后将停止跟进及重试，已经运行的 GPU 可能继续计费。',
-              buttons: ['保持应用运行', '仍然退出'],
-              defaultId: 0,
-              cancelId: 0,
-              noLink: true,
-            });
-            if (choice !== 1) return;
-          }
-          cloudCloseAllowed = true;
-          window?.close();
-          cloudCloseAllowed = false;
-        })
-        .finally(() => {
-          cloudCloseChecking = false;
-        });
-    });
     window.webContents.on('before-input-event', (event, input) => {
       if (
         input.type === 'keyDown' &&
@@ -192,7 +310,6 @@ app
       }
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    window.webContents.on('will-navigate', (event) => event.preventDefault());
     ipcMain.handle('studio:request', async (event, method: unknown, input: any) => {
       if (
         event.sender !== window?.webContents ||
@@ -209,75 +326,91 @@ app
         await shell.openExternal(url.href);
         return { ok: true, value: { opened: true } };
       }
-      if (method === 'images.upload') {
-        const selection = await dialog.showOpenDialog(window!, {
-          title: '上传素材',
-          properties: ['openFile', 'multiSelections'],
-          filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+      if (method === 'images.uploadReferences') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '上传参考图',
+          kind: 'open',
+          multiple: true,
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
         });
-        if (selection.canceled) return { ok: true, value: null };
-        input = { projectId: input.projectId, type: input.type, paths: selection.filePaths };
+        if (!selection) return { ok: true, value: null };
+        input = { projectId: input.projectId, paths: selection.paths };
+      }
+      if (method === 'images.upload') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '上传素材',
+          kind: 'open',
+          multiple: true,
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = { projectId: input.projectId, type: input.type, paths: selection.paths };
       }
       if (method === 'assets.import') {
-        const selection = await dialog.showOpenDialog(window!, {
+        const selection = await desktopDialogs!.chooseFiles({
           title: '导入参考素材',
-          properties: ['openFile'],
-          filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+          kind: 'open',
+          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
         });
-        if (selection.canceled) return { ok: true, value: null };
-        input = { assetId: input.assetId, path: selection.filePaths[0] };
+        if (!selection) return { ok: true, value: null };
+        input = {
+          assetId: input.assetId,
+          path: selection.paths[0],
+          draftRevision: input.draftRevision,
+        };
       }
       if (method === 'editing.import') {
-        const selection = await dialog.showOpenDialog(window!, {
+        const selection = await desktopDialogs!.chooseFiles({
           title: input.kind === 'audio' ? '导入音乐或音效' : '导入视频',
-          properties: ['openFile'],
-          filters: [
+          kind: 'open',
+          extensions:
             input.kind === 'audio'
-              ? { name: '音频', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] }
-              : { name: '视频', extensions: ['mp4', 'webm', 'mov', 'mkv'] },
-          ],
+              ? ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac']
+              : ['mp4', 'webm', 'mov', 'mkv'],
         });
-        if (selection.canceled) return { ok: true, value: null };
-        input = { videoId: input.videoId, kind: input.kind, path: selection.filePaths[0] };
+        if (!selection) return { ok: true, value: null };
+        input = { videoId: input.videoId, kind: input.kind, path: selection.paths[0] };
       }
       if (method === 'system.chooseMediaRoot') {
-        const selection = await dialog.showOpenDialog(window!, {
+        const selection = await desktopDialogs!.chooseFiles({
           title: '选择媒体存储目录',
-          properties: ['openDirectory', 'createDirectory'],
+          kind: 'directory',
         });
-        if (selection.canceled) return { ok: true, value: null };
-        input = { path: selection.filePaths[0] };
+        if (!selection) return { ok: true, value: null };
+        input = { path: selection.paths[0] };
       }
       if (method === 'media.saveAs') {
         try {
           const source = await host!.request('_files.resolve', { id: input.fileId });
           if (!source.ok) return source;
           const extension = source.value.path.split('.').at(-1);
-          const selected = await dialog.showSaveDialog(window!, {
+          const selected = await desktopDialogs!.chooseFiles({
             title: '导出媒体文件',
-            defaultPath: `MK-Video-${Date.now()}.${extension}`,
+            kind: 'save',
+            extensions: [extension],
+            initialPath: app.getPath('videos'),
+            defaultName: `MK-Video-${Date.now()}.${extension}`,
           });
-          if (selected.canceled || !selected.filePath) return { ok: true, value: null };
-          await copyFile(source.value.path, selected.filePath, constants.COPYFILE_EXCL);
-          return { ok: true, value: { path: selected.filePath } };
+          if (!selected) return { ok: true, value: null };
+          await files.exportFile(source.value.path, selected.paths[0], selected.overwrite);
+          return { ok: true, value: { path: selected.paths[0] } };
         } catch {
           return {
             ok: false,
             error: {
               code: 'EXPORT_FAILED',
-              message: '未能导出，请选择可写目录和一个未使用的文件名。',
+              message: '未能导出，请检查目录写入权限和文件是否被占用。',
             },
           };
         }
       }
       return host!.request(method, input);
     });
-    if (MAIN_WINDOW_VITE_DEV_SERVER_URL) await window.loadURL(MAIN_WINDOW_VITE_DEV_SERVER_URL);
-    else await window.loadFile(join(__dirname, `../renderer/${MAIN_WINDOW_VITE_NAME}/index.html`));
+    await loadWorkspace();
   })
   .catch((error) => {
-    dialog.showErrorBox('MK Video Studio 启动失败', String(error));
-    app.quit();
+    startupFailed = true;
+    void showFailure('MK Video Studio 启动失败', String(error));
   });
 let quitting = false;
 app.on('window-all-closed', () => app.quit());
@@ -289,10 +422,10 @@ app.on('before-quit', (event) => {
     return;
   }
   quitting = true;
-  void Promise.race([host.request('_shutdown'), new Promise((r) => setTimeout(r, 1500))]).finally(
-    () => {
+  void Promise.race([host.request('_shutdown'), new Promise((r) => setTimeout(r, 1500))])
+    .catch(() => {})
+    .finally(() => {
       host?.close();
       app.quit();
-    },
-  );
+    });
 });

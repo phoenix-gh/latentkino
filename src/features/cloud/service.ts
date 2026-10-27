@@ -45,7 +45,7 @@ export class CloudService {
             .map((s) => s.id),
         );
         for (const job of db.list<Job>('job'))
-          if (ids.has(job.snapshot.serviceId) && !terminal(job))
+          if (job.snapshot.serviceId && ids.has(job.snapshot.serviceId) && !terminal(job))
             db.put('job', job.id, { ...job, cancelRequested: true });
         db.put('cloud_runtime', saved.id, {
           ...saved,
@@ -258,7 +258,9 @@ export class CloudService {
   }
   private busy(binding: CloudBinding) {
     const ids = new Set(this.services(binding).map((s) => s.id));
-    return this.db.list<Job>('job').some((j) => ids.has(j.snapshot.serviceId) && !terminal(j));
+    return this.db
+      .list<Job>('job')
+      .some((j) => !!j.snapshot.serviceId && ids.has(j.snapshot.serviceId) && !terminal(j));
   }
   private async refreshInstance(binding: CloudBinding) {
     try {
@@ -592,7 +594,10 @@ export class CloudService {
       assert(
         !this.db
           .list<Job>('job')
-          .some((j) => ids.has(j.snapshot.serviceId) && j.resultRecoveryNeeded),
+          .some(
+            (j) =>
+              !!j.snapshot.serviceId && ids.has(j.snapshot.serviceId) && j.resultRecoveryNeeded,
+          ),
         'CLOUD_RESULTS_PENDING',
         '有成品未完整保存，已暂停自动关机。请先在 ComfyUI 中核对结果，需要时可手动关机。',
       );

@@ -1,3 +1,9 @@
+import {
+  assetSummary,
+  assetSummaryFields,
+  changeAssetType,
+  normalizeAssetContent,
+} from '../../shared/asset-content';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
@@ -26,7 +32,10 @@ export function StageEditor({
   const change = (index: number, patch: any) =>
     onChange(
       JSON.stringify(
-        data.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+        data.map((row, indexInList) => {
+          const updated = indexInList === index ? { ...row, ...patch } : row;
+          return stage === 'assets' ? normalizeAssetContent(updated) : updated;
+        }),
         null,
         2,
       ),
@@ -193,7 +202,7 @@ export function StageEditor({
           onClick={() =>
             onChange(
               JSON.stringify(
-                [...data, { name: '', type: 'character', description: '', prompt: '' }],
+                [...data, { name: '', type: 'character', brief: '', prompt: '' }],
                 null,
                 2,
               ),
@@ -219,7 +228,7 @@ export function StageEditor({
             <Field label="素材类型">
               <NativeSelect
                 value={asset.type ?? 'character'}
-                onChange={(e) => change(i, { type: e.target.value })}
+                onChange={(e) => change(i, changeAssetType(asset, e.target.value))}
               >
                 <option value="character">角色</option>
                 <option value="scene">场景</option>
@@ -230,8 +239,8 @@ export function StageEditor({
           <Field label="视觉描述">
             <Textarea
               rows={2}
-              value={asset.description ?? ''}
-              onChange={(e) => change(i, { description: e.target.value })}
+              value={assetSummary(asset)}
+              onChange={(e) => change(i, assetSummaryFields(asset.type, e.target.value))}
             />
           </Field>
           <Field label="参考图提示词">

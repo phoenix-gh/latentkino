@@ -1,4 +1,3 @@
-import { h3PromptKey } from '../../src/features/prompts/h3-catalog';
 import { HistoryService } from '../../src/features/history/service';
 import { test, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -8,18 +7,18 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { AuthoringService } from '../../src/features/authoring/service';
-import { PromptTemplateService } from '../../src/features/prompts/service';
+import { PromptAdapterService } from '../../src/features/prompts/adapter-service';
+import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import { MODE_REQUIREMENTS } from '../../src/shared/generation-modes';
 import { GenerationService } from '../../src/features/jobs/service';
 import { AssetService } from '../../src/features/assets/service';
 import type { Segment, Mode } from '../../src/shared/domain';
-test('segment modes use independent H3 templates without hidden appended rules, validate images before LLM calls and retain edits', async () => {
+test('segment modes use the adapter rewrite for their own mode without hidden rules, validate images before LLM calls and retain edits', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-segment-mode-')),
     db = openDatabase(join(root, 'db.sqlite'));
   try {
     const ps = new ProjectService(db),
       settings = new SettingsService(db, root, { get: () => '', set: () => {} }),
-      templates = new PromptTemplateService(db),
       p = ps.create({ name: 'P' }),
       v = ps.createVideo({ projectId: p.id, title: 'V', brief: '门' });
     settings.saveProvider({
@@ -29,15 +28,28 @@ test('segment modes use independent H3 templates without hidden appended rules, 
       enabled: true,
       models: [{ id: 'm', model: 'm', name: 'm', timeoutMs: 1000 }],
     });
-    for (const mode of Object.keys(MODE_REQUIREMENTS) as Mode[])
-      templates.save({
-        key: h3PromptKey(mode),
-        systemPrompt: `custom ${mode}`,
-        taskPrompt: '{{generation_mode}} / {{mode_requirements}} / {{reference_assets}}',
-        expectedRevision: 0,
-      });
+    // 每种生成类型使用适配器中各自的改写模板。
+    const adapters = new PromptAdapterService(db);
+    const copy = adapters.create({
+      sourceVersionId: `${BUILTIN_ADAPTER_IDS.genericVideo}:v1`,
+      name: '逐类型',
+    });
+    const adapter = adapters.saveVersion({
+      adapterId: copy.id,
+      expectedRevision: copy.revision,
+      rewrites: Object.fromEntries(
+        (Object.keys(MODE_REQUIREMENTS) as Mode[]).map((mode) => [
+          mode,
+          {
+            systemPrompt: `custom ${mode}`,
+            taskPrompt: '{{generation_mode}} / {{mode_requirements}} / {{reference_assets}}',
+          },
+        ]),
+      ),
+    });
+    const adapterVersionId = adapter.versions.at(-1)!.id;
     const generate = vi.fn(async () => JSON.stringify({ zh: '开门', en: 'Open the door' })),
-      author = new AuthoringService(db, ps, settings, { generate } as any, templates);
+      author = new AuthoringService(db, ps, settings, { generate } as any);
     db.put('video', v.id, { ...v, stageStates: { assets: 'confirmed' } }, v.revision);
     author.save({ videoId: v.id, stage: 'plan', content: [] });
     const assetService = new AssetService(db, join(root, 'media')),
@@ -69,7 +81,12 @@ test('segment modes use independent H3 templates without hidden appended rules, 
         references:
           mode === 'T2VA' ? refs : mode === 'I2VA' ? [refs[0]] : mode === 'L2VA' ? [refs[1]] : refs,
       });
-      await author.generatePrompts({ videoId: v.id, segmentId: s.id });
+      await author.generatePrompts({
+        videoId: v.id,
+        segmentId: s.id,
+        step: 'adapt',
+        adapterVersionId,
+      });
       const messages = generate.mock.calls.at(-1) as any;
       expect(messages[2][0].content).toBe(`custom ${mode}`);
       const text =
@@ -89,9 +106,9 @@ test('segment modes use independent H3 templates without hidden appended rules, 
     const before = generate.mock.calls.length,
       s = ps.workspace(v.id).segments[0];
     ps.saveSegment({ ...s, generationMode: 'FL2VA', references: [refs[0]] });
-    await expect(author.generatePrompts({ videoId: v.id, segmentId: s.id })).rejects.toMatchObject({
-      code: 'MISSING_INPUT',
-    });
+    await expect(
+      author.generatePrompts({ videoId: v.id, segmentId: s.id, step: 'adapt', adapterVersionId }),
+    ).rejects.toMatchObject({ code: 'MISSING_INPUT' });
     expect(generate).toHaveBeenCalledTimes(before);
     expect(ps.workspace(v.id).segments[0].prompts.zh).toBe('开门');
   } finally {

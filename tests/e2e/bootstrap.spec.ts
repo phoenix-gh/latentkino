@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +22,7 @@ test('desktop opens its own workspace and connects the isolated persistence proc
     const result = await page.evaluate(() => window.studio.system.health());
     expect(result).toMatchObject({ ok: true, value: { dbReady: true, runnerReady: true } });
   } finally {
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

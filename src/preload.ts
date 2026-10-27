@@ -13,4 +13,20 @@ api.subscribe = (listener: (event: unknown) => void) => {
   ipcRenderer.on('studio:event', receive);
   return () => ipcRenderer.removeListener('studio:event', receive);
 };
+api.desktop = {
+  subscribe: (listener: (request: unknown) => void) => {
+    const receive = (_: unknown, request: unknown) => listener(request);
+    ipcRenderer.on('studio:desktop-event', receive);
+    return () => ipcRenderer.removeListener('studio:desktop-event', receive);
+  },
+  ready: () => ipcRenderer.invoke('studio:desktop', 'ready'),
+  loadingFailed: (message: string) => ipcRenderer.invoke('studio:loading-failed', message),
+  respond: (id: string, value: unknown) =>
+    ipcRenderer.invoke('studio:desktop', 'respond', { id, value }),
+  chooseFiles: (input: unknown) => ipcRenderer.invoke('studio:desktop', 'chooseFiles', input),
+  readJson: (input: unknown) => ipcRenderer.invoke('studio:desktop', 'readJson', input),
+  reload: () => ipcRenderer.invoke('studio:desktop', 'reload'),
+  recover: () => ipcRenderer.invoke('studio:recover'),
+  failure: () => ipcRenderer.invoke('studio:failure'),
+};
 contextBridge.exposeInMainWorld('studio', api as StudioApi);

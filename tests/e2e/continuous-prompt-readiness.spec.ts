@@ -1,3 +1,4 @@
+import { writeSegmentPrompt } from './helpers/segment-prompt';
 import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { launchDesktop } from './helpers/desktop';
 import { continuousServer } from './helpers/continuous-server';
 import { runMediaTool, resolveToolPath, probeMedia } from '../../src/features/media/process';
-test('missing profile can be configured in place and development plans before generation', async () => {
+test('a configured workflow is enough to develop, plan and write prompts before generation', async () => {
   test.setTimeout(120000);
   const root = mkdtempSync(join(tmpdir(), 'mk-cont-e2e-')),
     clip = join(root, 'clip.mp4'),
@@ -111,54 +112,30 @@ test('missing profile can be configured in place and development plans before ge
     await expect(page.getByLabel('完整视频内容与运镜')).toBeVisible();
     await expect(page.getByLabel('完整视频内容与运镜')).toHaveValue(/镜头沿森林/);
     await expect(page.getByLabel('文字创意')).not.toBeVisible();
+    // 不再需要选择提示词模型规范，配置好工作流即可拆分段落。
     await expect(
       page.getByText('请在右上角“视频设置”中选择提示词规范。', { exact: true }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: '视频设置', exact: true }).click();
-    await page.getByRole('tab', { name: '生成设置', exact: true }).click();
-    await page
-      .getByRole('dialog', { name: '视频设置', exact: true })
-      .getByLabel('提示词规范', { exact: true })
-      .selectOption('h3');
-    await page.getByRole('button', { name: '保存视频设置', exact: true }).click();
-    await page
-      .getByRole('dialog', { name: '视频设置', exact: true })
-      .getByRole('button', { name: '取消', exact: true })
-      .click();
+    ).toHaveCount(0);
     await page.getByRole('button', { name: '拆分段落', exact: true }).click();
     await expect(page.locator('.creative-segment-summary')).toHaveCount(3);
     await page.getByRole('button', { name: '确认并进入生成', exact: true }).click();
-    await expect(page.getByRole('button', { name: '编写本段提示词', exact: true })).toBeEnabled();
-    await page.getByRole('button', { name: '编写本段提示词', exact: true }).click();
+    await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toBeEnabled();
+    await writeSegmentPrompt(page);
     await expect(page.locator('[data-testid=segment-cards] .segment-select')).toHaveCount(3);
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue(/Continue moving/);
-    expect(server.requests).toHaveLength(3);
+    expect(server.requests).toHaveLength(4);
     const workflow = await page.evaluate(async () => {
       const s = await window.studio.settings.list();
       if (!s.ok) throw Error(s.error.message);
       return s.value.workflows[0];
     });
-    expect(workflow.promptProfileId).toBeUndefined();
-    const configured = await page.evaluate(async () => {
-      const p = await window.studio.projects.list();
-      if (!p.ok) throw Error(p.error.message);
-      const videos = await window.studio.videos.list({ projectId: p.value[0].id });
-      if (!videos.ok) throw Error(videos.error.message);
-      return videos.value[0];
-    });
-    expect(configured.promptProfileId).toBe('h3');
     expect(workflow.maxSeconds).toBe(10);
     await page.locator('[data-testid=segment-cards] .segment-select').nth(2).click();
-    await expect(page.getByRole('button', { name: '编写本段提示词', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '写中文描述', exact: true })).toBeDisabled();
     await expect(
       page.getByText('请先采用上一段结果，下一段会自动使用尾帧。', { exact: true }),
     ).toBeVisible();
   } finally {
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
     await app.close();
     await server.close();
     rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

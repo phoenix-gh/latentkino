@@ -1,11 +1,10 @@
-@import 'tailwindcss';
+@import '../tailwind-sources.css';
 @import 'tw-animate-css';
 @import '@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css' layer(components);
 @import '../features/editing/editing.css';
 @import './layout.css';
 @import './project-videos.css';
 @import '../features/editing/editing.css';
-@source "../";
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -172,24 +171,10 @@
   }
   .project-switcher {
     margin: 0 14px 22px;
-    padding: 10px 12px;
-    background: var(--card);
-    border-radius: 8px;
-    min-height: 42px;
   }
   .project-switcher [data-slot='native-select-wrapper'] {
     flex: 1;
     min-width: 0;
-  }
-  .project-switcher select {
-    box-shadow: none;
-    padding-left: 0;
-    border: 0;
-    background: transparent;
-    font-size: 13px;
-  }
-  .project-switcher > svg:last-child {
-    display: none;
   }
   .nav-label {
     padding: 0 22px;
@@ -498,10 +483,12 @@
     border-color: var(--border);
     color: var(--destructive);
   }
-  .inline-notice {
-    background: var(--selection);
-    border-color: var(--border);
-    color: var(--foreground);
+  .context-hint {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    color: var(--muted-foreground);
   }
   .danger {
     color: var(--destructive);

@@ -1,7 +1,11 @@
+import { confirmAction } from '../dialogs';
+import { NoticeToast } from '../NoticeToast';
 import { VideoSettingsDialog } from '../../features/settings/VideoSettingsDialog';
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
 import { NativeSelect } from '../../components/ui/native-select';
 import { SegmentEditor, SegmentCards } from './SegmentEditor';
+import { usePromptRun } from './prompt-run';
+import type { PromptRunStep } from '../../shared/prompt-adapter';
 import { VideoTemplateDialog } from '../../features/prompts/VideoTemplateDialog';
 import { SavePresetDialog } from '../../features/prompts/SavePresetDialog';
 import type { PromptOperation } from '../../features/prompts/preset-types';
@@ -62,6 +66,8 @@ export function VideoWorkbench({
   const [templateKey, setTemplateKey] = useState<PromptOperation>(),
     [templateDirty, setTemplateDirty] = useState(false),
     [savePreset, setSavePreset] = useState(false);
+  const [taskServiceId, setTaskServiceId] = useState<string>();
+  const promptRun = usePromptRun(w.video.id, 'promptGeneration');
   const [generationRequest, setGenerationRequest] = useState<'current' | 'batch' | null>(null),
     [planning, setPlanning] = useState(false);
   const latest = w.stages.filter((r) => r.stage === stage).at(-1),
@@ -106,9 +112,9 @@ export function VideoWorkbench({
       setDraft(w.segments[0]);
     }
   }, [w.segments.map((s) => s.id).join(',')]);
-  const guard = (next: () => void) => {
+  const guard = async (next: () => void) => {
     if (templateDirty) {
-      if (confirm('模板有未保存修改，放弃并离开？')) {
+      if (await confirmAction('模板有未保存修改，放弃并离开？')) {
         setTemplateKey(undefined);
         setTemplateDirty(false);
         next();
@@ -173,9 +179,9 @@ export function VideoWorkbench({
           (s.prompts.zh || s.prompts.en) &&
           (s.promptsForMode ?? 'T2VA') !== (s.generationMode ?? 'T2VA'),
       ) &&
-      !window.confirm(
+      !(await confirmAction(
         '本次生成的段落中有生成类型变更，请确认对应的中英文提示词已按当前类型核对。继续生成？',
-      )
+      ))
     )
       return;
     await save();
@@ -198,10 +204,10 @@ export function VideoWorkbench({
             return (
               !job ||
               job.snapshot.mode !== (s.generationMode ?? 'T2VA') ||
-              job.snapshot.workflow.id !== choice.workflowIds[s.generationMode ?? 'T2VA'] ||
+              job.snapshot.workflow?.id !== choice.workflowIds[s.generationMode ?? 'T2VA'] ||
               (settings &&
-                job.snapshot.workflow.revision !==
-                  settings.workflows.find((w) => w.id === job.snapshot.workflow.id)?.revision) ||
+                job.snapshot.workflow?.revision !==
+                  settings.workflows.find((w) => w.id === job.snapshot.workflow?.id)?.revision) ||
               job.snapshot.plannedSeconds !== s.plannedSeconds ||
               job.snapshot.prompt !== s.prompts[s.prompts.submitLanguage] ||
               JSON.stringify(job.snapshot.references) !==
@@ -279,6 +285,33 @@ export function VideoWorkbench({
       );
       await view.refresh();
     });
+  /** 按执行动作编写段落提示词；替换已有内容前先确认。 */
+  async function writeSegmentPrompt(step: PromptRunStep) {
+    if (!draft) return;
+    const replacesDescription = step === 'describe' && !!draft.prompts.description?.trim();
+    const replacesPrompts = step !== 'describe' && !!(draft.prompts.zh || draft.prompts.en);
+    if (replacesDescription && !(await confirmAction('重新写描述将替换当前段落的中文描述，继续？')))
+      return;
+    if (replacesPrompts && !(await confirmAction('重新编写将替换当前段落的中英文提示词，继续？')))
+      return;
+    await save();
+    const updated = await unwrap(
+      window.studio.authoring.generatePrompts({
+        videoId: w.video.id,
+        segmentId: draft.id,
+        step,
+        adapterVersionId: promptRun.choice?.adapterVersionId,
+      }),
+    );
+    setDraft(updated);
+    setNotice(
+      step === 'describe'
+        ? '已写入中文描述，可编辑后点击“适配为最终提示词”。'
+        : '已写入返回的提示词。若本次仅返回英文，中文会保留，可使用翻译按钮更新。',
+    );
+    await view.refresh();
+  }
+
   return (
     <div className="workbench">
       <div className="workbench-heading">
@@ -305,11 +338,8 @@ export function VideoWorkbench({
               onClick={() =>
                 guard(() =>
                   setTemplateKey(
-                    stage === 'plan'
-                      ? resolved.profileId === 'generic-video'
-                        ? 'promptGeneration'
-                        : `h3:${draft?.generationMode ?? 'T2VA'}`
-                      : (stage as PromptOperation),
+                    // 段落提示词的创作模板是 promptGeneration；模型写法在“设置 → 模型适配”中编辑。
+                    stage === 'plan' ? 'promptGeneration' : (stage as PromptOperation),
                   ),
                 )
               }
@@ -340,7 +370,10 @@ export function VideoWorkbench({
                     setPlanning(true);
                     void view
                       .run(async () => {
-                        if (latest && !window.confirm('重新规划将替换当前段落及提示词，继续？'))
+                        if (
+                          latest &&
+                          !(await confirmAction('重新规划将替换当前段落及提示词，继续？'))
+                        )
                           return;
                         await unwrap(
                           window.studio.authoring.generate({ videoId: w.video.id, stage: 'plan' }),
@@ -414,16 +447,9 @@ export function VideoWorkbench({
           项目设置
         </button>
       </div>
-      {notice && (
-        <div className="inline-notice">
-          {notice}
-          <button className="text-button" onClick={() => setNotice('')}>
-            关闭
-          </button>
-        </div>
-      )}
+      <NoticeToast message={notice} />
       {stage === 'plan' && (!latest || status === 'needs_update') && (
-        <div className="inline-notice">
+        <div className="context-hint">
           <span>
             {latest
               ? '方案有修改，请核对生成类型、素材和最终提示词后重新确认。'
@@ -487,30 +513,14 @@ export function VideoWorkbench({
               onPick={() => setPicker(true)}
               onPreview={(resultId) => setPreview({ resultId })}
               promptDisabled={!latest}
-              onPrompt={() =>
-                view.run(async () => {
-                  if (
-                    (draft.prompts.zh || draft.prompts.en) &&
-                    !window.confirm('重新编写将替换当前段落的中英文提示词，继续？')
-                  )
-                    return;
-                  await save();
-                  const updated = await unwrap(
-                    window.studio.authoring.generatePrompts({
-                      videoId: w.video.id,
-                      segmentId: draft.id,
-                    }),
-                  );
-                  setDraft(updated);
-                  setNotice(
-                    '已写入返回的提示词。若本次仅返回英文，中文会保留，可使用翻译按钮更新。',
-                  );
-                  await view.refresh();
-                })
-              }
+              promptRun={promptRun}
+              onPrompt={(step) => view.run(() => writeSegmentPrompt(step))}
               onTranslate={applyTranslated}
               generateDisabled={!latest}
-              onGenerate={() => setGenerationRequest('current')}
+              onGenerate={(serviceId) => {
+                setTaskServiceId(serviceId);
+                setGenerationRequest('current');
+              }}
             />
           )}
           {stage === 'review' && selected && (
@@ -618,6 +628,7 @@ export function VideoWorkbench({
           workspace={{ ...w, segments: w.segments.map((s) => (s.id === draft?.id ? draft : s)) }}
           segmentId={draft?.id}
           settings={settings}
+          initialServiceId={generationRequest === 'current' ? taskServiceId : undefined}
           scope={generationRequest}
           busy={view.busy}
           onClose={() => setGenerationRequest(null)}

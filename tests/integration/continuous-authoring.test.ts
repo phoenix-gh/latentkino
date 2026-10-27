@@ -27,7 +27,6 @@ test('text-only first request has no image dependency, preview matches request a
       enabled: true,
       outputType: 'video',
       modes: ['T2VA'],
-      promptProfileId: 'h3',
     });
     let captured: any;
     let release: ((x: string) => void) | undefined;
@@ -73,16 +72,11 @@ test('text-only first request has no image dependency, preview matches request a
     rmSync(root, { recursive: true, force: true });
   }
 });
-test('the same I2VA model guide uses independent first and continuation operation templates', async () =>
+test('first and continuation segments use independent operation templates', async () =>
   withContinuousFixture(async (f) => {
     const presets = new PromptPresetService(f.db),
       config = presets.initializeVideo(f.video.id);
-    f.db.put('workflow', 'i2va-profile', {
-      enabled: true,
-      outputType: 'video',
-      modes: ['I2VA'],
-      promptProfileId: 'h3',
-    });
+    f.db.put('workflow', 'i2va-profile', { enabled: true, outputType: 'video', modes: ['I2VA'] });
     const base = {
       videoId: f.video.id,
       workflowId: 'i2va-profile',
@@ -94,11 +88,10 @@ test('the same I2VA model guide uses independent first and continuation operatio
     expect(first.messages[0].content).toContain('第一段');
     expect(continuation.messages[0].content).toContain('从实际选定帧继续');
     expect(continuation.messages[0].content).not.toContain('未安排动作的剩余时长明确保持结束姿态');
-    expect(first.profileRevision).toBe(continuation.profileRevision);
     presets.saveOperation({
       videoId: f.video.id,
       operation: 'continuous:continue',
-      systemPrompt: '仅修改续接规则 {{model_guide}}',
+      systemPrompt: '仅修改续接规则 {{output_requirements}}',
       taskPrompt: '{{context_json}}',
       expectedRevision: config.revision,
     });

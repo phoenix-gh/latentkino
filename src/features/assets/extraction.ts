@@ -1,3 +1,8 @@
+import {
+  assetSummary,
+  assetSummaryFields,
+  normalizeAssetContent,
+} from '../../shared/asset-content';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -11,12 +16,22 @@ import {
 
 export const extractedAssetsSchema = z
   .array(
-    z.object({
-      name: z.string().trim().min(1),
-      type: z.enum(['character', 'scene', 'prop']),
-      description: z.string(),
-      prompt: z.string(),
-    }),
+    z
+      .object({
+        name: z.string().trim().min(1),
+        type: z.enum(['character', 'scene', 'prop']),
+        brief: z.string().optional(),
+        description: z.string().optional(),
+        prompt: z.string(),
+      })
+      .refine(
+        (asset) =>
+          typeof (asset.type === 'character'
+            ? (asset.brief ?? asset.description)
+            : asset.description) === 'string',
+        '请填写角色 brief 或场景、道具 description。',
+      )
+      .transform(normalizeAssetContent),
   )
   .max(100);
 const resolutionSchema = z.array(
@@ -99,8 +114,12 @@ export function applyExtractedAssets(
           videoId: video.id,
           type: target.type,
           name: row.name,
-          description: target.description,
+          ...assetSummaryFields(target.type, assetSummary(target)),
           prompt: target.prompt,
+          design: target.design,
+          templateSelections: target.templateSelections,
+          promptFormat: target.promptFormat,
+          promptDesignRevision: target.promptDesignRevision,
           sourceAssetVersionId: versionId,
           adoptedVersionId: versionId,
         },
@@ -112,7 +131,13 @@ export function applyExtractedAssets(
     asset = db.put(
       'asset',
       asset.id,
-      { ...asset, description: row.description, prompt: row.prompt },
+      {
+        ...asset,
+        ...assetSummaryFields(asset.type, assetSummary(row)),
+        prompt: row.prompt,
+        promptFormat: 'legacy-body' as const,
+        promptDesignRevision: undefined,
+      },
       asset.revision,
     ).data;
     if (choice.action === 'new_version') {

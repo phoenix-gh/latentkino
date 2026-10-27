@@ -1,14 +1,17 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { queueOpenDialog, queueSaveDialog } from './helpers/native-dialogs';
 import { runMediaTool, resolveToolPath, probeMedia } from '../../src/features/media/process';
-test('desktop completes confirmed authoring, remote generation, adoption and native export', async () => {
-  test.setTimeout(90000);
+test('desktop completes confirmed authoring, remote generation, adoption and component export', async () => {
+  test.setTimeout(240000);
   const data = mkdtempSync(join(tmpdir(), 'mk-pipeline-')),
     clip = join(data, 'fixture.mp4'),
     target = join(data, '导出成片.mp4');
+  mkdirSync(join(data, 'media'));
   await runMediaTool(resolveToolPath('ffmpeg'), [
     '-y',
     '-f',
@@ -108,12 +111,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and nat
     const page = await app.firstWindow();
     await page.waitForSelector('.application');
     await page.setViewportSize({ width: 1672, height: 1000 });
-    await app.evaluate(
-      ({ dialog }, path) => {
-        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
-      },
-      join(data, 'media'),
-    );
+    await queueOpenDialog(app, { paths: [join(data, 'media')] });
     await page.evaluate(() => window.studio.system.chooseMediaRoot());
     await page.evaluate(async (baseUrl) => {
       const api = (window as any).studio,
@@ -178,22 +176,30 @@ test('desktop completes confirmed authoring, remote generation, adoption and nat
         }),
       );
     }, url);
-    await app.evaluate(({ dialog }) => {
-      dialog.showMessageBoxSync = () => 1;
-    });
     await page.reload();
     await page.getByRole('button', { name: '确认并继续', exact: true }).click();
-    for (const heading of ['故事脚本', '分镜设计']) {
-      await expect(page.getByRole('heading', { name: heading, exact: true }).first()).toBeVisible();
-      await page.getByRole('button', { name: 'LLM 生成', exact: true }).click();
-      await page.getByRole('button', { name: '确认并继续', exact: true }).click();
-    }
+    await expect(
+      page.getByRole('heading', { name: '故事脚本', exact: true }).first(),
+    ).toBeVisible();
     await page.getByRole('button', { name: 'LLM 生成', exact: true }).click();
-    await page.getByRole('button', { name: '确认素材方案', exact: true }).click();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '确认并继续', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '素材准备', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '从脚本提取', exact: true }).click();
+    // 本场景为纯文生视频，模型返回空素材清单，仍应允许继续规划分镜。
+    await expect(page.getByRole('button', { name: '前往分镜', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: '前往分镜', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '分镜设计', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '规划分镜', exact: true }).click();
+    await page.getByRole('button', { name: '确认并继续', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '视频生成', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '规划段落', exact: true }).click();
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue('');
-    await page.getByRole('button', { name: '编写当前提示词', exact: true }).click();
+    await page.getByRole('button', { name: '写中文描述', exact: true }).click();
+    await expect(page.getByLabel('中文描述', { exact: true })).toHaveValue(
+      '女孩发现一扇发光的木门，轻轻推开。',
+    );
+    // H3 改写请求会延迟返回，期间编辑区保持锁定。
+    await page.getByRole('button', { name: '适配为最终提示词', exact: true }).click();
     await expect(page.getByLabel('镜头描述', { exact: true })).toBeDisabled();
     await expect(page.getByLabel('当前段生成类型')).toBeDisabled();
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue(
@@ -216,7 +222,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and nat
     await footer.getByRole('button', { name: '生成当前段落', exact: true }).click();
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.getByRole('button', { name: '确认并生成', exact: true }).click();
-    await expect(page.getByLabel('本次生成方式')).toHaveValue('T2VA');
+    await expect(page.getByLabel('本次生成方式')).toHaveAttribute('data-value', 'T2VA');
     await expect(page.getByLabel('本次生成方式')).toBeDisabled();
     await page.getByRole('button', { name: '确认生成', exact: true }).click();
     await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeVisible({
@@ -243,18 +249,18 @@ test('desktop completes confirmed authoring, remote generation, adoption and nat
       )
       .toBe(320);
     await page.getByRole('button', { name: '关闭结果预览' }).click();
-    await page.getByRole('button', { name: '镜头验收', exact: true }).click();
-    await page.getByRole('button', { name: '确认并继续', exact: true }).click();
+    await page
+      .getByRole('complementary')
+      .getByRole('button', { name: '成片剪辑', exact: true })
+      .click();
     await expect(page.getByRole('heading', { name: '成片剪辑', exact: true })).toBeVisible();
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
-    }, target);
+    await queueSaveDialog(app, { path: target });
     await page.getByRole('button', { name: '导出成片', exact: true }).click();
     await expect.poll(() => existsSync(target), { timeout: 30000 }).toBe(true);
     expect((await probeMedia(target)).durationSeconds).toBeCloseTo(1, 1);
     expect(submissions).toBe(1);
   } finally {
-    await app.close();
+    await closeDesktop(app);
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

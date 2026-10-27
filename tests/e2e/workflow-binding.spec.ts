@@ -1,3 +1,5 @@
+import { closeDesktop } from './helpers/desktop';
+import { readSelectOptions, selectOption } from './helpers/select';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,16 +20,19 @@ test('new workflow exposes prompt and aspect bindings before import and saves ch
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '设置', exact: true }).click();
+    await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '新增工作流', exact: true }).first().click();
-    await expect(page.getByLabel('映射 1 统一参数')).toHaveValue('prompt');
-    await expect(page.getByLabel('映射 2 统一参数')).toHaveValue('aspectRatio');
-    await expect(
-      page
-        .getByLabel('映射 1 统一参数')
-        .getByRole('option', { name: '最终提示词（本次提交语言）', exact: true }),
-    ).toHaveCount(1);
+    await expect(page.getByLabel('ComfyUI 服务', { exact: true })).toHaveAttribute(
+      'data-value',
+      '',
+    );
+    await expect(page.getByLabel('映射 1 统一参数')).toHaveAttribute('data-value', 'prompt');
+    await expect(page.getByLabel('映射 2 统一参数')).toHaveAttribute('data-value', 'aspectRatio');
+    const parameterOptions = await readSelectOptions(page.getByLabel('映射 1 统一参数'));
+    expect(
+      parameterOptions.filter((option) => option.label === '最终提示词（本次提交语言）'),
+    ).toHaveLength(1);
     await page.getByLabel('工作流名称', { exact: true }).fill('绑定验证');
     await page.getByLabel('工作流 API JSON').fill(
       JSON.stringify({
@@ -36,10 +41,10 @@ test('new workflow exposes prompt and aspect bindings before import and saves ch
         '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } },
       }),
     );
-    await page.getByLabel('映射 1 节点').selectOption('1');
-    await page.getByLabel('映射 1 输入').selectOption('text');
-    await page.getByLabel('映射 2 节点').selectOption('2');
-    await page.getByLabel('映射 2 输入').selectOption('aspect_ratio');
+    await selectOption(page.getByLabel('映射 1 节点'), '1');
+    await selectOption(page.getByLabel('映射 1 输入'), 'text');
+    await selectOption(page.getByLabel('映射 2 节点'), '2');
+    await selectOption(page.getByLabel('映射 2 输入'), 'aspect_ratio');
     await page.getByLabel('3 · SaveVideo', { exact: true }).check();
     await page.getByRole('button', { name: '保存工作流', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -62,7 +67,7 @@ test('new workflow exposes prompt and aspect bindings before import and saves ch
       },
     });
   } finally {
-    await app.close();
+    await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
   }
 });

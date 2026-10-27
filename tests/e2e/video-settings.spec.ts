@@ -1,3 +1,4 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { SettingsService } from '../../src/features/settings/service';
@@ -5,7 +6,8 @@ import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { launchDesktop } from './helpers/desktop';
 test('video settings persist independent overrides, inherit project/global values, and keep save-as inside settings', async () =>
   withContinuousFixture(async (f) => {
-    test.setTimeout(120000);
+    // 完整流程包含两种窗口尺寸、重新加载和多次浮层交互，隐藏测试窗口需要更长总预算。
+    test.setTimeout(180000);
     const settings = new SettingsService(f.db, f.root, { get: () => '', set: () => {} });
     for (const id of ['global', 'project', 'video'])
       f.db.put('workflow', id, {
@@ -16,19 +18,18 @@ test('video settings persist independent overrides, inherit project/global value
         serviceId: 'svc',
         outputType: 'video',
         modes: ['T2VA', 'I2VA'],
-        promptProfileId: 'h3',
         minSeconds: 1,
         maxSeconds: 10,
         durationOptions: [],
         maxReferences: 1,
       });
-    settings.setGenerationDefaults({ videoWorkflowId: 'global', promptProfileId: 'h3' });
+    settings.setGenerationDefaults({ videoWorkflowId: 'global' });
     new PromptPresetService(f.db).initializeVideo(f.video.id);
     const app = await launchDesktop(f.root);
     try {
       const page = await app.firstWindow();
       await expect(
-        page.locator('.top-actions').getByRole('button', { name: '另存为提示词模板', exact: true }),
+        page.locator('.top-actions').getByRole('button', { name: '另存为创作方案', exact: true }),
       ).toHaveCount(0);
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       let dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
@@ -38,7 +39,7 @@ test('video settings persist independent overrides, inherit project/global value
         [640, 620],
       ]) {
         await page.setViewportSize({ width, height });
-        await dialog.getByLabel('选择风格', { exact: true }).selectOption('custom');
+        await selectOption(dialog.getByLabel('选择风格', { exact: true }), 'custom');
         await dialog
           .getByLabel('当前视频风格描述', { exact: true })
           .fill('保留分区切换中的风格草稿');
@@ -55,16 +56,18 @@ test('video settings persist independent overrides, inherit project/global value
         await expect(dialog.getByLabel('当前视频风格描述', { exact: true })).toHaveValue(
           '保留分区切换中的风格草稿',
         );
-        await dialog.getByLabel('选择风格', { exact: true }).selectOption('inherit');
+        await selectOption(dialog.getByLabel('选择风格', { exact: true }), 'inherit');
         await dialog.screenshot({ path: `.cache/video-settings-${width}.png` });
       }
       await page.setViewportSize({ width: 1280, height: 900 });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
       await dialog.screenshot({ path: '.cache/video-settings-generation.png' });
       await expect(dialog.getByText(/生效工作流：global workflow/)).toBeVisible();
-      await expect(dialog.getByLabel('视频生成工作流', { exact: true })).toHaveValue('');
-      await dialog.getByLabel('视频生成工作流', { exact: true }).selectOption('video');
-      await dialog.getByLabel('提示词规范', { exact: true }).selectOption('generic-video');
+      await expect(dialog.getByLabel('视频生成工作流', { exact: true })).toHaveAttribute(
+        'data-value',
+        '',
+      );
+      await selectOption(dialog.getByLabel('视频生成工作流', { exact: true }), 'video');
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await expect(
         dialog.getByRole('button', { name: '保存视频设置', exact: true }),
@@ -74,8 +77,10 @@ test('video settings persist independent overrides, inherit project/global value
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await expect(dialog.getByLabel('视频生成工作流', { exact: true })).toHaveValue('video');
-      await expect(dialog.getByLabel('提示词规范', { exact: true })).toHaveValue('generic-video');
+      await expect(dialog.getByLabel('视频生成工作流', { exact: true })).toHaveAttribute(
+        'data-value',
+        'video',
+      );
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       await page.evaluate(async (projectId) => {
         const api = window.studio,
@@ -85,7 +90,6 @@ test('video settings persist independent overrides, inherit project/global value
         const saved = await api.projects.save({
           ...project,
           videoWorkflowId: 'project',
-          promptProfileId: 'h3',
         });
         if (!saved.ok) throw Error(saved.error.message);
       }, f.project.id);
@@ -93,11 +97,9 @@ test('video settings persist independent overrides, inherit project/global value
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
       await expect(dialog.getByText(/生效工作流：video workflow/)).toBeVisible();
-      await dialog.getByLabel('视频生成工作流', { exact: true }).selectOption('');
-      await dialog.getByLabel('提示词规范', { exact: true }).selectOption('');
+      await selectOption(dialog.getByLabel('视频生成工作流', { exact: true }), '');
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await expect(dialog.getByText(/生效工作流：project workflow/)).toBeVisible();
-      await expect(dialog.getByText(/生效提示词规范：MiniMax H3/)).toBeVisible();
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       await page.evaluate(async (projectId) => {
         const api = window.studio,
@@ -107,39 +109,33 @@ test('video settings persist independent overrides, inherit project/global value
         const r = await api.projects.save({
           ...project,
           videoWorkflowId: undefined,
-          promptProfileId: undefined,
         });
         if (!r.ok) throw Error(r.error.message);
       }, f.project.id);
-      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();
       const global = page.getByRole('region', { name: '全局视频默认设置', exact: true });
-      await global.getByLabel('视频生成工作流', { exact: true }).selectOption('global');
-      await global.getByLabel('提示词规范', { exact: true }).selectOption('generic-video');
+      await selectOption(global.getByLabel('视频生成工作流', { exact: true }), 'global');
       await global.getByRole('button', { name: '保存全局默认', exact: true }).click();
-      await expect(global.getByText('全局默认已保存。', { exact: true })).toBeVisible();
+      await expect(page.getByText('全局默认已保存。', { exact: true })).toBeVisible();
       await page.getByRole('button', { name: f.video.title, exact: true }).click();
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
       await expect(dialog.getByText(/生效工作流：global workflow/)).toBeVisible();
-      await expect(dialog.getByText(/生效提示词规范：通用视频/)).toBeVisible();
       await dialog.getByRole('tab', { name: '提示词模板', exact: true }).click();
       await expect(
-        dialog.getByRole('button', { name: '另存为提示词模板', exact: true }),
+        dialog.getByRole('button', { name: '另存为创作方案', exact: true }),
       ).toBeEnabled();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));
 
 test('saving storyboard brief after video settings keeps its workflow overrides', async () =>
   withContinuousFixture(async (f) => {
+    // 隐藏窗口需完成两次浮层选择、设置保存和创意保存，预留完整流程的执行时间。
+    test.setTimeout(60000);
     const video = f.projects.createVideo({
       projectId: f.project.id,
       title: 'Storyboard',
@@ -151,7 +147,6 @@ test('saving storyboard brief after video settings keeps its workflow overrides'
       outputType: 'video',
       serviceId: 'svc',
       modes: ['T2VA'],
-      promptProfileId: 'h3',
       minSeconds: 1,
       maxSeconds: 10,
       durationOptions: [],
@@ -165,8 +160,7 @@ test('saving storyboard brief after video settings keeps its workflow overrides'
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       const settings = page.getByRole('dialog', { name: '视频设置', exact: true });
       await settings.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await settings.getByLabel('视频生成工作流', { exact: true }).selectOption('own');
-      await settings.getByLabel('提示词规范', { exact: true }).selectOption('generic-video');
+      await selectOption(settings.getByLabel('视频生成工作流', { exact: true }), 'own');
       await settings.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await settings.getByRole('button', { name: '取消', exact: true }).click();
       await page.getByLabel('创意描述', { exact: true }).fill('后续编辑的创意');
@@ -181,16 +175,10 @@ test('saving storyboard brief after video settings keeps its workflow overrides'
           return {
             brief: result.brief,
             workflow: result.videoWorkflowId,
-            profile: result.promptProfileId,
           };
         })
-        .toEqual({ brief: '后续编辑的创意', workflow: 'own', profile: 'generic-video' });
+        .toEqual({ brief: '后续编辑的创意', workflow: 'own' });
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

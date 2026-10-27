@@ -1,3 +1,4 @@
+import { assetSummary } from '../../shared/asset-content';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import React, { useState } from 'react';
 import { Check, ImagePlus, Replace, ShieldCheck } from 'lucide-react';
@@ -102,7 +103,7 @@ export function AssetConflictDialog({
                     >
                       {targets[rowIndex] === a.id && <Check size={14} />}{' '}
                       {a.videoId ? '本集' : '共享'} · {a.name} ·{' '}
-                      {a.description.slice(0, 35) || '无描述'}
+                      {assetSummary(a).slice(0, 35) || '无描述'}
                     </Button>
                   ))}
                 </div>
@@ -112,14 +113,14 @@ export function AssetConflictDialog({
                   <h4>已有内容</h4>
                   {image && <MediaImage fileId={image.fileId} alt={`${row.name} 已采用图片`} />}
                   <strong>描述</strong>
-                  <p>{target?.description || '—'}</p>
+                  <p>{(target && assetSummary(target)) || '—'}</p>
                   <strong>提示词</strong>
                   <p>{target?.prompt || '—'}</p>
                 </section>
                 <section>
                   <h4>本次提取</h4>
                   <strong>描述</strong>
-                  <p>{row.description || '—'}</p>
+                  <p>{assetSummary(row) || '—'}</p>
                   <strong>提示词</strong>
                   <p>{row.prompt || '—'}</p>
                 </section>

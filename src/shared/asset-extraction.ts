@@ -4,7 +4,8 @@ import type { Asset } from './domain';
 export type ExtractedAsset = {
   name: string;
   type: 'character' | 'scene' | 'prop';
-  description: string;
+  brief?: string;
+  description?: string;
   prompt: string;
 };
 export type AssetConflictAction = 'skip' | 'overwrite' | 'new_version';

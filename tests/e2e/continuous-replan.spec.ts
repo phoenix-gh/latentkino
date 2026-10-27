@@ -43,7 +43,6 @@ test('replan is available in the planned segment section and retains existing re
         serviceId: service.id,
         outputType: 'video',
         modes: ['T2VA', 'I2VA'],
-        promptProfileId: 'h3',
         template: { '1': { class_type: 'SaveVideo', inputs: { prompt: '', mode: '', image: '' } } },
         mappings: [
           { source: 'prompt', nodeId: '1', input: 'prompt', required: true },
@@ -97,11 +96,6 @@ test('replan is available in the planned segment section and retains existing re
         page.getByRole('heading', { name: '第 01 段 · 穿过树林', exact: true }),
       ).toBeVisible();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
       await server.close();
     }

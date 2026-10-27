@@ -1,3 +1,5 @@
+import { closeDesktop } from './helpers/desktop';
+import { selectOption } from './helpers/select';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +34,7 @@ test('I2VA picker uses the preceding adopted video tail frame, including an unsa
     clip,
   ]);
   const file = await assets.media.importFile(clip);
-  db.put('job', 'previous-job', { status: 'succeeded' });
+  db.put('job', 'previous-job', { status: 'succeeded', snapshot: {} });
   db.put('result', 'previous-result', {
     projectId: p.id,
     videoId: v.id,
@@ -53,18 +55,15 @@ test('I2VA picker uses the preceding adopted video tail frame, including an unsa
         : { args: [process.env.MK_STUDIO_TEST_APP ?? '.'] }),
       env: { ...env, MK_STUDIO_DATA: data, MK_STUDIO_TEST: '1' },
     });
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBoxSync = () => 1;
-  });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '生成方案', exact: true }).click();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await page.locator('.segment-select').nth(1).click();
-    await page.getByLabel('当前段生成类型').selectOption('I2VA');
+    await selectOption(page.getByLabel('当前段生成类型'), 'I2VA');
     await page.getByLabel('镜头描述', { exact: true }).fill('尚未保存的镜头描述');
     await page.getByRole('button', { name: '选择素材', exact: true }).click();
     await page.getByRole('button', { name: '使用上一段尾帧', exact: true }).click();
-    await expect(page.getByLabel('参考 1 用途')).toHaveValue('first_frame');
+    await expect(page.getByLabel('参考 1 用途')).toHaveAttribute('data-value', 'first_frame');
     await expect(page.locator('.picker-card.selected img')).toBeVisible();
     await page.getByRole('button', { name: '使用所选素材 · 1', exact: true }).click();
     await expect(page.getByLabel('镜头描述', { exact: true })).toHaveValue('尚未保存的镜头描述');
@@ -72,13 +71,13 @@ test('I2VA picker uses the preceding adopted video tail frame, including an unsa
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await page.getByRole('button', { name: '选择素材', exact: true }).click();
     await page.getByRole('button', { name: '使用上一段尾帧', exact: true }).click();
-    await expect(page.getByLabel('参考 1 用途')).toHaveValue('first_frame');
+    await expect(page.getByLabel('参考 1 用途')).toHaveAttribute('data-value', 'first_frame');
     await expect(page.getByLabel('参考 2 用途')).toHaveCount(0);
     await page.getByRole('button', { name: '使用所选素材 · 1', exact: true }).click();
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled();
   } finally {
-    await app.close();
+    await closeDesktop(app);
   }
   const saved = openDatabase(join(data, 'studio.sqlite'));
   try {

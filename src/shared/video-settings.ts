@@ -18,23 +18,9 @@ export function resolveVideoGenerationSettings(
       : project.videoWorkflowId
         ? 'project'
         : 'global';
-  const profileId =
-    video.promptProfileId ||
-    project.promptProfileId ||
-    defaults.promptProfileId ||
-    workflow?.promptProfileId;
-  const profileSource = video.promptProfileId
-    ? 'video'
-    : project.promptProfileId
-      ? 'project'
-      : 'global';
   return {
     workflowId,
     workflow,
-    profileId,
     workflowSource,
-    profileSource,
-    usesWorkflowProfile:
-      !video.promptProfileId && !project.promptProfileId && !defaults.promptProfileId,
   } as const;
 }

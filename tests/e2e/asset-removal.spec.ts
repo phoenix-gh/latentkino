@@ -45,15 +45,18 @@ test('shared and episode assets can be deleted, canceled deletion keeps the asse
     try {
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '共享素材', exact: true }).click();
-      await page.evaluate(() => {
-        window.confirm = () => false;
-      });
-      await page.getByRole('button', { name: '删除资产 共享角色', exact: true }).click();
+      await page.getByRole('button', { name: '素材操作 共享角色', exact: true }).click();
+      await page.getByRole('menuitem', { name: '删除资产 共享角色', exact: true }).click();
+      const confirmation = page.getByRole('alertdialog', { name: '确认操作', exact: true });
+      await expect(confirmation).toContainText('删除「共享角色」');
+      await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(confirmation).toHaveCount(0);
       await expect(page.locator('.asset-card').filter({ hasText: '共享角色' })).toHaveCount(1);
-      await page.evaluate(() => {
-        window.confirm = () => true;
-      });
-      await page.getByRole('button', { name: '删除资产 共享角色', exact: true }).click();
+      await page.getByRole('button', { name: '素材操作 共享角色', exact: true }).click();
+      await page.getByRole('menuitem', { name: '删除资产 共享角色', exact: true }).click();
+      await expect(confirmation).toContainText('删除「共享角色」');
+      await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+      await expect(confirmation).toHaveCount(0);
       await expect(page.locator('.asset-card').filter({ hasText: '共享角色' })).toHaveCount(0);
       await page.getByRole('button', { name: '素材准备', exact: true }).click();
       await expect(page.locator('.ea-editor')).toHaveCount(0);
@@ -62,6 +65,9 @@ test('shared and episode assets can be deleted, canceled deletion keeps the asse
         localCard.getByRole('button', { name: '删除资产 本集角色', exact: true }),
       ).toBeVisible();
       await localCard.getByRole('button', { name: '删除资产 本集角色', exact: true }).click();
+      await expect(confirmation).toContainText('删除本集资产「本集角色」');
+      await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+      await expect(confirmation).toHaveCount(0);
       await expect(page.locator('.ea-card').filter({ hasText: '本集角色' })).toHaveCount(0);
       const w = await page.evaluate(async (id) => {
         const r = await window.studio.videos.get({ videoId: id });
@@ -81,11 +87,6 @@ test('shared and episode assets can be deleted, canceled deletion keeps the asse
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeDisabled();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

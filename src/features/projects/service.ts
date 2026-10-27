@@ -1,6 +1,8 @@
 import { invalidateStoryboardDependents } from '../storyboard/continuation';
+import { ACTIVE_ASSET_STATUSES, isJobFollowUpActive } from '../../shared/asset-job-state';
 import { validateVideoVisualStyle, type VideoVisualStyle } from '../../shared/visual-style';
 import { validateGenerationSettings } from '../settings/video-settings';
+import { validateImageGenerationTarget } from '../settings/image-generation';
 import { videoProgress } from '../../shared/video-progress';
 import { editSignature } from '../editing/service';
 import type { EditDocument, EditOutput } from '../editing/types';
@@ -21,6 +23,8 @@ import {
   type Shot,
 } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
+import { AssetTemplateService } from '../prompts/asset-template-service';
+import { PromptPresetService } from '../prompts/preset-service';
 const specSchema = z.object({
   aspectRatio: z.string().regex(/^\d+:\d+$/),
   width: z.number().int().min(64).max(8192),
@@ -57,8 +61,16 @@ export class ProjectService {
   save(input: Project): Project {
     assert(input.name.trim(), 'INVALID_NAME', '请输入项目名称。');
     specSchema.parse(input.defaultSpec);
+    if (input.imageGeneration !== undefined)
+      validateImageGenerationTarget(this.db, input.imageGeneration);
     return this.db.transaction(() => {
       const old = this.db.require<Project>('project', input.id);
+      new AssetTemplateService(this.db).validateProjectDefaults(
+        input.assetTemplateDefaults,
+        old.assetTemplateDefaults,
+      );
+      if (input.creativeSchemeId && input.creativeSchemeId !== old.creativeSchemeId)
+        new PromptPresetService(this.db).assertSelectableScheme(input.creativeSchemeId);
       const { mode: _legacyMode, ...value } = input;
       const saved = this.db.put('project', input.id, value, input.revision).data;
       if (
@@ -173,22 +185,13 @@ export class ProjectService {
         'REVISION_CONFLICT',
         '视频已更新，请刷新后再删除。',
       );
-      const active = [
-        'created',
-        'waiting_instance',
-        'waiting_service',
-        'uploading',
-        'submitting',
-        'queued',
-        'running',
-        'downloading',
-        'unknown',
-      ];
       assert(
         !this.db
           .list<import('../../shared/domain').Job>('job')
-          .some((j) => j.videoId === video.id && active.includes(j.status)) &&
-          !this.db.list<any>('composition', video.id).some((o) => active.includes(o.status)) &&
+          .some((job) => job.videoId === video.id && isJobFollowUpActive(job)) &&
+          !this.db
+            .list<any>('composition', video.id)
+            .some((output) => ACTIVE_ASSET_STATUSES.includes(output.status)) &&
           !this.db.list<EditOutput>('edit_output', video.id).some((o) => o.status === 'running'),
         'VIDEO_BUSY',
         '视频仍有生成或导出任务，请等待任务结束后再删除。',

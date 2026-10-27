@@ -1,138 +1,111 @@
-import { resolveStoredVideoSettings } from '../settings/video-settings';
+/**
+ * 视频副本（创作方案）中环节的请求组装：持续镜头各环节与创作方案编辑器的预览都经由这里。
+ * 模板来自视频副本，缺少时使用内置方案；不再读取模型规范，模型写法由两步方式第二步的适配器负责。
+ */
+import { outputRequirements } from './output-requirements';
 import { createHash } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
-import { assert, type Workflow, type Mode } from '../../shared/domain';
+import { assert, StudioError, type Workflow, type Mode } from '../../shared/domain';
 import { MODE_REQUIREMENTS } from '../../shared/generation-modes';
-import { PROMPT_DEFINITIONS, type PromptPairTemplate } from './catalog';
-import { CONTINUOUS_LABELS } from './continuous-catalog';
+import type { PromptPairTemplate } from './catalog';
+import { getOperation } from './operations';
+import type { TemplateSource } from './template-source';
 import { PromptPresetService } from './preset-service';
-import type { PromptOperation, PromptProfile } from './preset-types';
-export type PromptValues = Record<string, string | number | boolean | null | undefined>;
-export function resolveVideoRequest(
-  db: StudioDb,
-  input: {
-    videoId: string;
-    operation: PromptOperation;
-    workflowId?: string;
-    generationMode?: Mode;
-    values: PromptValues;
-    templateOverride?: PromptPairTemplate;
-    profileOverride?: PromptProfile;
-  },
-) {
-  const presets = new PromptPresetService(db),
-    config = presets.getVideo(input.videoId),
-    pair = input.templateOverride ?? config.bundle.operations[input.operation];
-  assert(pair, 'INVALID_TEMPLATE');
-  presets.validate(input.operation, pair, config.bundle);
+import type { PromptOperation, VideoPromptConfig } from './preset-types';
+import { renderTemplateTexts } from './template-runtime';
+import { promptVariables } from './placeholder-catalog';
+import type { PromptValues } from './editor-types';
+export type { PromptValues } from './editor-types';
+export interface VideoPromptRequestInput {
+  videoId: string;
+  operation: PromptOperation;
+  workflowId?: string;
+  generationMode?: Mode;
+  values: PromptValues;
+  templateOverride?: PromptPairTemplate;
+}
+
+function resolveRequestContext(db: StudioDb, input: VideoPromptRequestInput) {
+  const presets = new PromptPresetService(db);
+  const config = presets.getVideo(input.videoId);
   let workflowRevision: number | undefined;
-  let guide = '',
-    profileRevision: number | undefined,
-    profileId: string | undefined;
   if (input.workflowId) {
-    const w = db.require<Workflow>('workflow', input.workflowId);
-    workflowRevision = w.revision;
-    assert(w.enabled, 'WORKFLOW_DISABLED', '工作流已移除。');
-    const video = db.require<import('../../shared/domain').Video>('video', input.videoId),
-      project = db.require<import('../../shared/domain').Project>('project', video.projectId),
-      effectiveProfileId =
-        w.outputType === 'video'
-          ? resolveStoredVideoSettings(db, video, project, input.workflowId).profileId
-          : w.promptProfileId;
-    const original = config.bundle.profiles.find((p) => p.id === effectiveProfileId),
-      profile = input.profileOverride?.id === original?.id ? input.profileOverride : original;
+    // 只确认工作流仍可用且支持本次生成类型；工作流时长限制等由调用方放入变量。
+    const workflow = db.require<Workflow>('workflow', input.workflowId);
+    workflowRevision = workflow.revision;
+    assert(workflow.enabled, 'WORKFLOW_DISABLED', '工作流已移除。');
     assert(
-      profile && profile.outputType === w.outputType,
-      'PROFILE_NOT_FOUND',
-      '请为工作流选择兼容的提示词模型规范。',
+      workflow.outputType === 'image' ||
+        !input.generationMode ||
+        workflow.modes.includes(input.generationMode),
+      'WORKFLOW_INCOMPATIBLE',
+      '工作流不支持本次生成类型。',
     );
-    assert(
-      w.outputType === 'image' ||
-        (input.generationMode &&
-          w.modes.includes(input.generationMode) &&
-          profile.modes.includes(input.generationMode)),
-      'PROFILE_INCOMPATIBLE',
-      '工作流或模型规范不支持本次生成类型。',
-    );
-    guide = profile.guides[w.outputType === 'image' ? 'image' : input.generationMode!] ?? '';
-    assert(guide.trim(), 'PROFILE_NOT_FOUND', '模型规范缺少本次类型的写作要求。');
-    profileRevision = profile.revision;
-    profileId = profile.id;
   }
-  const requirements =
-    input.operation === 'continuous:plan'
-      ? '只返回 JSON 对象：{"segments":[{"title":"段落名称","description":"本段具体画面、动作、运镜及与前后段衔接","seconds":8}]}。至少一个段落，每段 seconds 必须符合 workflow_limits 的最短、最长及可选时长；有 target_seconds 时所有段落时长之和必须等于该目标。'
-      : input.operation === 'continuous:idea'
-        ? '只返回中文的持续画面与运动描述正文。'
-        : input.operation.startsWith('continuous:')
-          ? '只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。'
-          : ((PROMPT_DEFINITIONS as any)[input.operation]?.outputRequirements ?? '');
   const values = {
     ...input.values,
-    model_guide: guide,
     generation_mode: input.generationMode ?? '',
     mode_requirements: input.generationMode ? MODE_REQUIREMENTS[input.generationMode] : '',
-    output_requirements: requirements,
+    output_requirements: outputRequirements(input.operation),
   };
-  let budget = 2_000_000;
-  const expand = (text: string) => {
-    const result = text.replace(/\{\{([\s\S]*?)\}\}/g, (_, raw: string) => {
-      const key = raw.trim(),
-        value = (values as PromptValues)[key];
-      assert(
-        value !== undefined && value !== null,
-        'MISSING_PLACEHOLDER_VALUE',
-        `缺少模板变量：${key}`,
-      );
-      return String(value);
-    });
-    budget -= result.length;
-    assert(budget >= 0, 'PROMPT_TOO_LARGE');
-    return result;
-  };
+  return { presets, config, values, workflowRevision };
+}
+
+/** 读取基础变量，供模板编辑器展示当前值；不受模板草稿影响。 */
+export function resolveVideoValues(db: StudioDb, input: VideoPromptRequestInput): PromptValues {
+  try {
+    return resolveRequestContext(db, input).values;
+  } catch (error) {
+    if (!(error instanceof StudioError) || error.code !== 'WORKFLOW_INCOMPATIBLE') throw error;
+    return { ...input.values };
+  }
+}
+
+/**
+ * 视频副本环节的来源：本次草稿 → 已保存的视频副本 → 内置方案。
+ * 未保存过副本的视频，以及早期副本缺少的环节（如 continuous:plan），都使用内置方案内容。
+ */
+function videoTemplateSource(db: StudioDb, input: VideoPromptRequestInput): TemplateSource {
+  if (input.templateOverride) return 'override';
+  const stored = db.get<VideoPromptConfig>('video_prompt_config', `video-prompt:${input.videoId}`);
+  return stored && Object.hasOwn(stored.data.bundle.operations, input.operation)
+    ? 'video'
+    : 'builtin';
+}
+
+export function resolveVideoRequest(db: StudioDb, input: VideoPromptRequestInput) {
+  const { presets, config, values, workflowRevision } = resolveRequestContext(db, input);
+  const pair = input.templateOverride ?? config.bundle.operations[input.operation];
+  assert(pair, 'INVALID_TEMPLATE');
+  presets.validate(input.operation, pair, config.bundle);
+  const [system, task] = renderTemplateTexts([pair.systemPrompt, pair.taskPrompt], values, {
+    allowedVariables: promptVariables(input.operation),
+  });
+  // 模板或工作流变化后，生成期间返回的结果不应写回（见持续镜头 generate 的过期检查）。
   const operationRevision = createHash('sha256')
-    .update(
-      JSON.stringify({
-        pair,
-        profileId,
-        profileRevision,
-        guide,
-        workflowId: input.workflowId,
-        workflowRevision,
-      }),
-    )
+    .update(JSON.stringify({ pair, workflowId: input.workflowId, workflowRevision }))
     .digest('hex');
   return {
     messages: [
-      { role: 'system' as const, content: expand(pair.systemPrompt) },
-      { role: 'user' as const, content: expand(pair.taskPrompt) },
+      { role: 'system' as const, content: system },
+      { role: 'user' as const, content: task },
     ],
     configRevision: config.revision,
     operationRevision,
-    profileRevision,
+    currentValues: values,
+    values,
     template: {
       key: input.operation,
-      label:
-        CONTINUOUS_LABELS[input.operation] ??
-        (PROMPT_DEFINITIONS as any)[input.operation]?.label ??
-        input.operation,
+      label: getOperation(input.operation)?.label ?? input.operation,
       revision: config.revision,
+      source: videoTemplateSource(db, input),
       customized:
         JSON.stringify(pair) !==
-          JSON.stringify(
-            presets.getVersion(config.sourcePresetVersionId).bundle.operations[input.operation],
-          ) ||
-        (!!profileId &&
-          JSON.stringify(config.bundle.profiles.find((p) => p.id === profileId)) !==
-            JSON.stringify(
-              presets
-                .getVersion(config.sourcePresetVersionId)
-                .bundle.profiles.find((p) => p.id === profileId),
-            )),
+        JSON.stringify(
+          presets.getVersion(config.sourcePresetVersionId).bundle.operations[input.operation],
+        ),
       sourcePresetVersionId: config.sourcePresetVersionId,
       operationRevision,
-      profileId,
-      profileRevision,
       productionMode: config.bundle.productionMode,
     },
   };

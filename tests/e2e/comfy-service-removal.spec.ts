@@ -32,8 +32,8 @@ test('cloud service cards show origin and no edit action, and local services can
     const app = await launchDesktop(f.root);
     try {
       const page = await app.firstWindow();
-      await page.getByRole('button', { name: '模型与工作流', exact: true }).click();
-      await page.getByRole('tab', { name: 'ComfyUI 服务', exact: true }).click();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
       const cloud = page.getByRole('region', { name: 'ComfyUI 服务：GPU connection' }),
         card = page.getByRole('region', { name: 'ComfyUI 服务：Local', exact: true });
       await expect(cloud.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
@@ -48,8 +48,8 @@ test('cloud service cards show origin and no edit action, and local services can
         .click();
       await expect(card).toHaveCount(0);
       await page.reload();
-      await page.getByRole('button', { name: '模型与工作流', exact: true }).click();
-      await page.getByRole('tab', { name: 'ComfyUI 服务', exact: true }).click();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
       await expect(card).toHaveCount(0);
       await cloud.getByRole('button', { name: '管理云 GPU' }).click();
       await expect(page.getByRole('heading', { name: '云 GPU', exact: true })).toBeVisible();
@@ -64,8 +64,8 @@ test('cloud service cards show origin and no edit action, and local services can
         'https://updated.example.test',
       );
       await page.getByRole('button', { name: '取消', exact: true }).click();
-      await page.getByRole('button', { name: '模型与工作流', exact: true }).click();
-      await page.getByRole('tab', { name: 'ComfyUI 服务', exact: true }).click();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
       await expect(cloud.getByText('https://updated.example.test', { exact: true })).toBeVisible();
       await expect(cloud.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     } finally {

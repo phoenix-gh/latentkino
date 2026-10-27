@@ -1,55 +1,161 @@
 import * as React from 'react';
-import { cn } from '../../lib/utils';
-import { ChevronDownIcon } from 'lucide-react';
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from './select';
+import './select.css';
 
+type OptionProps = React.ComponentProps<'option'>;
+type OptionGroupProps = React.ComponentProps<'optgroup'>;
+type SelectProps = Omit<React.ComponentProps<'select'>, 'size' | 'multiple' | 'ref'> & {
+  size?: 'sm' | 'default';
+  selectedLabel?: React.ReactNode;
+};
+type SelectOption = {
+  value: string;
+  label: React.ReactNode;
+  text: string;
+  disabled: boolean;
+  selected: boolean;
+  group?: string;
+};
+
+function optionText(children: React.ReactNode): string {
+  return React.Children.toArray(children)
+    .map((child) => {
+      if (typeof child === 'string' || typeof child === 'number') return String(child);
+      if (React.isValidElement<{ children?: React.ReactNode }>(child)) {
+        return optionText(child.props.children);
+      }
+      return '';
+    })
+    .join('');
+}
+
+function collectOptions(
+  children: React.ReactNode,
+  group?: string,
+  groupDisabled = false,
+): SelectOption[] {
+  return React.Children.toArray(children).flatMap((child): SelectOption[] => {
+    if (!React.isValidElement<OptionProps & OptionGroupProps>(child)) return [];
+    if (child.type === React.Fragment)
+      return collectOptions(child.props.children, group, groupDisabled);
+    if (child.type === 'optgroup' || child.type === NativeSelectOptGroup) {
+      return collectOptions(
+        child.props.children,
+        child.props.label,
+        groupDisabled || !!child.props.disabled,
+      );
+    }
+    if (child.type !== 'option' && child.type !== NativeSelectOption) return [];
+    const text = optionText(child.props.children);
+    return [
+      {
+        value: String(child.props.value ?? text),
+        label: child.props.children,
+        text,
+        disabled: groupDisabled || !!child.props.disabled,
+        selected: !!child.props.selected,
+        group,
+      },
+    ];
+  });
+}
+
+/** 保留业务表单的 value/onChange 约定，展开、焦点与键盘操作统一由框架负责。 */
 function NativeSelect({
   className,
+  selectedLabel,
   size = 'default',
+  children,
+  value,
+  defaultValue,
+  onChange,
+  disabled,
+  required,
+  name,
+  form,
+  autoComplete,
   ...props
-}: Omit<React.ComponentProps<'select'>, 'size'> & { size?: 'sm' | 'default' }) {
+}: SelectProps) {
+  const options = collectOptions(children);
+  const [uncontrolledValue, setUncontrolledValue] = React.useState(() =>
+    String(
+      defaultValue ?? options.find((option) => option.selected)?.value ?? options[0]?.value ?? '',
+    ),
+  );
+  const requestedValue = value === undefined ? uncontrolledValue : String(value);
+  const selectedOption = options.find((option) => option.value === requestedValue) ?? options[0];
+  const selectedValue = selectedOption?.value ?? '';
+
+  function changeValue(nextValue: string | null) {
+    if (nextValue === null) return;
+    if (value === undefined) setUncontrolledValue(nextValue);
+    // 事件值使用独立快照，异步离开确认期间不会因控件重渲染而改变。
+    const target = { value: nextValue, name: name ?? '' };
+    onChange?.({ target, currentTarget: target } as React.ChangeEvent<HTMLSelectElement>);
+  }
+
+  const groups = Array.from(new Set(options.map((option) => option.group)));
+
   return (
-    <div
-      className="group/native-select relative w-fit has-[select:disabled]:opacity-50"
-      data-slot="native-select-wrapper"
-    >
-      <select
-        data-slot="native-select"
-        data-size={size}
-        className={cn(
-          'h-9 w-full min-w-0 appearance-none rounded-md border border-input bg-transparent px-3 py-2 pr-9 text-sm shadow-xs transition-[color,box-shadow] outline-none selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed data-[size=sm]:h-8 data-[size=sm]:py-1 dark:bg-input/30 dark:hover:bg-input/50',
-          'focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50',
-          'aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40',
-          className,
-        )}
-        {...props}
-      />
-      <ChevronDownIcon
-        className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-muted-foreground opacity-50 select-none"
-        aria-hidden="true"
-        data-slot="native-select-icon"
-      />
+    <div className="studio-select-wrapper" data-slot="native-select-wrapper">
+      <Select
+        items={options.map((option) => ({ value: option.value, label: option.label }))}
+        value={selectedValue}
+        onValueChange={changeValue}
+        disabled={disabled}
+        required={required}
+        name={name}
+        form={form}
+        autoComplete={autoComplete}
+      >
+        <SelectTrigger
+          {...(props as React.ComponentProps<typeof SelectTrigger>)}
+          size={size}
+          data-value={selectedValue}
+          className={className}
+          title={props.title ?? selectedOption?.text}
+        >
+          <SelectValue>{selectedLabel ?? selectedOption?.label}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {groups.map((group, index) => (
+            <SelectGroup key={group ?? `ungrouped-${index}`}>
+              {group && <SelectLabel>{group}</SelectLabel>}
+              {options
+                .filter((option) => option.group === group)
+                .map((option) => (
+                  <SelectItem
+                    key={option.value}
+                    value={option.value}
+                    data-value={option.value}
+                    disabled={option.disabled}
+                    label={option.text}
+                  >
+                    {option.label}
+                  </SelectItem>
+                ))}
+            </SelectGroup>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
 
-function NativeSelectOption({ className, ...props }: React.ComponentProps<'option'>) {
-  return (
-    <option
-      data-slot="native-select-option"
-      className={cn('bg-[Canvas] text-[CanvasText]', className)}
-      {...props}
-    />
-  );
+// 声明式选项只由上面的兼容层读取，不生成浏览器原生选择控件。
+function NativeSelectOption(_props: OptionProps) {
+  return null;
 }
-
-function NativeSelectOptGroup({ className, ...props }: React.ComponentProps<'optgroup'>) {
-  return (
-    <optgroup
-      data-slot="native-select-optgroup"
-      className={cn('bg-[Canvas] text-[CanvasText]', className)}
-      {...props}
-    />
-  );
+function NativeSelectOptGroup(_props: OptionGroupProps) {
+  return null;
 }
 
 export { NativeSelect, NativeSelectOptGroup, NativeSelectOption };

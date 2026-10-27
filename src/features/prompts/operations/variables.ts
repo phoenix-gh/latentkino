@@ -1,0 +1,428 @@
+/**
+ * 提示词变量字典：每个占位符的名称、说明、来源与格式只在这里定义一次。
+ * 同名变量在不同环节族里的语义差异，用 familyDetails 显式声明，不在调用处按前缀分支。
+ */
+import type { OperationFamily } from './types';
+
+export type VariableFormat = 'json' | 'number' | 'fixedDecimal' | 'text';
+
+export interface VariableDetail {
+  label: string;
+  description: string;
+  source: string;
+}
+
+export interface VariableDefinition extends VariableDetail {
+  /** 环节变量清单中的简短标签；环节可单独覆盖。 */
+  shortLabel?: string;
+  format: VariableFormat;
+  /** 含义随环节、资产类型或生成类型变化，编辑器需展示当前适用的变体。 */
+  contextual?: true;
+  familyDetails?: Partial<Record<OperationFamily, VariableDetail>>;
+}
+
+export const VARIABLE_FORMAT_LABELS: Record<VariableFormat, string> = {
+  json: 'JSON',
+  number: '数值',
+  fixedDecimal: '两位小数文字',
+  text: '纯文字',
+};
+
+export const VARIABLES = {
+  context_json: {
+    label: '完整任务上下文',
+    description:
+      '包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。',
+    source: '当前视频和所属项目的实际资料',
+    shortLabel: '完整任务上下文 JSON',
+    format: 'json',
+    contextual: true,
+    familyDetails: {
+      asset: {
+        label: '完整资产上下文',
+        description:
+          '仅包含当前项目背景与当前资产的描述、美术设定和提示词草稿，以及明确传入的视频背景。',
+        source: '当前资产与所属项目',
+      },
+      continuous: {
+        label: '持续镜头任务上下文',
+        description: '包含生成计划、当前段序号、运动意图、时长、实际 AssetRef 引用和续接来源。',
+        source: '当前持续镜头视频与段落',
+      },
+      adapter: {
+        label: '当前段落上下文',
+        description:
+          '包含项目素材、脚本、分镜以及当前段与 input_manifest，仅供理解，不重新设计本段。',
+        source: '当前视频、当前段及实际输入图片',
+      },
+    },
+  },
+  character_json: {
+    label: '当前角色信息',
+    description: '当前资产为角色时提供角色设定；场景和道具为 JSON null。',
+    source: '当前正在编辑的资产',
+    shortLabel: '角色信息 JSON（当前角色）',
+    format: 'json',
+    contextual: true,
+  },
+  reference_assets: {
+    label: '实际引用图片',
+    description: '当前模式实际选中的引用图片清单，编号与请求一致。',
+    source: '当前任务的图片引用',
+    shortLabel: '当前引用图片 JSON',
+    format: 'json',
+    contextual: true,
+    familyDetails: {
+      continuous: {
+        label: '实际图片引用',
+        description:
+          '当前任务实际选中的 AssetRef 数组，每项含 assetVersionId、role、slot；不是图片编号说明。',
+        source: '当前持续镜头段落的引用',
+      },
+    },
+  },
+  first_frame: {
+    label: '首帧图片',
+    description: 'I2VA/FL2VA 提供实际首帧，其余模式为 JSON null。',
+    source: '当前任务的首帧输入',
+    shortLabel: '首帧图片 JSON',
+    format: 'json',
+    contextual: true,
+    familyDetails: {
+      continuous: {
+        label: '实际首帧引用',
+        description:
+          'I2VA 使用实际首帧 AssetRef（assetVersionId、role、slot），其他模式为 JSON null。',
+        source: '当前持续镜头段落的首帧',
+      },
+    },
+  },
+  last_frame: {
+    label: '尾帧图片',
+    description: 'L2VA/FL2VA 提供实际尾帧，其余模式为 JSON null。',
+    source: '当前任务的尾帧输入',
+    shortLabel: '尾帧图片 JSON',
+    format: 'json',
+    contextual: true,
+  },
+  target_seconds: {
+    label: '全片目标时长（秒）',
+    description: '整条视频的目标总时长；当前段时长请使用 segment_seconds。',
+    source: '视频规格或持续镜头设置',
+    shortLabel: '目标时长（秒）',
+    format: 'number',
+  },
+  video_target_seconds: {
+    label: '全片目标时长（秒）',
+    description: '全片目标时长，仅作为当前段的背景。',
+    source: '视频规格',
+    shortLabel: '整条视频目标时长（秒）',
+    format: 'number',
+  },
+  segment_seconds: {
+    label: '当前段时长（秒）',
+    description: '当前任务实际使用的段落秒数。',
+    source: '当前段落与工作流限制',
+    shortLabel: '当前段落时长（秒）',
+    format: 'number',
+  },
+  segment_seconds_fixed: {
+    label: '当前段时长（两位小数）',
+    description: '当前段实际秒数，格式为 5.00。',
+    source: '当前段落',
+    shortLabel: '当前时长（两位小数）',
+    format: 'fixedDecimal',
+  },
+  asset_design: {
+    label: '美术设定',
+    description: '已保存或本次预览草稿中的自由文本美术设定。',
+    source: '当前资产的美术设定',
+    format: 'text',
+  },
+  asset_description: {
+    label: '资产描述',
+    description: '用户对当前资产的简单描述和补充要求。',
+    source: '当前资产的描述草稿',
+    format: 'text',
+  },
+  asset_prompt: {
+    label: '图片提示词',
+    description: '当前资产的完整图片提示词草稿。',
+    source: '当前资产的提示词',
+    format: 'text',
+  },
+  project_background: {
+    label: '项目背景',
+    description: '项目描述中的世界观与必要背景。',
+    source: '所属项目的描述',
+    format: 'text',
+  },
+  output_requirements: {
+    label: '输出格式要求',
+    description: '当前操作固定的输出格式约定。',
+    source: '当前环节的格式契约',
+    shortLabel: '该环节输出格式要求',
+    format: 'text',
+  },
+  project_name: {
+    label: '项目名称',
+    description: '当前对象所属项目的名称。',
+    source: '所属项目',
+    shortLabel: '项目名称',
+    format: 'text',
+  },
+  visual_style: {
+    label: '视觉风格',
+    description: '资产采用项目统一画风；视频采用当前视频与项目的有效画风。',
+    source: '项目画风或视频有效画风',
+    shortLabel: '当前视频视觉风格',
+    format: 'text',
+    familyDetails: {
+      asset: {
+        label: '项目统一画风',
+        description: '资产设计与图片提示词统一采用所属项目设置的画风。',
+        source: '所属项目的画风设置',
+      },
+    },
+  },
+  asset_name: {
+    label: '资产名称',
+    description: '当前正在编辑的资产名称。',
+    source: '当前资产',
+    format: 'text',
+  },
+  asset_type: {
+    label: '资产类型',
+    description: 'character 表示角色，scene 表示场景，prop 表示道具。',
+    source: '当前资产类型',
+    format: 'text',
+  },
+  video_title: {
+    label: '视频名称',
+    description: '当前正在制作的视频名称，可作为创作背景或标题。',
+    source: '当前视频的名称',
+    shortLabel: '视频名称',
+    format: 'text',
+  },
+  brief: {
+    label: '创意描述',
+    description: '整条视频的创意描述；当前段请使用 shot_description 或 source_description。',
+    source: '当前视频的创意描述',
+    shortLabel: '创意描述',
+    format: 'text',
+  },
+  video_brief: {
+    label: '全片创意',
+    description: '完整视频的创意背景，帮助当前段保持叙事连贯。',
+    source: '当前视频的创意描述',
+    shortLabel: '整条视频创意（背景）',
+    format: 'text',
+  },
+  aspect_ratio: {
+    label: '画面比例',
+    description: '画面宽高比例，例如 16:9 或 9:16。',
+    source: '当前视频规格',
+    shortLabel: '视频比例',
+    format: 'text',
+  },
+  width: {
+    label: '画面宽度',
+    description: '视频画面宽度，单位为像素。',
+    source: '当前视频规格的宽度',
+    shortLabel: '画面宽度',
+    format: 'number',
+  },
+  height: {
+    label: '画面高度',
+    description: '视频画面高度，单位为像素。',
+    source: '当前视频规格的高度',
+    shortLabel: '画面高度',
+    format: 'number',
+  },
+  fps: {
+    label: '视频帧率',
+    description: '每秒画面帧数，用于理解视频规格。',
+    source: '当前视频规格的帧率',
+    shortLabel: '视频帧率',
+    format: 'number',
+  },
+  video_spec: {
+    label: '视频规格',
+    description: '包含画面比例、宽高、帧率与目标秒数的规格对象。',
+    source: '当前视频的规格设置',
+    shortLabel: '视频规格 JSON',
+    format: 'json',
+  },
+  script: {
+    label: '已有故事脚本',
+    description: '当前视频已保存的脚本文字；尚无脚本时为空文字。',
+    source: '当前视频的故事脚本阶段',
+    shortLabel: '已有故事脚本',
+    format: 'text',
+  },
+  storyboard: {
+    label: '已有分镜',
+    description: '已保存的分镜数组，包含镜头描述、时长与素材名称。',
+    source: '当前视频的分镜阶段',
+    shortLabel: '已有分镜 JSON',
+    format: 'json',
+  },
+  assets: {
+    label: '项目素材资料',
+    description: '当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。',
+    source: '当前视频工作区中的素材',
+    shortLabel: '项目素材 JSON',
+    format: 'json',
+  },
+  segment: {
+    label: '当前段落',
+    description: '当前待生成段落的编号、描述、时长、模式和引用清单。',
+    source: '当前选中的生成段落',
+    shortLabel: '当前段落 JSON',
+    format: 'json',
+  },
+  shot_description: {
+    label: '当前镜头描述',
+    description: '本次需要呈现的画面和动作描述，避免把全片内容重复写入一段。',
+    source: '当前段落的描述或视频创意',
+    shortLabel: '当前镜头描述',
+    format: 'text',
+  },
+  generation_mode: {
+    label: '生成类型',
+    description: '本次实际使用的 T2VA、I2VA、FL2VA、L2VA 或 Reference 类型。',
+    source: '当前段落与生成设置',
+    shortLabel: '当前生成类型',
+    format: 'text',
+  },
+  mode_requirements: {
+    label: '生成类型要求',
+    description: '当前生成类型对文字、首尾帧或参考图片的输入约束。',
+    source: '工作站内置的生成类型规则',
+    shortLabel: '当前类型要求',
+    format: 'text',
+  },
+  h3_format: {
+    label: 'H3 输出结构',
+    description: '当前 H3 生成类型需要遵循的字段和段落结构。',
+    source: '工作站内置的 H3 格式约定',
+    shortLabel: 'H3 输出结构',
+    format: 'text',
+  },
+  generation_plan: {
+    label: '顺序生成计划',
+    description:
+      '当前视频已经规划的持续镜头任务数组，每项包含 index、title、description、seconds。',
+    source: '当前视频中已纳入计划的段落',
+    format: 'json',
+  },
+  segment_index: {
+    label: '当前段序号',
+    description: '当前段在视频中的位置，从 1 开始计数。',
+    source: '当前段落的排列顺序',
+    format: 'number',
+  },
+  workflow_limits: {
+    label: '工作流时长限制',
+    description: '本次工作流的最短、最长和可选时长；未指定工作流时为 JSON null。',
+    source: '当前有效视频工作流的时长配置',
+    shortLabel: '视频工作流时长限制 JSON',
+    format: 'json',
+  },
+  creative: {
+    label: '全片原始创意',
+    description: '用户输入的完整视频创意，供计划和当前段理解整体意图。',
+    source: '当前视频保存的创意描述',
+    format: 'text',
+  },
+  motion_intent: {
+    label: '镜头运动意图',
+    description: '全片持续镜头的动作与运镜方向，保持各段运动连续。',
+    source: '当前视频的持续镜头运动意图',
+    format: 'text',
+  },
+  adopted_seconds: {
+    label: '已采用总时长',
+    description: '当前视频各段已采用片段的时长之和，单位为秒。',
+    source: '当前视频各段的已采用剪辑范围',
+    format: 'number',
+  },
+  previous_prompt: {
+    label: '前段最终提示词',
+    description: '续接来源段落当前提交语言的提示词；没有前段时为空文字。',
+    source: '当前段续接来源对应的前段',
+    format: 'text',
+  },
+  source_frame: {
+    label: '续接来源帧',
+    description:
+      '包含来源段、结果、素材版本、来源签名与时间点的 FrameSource 对象；没有续接来源时为 JSON null。',
+    source: '当前段明确选择的续接来源帧',
+    format: 'json',
+  },
+  source_prompt: {
+    label: '待翻译提示词',
+    description: '需要翻译的原始提示词，保留动作、镜头和引用关系。',
+    source: '本次翻译操作提交的提示词',
+    shortLabel: '待翻译提示词',
+    format: 'text',
+  },
+  source_language: {
+    label: '原文语言',
+    description: '本次翻译的来源语言，例如中文或英文。',
+    source: '当前翻译操作的语言选择',
+    shortLabel: '原文语言',
+    format: 'text',
+  },
+  target_language: {
+    label: '目标语言',
+    description: '本次翻译要输出的语言，例如英文。',
+    source: '当前翻译操作的语言选择',
+    shortLabel: '目标语言',
+    format: 'text',
+  },
+  workflow_json: {
+    label: '工作流内容',
+    description: '待分析的 ComfyUI API 工作流，常见凭据字段已隐藏。',
+    source: '当前选择的工作流配置',
+    shortLabel: '已隐藏常见凭据字段的工作流 JSON',
+    format: 'json',
+  },
+  output_type: {
+    label: '工作流输出类型',
+    description: '工作流生成 image 图片或 video 视频。',
+    source: '当前工作流的输出配置',
+    shortLabel: '工作流输出类型',
+    format: 'text',
+  },
+  binding_sources: {
+    label: '可绑定参数',
+    description: '当前工作站支持绑定到工作流输入的统一参数名称。',
+    source: '工作站参数绑定协议',
+    shortLabel: '支持的统一参数名称',
+    format: 'text',
+  },
+  source_description: {
+    label: '待改写的中文描述',
+    description:
+      '两步方式第一步写出（或用户编辑）的本段中文描述；为空时使用镜头描述。适配器据此改写为最终提示词。',
+    source: '当前段落的中文描述',
+    shortLabel: '待改写的中文描述',
+    format: 'text',
+  },
+} satisfies Record<string, VariableDefinition>;
+
+export type VariableKey = keyof typeof VARIABLES;
+
+export const VARIABLE_KEYS = Object.keys(VARIABLES) as VariableKey[];
+
+export function isVariableKey(key: string): key is VariableKey {
+  return Object.hasOwn(VARIABLES, key);
+}
+
+/** 按环节族取变量说明；未声明差异时使用通用说明。 */
+export function variableDetail(key: string, family?: OperationFamily): VariableDetail | undefined {
+  if (!isVariableKey(key)) return undefined;
+  const definition: VariableDefinition = VARIABLES[key];
+  return (family && definition.familyDetails?.[family]) || definition;
+}

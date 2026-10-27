@@ -1,0 +1,35 @@
+import type { Result } from './domain';
+
+export interface FileDialogOptions {
+  title: string;
+  kind: 'open' | 'directory' | 'save';
+  extensions?: string[];
+  multiple?: boolean;
+  initialPath?: string;
+  defaultName?: string;
+}
+
+export interface FileSelection {
+  paths: string[];
+  overwrite: boolean;
+}
+
+export type DesktopDialogRequest = {
+  id: string;
+  type: 'leave';
+  action: 'close' | 'reload';
+  cloudPending: boolean;
+  cloudUnknown: boolean;
+};
+
+export interface DesktopApi {
+  subscribe(listener: (request: DesktopDialogRequest) => void): () => void;
+  ready(): Promise<void>;
+  loadingFailed(message: string): Promise<void>;
+  respond(id: string, value: boolean | null): Promise<void>;
+  chooseFiles(options: FileDialogOptions): Promise<Result<FileSelection | null>>;
+  readJson(input: { path: string }): Promise<Result<string>>;
+  reload(): Promise<void>;
+  recover(): Promise<void>;
+  failure(): Promise<{ title: string; message: string } | null>;
+}

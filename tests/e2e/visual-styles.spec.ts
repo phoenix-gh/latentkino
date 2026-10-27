@@ -1,7 +1,48 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { launchDesktop } from './helpers/desktop';
+
+test('nested style editor keeps its settings section while navigation is disabled', async () =>
+  withContinuousFixture(async (fixture) => {
+    new PromptPresetService(fixture.db).initializeVideo(fixture.video.id);
+    const application = await launchDesktop(fixture.root);
+    try {
+      const page = await application.firstWindow();
+      await page.getByRole('button', { name: '视频设置', exact: true }).click();
+      const settings = page.getByRole('dialog', {
+        name: '视频设置',
+        exact: true,
+        includeHidden: true,
+      });
+      await settings.getByRole('button', { name: '新增风格', exact: true }).click();
+      const editor = page.getByRole('dialog', { name: '新增风格预设', exact: true });
+      await expect(editor.getByLabel('风格名称', { exact: true })).toBeFocused();
+      // 子编辑器模态打开时父窗口从辅助树隐藏，但分区和草稿仍需保持挂载。
+      await expect(
+        settings.getByRole('tab', { name: '基础设置', exact: true, includeHidden: true }),
+      ).toHaveAttribute('aria-selected', 'true');
+      await expect(
+        settings.getByRole('tab', { name: '生成设置', exact: true, includeHidden: true }),
+      ).toBeDisabled();
+      await editor.getByLabel('风格名称', { exact: true }).fill('嵌套风格草稿');
+      await page.keyboard.press('Escape');
+      const confirmation = page.getByRole('alertdialog');
+      await expect(confirmation).toBeVisible();
+      await expect(confirmation.getByRole('button', { name: '取消', exact: true })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(confirmation).toHaveCount(0);
+      await expect(editor.getByLabel('风格名称', { exact: true })).toHaveValue('嵌套风格草稿');
+      await editor.getByRole('button', { name: '取消', exact: true }).click();
+      await confirmation.getByRole('button', { name: '确认', exact: true }).click();
+      await expect(editor).toHaveCount(0);
+      await expect(settings.getByRole('button', { name: '新增风格', exact: true })).toBeFocused();
+      await expect(settings.getByRole('tab', { name: '生成设置', exact: true })).toBeEnabled();
+    } finally {
+      await application.close();
+    }
+  }));
 
 test('manage reusable styles and apply an editable copy without changing other videos', async () =>
   withContinuousFixture(async (f) => {
@@ -36,7 +77,7 @@ test('manage reusable styles and apply an editable copy without changing other v
       await page.getByLabel('文字创意', { exact: true }).fill('尚未保存的创意');
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       let dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
-      await dialog.getByLabel('选择风格', { exact: true }).selectOption({ label: '温暖毛毡' });
+      await selectOption(dialog.getByLabel('选择风格', { exact: true }), { label: '温暖毛毡' });
       await dialog
         .getByLabel('当前视频风格描述', { exact: true })
         .fill('毛毡纤维，暖色柔光，蓝色背景。');
@@ -56,8 +97,11 @@ test('manage reusable styles and apply an editable copy without changing other v
       );
       await editor.getByLabel('风格描述', { exact: true }).fill('毛毡纤维，冷色光。');
       await editor.getByRole('button', { name: '保存风格预设', exact: true }).click();
-      page.once('dialog', (d) => d.accept());
       await card.getByRole('button', { name: '删除', exact: true }).click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: '确认', exact: true })
+        .click();
       await expect(card).toHaveCount(0);
       await page.getByRole('button', { name: f.video.title, exact: true }).click();
       await page.reload();
@@ -66,7 +110,6 @@ test('manage reusable styles and apply an editable copy without changing other v
       await expect(dialog.getByLabel('当前视频风格描述', { exact: true })).toHaveValue(
         '毛毡纤维，暖色柔光，蓝色背景。',
       );
-      await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].showInactive());
       await dialog.screenshot({ path: '.cache/visual-style-video.png' });
       await dialog.getByRole('button', { name: '新增风格', exact: true }).click();
       editor = page.getByRole('dialog', { name: '新增风格预设', exact: true });
@@ -90,8 +133,11 @@ test('manage reusable styles and apply an editable copy without changing other v
       await page.getByRole('button', { name: sibling.title, exact: true }).click();
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
-      await expect(dialog.getByLabel('选择风格', { exact: true })).toHaveValue('inherit');
-      await dialog.getByLabel('选择风格', { exact: true }).selectOption({ label: '水墨留白' });
+      await expect(dialog.getByLabel('选择风格', { exact: true })).toHaveAttribute(
+        'data-value',
+        'inherit',
+      );
+      await selectOption(dialog.getByLabel('选择风格', { exact: true }), { label: '水墨留白' });
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await expect(
         dialog.getByRole('button', { name: '保存视频设置', exact: true }),
@@ -108,23 +154,18 @@ test('manage reusable styles and apply an editable copy without changing other v
         )
         .toMatchObject({ mode: 'custom', name: '水墨留白' });
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
-      await dialog.getByLabel('选择风格', { exact: true }).selectOption('none');
+      await selectOption(dialog.getByLabel('选择风格', { exact: true }), 'none');
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await expect(
         dialog.getByRole('button', { name: '保存视频设置', exact: true }),
       ).toBeDisabled();
-      await dialog.getByLabel('选择风格', { exact: true }).selectOption('inherit');
+      await selectOption(dialog.getByLabel('选择风格', { exact: true }), 'inherit');
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await expect(
         dialog.getByRole('button', { name: '保存视频设置', exact: true }),
       ).toBeDisabled();
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
     }
   }));

@@ -1,8 +1,11 @@
+import { APIError } from 'openai';
+import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
+import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 import { readLlmText } from '../../shared/llm-protocol';
 import { assert, StudioError, type Provider, type ModelConfig } from '../../shared/domain';
 import type { LlmLogger } from '../logs/console';
 import type { LlmLogContext } from '../../shared/llm-log';
-import { buildHeaders } from '../settings/headers';
+import { createOpenAiClient } from '../settings/openai-client';
 export type LlmContentPart =
   { type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } };
 export interface LlmMessage {
@@ -39,8 +42,8 @@ export class LlmClient {
       body[responses ? 'max_output_tokens' : (model.tokenLimitField ?? 'max_tokens')] =
         model.maxTokens;
     const url =
-        provider.baseUrl.replace(/\/+$/, '') + (responses ? '/responses' : '/chat/completions'),
-      safeUrl = new URL(url);
+      provider.baseUrl.replace(/\/+$/, '') + (responses ? '/responses' : '/chat/completions');
+    const safeUrl = new URL(url);
     safeUrl.username = '';
     safeUrl.password = '';
     safeUrl.search = '';
@@ -95,24 +98,47 @@ export class LlmClient {
         }),
       );
     } catch {
-      /* Diagnostic logging must not block generation. */
+      // 诊断日志失败不能阻止用户发起模型请求。
     }
-    let response: Response | undefined, reply: unknown;
+    let response: Response | undefined;
+    let reply: unknown;
+    let httpStatus: number | undefined;
     try {
       try {
-        response = await fetch(url, {
-          method: 'POST',
-          headers: buildHeaders(
-            {
-              'Content-Type': 'application/json',
-              ...(provider.apiKey ? { Authorization: `Bearer ${provider.apiKey}` } : {}),
-            },
-            provider.headers,
-          ),
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(model.timeoutMs || 120000),
-        });
-      } catch {
+        const client = createOpenAiClient(provider);
+        const timeoutMs = model.timeoutMs || 120000;
+        const requestOptions = {
+          timeout: timeoutMs,
+          signal: AbortSignal.timeout(timeoutMs),
+        };
+        // 资源方法负责协议与发送；原始响应保留网关的非标准 Content-Type 和日志内容。
+        const request = responses
+          ? client.responses.create(
+              body as unknown as ResponseCreateParamsNonStreaming,
+              requestOptions,
+            )
+          : client.chat.completions.create(
+              body as unknown as ChatCompletionCreateParamsNonStreaming,
+              requestOptions,
+            );
+        response = await request.asResponse();
+        httpStatus = response.status;
+      } catch (error) {
+        if (error instanceof APIError && typeof error.status === 'number') {
+          httpStatus = error.status;
+          reply = error.error === undefined ? error.message : { error: error.error };
+          const hasImageInput = messages.some(
+            (message) =>
+              Array.isArray(message.content) &&
+              message.content.some((part) => part.type === 'image_url'),
+          );
+          throw new StudioError(
+            httpStatus === 401 || httpStatus === 403 ? 'AUTH_FAILED' : 'LLM_REQUEST_FAILED',
+            hasImageInput && [400, 415, 422].includes(httpStatus)
+              ? `模型服务拒绝了含图片的请求（HTTP ${httpStatus}），请确认所选模型支持图片输入，并在开发者控制台 Console 中查看服务端返回。`
+              : `模型服务返回 HTTP ${httpStatus}，请核对认证、模型和参数。`,
+          );
+        }
         throw new StudioError(
           'LLM_CONNECTION_FAILED',
           '模型请求未完成，请检查服务地址与网络；不会自动重复提交。',
@@ -124,15 +150,6 @@ export class LlmClient {
       } catch {
         reply = raw;
       }
-      if (!response.ok)
-        throw new StudioError(
-          response.status === 401 || response.status === 403 ? 'AUTH_FAILED' : 'LLM_REQUEST_FAILED',
-          messages.some(
-            (m) => Array.isArray(m.content) && m.content.some((p) => p.type === 'image_url'),
-          ) && [400, 415, 422].includes(response.status)
-            ? `模型服务拒绝了含图片的请求（HTTP ${response.status}），请确认所选模型支持图片输入，并在开发者控制台 Console 中查看服务端返回。`
-            : `模型服务返回 HTTP ${response.status}，请核对认证、模型和参数。`,
-        );
       let data: any;
       try {
         data = typeof reply === 'string' ? JSON.parse(reply) : reply;
@@ -149,11 +166,11 @@ export class LlmClient {
         try {
           this.logs!.finish(logId, {
             status: 'succeeded',
-            httpStatus: response.status,
+            httpStatus,
             response: scrub(reply),
           });
         } catch {
-          /* Logging completion must not turn a successful model call into a retry. */
+          // 记录完成失败不能把已成功的请求变成需要重新提交的失败。
         }
       return content.trim();
     } catch (error) {
@@ -161,12 +178,12 @@ export class LlmClient {
         try {
           this.logs!.finish(logId, {
             status: 'failed',
-            httpStatus: response?.status,
+            httpStatus,
             response: scrub(reply),
             error: scrub(error instanceof Error ? error.message : '请求失败'),
           });
         } catch {
-          /* Preserve the original model error. */
+          // 日志失败时继续向调用方保留原始模型错误。
         }
       throw error;
     }

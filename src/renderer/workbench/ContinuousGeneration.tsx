@@ -1,18 +1,21 @@
 import { ContinuousSource, hasContinuationFrame } from './ContinuousSource';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { SegmentEditor, SegmentCards } from './SegmentEditor';
 import React from 'react';
 import type { Workspace, Settings, Segment } from '../../shared/domain';
 import { Button } from '../ui';
+import type { PromptRunStep } from '../../shared/prompt-adapter';
+import type { PromptRunControls } from './prompt-run';
 export function ContinuousGeneration({
   workspace: w,
   settings,
   draft,
   onChange,
   workflowId,
-  profileId,
   busy,
   onSelect,
   onGeneratePrompt,
+  promptRun,
   onGenerate,
   onTranslate,
   onAdopt,
@@ -27,11 +30,11 @@ export function ContinuousGeneration({
   draft: Segment;
   onChange: (s: Segment) => void;
   workflowId: string;
-  profileId?: string;
   busy: boolean;
   onSelect: (s: Segment) => void;
-  onGeneratePrompt: () => void;
-  onGenerate: () => void;
+  onGeneratePrompt: (step: PromptRunStep) => void;
+  promptRun: PromptRunControls;
+  onGenerate: (serviceId?: string) => void;
   onTranslate: (from: 'zh' | 'en') => void;
   onAdopt: (id: string) => void;
   onPreview: (id: string) => void;
@@ -47,36 +50,22 @@ export function ContinuousGeneration({
     stalePlan =
       hasPlan &&
       w.video.continuous?.planSource !== (w.video.continuous?.motionIntent || w.video.brief);
-  const mode = draft.generationMode ?? 'T2VA',
-    workflows =
-      settings?.workflows.filter(
-        (f) => f.enabled && f.outputType === 'video' && f.modes.includes(mode),
-      ) ?? [],
-    workflow = workflows.find((f) => f.id === workflowId),
-    jobs = w.jobs.filter((j) => j.segmentId === draft.id),
-    active = jobs.some((j) =>
-      [
-        'created',
-        'waiting_instance',
-        'waiting_service',
-        'uploading',
-        'submitting',
-        'queued',
-        'running',
-        'downloading',
-        'unknown',
-      ].includes(j.status),
-    ),
-    results = w.results.filter((r) => r.segmentId === draft.id);
+  const mode = draft.generationMode ?? 'T2VA';
+  const workflows =
+    settings?.workflows.filter(
+      (workflow) =>
+        workflow.enabled && workflow.outputType === 'video' && workflow.modes.includes(mode),
+    ) ?? [];
+  const workflow = workflows.find((workflow) => workflow.id === workflowId);
+  const jobs = w.jobs.filter((job) => job.segmentId === draft.id);
+  const active = jobs.some(isJobFollowUpActive);
+  const results = w.results.filter((result) => result.segmentId === draft.id);
   const latestResult = results.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const profileReady = !!workflow && ['h3', 'generic-video'].includes(profileId ?? ''),
-    promptBlocked = !workflow
-      ? '请在右上角“视频设置”中选择支持本段的视频工作流。'
-      : !profileReady
-        ? '请在右上角“视频设置”中选择提示词规范。'
-        : waiting
-          ? '请先采用上一段结果，下一段会自动使用尾帧。'
-          : undefined;
+  const promptBlocked = !workflow
+    ? '请在右上角“视频设置”中选择支持本段的视频工作流。'
+    : waiting
+      ? '请先采用上一段结果，下一段会自动使用尾帧。'
+      : undefined;
   if ((!hasPlan || stalePlan) && !w.jobs.some((j) => w.segments.some((s) => s.id === j.segmentId)))
     return (
       <section className="panel">
@@ -86,7 +75,7 @@ export function ContinuousGeneration({
     );
   return (
     <>
-      {stalePlan && <p className="inline-notice">完整内容已变化，请返回创意开发核对段落规划。</p>}
+      {stalePlan && <p className="context-hint">完整内容已变化，请返回创意开发核对段落规划。</p>}
       <SegmentCards
         workspace={w}
         selectedId={draft.id}
@@ -100,7 +89,7 @@ export function ContinuousGeneration({
       />
       <section className="continuous-generation-controls">
         {draft.continuityState === 'needs_review' && (
-          <div className="inline-notice">
+          <div className="context-hint">
             上游内容已变化，下一次编写或生成时将更新为上一段尾帧。
             {draft.continuationSource ? (
               <Button small onClick={() => onContinue(draft.continuationSource!.segmentId)}>
@@ -112,7 +101,7 @@ export function ContinuousGeneration({
           </div>
         )}
         {waiting && (
-          <div className="inline-notice">
+          <div className="context-hint">
             本段已列入计划，需先完成并采用上一段。
             <span>采用后将默认使用上一段尾帧，无需手动选帧。</span>
           </div>
@@ -178,20 +167,20 @@ export function ContinuousGeneration({
           onPreview={onPreviewResult}
           onReferencePreview={onPreview}
           onPrompt={onGeneratePrompt}
+          promptRun={promptRun}
           promptDisabled={!!promptBlocked}
           onTranslate={onTranslate}
           onGenerate={onGenerate}
           generateDisabled={
             active ||
             !workflow ||
-            !profileReady ||
             waiting ||
             (!hasPlan && !w.jobs.some((j) => w.segments.some((s) => s.id === j.segmentId))) ||
             !draft.prompts[draft.prompts.submitLanguage].trim()
           }
           promptNotice={
             promptBlocked ? (
-              <p role="status" className="inline-notice">
+              <p role="status" className="context-hint">
                 {promptBlocked}
               </p>
             ) : undefined

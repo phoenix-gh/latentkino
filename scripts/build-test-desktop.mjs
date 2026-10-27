@@ -1,8 +1,10 @@
 import { build } from 'vite';
+import { generateBuiltinPrompts } from './builtin-prompts.mjs';
 import tailwindcss from '@tailwindcss/vite';
 import { builtinModules } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
+generateBuiltinPrompts();
 const root = process.cwd(),
   out = resolve(root, '.cache/e2e-app');
 await mkdir(out, { recursive: true });

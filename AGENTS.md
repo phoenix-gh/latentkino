@@ -12,9 +12,16 @@
 - 格式整理与行为重构分开验证；现有长组件逐个整理，不为满足行数指标机械拆文件。
 - 阅读入口、目录职责和验证方式见 README 的“代码从哪里读”章节。
 
+## 界面提示
+
+- 文件选择、目录选择、保存和导出统一使用系统原生文件对话框；不实现自定义文件浏览器、新建文件夹或覆盖确认组件。
+- 普通操作反馈默认使用自动消失的浮动提示（Toast），不使用占据页面空间的整条横幅。统一复用 `NoticeToast`，默认 3.5 秒后消失。
+- 提示出现或消失不能改变内容区布局。任务进度放在已有按钮、卡片的固定区域；补充说明使用悬浮说明，完成或失败使用 Toast，不向编辑区动态插入说明行。错误详情可从对应控件查看，需要用户选择的确认使用弹窗。
+
 ## 运行与数据
 
 - 日常修改完成并验证后，重启本项目的 Electron 开发模式，让用户直接体验最新改动。
 - 不要每次修改都构建正式发布包；只有用户明确要求发布或打包时才执行正式构建。
 - 重启使用正常关闭流程，保留未保存内容的确认，不强制结束用户应用或丢弃编辑。
 - Windows 上不要从 Codex 的进程环境直接执行 npm start：MSIX 文件系统重定向会让应用读取 Codex LocalCache 中的旧 AppData 副本。请通过现有 Explorer 窗口的 Document.Application.ShellExecute，以隐藏 PowerShell 运行 scripts/start-dev-desktop.ps1。启动后核对 runner 实际打开的是用户原始 Roaming/MK Video Studio 数据库，而非 Packages/OpenAI.Codex/LocalCache 中的副本；不要自动覆盖或合并两份数据。
+- 开发会话由项目脚本统一管理；首次启动使用上述脚本的 `-Action Start`，正常重启已有会话使用 `-Action Restart`，查询和退出使用 `-Action Status`、`-Action Stop`。取消未保存确认时保留原进程，不使用 Forge `rs`、终止信号或强制结束绕过确认。启动、重启和验证不代表授权使用 Computer Use。

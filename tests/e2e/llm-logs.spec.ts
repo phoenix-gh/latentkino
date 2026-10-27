@@ -1,3 +1,4 @@
+import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -6,7 +7,18 @@ import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
-test('global Log shows pending and completed network requests without losing the editing draft', async () => {
+import type { LlmLogEntry } from '../../src/shared/llm-log';
+function isLlmLogEntry(value: unknown): value is LlmLogEntry {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    'id' in value &&
+    'request' in value &&
+    'status' in value
+  );
+}
+
+test('global Console shows pending and completed network requests without losing the editing draft', async () => {
   test.setTimeout(45000);
   const data = mkdtempSync(join(tmpdir(), 'mk-log-ui-'));
   let release: (() => void) | undefined, received: any;
@@ -46,41 +58,44 @@ test('global Log shows pending and completed network requests without losing the
         : { args: [process.env.MK_STUDIO_TEST_APP ?? '.'] }),
       env: { ...env, MK_STUDIO_DATA: data, MK_STUDIO_TEST: '1' },
     });
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBoxSync = () => 1;
-  });
   try {
     const page = await app.firstWindow();
+    const consoleValues: Promise<unknown[]>[] = [];
+    page.on('console', (message) => {
+      consoleValues.push(Promise.all(message.args().map((argument) => argument.jsonValue())));
+    });
+    const capturedEntries = async () =>
+      (await Promise.all(consoleValues)).flat().filter(isLlmLogEntry);
     await page.getByLabel('创意描述').fill('尚未保存的创意');
-    await page.getByRole('button', { name: 'Log', exact: true }).click();
-    await expect(
-      page.getByText('暂无请求日志。完成一次 LLM 请求后可在这里查看。', { exact: true }),
-    ).toBeVisible();
-    await page.getByRole('button', { name: '关闭LLM 请求日志' }).click();
+    await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
+    expect(await capturedEntries()).toEqual([]);
     await page.evaluate((id) => {
       (window as any).logTest = window.studio.settings.testModel({ providerId: id, modelId: 'm' });
     }, provider.id);
-    await page.getByRole('button', { name: 'Log', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '模型连接测试 · 请求中' })).toBeVisible();
-    const logged = JSON.parse(await page.getByLabel('实际请求 JSON').inputValue());
+    await expect
+      .poll(async () => (await capturedEntries()).map((entry) => entry.status))
+      .toEqual(['pending']);
+    const pending = (await capturedEntries())[0];
+    expect(pending.context.stage).toBe('模型连接测试');
+    const logged = pending.request;
     expect(logged.messages).toEqual([{ role: 'user', content: 'Reply OK.' }]);
     await expect.poll(() => !!release).toBe(true);
     release!();
-    await expect(page.getByRole('heading', { name: '模型连接测试 · 已返回' })).toBeVisible();
-    await expect(page.getByLabel('实际返回内容')).toHaveValue(/OK/);
+    await expect
+      .poll(async () => (await capturedEntries()).map((entry) => entry.status))
+      .toEqual(['pending', 'succeeded']);
+    const completed = (await capturedEntries())[1];
+    expect(completed.id).toBe(pending.id);
+    expect(completed.httpStatus).toBe(200);
+    expect(completed.response).toMatchObject({ choices: [{ message: { content: 'OK' } }] });
+    expect(await page.evaluate(() => (window as any).logTest)).toMatchObject({ ok: true });
     expect(logged).toEqual(received);
-    await page.getByRole('button', { name: '关闭LLM 请求日志' }).click();
     await expect(page.getByLabel('创意描述')).toHaveValue('尚未保存的创意');
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled();
   } finally {
     release?.();
-    await app
-      .evaluate(({ dialog }) => {
-        dialog.showMessageBoxSync = () => 1;
-      })
-      .catch(() => {});
-    await app.close();
+    await closeDesktop(app);
     server.closeAllConnections();
     await new Promise<void>((r) => server.close(() => r()));
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

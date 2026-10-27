@@ -57,7 +57,6 @@ test('script to episode reference and storyboard image uses actual image input a
       ],
       outputNodes: ['1'],
       modes: ['T2VA', 'I2VA'],
-      promptProfileId: 'h3',
       maxSeconds: 5,
       maxReferences: 1,
     });
@@ -77,11 +76,13 @@ test('script to episode reference and storyboard image uses actual image input a
       await expect(page.getByLabel('条目 1 名称')).toHaveValue('林间女孩');
       await page.getByRole('button', { name: '确认素材清单', exact: true }).click();
       await page.locator('.ea-card').filter({ hasText: '林间女孩' }).click();
-      await page.getByRole('button', { name: '生成图片', exact: true }).click();
-      await expect(page.getByRole('button', { name: '预览版本 1', exact: true })).toBeVisible({
+      await page.getByLabel('画面描述', { exact: true }).fill('林间女孩，三视图角色设定');
+      await page.getByRole('button', { name: '生成', exact: true }).click();
+      await expect(page.getByRole('button', { name: '采纳', exact: true })).toBeVisible({
         timeout: 30000,
       });
-      await page.getByRole('button', { name: '采用此版本', exact: true }).click();
+      await page.getByRole('button', { name: '采纳', exact: true }).click();
+      await page.getByRole('button', { name: '收起图片创作', exact: true }).click();
       await expect(page.locator('.ea-card').first()).toContainText('已采用');
       await page.getByRole('button', { name: '前往分镜', exact: true }).click();
       await page.getByRole('button', { name: '规划分镜', exact: true }).click();
@@ -163,11 +164,6 @@ test('script to episode reference and storyboard image uses actual image input a
       expect(planned.segments[1].generationMode).toBe('T2VA');
       expect(errors).toEqual([]);
     } finally {
-      await app
-        .evaluate(({ dialog }) => {
-          dialog.showMessageBoxSync = () => 1;
-        })
-        .catch(() => {});
       await app.close();
       await server.close();
     }

@@ -1,12 +1,29 @@
-import { ImageCreationWindow } from './ImageCreationWindow';
-import { WorkflowWarning } from '../workflows/WorkflowWarning';
+import { confirmAction } from '../../renderer/dialogs';
+import { assetSummary } from '../../shared/asset-content';
+import type { AssetEditorState } from './asset-editor-state';
+import { SharedAssetCard } from './SharedAssetCard';
+import { AssetGenerationHistory } from './AssetGenerationHistory';
+import { assetHistoryVersions } from '../../shared/asset-editing';
+import { AssetTemplateLibrary } from '../prompts/AssetTemplateLibrary';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { toast } from 'sonner';
+import '../storyboard/episode-assets.css';
+import './shared-assets.css';
+import { ImageCreationEditor } from './ImageCreationEditor';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
-import { Textarea } from '../../components/ui/textarea';
-import React, { useEffect, useState } from 'react';
-import { Plus, Upload, Sparkles, Check, Trash2, Image as ImageIcon } from 'lucide-react';
-import type { Project, Workspace, Asset, AssetVersion, AssetRef, Mode } from '../../shared/domain';
-import { Button, Field, Modal, Empty, MediaImage, unwrap, type ViewProps } from '../../renderer/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Upload, Sparkles, Check, Settings2, Search, Image as ImageIcon } from 'lucide-react';
+import type {
+  Project,
+  Workspace,
+  Asset,
+  AssetVersion,
+  AssetRef,
+  Job,
+  Mode,
+} from '../../shared/domain';
+import { Button, Modal, Empty, MediaImage, unwrap, type ViewProps } from '../../renderer/ui';
 const TYPE_LABELS: Record<string, string> = {
   character: '角色',
   scene: '场景',
@@ -17,14 +34,85 @@ export function AssetLibrary({
   project,
   workspace,
   embedded = false,
+  onDirtyChange,
+  setGuard,
   ...view
-}: ViewProps & { project: Project; workspace?: Workspace; embedded?: boolean }) {
-  const [assets, setAssets] = useState<Asset[]>([]),
-    [versions, setVersions] = useState<AssetVersion[]>([]),
-    [editor, setEditor] = useState<Partial<Asset> | null>(null),
-    [preview, setPreview] = useState<AssetVersion>();
-  const [creation, setCreation] = useState<Asset | true | undefined>(),
-    [uploadType, setUploadType] = useState<Asset['type']>('character');
+}: ViewProps & {
+  project: Project;
+  workspace?: Workspace;
+  embedded?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  setGuard?: (guard: ((next: () => void) => void) | null) => void;
+}) {
+  const [selectedId, setSelectedId] = useState('');
+  const [assetTemplatesOpen, setAssetTemplatesOpen] = useState(false);
+  const templateDirty = useRef(false);
+  const [search, setSearch] = useState('');
+  const [jobs, setJobs] = useState<Job[]>([]);
+  const [editorPending, setEditorPending] = useState(false);
+  const editorState = useRef<AssetEditorState>({ dirty: false, pending: false });
+  const observedActiveJobs = useRef(new Map<string, boolean>());
+  const reportEditorState = useCallback(
+    (state: AssetEditorState) => {
+      editorState.current = state;
+      setEditorPending(state.pending);
+      onDirtyChange?.(state.dirty || templateDirty.current);
+    },
+    [onDirtyChange],
+  );
+  const reportTemplateDirty = useCallback(
+    (dirty: boolean) => {
+      templateDirty.current = dirty;
+      onDirtyChange?.(dirty || editorState.current.dirty);
+    },
+    [onDirtyChange],
+  );
+  async function closeAssetTemplates() {
+    if (templateDirty.current && !(await confirmAction('模板有未保存修改，放弃并关闭？'))) return;
+    setAssetTemplatesOpen(false);
+    reportTemplateDirty(false);
+  }
+  async function prepareEditorAction() {
+    if (editorState.current.pending) {
+      toast('操作进行中，请稍候。');
+      return;
+    }
+    try {
+      return editorState.current.flush
+        ? await editorState.current.flush()
+        : { dirty: editorState.current.dirty };
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+      return;
+    }
+  }
+  async function navigateEditor(next: () => void) {
+    const state = await prepareEditorAction();
+    if (!state) return;
+    if (
+      (state.dirty || templateDirty.current) &&
+      !(await confirmAction('有未保存修改，放弃修改并离开？'))
+    )
+      return;
+    next();
+  }
+  function selectAsset(assetId: string) {
+    if (assetId === selectedId) return;
+    navigateEditor(() => {
+      setCreation(undefined);
+      setSelectedId(assetId);
+    });
+  }
+  useEffect(() => {
+    setGuard?.(navigateEditor);
+    return () => setGuard?.(null);
+  }, [setGuard]);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [versions, setVersions] = useState<AssetVersion[]>([]);
+  const [preview, setPreview] = useState<AssetVersion>();
+  const [historyAsset, setHistoryAsset] = useState<Asset>();
+  const [creation, setCreation] = useState<Asset | true | undefined>();
+  const [uploadType, setUploadType] = useState<Asset['type']>('character');
   const upload = () =>
     view.run(async () => {
       await unwrap(window.studio.images.upload({ projectId: project.id, type: uploadType }));
@@ -33,6 +121,22 @@ export function AssetLibrary({
     });
   const entries = (
     <div className="asset-entry-actions">
+      <label className="shared-asset-search">
+        <Search size={18} aria-hidden="true" />
+        <Input
+          aria-label="搜索共享素材"
+          placeholder="搜索名称或描述"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </label>
+      <Button
+        disabled={view.busy || editorState.current.pending}
+        onClick={() => setAssetTemplatesOpen(true)}
+      >
+        <Settings2 size={16} />
+        资产模板库
+      </Button>
       <NativeSelect
         className="asset-upload-types"
         aria-label="上传素材类型"
@@ -47,41 +151,107 @@ export function AssetLibrary({
         <Upload size={16} />
         上传素材
       </Button>
-      <Button primary onClick={() => setCreation(true)}>
+      <Button
+        primary
+        onClick={() =>
+          navigateEditor(() => {
+            setSelectedId('');
+            setCreation(true);
+          })
+        }
+      >
         <Sparkles size={16} />
         创作图片
       </Button>
     </div>
   );
   const load = async () => {
-    const x = await unwrap(window.studio.assets.list({ projectId: project.id }));
-    setAssets(x.assets);
-    setVersions(x.versions);
+    const library = await unwrap(window.studio.assets.list({ projectId: project.id }));
+    setAssets(library.assets);
+    setVersions(library.versions);
+    setJobs((current) => {
+      const merged = new Map(current.map((job) => [job.id, job]));
+      for (const job of library.jobs)
+        if (!merged.has(job.id) || merged.get(job.id)!.revision <= job.revision)
+          merged.set(job.id, job);
+      return [...merged.values()];
+    });
   };
   useEffect(() => {
     void load();
     return window.studio.subscribe(() => void load());
   }, [project.id, workspace?.assetVersions.length]);
-  const save = () =>
-    view.run(async () => {
-      if (!editor) return;
-      const input = {
-        projectId: project.id,
-        type: editor.type ?? 'character',
-        name: editor.name ?? '',
-        description: editor.description ?? '',
-        prompt: editor.prompt ?? '',
-      };
-      if (editor.id) await unwrap(window.studio.assets.save({ ...editor, ...input } as Asset));
-      else await unwrap(window.studio.assets.create(input));
-      setEditor(null);
-      await load();
-      await view.refresh();
+  const selectedAsset = assets.find((asset) => asset.id === selectedId);
+  const hasActiveJobs = jobs.some(isJobFollowUpActive);
+  useEffect(() => {
+    if (!hasActiveJobs) return;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        await load();
+      } catch {
+        /* 临时连接异常保留已有状态，下次继续查询。 */
+      }
+      if (!stopped) timer = setTimeout(() => void poll(), 1500);
+    }
+    timer = setTimeout(() => void poll(), 1500);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [hasActiveJobs, project.id]);
+  useEffect(() => {
+    for (const job of jobs) {
+      const wasActive = observedActiveJobs.current.get(job.id);
+      const active = isJobFollowUpActive(job);
+      observedActiveJobs.current.set(job.id, active);
+      if (!wasActive || active || job.followUpStoppedAt) continue;
+      if (job.status === 'succeeded')
+        toast.success('图片已生成，可预览后采纳为正式素材。', { duration: 3500 });
+      else if (job.status === 'failed' || job.status === 'interrupted')
+        toast.error(job.error || '图片任务未完成。');
+    }
+  }, [jobs]);
+  async function refreshAssets() {
+    await load();
+    await view.refresh();
+  }
+  async function removeAsset(asset: Asset) {
+    if (!(await prepareEditorAction())) return;
+    await view.run(async () => {
+      if (
+        !(await confirmAction(
+          `删除「${asset.name}」？将从素材库移除，已有分镜、视频和历史图片引用会保留。`,
+        ))
+      )
+        return;
+      await unwrap(window.studio.assets.remove({ assetId: asset.id, revision: asset.revision }));
+      await refreshAssets();
     });
+  }
+  async function importAssetImage(asset: Asset) {
+    if (!(await prepareEditorAction())) return;
+    await view.run(async () => {
+      const lastEdit = await unwrap(window.studio.assets.getDraft({ assetId: asset.id }));
+      await unwrap(
+        window.studio.assets.import({ assetId: asset.id, draftRevision: lastEdit.revision }),
+      );
+      await refreshAssets();
+    });
+  }
+  async function openAssetCreation(asset: Asset) {
+    await navigateEditor(() => {
+      setCreation(undefined);
+      setSelectedId(asset.id);
+    });
+  }
   return (
-    <div className={embedded ? 'asset-library embedded' : 'asset-library'}>
+    <div
+      className={`asset-library shared-assets-workbench episode-assets-workbench ${selectedAsset || creation ? 'ea-focused' : ''} ${embedded ? 'embedded' : ''}`}
+    >
       {!embedded && (
-        <div className="page-heading">
+        <div className="page-heading ea-heading">
           <div>
             <h1>共享素材</h1>
             <p>角色、场景和道具在项目内复用，镜头始终引用选定版本。</p>
@@ -95,168 +265,82 @@ export function AssetLibrary({
           {entries}
         </div>
       )}
-      {!assets.length ? (
-        <section className="asset-welcome">
-          <span className="image-eyebrow">YOUR VISUAL LIBRARY</span>
-          <h2>从一个角色、一处场景开始</h2>
-          <p>上传已有图片，或用 AI 创作新的画面。素材在项目内共享，每个版本都能独立引用。</p>
-          <Button onClick={() => setEditor({ type: 'character' })}>
-            <Plus size={16} />
-            先创建素材档案
-          </Button>
+      <div className={`ea-layout${selectedAsset || creation ? ' ea-layout-editing' : ''}`}>
+        <section className="ea-library" aria-label="共享素材列表">
+          {!assets.length ? (
+            <section className="asset-welcome">
+              <span className="image-eyebrow">YOUR VISUAL LIBRARY</span>
+              <h2>从一个角色、一处场景开始</h2>
+              <p>上传已有图片，或用 AI 创作新的画面。素材在项目内共享，每个版本都能独立引用。</p>
+            </section>
+          ) : (
+            <div className="asset-grid">
+              {assets
+                .filter((asset) =>
+                  `${asset.name} ${assetSummary(asset)}`
+                    .toLowerCase()
+                    .includes(search.toLowerCase()),
+                )
+                .map((asset) => {
+                  const list = assetHistoryVersions(asset, versions, jobs);
+                  const latest =
+                    list.find((version) => version.id === asset.adoptedVersionId) ?? list.at(-1);
+                  const assetJobs = jobs.filter((job) => job.assetId === asset.id);
+                  const active = assetJobs.find(isJobFollowUpActive);
+                  return (
+                    <SharedAssetCard
+                      key={asset.id}
+                      asset={asset}
+                      cover={latest}
+                      activeJob={active}
+                      selected={selectedId === asset.id}
+                      busy={view.busy || editorPending}
+                      hasHistory={list.length > 0}
+                      onEdit={() => selectAsset(asset.id)}
+                      onImport={() => void importAssetImage(asset)}
+                      onGenerate={() => void openAssetCreation(asset)}
+                      onHistory={() => setHistoryAsset(asset)}
+                      onRemove={() => void removeAsset(asset)}
+                    />
+                  );
+                })}
+            </div>
+          )}
         </section>
-      ) : (
-        <div className="asset-grid">
-          {assets.map((asset) => {
-            const list = versions.filter(
-                (v) => v.assetId === asset.id || v.id === asset.sourceAssetVersionId,
-              ),
-              latest = list.at(-1),
-              jobs = workspace?.jobs.filter((j) => j.assetId === asset.id),
-              active = jobs?.find((j) =>
-                [
-                  'created',
-                  'waiting_instance',
-                  'waiting_service',
-                  'uploading',
-                  'queued',
-                  'running',
-                  'submitting',
-                  'downloading',
-                  'unknown',
-                ].includes(j.status),
-              );
-            return (
-              <article className="asset-card" key={asset.id}>
-                <button className="asset-art" disabled={!latest} onClick={() => setPreview(latest)}>
-                  <MediaImage fileId={latest?.fileId} alt={asset.name} />
-                  {latest && <span className="version-tag">v{list.length}</span>}
-                </button>
-                <div className="asset-card-body">
-                  <div className="section-heading">
-                    <h3>{asset.name}</h3>
-                    <span className="muted">{TYPE_LABELS[asset.type]}</span>
-                  </div>
-                  <p>{asset.description || '添加外观、风格和用途描述'}</p>
-                  <div className="asset-actions">
-                    <Button small onClick={() => setEditor(asset)}>
-                      编辑
-                    </Button>
-                    <Button
-                      small
-                      disabled={view.busy || !!active}
-                      aria-label={`删除资产 ${asset.name}`}
-                      onClick={() =>
-                        void view.run(async () => {
-                          if (
-                            !window.confirm(
-                              `删除「${asset.name}」？将从素材库移除，已有分镜、视频和历史图片引用会保留。`,
-                            )
-                          )
-                            return;
-                          await unwrap(
-                            window.studio.assets.remove({
-                              assetId: asset.id,
-                              revision: asset.revision,
-                            }),
-                          );
-                          await load();
-                          await view.refresh();
-                        })
-                      }
-                    >
-                      <Trash2 size={14} />
-                      删除
-                    </Button>
-                    <Button
-                      small
-                      disabled={view.busy}
-                      onClick={() =>
-                        void view.run(async () => {
-                          await unwrap(window.studio.assets.import({ assetId: asset.id }));
-                          await load();
-                          await view.refresh();
-                        })
-                      }
-                    >
-                      <Upload size={14} />
-                      导入
-                    </Button>
-                    <WorkflowWarning workflowId={project.imageWorkflowId} />
-                    <Button
-                      small
-                      disabled={view.busy || !!active}
-                      onClick={() => setCreation(asset)}
-                    >
-                      <Sparkles size={14} />
-                      {active ? '生成中' : '生成参考图'}
-                    </Button>
-                  </div>
-                  {list.length > 1 && (
-                    <div className="version-list">
-                      {list.map((v, i) => (
-                        <button key={v.id} onClick={() => setPreview(v)}>
-                          v{i + 1}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </article>
-            );
-          })}
-        </div>
-      )}
-      {creation && (
-        <ImageCreationWindow
-          project={project}
-          asset={creation === true ? undefined : creation}
-          {...view}
-          onClose={() => setCreation(undefined)}
-        />
-      )}
-      {editor && (
-        <Modal title={editor.id ? '编辑素材' : '新建素材'} onClose={() => setEditor(null)}>
-          <Field label="素材名称">
-            <Input
-              value={editor.name ?? ''}
-              onChange={(e) => setEditor({ ...editor, name: e.target.value })}
-            />
-          </Field>
-          <Field label="素材类型">
-            <NativeSelect
-              value={editor.type ?? 'character'}
-              onChange={(e) => setEditor({ ...editor, type: e.target.value as Asset['type'] })}
-            >
-              {Object.entries(TYPE_LABELS)
-                .filter(([value]) => value !== 'frame')
-                .map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-            </NativeSelect>
-          </Field>
-          <Field label="外观与用途描述">
-            <Textarea
-              rows={3}
-              value={editor.description ?? ''}
-              onChange={(e) => setEditor({ ...editor, description: e.target.value })}
-            />
-          </Field>
-          <Field label="参考图生成提示词">
-            <Textarea
-              rows={5}
-              value={editor.prompt ?? ''}
-              onChange={(e) => setEditor({ ...editor, prompt: e.target.value })}
-            />
-          </Field>
-          <div className="modal-actions">
-            <Button onClick={() => setEditor(null)}>取消</Button>
-            <Button primary disabled={view.busy} onClick={() => void save()}>
-              保存素材
-            </Button>
-          </div>
+        {selectedAsset && (
+          <ImageCreationEditor
+            key={selectedAsset.id}
+            asset={selectedAsset}
+            project={project}
+            {...view}
+            onClose={() => setSelectedId('')}
+            editing={{
+              versions,
+              jobs,
+              onRefresh: refreshAssets,
+              onHistory: () => setHistoryAsset(selectedAsset),
+              onStateChange: reportEditorState,
+              onJob: (job) =>
+                setJobs((current) => [
+                  ...current.filter((existing) => existing.id !== job.id),
+                  job,
+                ]),
+            }}
+          />
+        )}
+        {creation && (
+          <ImageCreationEditor
+            project={project}
+            asset={creation === true ? undefined : creation}
+            {...view}
+            onStateChange={reportEditorState}
+            onClose={() => setCreation(undefined)}
+          />
+        )}
+      </div>
+      {assetTemplatesOpen && (
+        <Modal title="资产模板库" wide onClose={closeAssetTemplates}>
+          <AssetTemplateLibrary project={project} onDirtyChange={reportTemplateDirty} />
         </Modal>
       )}
       {preview && (
@@ -264,6 +348,15 @@ export function AssetLibrary({
           <MediaImage fileId={preview.fileId} className="full-preview" />
           <p className="muted">{new Date(preview.createdAt).toLocaleString()}</p>
         </Modal>
+      )}
+      {historyAsset && (
+        <AssetGenerationHistory
+          asset={historyAsset}
+          versions={assetHistoryVersions(historyAsset, versions, jobs)}
+          jobs={jobs}
+          onClose={() => setHistoryAsset(undefined)}
+          onPreview={setPreview}
+        />
       )}
     </div>
   );

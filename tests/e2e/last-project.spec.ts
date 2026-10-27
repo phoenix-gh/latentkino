@@ -1,3 +1,4 @@
+import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
@@ -9,8 +10,11 @@ test('reopening the application restores the last selected project', async () =>
     let app = await launchDesktop(f.root);
     try {
       let page = await app.firstWindow();
-      await expect(page.getByLabel('切换项目')).toHaveValue(f.project.id);
-      await page.getByLabel('切换项目').selectOption(second.id);
+      await expect(page.getByLabel('切换项目', { exact: true })).toHaveAttribute(
+        'data-value',
+        f.project.id,
+      );
+      await selectOption(page.getByLabel('切换项目', { exact: true }), second.id);
       await expect
         .poll(async () =>
           page.evaluate(async () => {
@@ -22,7 +26,10 @@ test('reopening the application restores the last selected project', async () =>
       await app.close();
       app = await launchDesktop(f.root);
       page = await app.firstWindow();
-      await expect(page.getByLabel('切换项目')).toHaveValue(second.id);
+      await expect(page.getByLabel('切换项目', { exact: true })).toHaveAttribute(
+        'data-value',
+        second.id,
+      );
     } finally {
       await app.close();
     }

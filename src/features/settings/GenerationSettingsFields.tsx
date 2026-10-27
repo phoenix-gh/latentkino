@@ -8,14 +8,12 @@ export function GenerationSettingsFields({
   settings,
   inheritLabel = '继承默认设置',
   workflowHint,
-  profileHint,
 }: {
   value: VideoGenerationSettings;
   onChange: (value: VideoGenerationSettings) => void;
   settings: Settings;
   inheritLabel?: string;
   workflowHint?: React.ReactNode;
-  profileHint?: React.ReactNode;
 }) {
   const workflows = settings.workflows.filter((w) => w.enabled && w.outputType === 'video');
   return (
@@ -40,21 +38,6 @@ export function GenerationSettingsFields({
           </NativeSelect>
         </Field>
         {workflowHint}
-      </div>
-      <div>
-        <Field label="提示词规范">
-          <NativeSelect
-            value={value.promptProfileId ?? ''}
-            onChange={(event) =>
-              onChange({ ...value, promptProfileId: event.target.value || undefined })
-            }
-          >
-            <option value="">{inheritLabel}</option>
-            <option value="h3">MiniMax H3</option>
-            <option value="generic-video">通用视频</option>
-          </NativeSelect>
-        </Field>
-        {profileHint}
       </div>
     </>
   );
