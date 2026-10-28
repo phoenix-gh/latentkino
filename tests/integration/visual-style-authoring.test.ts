@@ -2,7 +2,6 @@ import { test, expect, vi } from 'vitest';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { AuthoringService } from '../../src/features/authoring/service';
 import { ContinuousAuthoringService } from '../../src/features/continuous/authoring';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { PromptTemplateService } from '../../src/features/prompts/service';
 import { StoryboardService } from '../../src/features/storyboard/service';
 
@@ -29,7 +28,6 @@ test('ordinary and continuous authoring use the video copy, including explicit n
       expect(messages.includes('毛毡纤维柔光')).toBe(style.mode === 'custom');
       expect(messages.includes('项目水墨')).toBe(style.mode === 'inherit');
     }
-    new PromptPresetService(f.db).initializeVideo(f.video.id);
     f.projects.saveGenerationSettings({
       videoId: f.video.id,
       expectedRevision: f.video.revision,
@@ -85,7 +83,6 @@ test('storyboard image prompts receive the video style', async () =>
 
 test('an in-flight response cannot overwrite a video whose style has changed', async () =>
   withContinuousFixture(async (f) => {
-    new PromptPresetService(f.db).initializeVideo(f.video.id);
     const llm = {
       generate: async () => {
         const v = f.projects.workspace(f.video.id).video;

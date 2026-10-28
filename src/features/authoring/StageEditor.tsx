@@ -11,18 +11,24 @@ import React from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button, Field } from '../../renderer/ui';
 import type { Stage, Video } from '../../shared/domain';
+import {
+  COMMON_VIDEO_ASPECT_RATIOS,
+  videoSpecWithAspectRatio,
+} from '../../shared/video-aspect-ratio';
 export function StageEditor({
   stage,
   text,
   onChange,
   video,
   onVideoChange,
+  ratioLocked = false,
 }: {
   stage: Stage;
   text: string;
   onChange: (text: string) => void;
   video: Video;
   onVideoChange: (video: Video) => void;
+  ratioLocked?: boolean;
 }) {
   let data: any[] = [];
   try {
@@ -40,13 +46,6 @@ export function StageEditor({
         2,
       ),
     );
-  const resize = (width: number) => {
-    const [rw, rh] = video.spec.aspectRatio.split(':').map(Number);
-    onVideoChange({
-      ...video,
-      spec: { ...video.spec, width, height: Math.round((width * rh) / rw / 2) * 2 },
-    });
-  };
   if (stage === 'script')
     return (
       // 创意与脚本同页编辑：宽屏左右并排，窄屏上下排列。
@@ -67,9 +66,10 @@ export function StageEditor({
               placeholder="描述想讲述的故事、情绪或画面，例如：一个女孩推开木门，发现门后是一片发光的森林。"
             />
           </Field>
-          <div className="form-grid">
-            <Field label="目标时长（秒）" hint="允许浮动，分镜完成后会展示预计时长。">
+          <div className="form-grid creative-spec-fields">
+            <Field label="时长">
               <Input
+                aria-label="时长（秒）"
                 type="number"
                 min={1}
                 max={3600}
@@ -82,18 +82,34 @@ export function StageEditor({
                 }
               />
             </Field>
-            <Field label="视频宽度（像素）" hint="高度按视频比例自动计算，适用于整个视频。">
-              <Input
-                type="number"
-                min={64}
-                max={8192}
-                step={2}
-                value={video.spec.width}
-                onChange={(e) => resize(Number(e.target.value))}
-              />
-            </Field>
-            <Field label="视频高度（像素）">
-              <Input type="number" readOnly value={video.spec.height} />
+            <Field label="视频比例">
+              <NativeSelect
+                value={video.spec.aspectRatio}
+                selectedLabel={video.spec.aspectRatio}
+                disabled={ratioLocked}
+                title={ratioLocked ? '项目已锁定画面比例。' : undefined}
+                onChange={(event) =>
+                  onVideoChange({
+                    ...video,
+                    spec: videoSpecWithAspectRatio(video.spec, event.target.value),
+                  })
+                }
+              >
+                {[...new Set([video.spec.aspectRatio, ...COMMON_VIDEO_ASPECT_RATIOS])].map(
+                  (ratio) => (
+                    <option key={ratio} value={ratio}>
+                      {ratio}
+                      {ratio === '16:9'
+                        ? ' 横屏'
+                        : ratio === '9:16'
+                          ? ' 竖屏'
+                          : ratio === '1:1'
+                            ? ' 方形'
+                            : ''}
+                    </option>
+                  ),
+                )}
+              </NativeSelect>
             </Field>
             <Field label="帧率">
               <Input
@@ -108,14 +124,19 @@ export function StageEditor({
             </Field>
           </div>
         </section>
-        <section className="panel stage-editor flex flex-col">
-          <h2>故事脚本</h2>
-          <p className="muted">
-            编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。
-          </p>
+        <section className="panel stage-editor creative-story flex flex-col">
+          <div className="creative-story-heading">
+            <h2>故事脚本</h2>
+            <p
+              className="muted"
+              title="编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。"
+            >
+              编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。
+            </p>
+          </div>
           <Textarea
             aria-label="故事脚本"
-            className="script-input min-h-[max(450px,55dvh)] flex-1 resize-y text-base leading-loose md:text-base"
+            className="script-input flex-1 text-base leading-loose md:text-base"
             value={text}
             onChange={(e) => onChange(e.target.value)}
             placeholder="可以直接编写脚本，也可以点击右上角「LLM 生成」。"

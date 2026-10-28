@@ -3,6 +3,7 @@ import {
   descriptionToDocument,
   documentToDescription,
   promptWithReferenceLabels,
+  referenceMentionChoices,
   removeReferenceMention,
 } from '../../src/features/assets/reference-description';
 
@@ -35,12 +36,14 @@ test('legacy filenames are displayed and submitted as numbered image references'
     },
   ];
   const description = '@[first.png](ref-1) 与 @[second.png](ref-2)';
-  expect(documentToDescription(descriptionToDocument(description, references))).toBe(
-    '@[图1](ref-1) 与 @[图2](ref-2)',
-  );
+  expect(
+    documentToDescription(descriptionToDocument(description, referenceMentionChoices(references))),
+  ).toBe('@[图1](ref-1) 与 @[图2](ref-2)');
   expect(promptWithReferenceLabels(description, references)).toContain('@图1 与 @图2');
   const remaining = removeReferenceMention(description, 'ref-1');
-  expect(documentToDescription(descriptionToDocument(remaining, references.slice(1)))).toBe(
-    ' 与 @[图1](ref-2)',
-  );
+  expect(
+    documentToDescription(
+      descriptionToDocument(remaining, referenceMentionChoices(references.slice(1))),
+    ),
+  ).toBe(' 与 @[图1](ref-2)');
 });

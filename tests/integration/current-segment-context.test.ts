@@ -6,7 +6,7 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { AuthoringService } from '../../src/features/authoring/service';
-import { PromptAdapterService } from '../../src/features/prompts/adapter-service';
+import { saveAdapterTemplate } from '../helpers/prompt-overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 test('adapter rewrite sends exactly the configured pair and only includes context through explicit placeholders', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-current-context-')),
@@ -57,36 +57,26 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
       { ...video, stageStates: { ...video.stageStates, assets: 'confirmed' } },
       video.revision,
     );
-    const adapters = new PromptAdapterService(db);
-    let adapter = adapters.create({
-      sourceVersionId: `${BUILTIN_ADAPTER_IDS.h3}:v1`,
-      name: '我的 H3',
-    });
-    const saveT2va = (taskPrompt: string) => {
-      adapter = adapters.saveVersion({
-        adapterId: adapter.id,
-        expectedRevision: adapter.revision,
-        rewrites: {
-          ...adapter.versions[0].rewrites,
-          T2VA: { systemPrompt: 'my H3 guide', taskPrompt },
-        },
+    // 没有视频工作流时使用“通用视频”写法；自定义它的改写模板。
+    const saveT2va = (taskPrompt: string) =>
+      saveAdapterTemplate(db, {
+        adapterId: BUILTIN_ADAPTER_IDS.genericVideo,
+        mode: 'T2VA',
+        systemPrompt: 'my H3 guide',
+        taskPrompt,
       });
-      return adapter.versions.at(-1)!.id;
-    };
-    let adapterVersionId = saveT2va(
-      'Duration: {{segment_seconds}}; Creative brief: {{source_description}}',
-    );
+    saveT2va('Duration: {{segment_seconds}}; Creative brief: {{source_description}}');
     const segments = projects.workspace(v.id).segments,
       target = segments[2];
     const adapt = (segmentId: string) =>
-      author.generatePrompts({ videoId: v.id, segmentId, step: 'adapt', adapterVersionId });
+      author.generatePrompts({ videoId: v.id, segmentId, step: 'adapt' });
     await adapt(target.id);
     const originalMessages = generate.mock.calls[0][2];
     expect(originalMessages).toEqual([
       { role: 'system', content: 'my H3 guide' },
       { role: 'user', content: 'Duration: 3; Creative brief: second segment' },
     ]);
-    adapterVersionId = saveT2va(
+    saveT2va(
       'Duration: {{segment_seconds}}; Creative brief: {{source_description}}\n{{context_json}}',
     );
     await adapt(target.id);

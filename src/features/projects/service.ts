@@ -4,6 +4,7 @@ import { validateVideoVisualStyle, type VideoVisualStyle } from '../../shared/vi
 import { validateGenerationSettings } from '../settings/video-settings';
 import { validateImageGenerationTarget } from '../settings/image-generation';
 import { videoProgress } from '../../shared/video-progress';
+import { videoSpecWithAspectRatio } from '../../shared/video-aspect-ratio';
 import { editSignature } from '../editing/service';
 import type { EditDocument, EditOutput } from '../editing/types';
 import { assertMode } from '../../shared/generation-modes';
@@ -23,8 +24,7 @@ import {
   type Shot,
 } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
-import { AssetTemplateService } from '../prompts/asset-template-service';
-import { PromptPresetService } from '../prompts/preset-service';
+import { assertScheme } from '../prompts/scheme-templates';
 const specSchema = z.object({
   aspectRatio: z.string().regex(/^\d+:\d+$/),
   width: z.number().int().min(64).max(8192),
@@ -65,12 +65,8 @@ export class ProjectService {
       validateImageGenerationTarget(this.db, input.imageGeneration);
     return this.db.transaction(() => {
       const old = this.db.require<Project>('project', input.id);
-      new AssetTemplateService(this.db).validateProjectDefaults(
-        input.assetTemplateDefaults,
-        old.assetTemplateDefaults,
-      );
       if (input.creativeSchemeId && input.creativeSchemeId !== old.creativeSchemeId)
-        new PromptPresetService(this.db).assertSelectableScheme(input.creativeSchemeId);
+        assertScheme(input.creativeSchemeId);
       const { mode: _legacyMode, ...value } = input;
       const saved = this.db.put('project', input.id, value, input.revision).data;
       if (
@@ -103,9 +99,12 @@ export class ProjectService {
     brief?: string;
     spec?: VideoSpec;
     productionMode?: ProductionMode;
+    /** 创作方案；未指定时按项目默认（见 scheme-templates 的 videoSchemeId）。 */
+    creativeSchemeId?: string;
   }): Video {
     const p = this.db.require<Project>('project', input.projectId);
     assert(input.title.trim(), 'INVALID_NAME', '请输入视频名称。');
+    if (input.creativeSchemeId) assertScheme(input.creativeSchemeId);
     return this.db.transaction(() => {
       getProductionFlow({ productionMode: input.productionMode });
       const v = this.db.put(
@@ -118,6 +117,7 @@ export class ProjectService {
           spec: p.ratioLocked ? p.defaultSpec : (input.spec ?? p.defaultSpec),
           stageStates: { brief: 'editing' },
           productionMode: input.productionMode ?? 'storyboard',
+          ...(input.creativeSchemeId ? { creativeSchemeId: input.creativeSchemeId } : {}),
           ...(input.productionMode === 'continuous'
             ? { continuous: { firstMode: 'T2VA', motionIntent: '' } }
             : {}),
@@ -160,14 +160,10 @@ export class ProjectService {
     };
     if (input.aspectRatio && input.aspectRatio !== old.spec.aspectRatio) {
       assert(['16:9', '9:16', '1:1', '4:3', '3:4'].includes(input.aspectRatio), 'INVALID_RATIO');
-      const [a, b] = input.aspectRatio.split(':').map(Number),
-        long = Math.max(old.spec.width, old.spec.height),
-        width = a >= b ? long : Math.round((long * a) / b / 2) * 2,
-        height = a >= b ? Math.round((long * b) / a / 2) * 2 : long;
       return this.saveVideo({
         ...old,
         ...value,
-        spec: { ...old.spec, aspectRatio: input.aspectRatio, width, height },
+        spec: videoSpecWithAspectRatio(old.spec, input.aspectRatio),
       });
     }
     assert(!old.deletedAt, 'NOT_FOUND', '视频已删除。');

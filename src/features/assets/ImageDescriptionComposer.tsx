@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { ReferenceImage } from '../../shared/domain';
 import { MediaImage, unwrap } from '../../renderer/ui';
 import { ReferenceDescriptionEditor } from './ReferenceDescriptionEditor';
-import { removeReferenceMention } from './reference-description';
+import { referenceMentionChoices, removeReferenceMention } from './reference-description';
 import { Button } from '../../renderer/ui';
 import './images.css';
 
@@ -74,7 +74,7 @@ export function ImageDescriptionComposer({
       <ReferenceDescriptionEditor
         value={value}
         onChange={onChange}
-        references={references}
+        choices={referenceMentionChoices(references)}
         disabled={disabled}
       />
       {references.length > 0 && (

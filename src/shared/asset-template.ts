@@ -7,24 +7,6 @@ export type AssetTemplateStage = (typeof ASSET_TEMPLATE_STAGES)[number];
 export type AssetTemplateSelection = Partial<Record<AssetTemplateStage, string>>;
 export type AssetPromptFormat = 'legacy-body' | 'complete';
 
-export interface AssetTemplate extends Entity {
-  name: string;
-  description: string;
-  builtin: boolean;
-  assetType: AssetTemplateAssetType;
-  stage: AssetTemplateStage;
-  archived?: boolean;
-}
-
-export interface AssetTemplateVersion extends Entity {
-  templateId: string;
-  version: number;
-  systemPrompt: string;
-  taskPrompt: string;
-}
-
-export type AssetTemplateListItem = AssetTemplate & { versions: AssetTemplateVersion[] };
-
 export const ASSET_TEMPLATE_TYPE_LABELS: Record<AssetTemplateAssetType, string> = {
   character: '角色',
   scene: '场景',
@@ -49,7 +31,9 @@ export interface AssetAuthoringRecord extends Entity {
   assetId: string;
   projectId: string;
   stage: AssetTemplateStage;
-  templateVersionId: string;
+  /** 使用的内置模板文件路径（ADR-0003）；旧记录为模板版本编号 templateVersionId。 */
+  templatePath?: string;
+  templateVersionId?: string;
   previousText: string;
   generatedText: string;
   assetRevision: number;

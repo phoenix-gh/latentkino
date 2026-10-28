@@ -106,7 +106,7 @@ for (const scope of ['shared', 'episode'] as const) {
               })
               .boundingBox();
             const editor = await workbench.locator('.image-creation-editor').boundingBox();
-            expect(search!.y).toBeCloseTo(editor!.y, 0);
+            expect(search!.y).toBeLessThan(editor!.y);
           }
           await page.screenshot({ path: `.cache/${scope}-asset-spacing-editing-${width}.png` });
           await page.getByRole('button', { name: '收起图片创作', exact: true }).click();

@@ -1,0 +1,113 @@
+/* 设置 · 提示词模板：左侧模板列表，右侧编辑 */
+.prompt-template-browser {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.prompt-template-list {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: calc(100vh - 180px);
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.prompt-template-list h3 {
+  margin: 0 0 4px;
+  padding: 0 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.prompt-template-list button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+}
+
+.prompt-template-list button:hover {
+  background: var(--accent);
+}
+
+.prompt-template-list button.is-selected {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+.prompt-template-mark {
+  flex-shrink: 0;
+  color: var(--primary);
+  font-size: 11px;
+}
+
+.prompt-template-mark.is-warning {
+  color: var(--warning);
+}
+
+.prompt-template-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.prompt-template-editor > .button {
+  align-self: flex-start;
+}
+
+.prompt-template-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.prompt-template-heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.prompt-template-heading p {
+  margin: 4px 0 0;
+  font-size: 12px;
+}
+
+.prompt-template-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.prompt-template-note.is-warning {
+  color: var(--warning);
+}
+
+@media (max-width: 900px) {
+  .prompt-template-browser {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .prompt-template-list {
+    position: static;
+    max-height: 40vh;
+  }
+}

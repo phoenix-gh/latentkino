@@ -87,9 +87,24 @@ export function openDatabase(path: string) {
       return { id, revision, parentId: parentId ?? old?.parentId ?? null, data };
     });
   }
+  /**
+   * 删除一条没有子记录的记录（如提示词自定义）；记录不存在时返回 false。
+   * 业务数据一律软删除，只有“删除即恢复默认”的设置类记录使用这里。
+   */
+  function remove(kind: string, id: string, expectedRevision?: number): boolean {
+    return transaction(() => {
+      const old = get(kind, id);
+      if (!old) return false;
+      if (expectedRevision !== undefined && old.revision !== expectedRevision)
+        throw new StudioError('REVISION_CONFLICT', '内容已在其他位置更新，请重新载入后修改。');
+      sql.prepare('DELETE FROM records WHERE kind=? AND id=?').run(kind, id);
+      return true;
+    });
+  }
   return {
     get,
     put,
+    remove,
     require<T>(kind: string, id: string): T {
       const row = get<T>(kind, id);
       if (!row) throw new StudioError('NOT_FOUND', '记录不存在或已不可用。');

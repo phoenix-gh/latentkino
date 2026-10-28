@@ -20,7 +20,6 @@ export function VideoSettingsDialog({
   settings,
   onClose,
   onSaved,
-  onSaveAs,
   onDirtyChange,
   templateActions = [],
 }: {
@@ -29,7 +28,6 @@ export function VideoSettingsDialog({
   settings: Settings;
   onClose: () => void;
   onSaved: () => Promise<void>;
-  onSaveAs: () => void;
   onDirtyChange: (dirty: boolean) => void;
   templateActions?: { label: string; onClick: () => void }[];
 }) {
@@ -197,18 +195,7 @@ export function VideoSettingsDialog({
               {!templateActions.length && (
                 <p className="muted">当前环节没有可编辑的模板，可在对应制作环节中打开。</p>
               )}
-              <section className="vs-template-save">
-                <div>
-                  <h3>另存为创作方案</h3>
-                  <p className="muted">
-                    将当前视频各环节的模板保存为新的创作方案，下次新建视频时直接选用。
-                  </p>
-                </div>
-                <Button disabled={busy || dirty} onClick={onSaveAs}>
-                  另存为创作方案
-                </Button>
-              </section>
-              {dirty && <p className="muted">请先保存设置，再编辑或另存模板。</p>}
+              {dirty && <p className="muted">请先保存设置，再编辑模板。</p>}
             </TabsContent>
           </div>
         </Tabs>

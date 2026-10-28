@@ -46,40 +46,37 @@ test('two asset stages keep editable multiline text and freeze the version used 
     const design = await authoring.generateAssetStage({ assetId: asset.id, stage: 'design' });
     expect(design.design).toBe('短发，黄色雨衣\n袖口有蓝色纽扣。');
     expect(design.prompt).toBe('用户已有图片提示词');
-    expect(design.templateSelections?.design).toBe('builtin:asset:character:design:v1');
+    // 生成不再把使用的模板固定到资产上，未选择变体时始终跟随创作方案。
+    expect(design.templateSelections?.design).toBeUndefined();
     const templates = new AssetTemplateService(fixture.db);
     const portrait = templates
-      .list({ assetType: 'character', stage: 'imagePrompt' })
-      .find((template) => template.name === '角色头像')!;
-    const currentProject = fixture.db.require<Project>('project', project.id);
-    templates.setProjectDefault({
-      projectId: project.id,
-      expectedRevision: currentProject.revision,
-      assetType: 'character',
-      stage: 'imagePrompt',
-      versionId: portrait.versions[0].id,
-    });
+      .options({
+        projectId: project.id,
+        assetId: asset.id,
+        assetType: 'character',
+        stage: 'imagePrompt',
+      })
+      .find((option) => option.name === '角色头像')!;
+    const current = fixture.db.require<Asset>('asset', asset.id);
+    fixture.db.put(
+      'asset',
+      asset.id,
+      { ...current, templateSelections: { imagePrompt: portrait.templateId } },
+      current.revision,
+    );
     const image = await authoring.generateAssetStage({ assetId: asset.id, stage: 'imagePrompt' });
     expect(image.prompt).toBe('水彩，单张头像\n保留黄色雨衣领口和短发。');
     expect(image.design).toBe(design.design);
     expect(image.promptFormat).toBe('complete');
-    expect(image.templateSelections?.imagePrompt).toBe(portrait.versions[0].id);
+    expect(image.templateSelections?.imagePrompt).toBe(portrait.templateId);
     expect(requests[1]).toContain('袖口有蓝色纽扣');
     expect(requests[1]).toContain('雨天的童话城市');
     expect(requests[1]).toContain('水彩');
     expect(requests[1]).not.toContain('zh、en');
-    const nextProject = fixture.db.require<Project>('project', project.id);
-    templates.setProjectDefault({
-      projectId: project.id,
-      expectedRevision: nextProject.revision,
-      assetType: 'character',
-      stage: 'imagePrompt',
-      versionId: 'builtin:asset:character:imagePrompt:v1',
-    });
     expect(
-      templates.resolve({ projectId: project.id, assetId: asset.id, stage: 'imagePrompt' }).version
-        .id,
-    ).toBe(portrait.versions[0].id);
+      templates.resolve({ projectId: project.id, assetId: asset.id, stage: 'imagePrompt' }).option
+        .templateId,
+    ).toBe(portrait.templateId);
     expect(fixture.db.list('asset_authoring_record', asset.id)).toHaveLength(2);
   }));
 

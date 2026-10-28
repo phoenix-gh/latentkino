@@ -79,25 +79,30 @@ test('AI analyzes an imported draft through the configured model and fills edita
         '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } },
       }),
     );
-    await selectOption(page.getByLabel('映射 3 节点'), '2');
-    await selectOption(page.getByLabel('映射 3 输入'), 'width');
+    await page
+      .getByLabel('参数：宽度', { exact: true })
+      .getByRole('button', { name: '添加目标', exact: true })
+      .click();
+    await selectOption(page.getByLabel('宽度 目标 1 节点'), '2');
+    await selectOption(page.getByLabel('宽度 目标 1 输入'), 'width');
     await page.getByRole('button', { name: 'AI 自动绑定', exact: true }).click();
-    await expect(page.getByLabel('映射 1 节点')).toHaveAttribute('data-value', '1');
-    await expect(page.getByLabel('映射 2 输入')).toHaveAttribute('data-value', 'ratio');
-    await expect(page.getByLabel('映射 3 输入')).toHaveAttribute('data-value', 'width');
+    await expect(page.getByLabel('提示词 目标 1 节点')).toHaveAttribute('data-value', '1');
+    await expect(page.getByLabel('画面比例 目标 1 输入')).toHaveAttribute('data-value', 'ratio');
+    await expect(page.getByLabel('宽度 目标 1 输入')).toHaveAttribute('data-value', 'width');
+    await expect(page.getByLabel('宽度 目标 2 节点')).toHaveCount(0);
     await page.getByText('查看分析依据与需核对项', { exact: true }).click();
     await expect(page.getByText('忽略不存在的输入：missing.fps', { exact: true })).toBeVisible();
     hold = true;
     await page.getByRole('button', { name: 'AI 自动绑定', exact: true }).click();
     await expect.poll(() => calls).toBe(2);
-    await selectOption(page.getByLabel('映射 1 节点'), '2');
+    await selectOption(page.getByLabel('提示词 目标 1 节点'), '2');
     release?.();
     await expect(
       page.getByText('分析期间工作流内容已改变，未应用旧建议，请重新分析。', { exact: true }),
     ).toBeVisible();
-    await expect(page.getByLabel('映射 1 节点')).toHaveAttribute('data-value', '2');
-    await selectOption(page.getByLabel('映射 1 节点'), '1');
-    await selectOption(page.getByLabel('映射 1 输入'), 'text');
+    await expect(page.getByLabel('提示词 目标 1 节点')).toHaveAttribute('data-value', '2');
+    await selectOption(page.getByLabel('提示词 目标 1 节点'), '1');
+    await selectOption(page.getByLabel('提示词 目标 1 输入'), 'text');
     await page.getByLabel('3 · SaveVideo', { exact: true }).check();
     await page.getByRole('button', { name: '保存工作流', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);

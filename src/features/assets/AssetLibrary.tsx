@@ -4,7 +4,6 @@ import type { AssetEditorState } from './asset-editor-state';
 import { SharedAssetCard } from './SharedAssetCard';
 import { AssetGenerationHistory } from './AssetGenerationHistory';
 import { assetHistoryVersions } from '../../shared/asset-editing';
-import { AssetTemplateLibrary } from '../prompts/AssetTemplateLibrary';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { toast } from 'sonner';
 import '../storyboard/episode-assets.css';
@@ -13,7 +12,7 @@ import { ImageCreationEditor } from './ImageCreationEditor';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, Sparkles, Check, Settings2, Search, Image as ImageIcon } from 'lucide-react';
+import { Upload, Sparkles, Check, Search, Image as ImageIcon } from 'lucide-react';
 import type {
   Project,
   Workspace,
@@ -23,7 +22,16 @@ import type {
   Job,
   Mode,
 } from '../../shared/domain';
-import { Button, Modal, Empty, MediaImage, unwrap, type ViewProps } from '../../renderer/ui';
+import {
+  Button,
+  Modal,
+  Empty,
+  MediaImage,
+  mediaUrl,
+  unwrap,
+  type ViewProps,
+} from '../../renderer/ui';
+import { ImageViewer } from '../../renderer/ImageViewer';
 const TYPE_LABELS: Record<string, string> = {
   character: '角色',
   scene: '场景',
@@ -45,8 +53,6 @@ export function AssetLibrary({
   setGuard?: (guard: ((next: () => void) => void) | null) => void;
 }) {
   const [selectedId, setSelectedId] = useState('');
-  const [assetTemplatesOpen, setAssetTemplatesOpen] = useState(false);
-  const templateDirty = useRef(false);
   const [search, setSearch] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [editorPending, setEditorPending] = useState(false);
@@ -56,22 +62,10 @@ export function AssetLibrary({
     (state: AssetEditorState) => {
       editorState.current = state;
       setEditorPending(state.pending);
-      onDirtyChange?.(state.dirty || templateDirty.current);
+      onDirtyChange?.(state.dirty);
     },
     [onDirtyChange],
   );
-  const reportTemplateDirty = useCallback(
-    (dirty: boolean) => {
-      templateDirty.current = dirty;
-      onDirtyChange?.(dirty || editorState.current.dirty);
-    },
-    [onDirtyChange],
-  );
-  async function closeAssetTemplates() {
-    if (templateDirty.current && !(await confirmAction('模板有未保存修改，放弃并关闭？'))) return;
-    setAssetTemplatesOpen(false);
-    reportTemplateDirty(false);
-  }
   async function prepareEditorAction() {
     if (editorState.current.pending) {
       toast('操作进行中，请稍候。');
@@ -89,11 +83,7 @@ export function AssetLibrary({
   async function navigateEditor(next: () => void) {
     const state = await prepareEditorAction();
     if (!state) return;
-    if (
-      (state.dirty || templateDirty.current) &&
-      !(await confirmAction('有未保存修改，放弃修改并离开？'))
-    )
-      return;
+    if (state.dirty && !(await confirmAction('有未保存修改，放弃修改并离开？'))) return;
     next();
   }
   function selectAsset(assetId: string) {
@@ -130,13 +120,6 @@ export function AssetLibrary({
           onChange={(event) => setSearch(event.target.value)}
         />
       </label>
-      <Button
-        disabled={view.busy || editorState.current.pending}
-        onClick={() => setAssetTemplatesOpen(true)}
-      >
-        <Settings2 size={16} />
-        资产模板库
-      </Button>
       <NativeSelect
         className="asset-upload-types"
         aria-label="上传素材类型"
@@ -338,14 +321,9 @@ export function AssetLibrary({
           />
         )}
       </div>
-      {assetTemplatesOpen && (
-        <Modal title="资产模板库" wide onClose={closeAssetTemplates}>
-          <AssetTemplateLibrary project={project} onDirtyChange={reportTemplateDirty} />
-        </Modal>
-      )}
       {preview && (
         <Modal title="素材版本预览" wide onClose={() => setPreview(undefined)}>
-          <MediaImage fileId={preview.fileId} className="full-preview" />
+          <ImageViewer src={mediaUrl(preview.fileId)} />
           <p className="muted">{new Date(preview.createdAt).toLocaleString()}</p>
         </Modal>
       )}

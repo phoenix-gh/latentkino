@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { Clock3, Play, Download, Check, RotateCcw, RefreshCw } from 'lucide-react';
 import type { Workspace, Segment, Job, GenerationResult, Composition } from '../../shared/domain';
 import { Button, Modal, Status, Empty, unwrap, mediaUrl, type ViewProps } from '../../renderer/ui';
+import { ImageViewer } from '../../renderer/ImageViewer';
 export function PreviewModal({
   fileId,
   resultId,
@@ -30,7 +31,7 @@ export function PreviewModal({
         <p className="inline-error">{error}</p>
       ) : source ? (
         source.image ? (
-          <img className="full-preview" src={source.url} />
+          <ImageViewer src={source.url} />
         ) : (
           <video
             className="full-preview"

@@ -1,7 +1,7 @@
 /**
  * 系统内置提示词的唯一来源：src/prompts/builtin 下的 Markdown 文件（格式说明见该目录的 README.md）。
  * scripts/builtin-prompts.mjs 把这些文件生成为 files.generated.ts，构建时自动更新，开发模式下修改即重新构建。
- * 数据库中的内置版本在启动时与文件比较，内容变化时追加新版本，已使用的旧版本保留。
+ * 这些文件是只读默认值，用户修改保存在数据库中覆盖它们（见 overrides 与 ADR-0003）。
  */
 import { assert } from '../../shared/domain';
 import { BUILTIN_PROMPT_FILES } from '../../prompts/builtin/files.generated';

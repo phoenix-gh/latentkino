@@ -9,7 +9,7 @@ import { SettingsService } from '../../src/features/settings/service';
 import { AssetService } from '../../src/features/assets/service';
 import { AuthoringService } from '../../src/features/authoring/service';
 import { LlmClient } from '../../src/features/authoring/llm-client';
-import { PromptAdapterService } from '../../src/features/prompts/adapter-service';
+import { saveAdapterTemplate } from '../helpers/prompt-overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import { CapturedLlmLogs } from '../helpers/llm-log';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
@@ -81,24 +81,15 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
       urls.push('data:image/png;base64,' + readFileSync(path).toString('base64'));
     }
     const author = new AuthoringService(db, projects, settings, new LlmClient(logs));
-    const adapters = new PromptAdapterService(db);
-    const copy = adapters.create({
-      sourceVersionId: BUILTIN_ADAPTER_IDS.genericVideo + ':v1',
-      name: '看图',
-    });
-    const rewrite = {
+    // 没有视频工作流时使用“通用视频”写法，它的全部生成方式共用一个改写模板。
+    saveAdapterTemplate(db, {
+      adapterId: BUILTIN_ADAPTER_IDS.genericVideo,
+      mode: 'T2VA',
       systemPrompt: 'my system',
       taskPrompt: 'my task {{generation_mode}} | {{source_description}} | {{video_brief}}',
-    };
-    const adapterVersionId = adapters
-      .saveVersion({
-        adapterId: copy.id,
-        expectedRevision: copy.revision,
-        rewrites: Object.fromEntries(copy.modes.map((mode) => [mode, rewrite])),
-      })
-      .versions.at(-1)!.id;
+    });
     const adapt = (segmentId: string) =>
-      author.generatePrompts({ videoId: v.id, segmentId, step: 'adapt', adapterVersionId });
+      author.generatePrompts({ videoId: v.id, segmentId, step: 'adapt' });
     const video = db.require<any>('video', v.id);
     db.put('video', v.id, { ...video, stageStates: { assets: 'confirmed' } }, video.revision);
     author.save({ videoId: v.id, stage: 'plan', content: [] });

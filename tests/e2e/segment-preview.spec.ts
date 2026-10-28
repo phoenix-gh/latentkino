@@ -7,7 +7,7 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { MediaStore } from '../../src/storage/media-store';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
-test('segment cards show adopted or latest video thumbnails and open playable previews', async () => {
+test('the video tab plays the adopted result by default and switches between versions', async () => {
   test.setTimeout(60000);
   const data = mkdtempSync(join(tmpdir(), 'mk-card-preview-')),
     db = openDatabase(join(data, 'studio.sqlite')),
@@ -33,23 +33,32 @@ test('segment cards show adopted or latest video thumbnails and open playable pr
   ]);
   const file = await store.importFile(fixture),
     other = await store.importFile(fixture);
+  // 旧版直接规划的两个段落：打开分镜时自动挂接为两个分镜段。
   db.put(
     'segment',
     s.id,
     { ...s, title: '采用段落', description: 'original draft', adoptedResultId: 'adopted' },
     s.revision,
   );
-  const second = db.put(
+  const secondShot = ps.newShot(v.id, 1, '第二段');
+  db.put(
     'segment',
     'second',
-    { ...s, id: 'second', order: 1, title: '未采用段落' },
+    {
+      ...s,
+      id: 'second',
+      shotId: secondShot.id,
+      order: 1,
+      title: '未采用段落',
+      description: '第二段',
+    },
     0,
     v.id,
-  ).data;
+  );
   for (const [id, segmentId, fileId] of [
     ['adopted', s.id, file.id],
     ['latest', s.id, other.id],
-    ['unadopted', second.id, other.id],
+    ['unadopted', 'second', other.id],
   ])
     db.put('result', id, { projectId: p.id, videoId: v.id, segmentId, jobId: 'job', fileId });
   db.close();
@@ -66,88 +75,26 @@ test('segment cards show adopted or latest video thumbnails and open playable pr
     });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: '预览段落：采用段落', exact: true }).locator('img'),
-    ).toBeVisible();
-    await expect
-      .poll(() =>
-        page
-          .getByRole('button', { name: '预览段落：采用段落', exact: true })
-          .locator('img')
-          .evaluate((img: HTMLImageElement) => img.naturalWidth),
-      )
-      .toBeGreaterThan(0);
-    const tile = page
-      .locator('.segment-card')
-      .filter({ has: page.getByRole('button', { name: '预览段落：采用段落', exact: true }) });
-    const geometry = await tile.evaluate((card) => {
-      const outer = card.getBoundingClientRect(),
-        rect = (selector: string) => card.querySelector(selector)!.getBoundingClientRect(),
-        image = rect('img'),
-        seconds = rect('.segment-card-seconds'),
-        status = rect('.segment-card-status'),
-        title = rect('.segment-select strong');
-      return {
-        imageWidth: Math.abs(image.width - outer.width),
-        imageHeight: Math.abs(image.height - outer.height),
-        secondsLeft: seconds.left - outer.left,
-        secondsTop: seconds.top - outer.top,
-        statusRight: outer.right - status.right,
-        statusTop: status.top - outer.top,
-        titleBottom: outer.bottom - title.bottom,
-      };
-    });
-    expect(geometry.imageWidth).toBeLessThanOrEqual(2);
-    expect(geometry.imageHeight).toBeLessThanOrEqual(2);
-    for (const gap of [
-      geometry.secondsLeft,
-      geometry.secondsTop,
-      geometry.statusRight,
-      geometry.statusTop,
-      geometry.titleBottom,
-    ])
-      expect(gap).toBeLessThanOrEqual(18);
-    await page.getByRole('button', { name: '选择段落：未采用段落', exact: true }).click();
-    await expect(
-      page.getByRole('button', { name: '选择段落：未采用段落', exact: true }),
-    ).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: '选择段落：采用段落', exact: true }).click();
-    for (const theme of ['浅色', '深色']) {
-      await page.getByRole('button', { name: '外观设置', exact: true }).click();
-      await page.getByRole('menuitemradio', { name: theme, exact: true }).click();
-      const card = page.getByRole('button', { name: '预览段落：采用段落', exact: true });
-      const overlayAlpha = () =>
-        card.locator('.segment-play').evaluate((element) => {
-          const canvas = document.createElement('canvas');
-          canvas.width = canvas.height = 1;
-          const ctx = canvas.getContext('2d')!;
-          ctx.fillStyle = getComputedStyle(element).backgroundColor;
-          ctx.fillRect(0, 0, 1, 1);
-          return ctx.getImageData(0, 0, 1, 1).data[3];
-        });
-      await page.mouse.move(1, 1);
-      expect(await overlayAlpha()).toBeLessThan(255);
-      await card.hover();
-      expect(await overlayAlpha()).toBeLessThan(255);
-      await tile.screenshot({
-        path: join(
-          tmpdir(),
-          theme === '浅色' ? 'mk-card-thumbnail-light.png' : 'mk-card-thumbnail-dark.png',
-        ),
-      });
-    }
-    await page.getByLabel('镜头描述', { exact: true }).fill('unsaved text');
-    await page.getByRole('button', { name: '预览段落：采用段落', exact: true }).click();
-    const player = page.locator('video.full-preview');
+    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    const player = page.getByLabel('分镜段视频预览');
     await expect(player).toHaveAttribute('src', `studio-media://media/${file.id}`);
-    await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(320);
-    await page.getByRole('button', { name: '关闭结果预览' }).click();
-    await expect(page.getByLabel('镜头描述', { exact: true })).toHaveValue('unsaved text');
-    await page.getByRole('button', { name: '预览段落：未采用段落', exact: true }).click();
+    await expect
+      .poll(() => player.evaluate((video: HTMLVideoElement) => video.videoWidth))
+      .toBe(320);
+    await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toHaveCount(0);
+    // 未保存的分镜段修改在切换视频版本时保留。
+    const description = page.getByRole('textbox', { name: '画面描述', exact: true });
+    await description.fill('unsaved text');
+    const versions = page.getByRole('button', { name: /^预览视频版本/ });
+    await expect(versions).toHaveCount(2);
+    const unadoptedVersion = versions.filter({ hasNot: page.getByLabel('已采用') });
+    await unadoptedVersion.click();
     await expect(player).toHaveAttribute('src', `studio-media://media/${other.id}`);
-    await page.getByRole('button', { name: '关闭结果预览' }).click();
-    await expect(page.getByLabel('镜头描述', { exact: true })).toHaveValue('unsaved text');
+    await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeVisible();
+    await expect(description).toHaveText('unsaved text');
+    await page.getByRole('button', { name: '编辑分镜 2：未采用段落', exact: true }).click();
+    await expect(player).toHaveAttribute('src', `studio-media://media/${other.id}`);
+    await expect(page.getByRole('tab', { name: /视频.*待采用/ })).toBeVisible();
   } finally {
     await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

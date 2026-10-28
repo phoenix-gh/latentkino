@@ -11,17 +11,7 @@ export type StudioApi = Facade<Routes> & {
   desktop: DesktopApi;
 };
 export const API_METHODS = {
-  assetTemplates: [
-    'list',
-    'get',
-    'create',
-    'saveVersion',
-    'archive',
-    'resolve',
-    'setProjectDefault',
-    'preview',
-    'history',
-  ],
+  assetTemplates: ['options', 'history'],
   promptFragments: ['list', 'save', 'remove'],
   styles: ['list', 'save', 'remove'],
   images: ['list', 'create', 'save', 'upload', 'uploadReferences', 'retryDownload'],
@@ -51,16 +41,15 @@ export const API_METHODS = {
     'generatePrompt',
     'generateImage',
     'adopt',
+    'useTailFrame',
     'ensureTail',
   ],
   editing: ['waveform', 'get', 'save', 'import', 'render'],
   system: ['health', 'chooseMediaRoot'],
   projects: ['create', 'list', 'save', 'lastOpened', 'rememberOpened'],
   videos: ['remove', 'summaries', 'saveGenerationSettings', 'create', 'list', 'get', 'save'],
-  promptPresets: ['list', 'get', 'saveAs'],
-  promptAdapters: ['list', 'get', 'create', 'saveVersion', 'archive'],
-  promptRuns: ['choice'],
-  videoPrompts: ['get', 'save', 'preview', 'context'],
+  promptTemplates: ['schemes', 'catalog', 'get', 'save', 'reset'],
+  videoPrompts: ['get', 'save', 'reset', 'preview', 'context'],
   continuous: [
     'ensureTailSource',
     'saveBrief',

@@ -5,7 +5,6 @@ import React from 'react';
 import type { Workspace, Settings, Segment } from '../../shared/domain';
 import { Button } from '../ui';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
-import type { PromptRunControls } from './prompt-run';
 export function ContinuousGeneration({
   workspace: w,
   settings,
@@ -15,7 +14,6 @@ export function ContinuousGeneration({
   busy,
   onSelect,
   onGeneratePrompt,
-  promptRun,
   onGenerate,
   onTranslate,
   onAdopt,
@@ -33,7 +31,6 @@ export function ContinuousGeneration({
   busy: boolean;
   onSelect: (s: Segment) => void;
   onGeneratePrompt: (step: PromptRunStep) => void;
-  promptRun: PromptRunControls;
   onGenerate: (serviceId?: string) => void;
   onTranslate: (from: 'zh' | 'en') => void;
   onAdopt: (id: string) => void;
@@ -167,7 +164,6 @@ export function ContinuousGeneration({
           onPreview={onPreviewResult}
           onReferencePreview={onPreview}
           onPrompt={onGeneratePrompt}
-          promptRun={promptRun}
           promptDisabled={!!promptBlocked}
           onTranslate={onTranslate}
           onGenerate={onGenerate}

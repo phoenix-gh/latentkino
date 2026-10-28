@@ -4,10 +4,8 @@ import { VideoSettingsDialog } from '../../features/settings/VideoSettingsDialog
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
 import { NativeSelect } from '../../components/ui/native-select';
 import { SegmentEditor, SegmentCards } from './SegmentEditor';
-import { usePromptRun } from './prompt-run';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
 import { VideoTemplateDialog } from '../../features/prompts/VideoTemplateDialog';
-import { SavePresetDialog } from '../../features/prompts/SavePresetDialog';
 import type { PromptOperation } from '../../features/prompts/preset-types';
 import { modeReferences } from '../../shared/generation-modes';
 import { GenerationDialog, type GenerationChoice } from '../../features/jobs/GenerationDialog';
@@ -26,6 +24,7 @@ import { AssetPicker, AssetLibrary } from '../../features/assets/AssetLibrary';
 import { HistoryDrawer, PreviewModal } from '../../features/history/HistoryDrawer';
 import { StageEditor } from '../../features/authoring/StageEditor';
 import { getProductionFlow } from '../../shared/production-flows';
+import { videoSpecWithAspectRatio } from '../../shared/video-aspect-ratio';
 function textOf(content: unknown) {
   return typeof content === 'string'
     ? content
@@ -65,10 +64,8 @@ export function VideoWorkbench({
   const [videoSettings, setVideoSettings] = useState(false),
     [settingsDirty, setSettingsDirty] = useState(false);
   const [templateKey, setTemplateKey] = useState<PromptOperation>(),
-    [templateDirty, setTemplateDirty] = useState(false),
-    [savePreset, setSavePreset] = useState(false);
+    [templateDirty, setTemplateDirty] = useState(false);
   const [taskServiceId, setTaskServiceId] = useState<string>();
-  const promptRun = usePromptRun(w.video.id, 'promptGeneration');
   const [generationRequest, setGenerationRequest] = useState<'current' | 'batch' | null>(null),
     [planning, setPlanning] = useState(false);
   const latest = w.stages.filter((r) => r.stage === stage).at(-1),
@@ -272,14 +269,10 @@ export function VideoWorkbench({
     });
   const setRatio = (ratio: string) =>
     void view.run(async () => {
-      const [rw, rh] = ratio.split(':').map(Number),
-        long = Math.max(w.video.spec.width, w.video.spec.height);
-      const width = rw >= rh ? long : Math.round((long * rw) / rh / 2) * 2,
-        height = rw >= rh ? Math.round((long * rh) / rw / 2) * 2 : long;
       const v = await unwrap(
         window.studio.videos.save({
           ...w.video,
-          spec: { ...w.video.spec, aspectRatio: ratio, width, height },
+          spec: videoSpecWithAspectRatio(w.video.spec, ratio),
         }),
       );
       setVideoDraft(v);
@@ -321,7 +314,6 @@ export function VideoWorkbench({
         videoId: w.video.id,
         segmentId: draft.id,
         step,
-        adapterVersionId: promptRun.choice?.adapterVersionId,
       }),
     );
     setDraft(updated);
@@ -434,23 +426,28 @@ export function VideoWorkbench({
       </div>
       <div className="video-spec-bar">
         <strong>视频规格</strong>
-        <NativeSelect
-          aria-label="视频比例"
-          disabled={w.project.ratioLocked || view.busy}
-          value={w.video.spec.aspectRatio}
-          onChange={(e) => guard(() => setRatio(e.target.value))}
-        >
-          {['16:9', '9:16', '1:1', '4:3', '3:4'].map((r) => (
-            <option key={r}>{r}</option>
-          ))}
-        </NativeSelect>
+        {stage === 'script' ? (
+          <span>{videoDraft.spec.aspectRatio}</span>
+        ) : (
+          <NativeSelect
+            aria-label="视频比例"
+            disabled={w.project.ratioLocked || view.busy}
+            value={w.video.spec.aspectRatio}
+            onChange={(e) => guard(() => setRatio(e.target.value))}
+          >
+            {['16:9', '9:16', '1:1', '4:3', '3:4'].map((r) => (
+              <option key={r}>{r}</option>
+            ))}
+          </NativeSelect>
+        )}
         <span className="ratio-hint">
           {w.project.ratioLocked ? '项目已锁定' : '项目未锁定，可调整'}
         </span>
         <span className="spec-divider" />
         <span>
           <Monitor size={17} />
-          {w.video.spec.width} × {w.video.spec.height}
+          {stage === 'script' ? videoDraft.spec.width : w.video.spec.width} ×{' '}
+          {stage === 'script' ? videoDraft.spec.height : w.video.spec.height}
         </span>
         <span>
           <Clock3 size={17} />
@@ -536,7 +533,6 @@ export function VideoWorkbench({
               onPick={() => setPicker(true)}
               onPreview={(resultId) => setPreview({ resultId })}
               promptDisabled={!latest}
-              promptRun={promptRun}
               onPrompt={(step) => view.run(() => writeSegmentPrompt(step))}
               onTranslate={applyTranslated}
               generateDisabled={!latest}
@@ -587,6 +583,7 @@ export function VideoWorkbench({
             onChange={setText}
             video={videoDraft}
             onVideoChange={setVideoDraft}
+            ratioLocked={w.project.ratioLocked}
           />
           {stage === 'assets' && (
             <AssetLibrary project={w.project} workspace={w} embedded {...view} />
@@ -727,10 +724,6 @@ export function VideoWorkbench({
           onDirtyChange={setSettingsDirty}
           onSaved={view.refresh}
           onClose={() => setVideoSettings(false)}
-          onSaveAs={() => {
-            setVideoSettings(false);
-            guard(() => setSavePreset(true));
-          }}
         />
       )}
       {templateKey && (
@@ -745,7 +738,6 @@ export function VideoWorkbench({
           }}
         />
       )}
-      {savePreset && <SavePresetDialog videoId={w.video.id} onClose={() => setSavePreset(false)} />}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { Asset, Entity, VideoSpec } from '../../shared/domain';
+import type { ShotMode } from './shot-mode';
 
 export interface BoardShot extends Entity {
   videoId: string;
@@ -13,6 +14,8 @@ export interface BoardShot extends Entity {
   /** Derived names that have no unambiguous selected current-video image. */
   missingAssetNames?: string[];
   imagePrompt: { zh: string; en: string };
+  /** 手动指定的视频生成方式；未指定时按分镜图和参考素材自动判断。 */
+  generationMode?: ShotMode;
   imageAssetId?: string;
   adoptedVersionId?: string;
   adoptedSourceSignature?: string;

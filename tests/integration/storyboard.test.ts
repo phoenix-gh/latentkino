@@ -14,7 +14,6 @@ import {
 import { PromptTemplateService } from '../../src/features/prompts/service';
 import type { BoardShot } from '../../src/features/storyboard/types';
 import type { Asset, Job, Video, Segment } from '../../src/shared/domain';
-import { boardPlanSignature } from '../../src/features/storyboard/plan-source';
 
 let root: string,
   db: StudioDb,
@@ -551,39 +550,35 @@ test('explicit shared image references satisfy requested names without enabling 
 });
 
 test.each(['save', 'adopt', 'clear', 'prompt', 'replan', 'remove'] as const)(
-  '%s invalidates only changed mapped segments and retains historical results',
+  '%s updates only the changed segment in place and keeps its results',
   async (mutation) => {
-    const [first, second] = initial(),
+    const [first] = initial(),
       asset = service.imageAsset({ videoId: video.id, shotId: first.id }),
       image = await version(asset.id);
     if (mutation === 'clear') service.adopt({ ...operation(first), versionId: image.id });
     const current = board().shots;
-    const mapped = (shot: BoardShot, order: number) => {
-      const s = projects.newSegment(video.id, order, shot.title, 5);
+    const placeholder = db
+      .list<Segment>('segment', video.id)
+      .find((segment) => !segment.planSource?.boardShotId)!;
+    // 分镜段同步出的段落各自已采用结果并确认。
+    const adoptedSegment = (shot: BoardShot) => {
+      const segment = projects
+        .workspace(video.id)
+        .segments.find((item) => item.planSource?.boardShotId === shot.id)!;
       return db.put(
         'segment',
-        s.id,
+        segment.id,
         {
-          ...s,
-          shotId: shot.id,
+          ...segment,
           adoptedResultId: randomUUID(),
           continuityState: 'confirmed' as const,
-          confirmedRevision: s.revision + 1,
-          planSource: {
-            stageId: 'test',
-            shotIndex: shot.order,
-            partIndex: 0,
-            partCount: 1,
-            boardShotId: shot.id,
-            boardSignature: boardPlanSignature(shot, db.require<Video>('video', video.id)),
-          },
+          confirmedRevision: segment.revision + 1,
         },
-        s.revision,
-      ).data;
+        segment.revision,
+      ).data as Segment;
     };
-    const changed = mapped(current[0], 1),
-      unaffected = mapped(current[1], 2),
-      legacy = projects.workspace(video.id).segments[0];
+    const changed = adoptedSegment(current[0]),
+      unaffected = adoptedSegment(current[1]);
     if (mutation === 'save')
       save(current.map((s) => (s.id === first.id ? { ...s, description: 'New scene' } : s)));
     if (mutation === 'adopt') service.adopt({ ...operation(first), versionId: image.id });
@@ -597,17 +592,31 @@ test.each(['save', 'adopt', 'clear', 'prompt', 'replan', 'remove'] as const)(
       board();
     }
     if (mutation === 'remove') save([current[1]]);
-    const invalid = db.require<Segment>('segment', changed.id);
-    expect(invalid).toMatchObject({
-      adoptedResultId: changed.adoptedResultId,
-      continuityState: 'needs_review',
+    const after = db.require<Segment>('segment', changed.id);
+    if (mutation === 'prompt') {
+      // 分镜图提示词只影响分镜图，不影响视频段落。
+      expect(after).toEqual(changed);
+    } else if (mutation === 'remove') {
+      expect(after).toMatchObject({ active: false, adoptedResultId: changed.adoptedResultId });
+    } else {
+      expect(after).toMatchObject({
+        active: true,
+        adoptedResultId: changed.adoptedResultId,
+        continuityState: 'needs_review',
+      });
+      expect(after.confirmedRevision).toBeUndefined();
+    }
+    // 其他分镜段的段落保留采用结果和确认状态，删除前一段只改变顺序。
+    const kept = db.require<Segment>('segment', unaffected.id);
+    expect(kept).toMatchObject({
+      active: true,
+      adoptedResultId: unaffected.adoptedResultId,
+      continuityState: 'confirmed',
     });
-    expect(invalid.confirmedRevision).toBeUndefined();
-    // Removing a preceding shot also changes the second shot's order, which is part
-    // of its plan identity. Other mutations leave the second shot entirely intact.
-    if (mutation !== 'remove') expect(db.require('segment', unaffected.id)).toEqual(unaffected);
-    expect(db.require('segment', legacy.id)).toEqual(legacy);
+    expect(kept.confirmedRevision).toBe(kept.revision);
+    expect(db.require<Segment>('segment', placeholder.id).active).toBe(false);
     board();
-    expect(db.require<Segment>('segment', changed.id).revision).toBe(invalid.revision);
+    expect(db.require<Segment>('segment', changed.id).revision).toBe(after.revision);
+    expect(db.require<Segment>('segment', unaffected.id).revision).toBe(kept.revision);
   },
 );

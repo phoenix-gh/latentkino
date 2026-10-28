@@ -1,7 +1,6 @@
 import { test, expect } from 'vitest';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { SettingsService } from '../../src/features/settings/service';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { ContinuousAuthoringService } from '../../src/features/continuous/authoring';
 import { GenerationService } from '../../src/features/jobs/service';
 import { resolveStoredVideoSettings } from '../../src/features/settings/video-settings';
@@ -43,7 +42,6 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
       expectedRevision: f.video.revision,
       videoWorkflowId: 'video',
     });
-    new PromptPresetService(f.db).initializeVideo(configured.id);
     const author = new ContinuousAuthoringService(
       f.db,
       f.projects,

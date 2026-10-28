@@ -8,8 +8,7 @@ import { SettingsService } from '../../src/features/settings/service';
 import { AuthoringService } from '../../src/features/authoring/service';
 import { PromptTemplateService } from '../../src/features/prompts/service';
 import { WorkflowAutoBinder } from '../../src/features/workflows/auto-bind';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
-import { PromptAdapterService } from '../../src/features/prompts/adapter-service';
+import { saveAdapterTemplate, saveVideoTemplate } from '../helpers/prompt-overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import type { PromptOperation } from '../../src/features/prompts/preset-types';
 test('LLM authoring uses the video copy and deterministic planning preserves storyboard identity', async () => {
@@ -20,18 +19,9 @@ test('LLM authoring uses the video copy and deterministic planning preserves sto
       settings = new SettingsService(db, root, { get: () => '', set: () => {} }),
       p = ps.create({ name: 'P' }),
       v = ps.createVideo({ projectId: p.id, title: 'V', brief: '创意内容' });
-    // 各环节模板保存在视频副本中。
-    const presets = new PromptPresetService(db);
-    let configRevision = presets.initializeVideo(v.id).revision;
-    const saveTemplate = (operation: PromptOperation, systemPrompt: string, taskPrompt: string) => {
-      configRevision = presets.saveOperation({
-        videoId: v.id,
-        operation,
-        systemPrompt,
-        taskPrompt,
-        expectedRevision: configRevision,
-      }).revision;
-    };
+    // 各环节使用视频方案的模板，这里保存为自定义。
+    const saveTemplate = (operation: PromptOperation, systemPrompt: string, taskPrompt: string) =>
+      saveVideoTemplate(db, { videoId: v.id, operation, systemPrompt, taskPrompt });
     settings.saveProvider({
       name: 'test',
       baseUrl: 'http://localhost/v1',
@@ -91,30 +81,17 @@ test('LLM authoring uses the video copy and deterministic planning preserves sto
     const planned = ps.workspace(v.id).segments[0];
     expect(planned.prompts.zh).toBe('');
     expect(planned.prompts.en).toBe('');
-    // 最终提示词由模型适配改写：自定义适配器的 T2VA 改写模板。
-    const adapters = new PromptAdapterService(db);
-    const copy = adapters.create({
-      sourceVersionId: `${BUILTIN_ADAPTER_IDS.genericVideo}:v1`,
-      name: '测试适配',
+    // 最终提示词按工作流对应的写法改写：这里自定义“通用视频”写法的改写模板。
+    saveAdapterTemplate(db, {
+      adapterId: BUILTIN_ADAPTER_IDS.genericVideo,
+      mode: 'T2VA',
+      systemPrompt: 'promptGeneration {{project_name}}',
+      taskPrompt: '{{shot_description}} / {{segment_seconds}} / {{reference_assets}}',
     });
-    const adapterVersionId = adapters
-      .saveVersion({
-        adapterId: copy.id,
-        expectedRevision: copy.revision,
-        rewrites: {
-          ...copy.versions[0].rewrites,
-          T2VA: {
-            systemPrompt: 'promptGeneration {{project_name}}',
-            taskPrompt: '{{shot_description}} / {{segment_seconds}} / {{reference_assets}}',
-          },
-        },
-      })
-      .versions.at(-1)!.id;
     const adapt = {
       videoId: v.id,
       segmentId: planned.id,
       step: 'adapt' as const,
-      adapterVersionId,
     };
     await author.generatePrompts(adapt);
     expect(generate.mock.calls.at(-1)![2]).toEqual([

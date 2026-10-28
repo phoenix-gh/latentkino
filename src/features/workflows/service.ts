@@ -1,6 +1,9 @@
 import { validateAspectRatioMapping } from './compiler';
+import { listBindingTargets, validateListBinding } from './list-bindings';
+import { detectOutputNodes } from './template-nodes';
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
+import { adapterOptions } from '../prompts/adapter-templates';
 import {
   assert,
   type Workflow,
@@ -43,11 +46,19 @@ export class WorkflowService {
         `节点 ${m.nodeId} 输入 ${m.input} 不存在。`,
       );
     for (const mapping of input.mappings) validateAspectRatioMapping(mapping);
-    const outputNodes =
-      input.outputNodes ??
-      nodes
-        .filter(([, n]) => /saveimage|savevideo|videocombine/i.test(n.class_type))
-        .map(([id]) => id);
+    const listBindings = input.listBindings ?? [];
+    for (const binding of listBindings) validateListBinding(input.template, binding);
+    const listTargets = listBindingTargets(input.template, listBindings);
+    const conflict = input.mappings.find((mapping) => listTargets.covers(mapping));
+    assert(
+      !conflict,
+      'INVALID_MAPPING',
+      `节点 ${conflict?.nodeId} 已由参考素材列表管理，请移除该单项绑定。`,
+    );
+    // 未勾选任何成品节点时按保存类节点自动识别。
+    const outputNodes = input.outputNodes?.length
+      ? input.outputNodes
+      : detectOutputNodes(input.template);
     assert(
       outputNodes.length && outputNodes.every((id) => input.template[id]),
       'INVALID_OUTPUT',
@@ -77,10 +88,16 @@ export class WorkflowService {
       'REFERENCE_LIMIT',
     );
     assert(['image', 'video'].includes(input.outputType), 'INVALID_OUTPUT');
+    assert(
+      !input.promptAdapterId || adapterOptions().some((item) => item.id === input.promptAdapterId),
+      'ADAPTER_NOT_FOUND',
+      '请选择可用的提示词写法。',
+    );
     const value = {
       ...input,
       serviceId,
       modes: input.modes ?? ['I2VA'],
+      listBindings,
       maxSeconds: input.maxSeconds ?? 10,
       minSeconds: input.minSeconds ?? 1,
       durationOptions: input.durationOptions ?? [],

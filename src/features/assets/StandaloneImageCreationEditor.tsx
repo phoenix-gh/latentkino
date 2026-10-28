@@ -3,7 +3,7 @@ import { ArrowDownToLine, Check, History, ImagePlus, Sparkles } from 'lucide-rea
 import type { Asset, Project } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { assetSummaryFields } from '../../shared/asset-content';
-import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
+import { registerUnsavedChanges } from '../../renderer/dialogs';
 import type { AssetEditorState } from './asset-editor-state';
 import {
   Button,
@@ -69,7 +69,6 @@ export function StandaloneImageCreationEditor({
   const [expandOpen, setExpandOpen] = useState(false);
   const [expanding, setExpanding] = useState(false);
   const [pending, setPending] = useState(false);
-  const [templateDirty, setTemplateDirty] = useState(false);
   const alive = useRef(true);
   const submitting = useRef(false);
   const expansionPending = useRef(false);
@@ -85,17 +84,13 @@ export function StandaloneImageCreationEditor({
 
   useEffect(() => {
     onStateChange?.({
-      dirty: templateDirty,
+      dirty: false,
       pending: pending || expanding,
-      flush: async () => ({ dirty: templateDirty }),
+      flush: async () => ({ dirty: false }),
     });
     return () => onStateChange?.({ dirty: false, pending: false });
-  }, [templateDirty, pending, expanding, onStateChange]);
-  useEffect(
-    () =>
-      registerUnsavedChanges(() => templateDirty || submitting.current || expansionPending.current),
-    [templateDirty],
-  );
+  }, [pending, expanding, onStateChange]);
+  useEffect(() => registerUnsavedChanges(() => submitting.current || expansionPending.current), []);
 
   useEffect(() => {
     try {
@@ -174,8 +169,7 @@ export function StandaloneImageCreationEditor({
     };
   }, [project.id]);
 
-  async function closeEditor() {
-    if (templateDirty && !(await confirmAction('模板有未保存修改，放弃并关闭？'))) return;
+  function closeEditor() {
     onClose();
   }
 
@@ -207,7 +201,6 @@ export function StandaloneImageCreationEditor({
         );
         if (!alive.current) return;
         setDesign(result.text);
-        setTemplateSelections((previous) => ({ ...previous, design: result.templateVersionId }));
         setExpandOpen(false);
       });
     } finally {
@@ -236,11 +229,9 @@ export function StandaloneImageCreationEditor({
             assetId: asset?.id,
           }),
         );
-        const fixedSelections = { ...templateSelections, imagePrompt: composed.templateVersionId };
         if (alive.current) {
           setFinalPrompt(composed.text);
           setPromptFormat('complete');
-          setTemplateSelections(fixedSelections);
         }
         const record = await unwrap(
           window.studio.images.create({
@@ -253,7 +244,7 @@ export function StandaloneImageCreationEditor({
             assetType: type,
             brief,
             design,
-            templateSelections: fixedSelections,
+            templateSelections,
             size: options.size,
             referenceImageIds: referenceImages.map((image) => image.id),
             workflowId: options.source === 'workflow' ? options.workflowId : undefined,
@@ -315,7 +306,6 @@ export function StandaloneImageCreationEditor({
       onChange={setTemplateSelections}
       asset={templateAsset}
       disabled={controlsBusy}
-      onDirtyChange={setTemplateDirty}
     />
   );
   const controls = (

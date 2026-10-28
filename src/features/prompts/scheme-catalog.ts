@@ -29,7 +29,7 @@ function loadBuiltinSchemes(): BuiltinScheme[] {
   ).map((definition) => {
     const directory = definition.path.slice(0, -'/_scheme.md'.length);
     const operations: PromptBundle['operations'] = {};
-    // 资产模板（带 template 元信息）由资产模板库管理，不进入视频副本。
+    // 资产模板（带 template 元信息）按资产类型单独取用，见 scheme-templates。
     for (const file of filesIn(directory)) {
       if (!file.template || file.meta.template) continue;
       const operation = metaText(file, 'operation');
@@ -49,9 +49,4 @@ function loadBuiltinSchemes(): BuiltinScheme[] {
 
 export function builtinSchemes(): BuiltinScheme[] {
   return loadBuiltinSchemes();
-}
-
-/** 方案编号对应的内置目录；用户另存的方案没有目录。 */
-export function builtinSchemeDirectory(schemeId: string | undefined): string | undefined {
-  return builtinSchemes().find((scheme) => scheme.id === schemeId)?.directory;
 }

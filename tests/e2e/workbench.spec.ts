@@ -5,14 +5,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
-test('single/multi segment editor preserves content and opens history only on demand', async () => {
+test('a manually added storyboard segment keeps its content and opens history only on demand', async () => {
   const data = mkdtempSync(join(tmpdir(), 'mk-ui-')),
     db = openDatabase(join(data, 'studio.sqlite')),
     ps = new ProjectService(db),
     p = ps.create({ name: '森林奇遇' });
-  const a = ps.createVideo({ projectId: p.id, title: '单段视频' }),
-    b = ps.createVideo({ projectId: p.id, title: '多段视频' });
-  ps.newSegment(b.id, 1, '遇见小鹿', 8);
+  ps.createVideo({ projectId: p.id, title: '单段视频' });
   db.close();
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k, v]) => k !== 'ELECTRON_RUN_AS_NODE' && v !== undefined),
@@ -23,19 +21,19 @@ test('single/multi segment editor preserves content and opens history only on de
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
-    await expect(page.getByTestId('segment-cards')).toHaveCount(0);
-    await expect(page.getByLabel('镜头描述', { exact: true })).toBeVisible();
-    await page.getByLabel('镜头描述', { exact: true }).fill('女孩推开森林之门');
+    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await expect(page.getByText('把故事变成分镜段', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '手动添加分镜段', exact: true }).click();
+    const description = page.getByRole('textbox', { name: '画面描述', exact: true });
+    await description.fill('女孩推开森林之门');
+    // 未保存的分镜段还没有视频段落，视频栏提示先保存。
+    await expect(page.getByText('保存分镜段后即可编写提示词并生成视频。')).toBeVisible();
+    await page.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '生成历史' })).toHaveCount(0);
     await page.getByRole('button', { name: '历史', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '生成历史' })).toBeVisible();
     await page.getByRole('button', { name: '关闭历史' }).click();
-    await expect(page.getByLabel('镜头描述', { exact: true })).toHaveValue('女孩推开森林之门');
-    await page.getByRole('button', { name: '保存修改', exact: true }).click();
-    await page.getByRole('button', { name: '多段视频', exact: true }).click();
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
-    await expect(page.getByTestId('segment-cards').getByRole('button')).toHaveCount(2);
-    await expect(page.getByTestId('segment-cards').getByRole('spinbutton')).toHaveCount(0);
+    await expect(description).toHaveText('女孩推开森林之门');
     await page.screenshot({ path: 'test-results/workbench.png' });
   } finally {
     await closeDesktop(app);

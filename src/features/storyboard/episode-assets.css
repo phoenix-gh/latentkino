@@ -390,7 +390,7 @@
 }
 .ea-fields textarea,
 .ea-suggestion textarea {
-  resize: vertical;
+  resize: none;
   line-height: 1.65;
 }
 .ea-fields textarea {
@@ -672,7 +672,7 @@
 .ea-text-workspace textarea {
   min-height: 140px;
   field-sizing: content;
-  resize: vertical;
+  resize: none;
   max-height: none;
   overflow-y: hidden;
 }

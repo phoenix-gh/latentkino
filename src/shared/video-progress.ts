@@ -49,8 +49,12 @@ export function videoProgress(video: Video, segments: Segment[], compositions: C
       : continuous && active.some((s) => s.continuousPlanned || s.adoptedResultId)
         ? 'plan'
         : (unfinished ?? 'export');
+  // 生成阶段以全部段落已采用为完成；分镜制作中由“分镜与生成”承担。
+  const generationStage = continuous ? 'plan' : 'storyboard';
   const completedStages = complete
     ? [...flow.stages]
-    : flow.stages.filter((s) => (s === 'plan' ? ready : video.stageStates[s] === 'confirmed'));
+    : flow.stages.filter((s) =>
+        s === generationStage ? ready : video.stageStates[s] === 'confirmed',
+      );
   return { complete, stage, completedStages };
 }

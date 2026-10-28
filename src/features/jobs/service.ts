@@ -36,6 +36,7 @@ import {
 } from '../../shared/domain';
 import type { ImageCreation } from '../assets/image-types';
 import { compileWorkflow } from '../workflows/compiler';
+import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { ComfyClient } from './comfy-client';
 import { probeMedia } from '../media/process';
 import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
@@ -435,12 +436,7 @@ export class GenerationService {
       assert(file.mime.startsWith('image/'), 'INVALID_MEDIA');
       if (target.source === 'workflow') {
         assert(
-          target.workflow.mappings.some(
-            (mapping) =>
-              (mapping.source === 'referenceImages' && (mapping.referenceIndex ?? 0) === index) ||
-              (mapping.source === 'firstFrame' && index === 0) ||
-              (mapping.source === 'lastFrame' && index === referenceCount - 1),
-          ),
+          acceptsReferenceSlot(target.workflow, index, referenceCount),
           'REFERENCE_BINDING_REQUIRED',
           `图片工作流未绑定第 ${index + 1} 张参考图，请在工作流设置中配置图片输入。`,
         );
@@ -456,12 +452,7 @@ export class GenerationService {
       const slot = references.length + index;
       if (target.source === 'workflow') {
         assert(
-          target.workflow.mappings.some(
-            (mapping) =>
-              (mapping.source === 'referenceImages' && (mapping.referenceIndex ?? 0) === slot) ||
-              (mapping.source === 'firstFrame' && slot === 0) ||
-              (mapping.source === 'lastFrame' && slot === referenceCount - 1),
-          ),
+          acceptsReferenceSlot(target.workflow, slot, referenceCount),
           'REFERENCE_BINDING_REQUIRED',
           `图片工作流未绑定第 ${slot + 1} 张参考图，请在工作流设置中配置图片输入。`,
         );
@@ -586,12 +577,7 @@ export class GenerationService {
     for (const [index] of uploadedReferences.entries()) {
       const slot = existingReferenceCount + index;
       assert(
-        workflow.mappings.some(
-          (mapping) =>
-            (mapping.source === 'referenceImages' && (mapping.referenceIndex ?? 0) === slot) ||
-            (mapping.source === 'firstFrame' && slot === 0) ||
-            (mapping.source === 'lastFrame' && slot === referenceCount - 1),
-        ),
+        acceptsReferenceSlot(workflow, slot, referenceCount),
         'REFERENCE_BINDING_REQUIRED',
         `图片工作流未绑定第 ${slot + 1} 张参考图。`,
       );

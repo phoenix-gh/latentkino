@@ -16,7 +16,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
-import { adapterOptions, type PromptRunControls } from './prompt-run';
+import { adapterName, workflowAdapterId } from '../../features/prompts/adapter-templates';
 import type { Workspace, Segment } from '../../shared/domain';
 import { GENERATION_MODES, MODE_REQUIREMENTS, modeInputError } from '../../shared/generation-modes';
 import { Button, MediaImage, CopyButton, Status, STATUS } from '../ui';
@@ -117,7 +117,6 @@ export function SegmentEditor({
   continuous = false,
   onPick,
   onPrompt,
-  promptRun,
   promptDisabled = false,
   promptNotice,
   onTranslate,
@@ -139,9 +138,8 @@ export function SegmentEditor({
   busy: boolean;
   continuous?: boolean;
   onPick?: () => void;
-  /** 写中文描述或适配为最终提示词；适配器取自 promptRun。 */
+  /** 写中文描述或按工作流对应的写法适配为最终提示词。 */
   onPrompt: (step: PromptRunStep) => void;
-  promptRun: PromptRunControls;
   promptDisabled?: boolean;
   promptNotice?: React.ReactNode;
   onTranslate: (from: 'zh' | 'en') => void;
@@ -162,8 +160,9 @@ export function SegmentEditor({
     result = segmentResult(w, draft),
     resultId = previewResultId ?? result?.id,
     disabled = busy && !continuous;
-  const runChoice = promptRun.choice;
-  const adapterUnavailable = !runChoice;
+  const adapter = adapterName(
+    workflowAdapterId(settings?.workflows.find((item) => item.id === workflowId)),
+  );
   const warnings = [
     (draft.prompts.zh || draft.prompts.en) && (draft.promptsForMode ?? 'T2VA') !== mode
       ? '生成类型已改变，请重新编写或核对最终提示词。'
@@ -331,24 +330,8 @@ export function SegmentEditor({
             </Button>
           </div>
         </div>
-        <div className="prompt-run-bar">
-          <label className="prompt-run-adapter">
-            <span>模型适配</span>
-            <NativeSelect
-              aria-label="模型适配"
-              disabled={busy || adapterUnavailable}
-              value={runChoice?.adapterVersionId ?? ''}
-              onChange={(event) =>
-                runChoice && promptRun.onChoiceChange({ adapterVersionId: event.target.value })
-              }
-            >
-              {adapterOptions(promptRun.adapters, runChoice?.adapterVersionId).map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
+        <div className="prompt-run-bar" title="提示词写法跟随视频工作流，可在工作流设置中更改">
+          <span className="prompt-run-adapter">提示词写法：{adapter}</span>
         </div>
         {promptNotice && <div id={id + '-notice'}>{promptNotice}</div>}
         {tools}
@@ -360,7 +343,7 @@ export function SegmentEditor({
             <div className="row">
               <Button
                 small
-                disabled={busy || promptDisabled || adapterUnavailable}
+                disabled={busy || promptDisabled}
                 className="text-button"
                 title="用所选适配器把中文描述改写为最终提示词；描述为空时使用镜头描述"
                 onClick={() => onPrompt('adapt')}

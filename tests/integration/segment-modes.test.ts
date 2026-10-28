@@ -7,7 +7,7 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { AuthoringService } from '../../src/features/authoring/service';
-import { PromptAdapterService } from '../../src/features/prompts/adapter-service';
+import { saveAdapterTemplate } from '../helpers/prompt-overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import { MODE_REQUIREMENTS } from '../../src/shared/generation-modes';
 import { GenerationService } from '../../src/features/jobs/service';
@@ -28,26 +28,22 @@ test('segment modes use the adapter rewrite for their own mode without hidden ru
       enabled: true,
       models: [{ id: 'm', model: 'm', name: 'm', timeoutMs: 1000 }],
     });
-    // 每种生成类型使用适配器中各自的改写模板。
-    const adapters = new PromptAdapterService(db);
-    const copy = adapters.create({
-      sourceVersionId: `${BUILTIN_ADAPTER_IDS.genericVideo}:v1`,
-      name: '逐类型',
+    // 每种生成类型使用写法中各自的改写模板：工作流指定 MiniMax H3 写法，并逐类型自定义。
+    const workflowId = 'h3-workflow';
+    db.put('workflow', workflowId, {
+      enabled: true,
+      outputType: 'video',
+      modes: Object.keys(MODE_REQUIREMENTS),
+      template: {},
+      promptAdapterId: BUILTIN_ADAPTER_IDS.h3,
     });
-    const adapter = adapters.saveVersion({
-      adapterId: copy.id,
-      expectedRevision: copy.revision,
-      rewrites: Object.fromEntries(
-        (Object.keys(MODE_REQUIREMENTS) as Mode[]).map((mode) => [
-          mode,
-          {
-            systemPrompt: `custom ${mode}`,
-            taskPrompt: '{{generation_mode}} / {{mode_requirements}} / {{reference_assets}}',
-          },
-        ]),
-      ),
-    });
-    const adapterVersionId = adapter.versions.at(-1)!.id;
+    for (const mode of Object.keys(MODE_REQUIREMENTS) as Mode[])
+      saveAdapterTemplate(db, {
+        adapterId: BUILTIN_ADAPTER_IDS.h3,
+        mode,
+        systemPrompt: `custom ${mode}`,
+        taskPrompt: '{{generation_mode}} / {{mode_requirements}} / {{reference_assets}}',
+      });
     const generate = vi.fn(async () => JSON.stringify({ zh: '开门', en: 'Open the door' })),
       author = new AuthoringService(db, ps, settings, { generate } as any);
     db.put('video', v.id, { ...v, stageStates: { assets: 'confirmed' } }, v.revision);
@@ -85,7 +81,7 @@ test('segment modes use the adapter rewrite for their own mode without hidden ru
         videoId: v.id,
         segmentId: s.id,
         step: 'adapt',
-        adapterVersionId,
+        workflowId,
       });
       const messages = generate.mock.calls.at(-1) as any;
       expect(messages[2][0].content).toBe(`custom ${mode}`);
@@ -107,7 +103,7 @@ test('segment modes use the adapter rewrite for their own mode without hidden ru
       s = ps.workspace(v.id).segments[0];
     ps.saveSegment({ ...s, generationMode: 'FL2VA', references: [refs[0]] });
     await expect(
-      author.generatePrompts({ videoId: v.id, segmentId: s.id, step: 'adapt', adapterVersionId }),
+      author.generatePrompts({ videoId: v.id, segmentId: s.id, step: 'adapt', workflowId }),
     ).rejects.toMatchObject({ code: 'MISSING_INPUT' });
     expect(generate).toHaveBeenCalledTimes(before);
     expect(ps.workspace(v.id).segments[0].prompts.zh).toBe('开门');

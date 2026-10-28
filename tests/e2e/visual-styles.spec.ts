@@ -1,12 +1,10 @@
 import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { launchDesktop } from './helpers/desktop';
 
 test('nested style editor keeps its settings section while navigation is disabled', async () =>
   withContinuousFixture(async (fixture) => {
-    new PromptPresetService(fixture.db).initializeVideo(fixture.video.id);
     const application = await launchDesktop(fixture.root);
     try {
       const page = await application.firstWindow();
@@ -47,13 +45,11 @@ test('nested style editor keeps its settings section while navigation is disable
 test('manage reusable styles and apply an editable copy without changing other videos', async () =>
   withContinuousFixture(async (f) => {
     test.setTimeout(180000);
-    new PromptPresetService(f.db).initializeVideo(f.video.id);
     const sibling = f.projects.createVideo({
       projectId: f.project.id,
       title: '分镜测试',
       brief: '小猫散步',
     });
-    new PromptPresetService(f.db).initializeVideo(sibling.id);
     const app = await launchDesktop(f.root);
     try {
       const page = await app.firstWindow();

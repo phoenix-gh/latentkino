@@ -4,7 +4,8 @@ import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { ContinuousAuthoringService } from '../../src/features/continuous/authoring';
 import { LlmClient } from '../../src/features/authoring/llm-client';
 import { SettingsService } from '../../src/features/settings/service';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
+import { saveVideoTemplate } from '../helpers/prompt-overrides';
+import { PromptOverrideService } from '../../src/features/prompts/overrides';
 
 test.each(['api', 'unconfigured'] as const)(
   'start-image prompts use the current video copy without a workflow: %s',
@@ -30,12 +31,9 @@ test.each(['api', 'unconfigured'] as const)(
           modelRef: { providerId: provider.id, modelId: 'artist' },
         });
       }
-      const presets = new PromptPresetService(fixture.db);
-      const original = presets.getVideo(fixture.video.id);
-      presets.saveOperation({
+      saveVideoTemplate(fixture.db, {
         videoId: fixture.video.id,
         operation: 'continuous:image',
-        expectedRevision: original.revision,
         systemPrompt: '当前视频图片规范：保持单一构图。\n{{output_requirements}}',
         taskPrompt: '画面：{{creative}}\n工作流限制：{{workflow_limits}}',
       });
@@ -52,7 +50,6 @@ test.each(['api', 'unconfigured'] as const)(
         settings,
         llm,
         fixture.assets,
-        presets,
       );
       const input = {
         videoId: fixture.video.id,
@@ -64,7 +61,7 @@ test.each(['api', 'unconfigured'] as const)(
 
       expect(preview.messages[0].content).toContain('当前视频图片规范：保持单一构图。');
       expect(preview.messages[1].content).toContain('工作流限制：null');
-      expect(preview.template).toMatchObject({ source: 'video', customized: true });
+      expect(preview.template).toMatchObject({ source: 'custom', customized: true });
       const result = await authoring.generate(input);
       expect(result.applied).toBe(true);
       expect(generate.mock.calls[0][2]).toEqual(preview.messages);
@@ -79,21 +76,18 @@ test.each(['api', 'unconfigured'] as const)(
     }),
 );
 
-test('an API image prompt preview uses an unsaved template draft without changing the video copy', async () =>
+test('an API image prompt preview uses an unsaved template draft without saving it', async () =>
   withContinuousFixture(async (fixture) => {
     const settings = new SettingsService(fixture.db, fixture.root, {
       get: () => '',
       set: () => {},
     });
-    const presets = new PromptPresetService(fixture.db);
-    const config = presets.getVideo(fixture.video.id);
     const authoring = new ContinuousAuthoringService(
       fixture.db,
       fixture.projects,
       settings,
       new LlmClient(),
       fixture.assets,
-      presets,
     );
     const preview = await authoring.preview({
       videoId: fixture.video.id,
@@ -105,5 +99,5 @@ test('an API image prompt preview uses an unsaved template draft without changin
     });
 
     expect(preview.messages[0].content).toContain('仅本次预览：锁定起始构图。');
-    expect(presets.getVideo(fixture.video.id)).toEqual(config);
+    expect(new PromptOverrideService(fixture.db).customizedPaths()).toEqual([]);
   }));

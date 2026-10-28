@@ -145,12 +145,12 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       });
       const capturedEntries = async () =>
         (await Promise.all(consoleValues)).flat().filter(isLlmLogEntry);
-      await page.getByRole('button', { name: '视频生成', exact: true }).click();
-      // 第一步写中文描述，第二步由迁移得到的 H3 适配器（含自定义 FL2VA 模板）改写。
-      await page.getByRole('button', { name: '写中文描述', exact: true }).click();
-      await expect(page.getByLabel('中文描述', { exact: true })).not.toHaveValue('');
-      await page.getByRole('button', { name: '适配为最终提示词', exact: true }).click();
+      await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+      // 编写连续两步：写中文描述，再由迁移得到的 H3 适配器（含自定义 FL2VA 模板）改写。
+      await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
       await expect(page.getByLabel('最终提示词 · English')).toHaveValue('I can see both frames.');
+      await page.getByRole('button', { name: /中间描述/ }).click();
+      await expect(page.getByLabel('中文描述', { exact: true })).not.toHaveValue('');
       expect(requests).toHaveLength(2);
       const adaptRequest = requests[1];
       if (apiType === 'responses') {
@@ -188,8 +188,8 @@ for (const apiType of ['chat-completions', 'responses'] as const)
         expect(image.readUInt32BE(20)).toBe(64);
       }
       await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
-      await page.getByRole('button', { name: '保存修改', exact: true }).click();
-      await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeEnabled();
+      // 编写结果已由服务保存，没有未保存修改。
+      await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeDisabled();
     } finally {
       await closeDesktop(app);
       server.closeAllConnections();

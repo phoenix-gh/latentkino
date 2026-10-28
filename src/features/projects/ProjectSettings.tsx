@@ -6,10 +6,9 @@ import React, { useState, useEffect } from 'react';
 import { Save, LockKeyhole, UnlockKeyhole } from 'lucide-react';
 import type { ImageGenerationTarget, Project, Settings, Video } from '../../shared/domain';
 import { ImageGenerationFields } from '../settings/ImageGenerationFields';
-import { AssetTemplateDefaults } from '../prompts/AssetTemplateDefaults';
 import { availableModelChoices } from '../../shared/model-selection';
 import { Button, Field, unwrap, type ViewProps } from '../../renderer/ui';
-import type { PromptPreset } from '../prompts/preset-types';
+import type { SchemeOption } from '../prompts/scheme-templates';
 export function ProjectSettings({
   project,
   settings,
@@ -17,7 +16,7 @@ export function ProjectSettings({
   ...view
 }: ViewProps & { project: Project; settings?: Settings; videos: Video[] }) {
   const [draft, setDraft] = useState(project);
-  const [schemes, setSchemes] = useState<PromptPreset[]>([]);
+  const [schemes, setSchemes] = useState<SchemeOption[]>([]);
   const imageTarget =
     draft.imageGeneration ??
     (draft.imageWorkflowId
@@ -35,7 +34,7 @@ export function ProjectSettings({
   useEffect(() => setDraft(project), [project.id, project.revision]);
   useEffect(() => {
     let live = true;
-    void unwrap(window.studio.promptPresets.list()).then((rows) => {
+    void unwrap(window.studio.promptTemplates.schemes()).then((rows) => {
       if (live) setSchemes(rows);
     });
     return () => {
@@ -197,7 +196,7 @@ export function ProjectSettings({
               <option value="">未设置（新建视频使用内置“通用”）</option>
               {schemes.map((scheme) => (
                 <option key={scheme.id} value={scheme.id}>
-                  {scheme.builtin ? '内置' : '自定义'} · {scheme.name}
+                  {scheme.name}
                 </option>
               ))}
             </NativeSelect>
@@ -233,10 +232,6 @@ export function ProjectSettings({
             工作流在「ComfyUI」中添加，模型在「设置」中添加。修改这里的默认配置不会覆盖生成历史。
           </p>
         </section>
-        <AssetTemplateDefaults
-          value={draft.assetTemplateDefaults}
-          onChange={(assetTemplateDefaults) => patch({ assetTemplateDefaults })}
-        />
       </div>
     </>
   );

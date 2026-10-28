@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
-test('project has no generation mode and segment mode persists and generation uses the compatible workflow', async () => {
+test('project has no generation mode and each storyboard segment generates with a compatible workflow', async () => {
   const data = mkdtempSync(join(tmpdir(), 'mk-mode-ui-')),
     db = openDatabase(join(data, 'studio.sqlite')),
     ps = new ProjectService(db),
@@ -84,6 +84,7 @@ test('project has no generation mode and segment mode persists and generation us
       ...other,
       generationMode: 'I2VA',
       promptsForMode: 'T2VA',
+      description: '另一段',
       prompts: { zh: '旧提示词', en: 'Old prompt', submitLanguage: 'en', syncState: 'outdated' },
     },
     other.revision,
@@ -106,87 +107,49 @@ test('project has no generation mode and segment mode persists and generation us
     await page.setViewportSize({ width: 1672, height: 1000 });
     await page.getByRole('button', { name: '项目设置', exact: true }).first().click();
     await expect(page.getByLabel('生成方式', { exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
-    await expect(page.getByLabel('本次生成方式')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: '引用素材', exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '选择素材', exact: true })).toHaveCount(0);
-    await expect(
-      page
-        .locator('.description-input-wrap')
-        .getByRole('button', { name: '写中文描述', exact: true }),
-    ).toBeVisible();
-    await expect(
-      page.locator('.top-actions').getByRole('button', { name: '写中文描述', exact: true }),
-    ).toHaveCount(0);
-    const placement = await page.locator('.description-input-wrap').evaluate((element) => {
-      const box = element.querySelector('textarea')!.getBoundingClientRect(),
-        button = element.querySelector('.description-input-actions')!.getBoundingClientRect();
-      return { rightInside: button.right <= box.right, bottomInside: button.bottom <= box.bottom };
-    });
-    expect(placement).toEqual({ rightInside: true, bottomInside: true });
-    await page.getByRole('button', { name: '确认并生成', exact: true }).click();
-    const batchDialog = page.getByRole('dialog', { name: '本次视频生成', exact: true });
-    await expect(batchDialog.getByLabel('T2VA 执行服务', { exact: true })).toHaveText('test');
-    await expect(batchDialog.getByLabel('I2VA 执行服务', { exact: true })).toHaveText('远程 B');
-    await selectOption(batchDialog.getByLabel('本次执行位置', { exact: true }), service.id);
-    await expect(batchDialog.getByLabel('I2VA 执行服务', { exact: true })).toHaveText('test');
-    await batchDialog.getByRole('button', { name: '取消', exact: true }).click();
+    // 旧版直接规划的段落自动挂接为分镜段，在“分镜与生成”中逐段生成。
+    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await expect(page.getByLabel('视频工作流', { exact: true })).toHaveAttribute(
+      'data-value',
+      text.id,
+    );
     await selectOption(page.getByLabel('本次执行位置', { exact: true }), remoteService.id);
-    await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
-    await expect(
-      page
-        .getByRole('dialog', { name: '本次视频生成' })
-        .getByLabel('本次执行位置', { exact: true }),
-    ).toHaveAttribute('data-value', remoteService.id);
-    await page.getByRole('button', { name: '确认生成', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '本次视频生成' })).toHaveCount(0);
+    await page.getByRole('button', { name: '生成本段', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
-    expect(
-      await page.evaluate((id) => window.studio.videos.get({ videoId: id }), v.id),
-    ).toMatchObject({
-      ok: true,
-      value: {
-        jobs: [
-          expect.objectContaining({
-            segmentId: segment.id,
-            snapshot: expect.objectContaining({ serviceId: remoteService.id }),
-          }),
-        ],
-        video: { stageStates: { plan: 'pending_confirmation' } },
-      },
-    });
-    await page.getByRole('button', { name: '关闭历史', exact: true }).click();
-    await selectOption(page.getByLabel('当前段生成类型'), 'I2VA');
-    await expect(page.getByRole('heading', { name: '引用素材', exact: true })).toBeVisible();
-    await expect(page.getByRole('tooltip')).toBeHidden();
-    await page.getByRole('button', { name: '查看提示词警示' }).hover();
-    await expect(page.getByRole('tooltip')).toContainText('当前生成类型需要选择图片素材。');
-    await expect(page.getByRole('tooltip')).toContainText('生成类型已改变');
-    await expect(page.locator('.left-editor>.inline-error')).toHaveCount(0);
-    await page.locator('.workbench-heading h1').hover();
-    await expect(page.getByRole('tooltip')).toBeHidden();
-    await page.getByRole('button', { name: '查看提示词警示' }).focus();
-    await expect(page.getByRole('tooltip')).toBeVisible();
+    await expect
+      .poll(async () => {
+        const r = await page.evaluate((id) => window.studio.videos.get({ videoId: id }), v.id);
+        return r.ok ? r.value.jobs.map((job) => [job.segmentId, job.snapshot.serviceId]) : [];
+      })
+      .toEqual([[segment.id, remoteService.id]]);
+
+    // 第二段仍是首帧生视频但没有分镜图：方式与提示词的问题都直接显示，不能生成。
+    await page.getByRole('button', { name: '编辑分镜 2：另一段未核对', exact: true }).click();
+    await expect(page.getByRole('radio', { name: '首帧生视频', exact: true })).toBeChecked();
+    await expect(page.getByText('首帧生视频需要先采用一张分镜图。')).toBeVisible();
+    await expect(page.getByLabel('视频工作流', { exact: true })).toHaveAttribute(
+      'data-value',
+      image.id,
+    );
+    await expect(page.getByText('生成方式已改变，请重新编写或核对最终提示词。')).toBeVisible();
+    await expect(page.getByText('当前生成类型需要选择图片素材。')).toBeVisible();
+    await expect(page.getByRole('button', { name: '生成本段', exact: true })).toBeDisabled();
+
+    // 批量生成同样按段校验，存在问题时不能提交。
+    await page.getByRole('button', { name: /^生成 \d+ 个待生成段$/ }).click();
+    const batchDialog = page.getByRole('dialog', { name: '本次视频生成', exact: true });
+    await expect(batchDialog.getByRole('button', { name: '确认生成', exact: true })).toBeDisabled();
+    await batchDialog.getByRole('button', { name: '取消', exact: true }).click();
+
+    // 改为文生视频后可以生成，方式保存在分镜段上。
+    await page.getByRole('radio', { name: '文生视频', exact: true }).click();
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
-    await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: '本次视频生成' })).toBeVisible();
-    await expect(page.getByLabel('本次生成方式')).toHaveAttribute('data-value', 'I2VA');
-    await expect(page.getByLabel('本次生成方式')).toBeDisabled();
-    await expect(page.getByRole('button', { name: '确认生成', exact: true })).toBeDisabled();
-    await expect(page.getByLabel('本次视频工作流')).toHaveAttribute('data-value', image.id);
-    await expect(page.getByLabel('本次视频工作流')).toContainText(image.name);
-    await page.getByRole('button', { name: '取消', exact: true }).click();
-    const current = await page.evaluate((id) => window.studio.videos.get({ videoId: id }), v.id);
-    expect(current).toMatchObject({
-      ok: true,
-      value: {
-        jobs: [expect.objectContaining({ segmentId: segment.id })],
-        video: { stageStates: { plan: 'needs_update' } },
-      },
-    });
+    await expect(page.locator('.workbench-heading p')).toContainText('已保存');
     await page.reload();
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
-    await expect(page.getByLabel('当前段生成类型')).toHaveAttribute('data-value', 'I2VA');
+    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '编辑分镜 2：另一段未核对', exact: true }).click();
+    await expect(page.getByRole('radio', { name: '文生视频', exact: true })).toBeChecked();
+    await expect(page.getByRole('button', { name: '生成本段', exact: true })).toBeEnabled();
   } finally {
     await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

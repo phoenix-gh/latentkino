@@ -26,6 +26,7 @@ import {
   UserRound,
   Mountain,
   Package,
+  Search,
 } from 'lucide-react';
 import type { Asset, AssetVersion, Job, Settings, Stage, Workspace } from '../../shared/domain';
 import {
@@ -34,6 +35,7 @@ import {
   Field,
   MediaImage,
   Modal,
+  mediaUrl,
   STATUS,
   unwrap,
   type ViewProps,
@@ -43,8 +45,9 @@ import { Textarea } from '../../components/ui/textarea';
 import { NativeSelect } from '../../components/ui/native-select';
 import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
 import { VideoTemplateDialog } from '../prompts/VideoTemplateDialog';
-import { SavePresetDialog } from '../prompts/SavePresetDialog';
 import './episode-assets.css';
+import './episode-assets-polish.css';
+import { ImageViewer } from '../../renderer/ImageViewer';
 
 type ScopedAsset = Asset & {
   videoId?: string;
@@ -126,7 +129,6 @@ function EpisodeAssetsSession({
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [template, setTemplate] = useState<'assets'>();
   const [templateDirty, setTemplateDirty] = useState(false);
-  const [preset, setPreset] = useState(false);
   const reportEditorState = useCallback((state: AssetEditorState) => {
     editorState.current = state;
     setEditorDirty(state.dirty);
@@ -530,9 +532,28 @@ function EpisodeAssetsSession({
       <NoticeToast message={notice} />
       <section className="ea-extraction">
         <div className="ea-section-title">
-          <div>
-            <h2>本集素材清单</h2>
-            <p className="muted">从已保存的脚本提取，核对后再创建素材；已有图片与素材不会删除。</p>
+          <div className="ea-toolbar">
+            <label className="ea-search">
+              <Search size={17} aria-hidden="true" />
+              <Input
+                aria-label="搜索本集素材"
+                placeholder="搜索名称或描述"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            <NativeSelect
+              aria-label="图片状态筛选"
+              value={filter}
+              onChange={(event) => setFilter(event.target.value as typeof filter)}
+            >
+              <option value="all">全部素材</option>
+              <option value="missing">缺图片 / 未采用</option>
+              <option value="ready">已就绪</option>
+            </NativeSelect>
+            <Button disabled={busy} onClick={() => setPicker(true)}>
+              从共享库选择
+            </Button>
           </div>
           <div className="ea-actions">
             <Button
@@ -591,26 +612,6 @@ function EpisodeAssetsSession({
       </section>
       <div className={`ea-layout${selected ? ' ea-layout-editing' : ''}`}>
         <section className="ea-library">
-          <div className="ea-toolbar">
-            <Input
-              aria-label="搜索本集素材"
-              placeholder="搜索名称、描述"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <NativeSelect
-              aria-label="图片状态筛选"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value as typeof filter)}
-            >
-              <option value="all">全部素材</option>
-              <option value="missing">缺图片 / 未采用</option>
-              <option value="ready">已就绪</option>
-            </NativeSelect>
-            <Button disabled={busy} onClick={() => setPicker(true)}>
-              从共享库选择
-            </Button>
-          </div>
           {!visible.length && (
             <Empty
               title={cards.length ? '没有符合筛选的素材' : '本集还没有素材'}
@@ -672,7 +673,8 @@ function EpisodeAssetsSession({
                             )}
                             <div className="ea-card-text">
                               <strong>{name}</strong>
-                              <span>
+                              <span className="ea-card-type">{TYPES[type]}</span>
+                              <span className="sr-only">
                                 {a.videoId
                                   ? '本集素材'
                                   : isEpisodeAsset(a, workspace.video.id)
@@ -690,7 +692,7 @@ function EpisodeAssetsSession({
                               onClick={() => removeAsset(a)}
                             >
                               <Trash2 size={14} />
-                              <span>删除</span>
+                              <span className="sr-only">删除</span>
                             </button>
                           )}
                         </article>
@@ -773,7 +775,7 @@ function EpisodeAssetsSession({
       )}
       {zoom && (
         <Modal title="参考图预览" wide onClose={() => setZoom(undefined)}>
-          <MediaImage fileId={zoom.fileId} className="ea-full-image" alt="参考图原图" />
+          <ImageViewer src={mediaUrl(zoom.fileId)} alt="参考图原图" />
         </Modal>
       )}
       {confirmation && (
@@ -862,10 +864,6 @@ function EpisodeAssetsSession({
               setSettingsOpen(false);
               setSettingsDirty(false);
             }}
-            onSaveAs={() => {
-              setSettingsOpen(false);
-              setPreset(true);
-            }}
             templateActions={[
               {
                 label: '素材提取模板',
@@ -887,14 +885,6 @@ function EpisodeAssetsSession({
               >
                 素材提取模板
               </Button>
-              <Button
-                onClick={() => {
-                  setSettingsOpen(false);
-                  setPreset(true);
-                }}
-              >
-                另存模板
-              </Button>
             </div>
           </Modal>
         ))}
@@ -910,7 +900,6 @@ function EpisodeAssetsSession({
           }}
         />
       )}
-      {preset && <SavePresetDialog videoId={workspace.video.id} onClose={() => setPreset(false)} />}
     </div>
   );
 }

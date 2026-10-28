@@ -200,7 +200,8 @@ test('both AI stages use last edit type and content and save only to the draft',
     expect(design.prompt).toBe(draft.content.prompt);
     expect(requests[0]).toContain('草稿中的发光树林');
     expect(requests[0]).toContain('草稿森林');
-    expect(design.templateSelections?.design).toMatch(/^builtin:asset:character:design:v\d+$/);
+    // 生成不把使用的模板固定到资产上（ADR-0003）。
+    expect(design.templateSelections?.design).toBeUndefined();
     expect(fixture.db.require<Asset>('asset', asset.id)).toEqual(asset);
 
     const savedDraft = fixture.db.require<typeof draft>('asset_draft', draft.id);
@@ -212,9 +213,7 @@ test('both AI stages use last edit type and content and save only to the draft',
     expect(image.design).toBe(design.design);
     expect(image.prompt).toBe('AI draft image prompt');
     expect(image.promptFormat).toBe('complete');
-    expect(image.templateSelections?.imagePrompt).toMatch(
-      /^builtin:asset:character:imagePrompt:v\d+$/,
-    );
+    expect(image.templateSelections?.imagePrompt).toBeUndefined();
     expect(requests[1]).toContain('AI 草稿美术设定');
     expect(fixture.db.require<Asset>('asset', asset.id)).toEqual(asset);
     expect(fixture.db.require<typeof draft>('asset_draft', draft.id).content.prompt).toBe(

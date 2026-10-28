@@ -1,6 +1,5 @@
 import { expect, test } from 'vitest';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import {
   resolveVideoRequest,
   resolveVideoValues,
@@ -12,7 +11,6 @@ import { join } from 'node:path';
 
 test('template variables expand once and never recursively interpret user text', async () =>
   withContinuousFixture(async (fixture) => {
-    new PromptPresetService(fixture.db).initializeVideo(fixture.video.id);
     const request = resolveVideoRequest(fixture.db, {
       videoId: fixture.video.id,
       operation: 'continuous:image',
@@ -45,8 +43,6 @@ test.each([
   'an invalid template draft %j preserves base current values while full preview stays strict',
   async ({ draft, code }) =>
     withContinuousFixture(async (fixture) => {
-      const presets = new PromptPresetService(fixture.db);
-      presets.initializeVideo(fixture.video.id);
       const settings = new SettingsService(fixture.db, join(fixture.root, 'media'), {
         get: () => '',
         set: () => {},
@@ -57,7 +53,6 @@ test.each([
         settings,
         new LlmClient(),
         fixture.assets,
-        presets,
       );
       const input = {
         videoId: fixture.video.id,

@@ -79,6 +79,7 @@ export interface Project extends Entity, VideoGenerationSettings {
   mode?: Mode;
   imageWorkflowId?: Id;
   imageGeneration?: ImageGenerationTarget;
+  /** 旧版项目资产模板默认值，自 ADR-0003 起不再读取，保留旧记录。 */
   assetTemplateDefaults?: Partial<Record<AssetTemplateAssetType, AssetTemplateSelection>>;
   /** 新建视频默认使用的创作方案；视频创建后固定所选版本，修改这里只影响之后新建的视频。 */
   creativeSchemeId?: string;
@@ -93,6 +94,8 @@ export interface Video extends Entity, VideoGenerationSettings {
   stageStates: Partial<Record<Stage, StageStatus>>;
   productionMode?: ProductionMode;
   continuous?: ContinuousSettings;
+  /** 使用的创作方案（内置默认提示词的一套选择，见 ADR-0003）。 */
+  creativeSchemeId?: string;
 }
 export interface Shot extends Entity {
   videoId: Id;
@@ -119,6 +122,8 @@ export interface Segment extends Entity {
     autoContinue?: boolean;
     boardShotId?: string;
     boardSignature?: string;
+    /** 缺省为 v1 旧签名；v2 见 storyboard/plan-source。 */
+    boardSignatureVersion?: number;
     stageId: string;
     shotIndex: number;
     partIndex: number;
@@ -259,6 +264,23 @@ export interface Mapping {
   offset?: number;
   defaultValue?: unknown;
 }
+/**
+ * 可变数组绑定：一个统一列表参数写入消费节点上按序号增长的一组输入。
+ * 编译时按实际数量复制加载节点模板并依次连线，导出时留下的槽位全部清除。
+ */
+export interface ListBinding {
+  source: string;
+  mediaKind: 'image' | 'audio' | 'video';
+  /** 消费节点，例如 MiniMaxH3ReferenceToVideo。 */
+  nodeId: string;
+  /** 槽位输入名，{n} 为序号，例如 ref_images.ref_image_{n}。 */
+  inputPattern: string;
+  /** 第一个槽位的序号，常见为 0 或 1。 */
+  startIndex: number;
+  /** 作为模板复制的加载节点及其文件名输入。 */
+  loader: { nodeId: string; input: string };
+  required?: boolean;
+}
 export interface Workflow extends Entity {
   name: string;
   serviceId?: Id;
@@ -266,6 +288,7 @@ export interface Workflow extends Entity {
   modes: Mode[];
   template: ApiWorkflow;
   mappings: Mapping[];
+  listBindings?: ListBinding[];
   outputNodes: string[];
   maxSeconds: number;
   minSeconds?: number;
@@ -275,6 +298,8 @@ export interface Workflow extends Entity {
   heightMultiple?: number;
   continuation: boolean;
   enabled: boolean;
+  /** 视频提示词写法（内置模型适配编号）；未指定时按节点类型识别，见 adapter-templates。 */
+  promptAdapterId?: string;
 }
 export type JobStatus =
   | 'waiting_instance'

@@ -14,7 +14,7 @@ import { Toaster } from '../components/ui/sonner';
 import { toast as notify } from 'sonner';
 import { flowPageStage, getProductionFlow, type ProductionMode } from '../shared/production-flows';
 import { ContinuousWorkbench } from './workbench/ContinuousWorkbench';
-import type { PromptPresetService } from '../features/prompts/preset-service';
+import type { SchemeOption } from '../features/prompts/scheme-templates';
 import { writeLlmConsole } from '../shared/console-log';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -55,18 +55,18 @@ export default function App() {
     document.querySelector('.main-workspace')?.scrollTo({ top: 0 });
   }, [page]);
   const [productionMode, setProductionMode] = useState<ProductionMode>('continuous'),
-    [presetVersionId, setPresetVersionId] = useState(''),
-    [presets, setPresets] = useState<ReturnType<PromptPresetService['list']>>([]);
+    [creativeSchemeId, setCreativeSchemeId] = useState(''),
+    [schemes, setSchemes] = useState<SchemeOption[]>([]);
   useEffect(() => {
     if (modal !== 'video') return;
     let live = true;
-    // 默认选中项目的默认创作方案；它不适用于当前制作方式时选第一个可用方案。
+    // 默认选中项目的默认创作方案，未设置时选第一个（通用）。
     const projectSchemeId = projects.find((item) => item.id === projectId)?.creativeSchemeId;
-    void unwrap(window.studio.promptPresets.list({ productionMode })).then((schemes) => {
+    void unwrap(window.studio.promptTemplates.schemes()).then((options) => {
       if (!live) return;
-      const preferred = schemes.find((scheme) => scheme.id === projectSchemeId) ?? schemes[0];
-      setPresets(schemes);
-      setPresetVersionId(preferred?.versions.at(-1)?.id ?? '');
+      const preferred = options.find((scheme) => scheme.id === projectSchemeId) ?? options[0];
+      setSchemes(options);
+      setCreativeSchemeId(preferred?.id ?? '');
     });
     return () => {
       live = false;
@@ -170,7 +170,7 @@ export default function App() {
             projectId,
             title: name,
             productionMode,
-            presetVersionId: presetVersionId || undefined,
+            creativeSchemeId: creativeSchemeId || undefined,
           }),
         );
         await refresh();
@@ -539,12 +539,12 @@ export default function App() {
                 </Field>
                 <Field label="创作方案">
                   <NativeSelect
-                    value={presetVersionId}
-                    onChange={(e) => setPresetVersionId(e.target.value)}
+                    value={creativeSchemeId}
+                    onChange={(e) => setCreativeSchemeId(e.target.value)}
                   >
-                    {presets.map((p) => (
-                      <option key={p.id} value={p.versions.at(-1)!.id}>
-                        {p.name}
+                    {schemes.map((scheme) => (
+                      <option key={scheme.id} value={scheme.id}>
+                        {scheme.name}
                       </option>
                     ))}
                   </NativeSelect>

@@ -7,12 +7,19 @@ import { OutputRequirementsHelp } from './OutputRequirementsHelp';
 import { outputRequirements } from './output-requirements';
 import type { PromptPairTemplate } from './catalog';
 import { getOperation, operationVariableKeys } from './operations';
-import type { VideoPromptConfig, PromptOperation } from './preset-types';
+import type { PromptOperation } from './preset-types';
+import type { TemplateState } from './overrides';
 import type { Mode } from '../../shared/domain';
 import { buildTemplateEditorContext, previewMessages, previewValue } from './placeholder-catalog';
 import { renderTemplateTexts } from './template-runtime';
 import type { PromptValues, TemplateEditorPreview } from './editor-types';
 import { NoticeToast } from '../../renderer/NoticeToast';
+type VideoTemplateState = TemplateState & { schemeId: string; schemeName: string };
+
+/**
+ * 在视频中编辑当前环节使用的模板。模板只有“内置默认 + 自定义”（ADR-0003）：
+ * 保存即覆盖同一创作方案下所有视频使用的模板，重置即删除自定义。
+ */
 export function VideoTemplateDialog({
   videoId,
   operation,
@@ -36,16 +43,14 @@ export function VideoTemplateDialog({
   onSaved?: () => void;
   onDirtyChange?: (value: boolean) => void;
 }) {
-  const [sourceName, setSourceName] = useState('所选模板');
-  const [config, setConfig] = useState<VideoPromptConfig>();
+  const [state, setState] = useState<VideoTemplateState>();
   const [pair, setPair] = useState<PromptPairTemplate>({ systemPrompt: '', taskPrompt: '' });
   const [error, setError] = useState('');
   const [preview, setPreview] = useState('');
   const [currentValues, setCurrentValues] = useState<PromptValues>();
   const [unavailableReason, setUnavailableReason] = useState('正在读取当前任务上下文…');
   const previewGeneration = useRef(0);
-  const original = config?.bundle.operations[operation];
-  const dirty = !!config && JSON.stringify(original) !== JSON.stringify(pair);
+  const dirty = !!state && JSON.stringify(state.current) !== JSON.stringify(pair);
   const editorContext = useMemo(
     () =>
       buildTemplateEditorContext(operation, { generationMode, currentValues, unavailableReason }),
@@ -108,21 +113,11 @@ export function VideoTemplateDialog({
   }, [requestInput]);
   useEffect(() => {
     let live = true;
-    void unwrap(window.studio.videoPrompts.get({ videoId }))
-      .then((c) => {
-        if (live) {
-          setConfig(c);
-          void Promise.all([
-            unwrap(window.studio.promptPresets.get({ versionId: c.sourcePresetVersionId })),
-            unwrap(window.studio.promptPresets.list()),
-          ]).then(([version, presets]) => {
-            if (live)
-              setSourceName(
-                presets.find((p) => p.id === version.presetId)?.name ?? '视频原始模板配置',
-              );
-          });
-          setPair(c.bundle.operations[operation] ?? { systemPrompt: '', taskPrompt: '' });
-        }
+    void unwrap(window.studio.videoPrompts.get({ videoId, operation }))
+      .then((loaded) => {
+        if (!live) return;
+        setState(loaded);
+        setPair(loaded.current);
       })
       .catch((e) => setError(e.message));
     return () => {
@@ -152,14 +147,17 @@ export function VideoTemplateDialog({
   const variables = operationVariableKeys(operation);
   return (
     <Modal title={`编辑模板 · ${label}`} wide onClose={close}>
-      <p className="context-hint">仅对当前视频有效</p>
-      {config ? (
+      {state ? (
         <>
           <p className="muted">
-            编辑指导 AI
-            的模板提示词。保存后用于本视频后续编写；不会覆盖已生成的具体提示词。来源模板：
-            {sourceName}
+            修改会用于所有使用「{state.schemeName}」方案的视频；已生成的内容不受影响。
+            {state.customized ? '当前为自定义内容，重置可恢复默认。' : '当前为默认内容。'}
           </p>
+          {state.builtinChanged && (
+            <p className="context-hint">
+              内置提示词在你修改之后有更新，可重置为最新的默认内容（会丢弃你的修改）。
+            </p>
+          )}
           <OutputRequirementsHelp requirements={outputRequirements(operation)} />
           <TemplateFields
             value={pair}
@@ -172,18 +170,28 @@ export function VideoTemplateDialog({
             previewProvider={providePreview}
           />
           <div className="row">
-            <Button
-              onClick={() =>
-                perform(async () => {
-                  const source = await unwrap(
-                    window.studio.promptPresets.get({ versionId: config.sourcePresetVersionId }),
-                  );
-                  setPair(source.bundle.operations[operation] ?? pair);
-                })
-              }
-            >
-              恢复所选模板的本环节内容
-            </Button>
+            {state.customized && (
+              <Button
+                onClick={() =>
+                  perform(async () => {
+                    if (!(await confirmAction('重置将删除你的修改，恢复为默认提示词。继续？')))
+                      return;
+                    const reset = await unwrap(
+                      window.studio.videoPrompts.reset({
+                        videoId,
+                        operation,
+                        expectedRevision: state.revision,
+                      }),
+                    );
+                    setState({ ...state, ...reset });
+                    setPair(reset.current);
+                    onSaved?.();
+                  })
+                }
+              >
+                重置
+              </Button>
+            )}
             <Button
               onClick={() =>
                 perform(async () => {
@@ -218,7 +226,7 @@ export function VideoTemplateDialog({
                       videoId,
                       operation,
                       ...pair,
-                      expectedRevision: config.revision,
+                      expectedRevision: state.revision,
                     }),
                   );
                   onDirtyChange?.(false);
@@ -227,7 +235,7 @@ export function VideoTemplateDialog({
                 })
               }
             >
-              保存到当前视频
+              保存
             </Button>
           </div>
         </>

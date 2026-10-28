@@ -20,7 +20,9 @@ import type { LlmClient } from '../authoring/llm-client';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import { authoringValues } from '../prompts/context';
 import type { BoardShot, StoryboardSource, StoryboardState, VideoAsset } from './types';
-import { invalidateBoardPlanSegments } from './plan-source';
+import { linkLegacySegments, syncBoardSegments } from './plan-source';
+import { SHOT_MODES } from './shot-mode';
+import { shotTextForModel } from './shot-text';
 
 const fields = z.object({
   id: z.uuid(),
@@ -33,6 +35,7 @@ const fields = z.object({
   referenceVersionIds: z.array(z.string()),
   assetNames: z.array(z.string()).optional(),
   imagePrompt: z.object({ zh: z.string(), en: z.string() }),
+  generationMode: z.enum(SHOT_MODES).optional(),
   active: z.boolean(),
 });
 type ShotInput = { videoId: string; shotId: string; expectedRevision: number };
@@ -164,6 +167,7 @@ export class StoryboardService {
   }
   get({ videoId }: { videoId: string }): StoryboardState {
     const video = this.video(videoId);
+    linkLegacySegments(this.db, videoId);
     this.db.transaction(() => {
       const existing = this.db.list<BoardShot>('board_shot', videoId);
       const latest = this.db
@@ -273,7 +277,7 @@ export class StoryboardService {
         videoId,
       );
     });
-    invalidateBoardPlanSegments(this.db, videoId);
+    syncBoardSegments(this.db, videoId);
     return {
       shots: this.db
         .list<BoardShot>('board_shot', videoId)
@@ -290,7 +294,7 @@ export class StoryboardService {
     };
   }
   private touch(video: Video): void {
-    invalidateBoardPlanSegments(this.db, video.id);
+    syncBoardSegments(this.db, video.id);
     const stageStates = this.projects.invalidate(video.stageStates, 'storyboard');
     stageStates.storyboard = 'pending_confirmation';
     this.db.put('video', video.id, { ...video, stageStates }, video.revision);
@@ -445,6 +449,12 @@ export class StoryboardService {
       const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
       return { ...ref, asset: this.db.require<VideoAsset>('asset', version.assetId) };
     });
+    // 分镜图按参考素材顺序提交，文字中的引用转为“素材名（图n）”与图片对应。
+    const modelShot = {
+      ...shot,
+      description: shotTextForModel(shot.description, shot.referenceVersionIds, true),
+      motionIntent: shotTextForModel(shot.motionIntent, shot.referenceVersionIds, true),
+    };
     const values = {
       ...authoringValues({
         creative: video.brief,
@@ -454,13 +464,13 @@ export class StoryboardService {
         projectName: workspace.project.name,
         videoTitle: video.title,
       }),
-      shot: JSON.stringify(shot),
-      segment: JSON.stringify(shot),
-      shot_description: shot.description,
+      shot: JSON.stringify(modelShot),
+      segment: JSON.stringify(modelShot),
+      shot_description: modelShot.description,
       reference_assets: JSON.stringify(references),
     };
     values.context_json = JSON.stringify({
-      shot,
+      shot: modelShot,
       references,
       spec: video.spec,
       style: resolveVisualStyle(workspace.video, workspace.project),
@@ -497,6 +507,39 @@ export class StoryboardService {
       this.snapshot(video.id);
       this.touch(video);
       return this.get(input);
+    });
+  }
+  /**
+   * 用上一分镜段已采用视频的尾帧作为本段分镜图并采用，本段随之按首帧生视频与上一段衔接。
+   * 尾帧提取沿用素材服务（同一结果只提取一次）；提取期间分镜被修改时按版本号拒绝。
+   */
+  async useTailFrame(input: ShotInput): Promise<StoryboardState> {
+    const video = this.video(input.videoId, input.expectedRevision);
+    const shot = this.shot(video.id, input.shotId);
+    const segments = this.projects.workspace(video.id).segments;
+    const current = segments.find((segment) => segment.planSource?.boardShotId === shot.id);
+    assert(current, 'PREVIOUS_SEGMENT_REQUIRED', '请先保存分镜段。');
+    const previous = segments.filter((segment) => segment.order < current.order).at(-1);
+    assert(
+      previous?.adoptedResultId,
+      'PREVIOUS_SEGMENT_REQUIRED',
+      '上一分镜段还没有采用的视频，无法使用尾帧。',
+    );
+    const tail = await this.assets.previousTailFrame({
+      videoId: video.id,
+      segmentId: current.id,
+      sourceResultId: previous.adoptedResultId,
+    });
+    const asset = this.imageAsset({ videoId: video.id, shotId: shot.id });
+    const version = await this.assets.addVersion(
+      asset.id,
+      this.assets.media.resolve(tail.version.fileId),
+    );
+    return this.adopt({
+      videoId: video.id,
+      shotId: shot.id,
+      versionId: version.id,
+      expectedRevision: this.db.require<Video>('video', video.id).revision,
     });
   }
   clearAdoption(input: ShotInput): StoryboardState {

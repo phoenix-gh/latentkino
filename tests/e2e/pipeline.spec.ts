@@ -187,48 +187,29 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
     // 本场景为纯文生视频，模型返回空素材清单，仍应允许继续规划分镜。
     await expect(page.getByRole('button', { name: '前往分镜', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: '前往分镜', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '分镜设计', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '分镜与生成', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '规划分镜', exact: true }).click();
-    await page.getByRole('button', { name: '确认并继续', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '视频生成', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '规划段落', exact: true }).click();
+    // 分镜段规划后直接在同一工作台编写提示词、生成和采用，无需“规划段落”。
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue('');
-    await page.getByRole('button', { name: '写中文描述', exact: true }).click();
-    await expect(page.getByLabel('中文描述', { exact: true })).toHaveValue(
-      '女孩发现一扇发光的木门，轻轻推开。',
-    );
+    await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
     // H3 改写请求会延迟返回，期间编辑区保持锁定。
-    await page.getByRole('button', { name: '适配为最终提示词', exact: true }).click();
-    await expect(page.getByLabel('镜头描述', { exact: true })).toBeDisabled();
-    await expect(page.getByLabel('当前段生成类型')).toBeDisabled();
+    await expect(page.getByLabel('分镜段名称', { exact: true })).toBeDisabled();
+    await expect(page.getByRole('radio', { name: '文生视频', exact: true })).toBeDisabled();
     await expect(page.getByLabel('最终提示词 · English')).toHaveValue(
       'A girl opens a wooden door. Forest birdsong.',
     );
-    const footer = page.locator('.submit-language');
-    await expect(footer.getByRole('button', { name: '生成当前段落', exact: true })).toBeVisible();
-    await expect(
-      page.locator('.top-actions').getByRole('button', { name: '生成当前段落', exact: true }),
-    ).toHaveCount(0);
-    const positions = await footer.locator('button').evaluateAll((buttons) =>
-      buttons.map((b) => ({
-        text: b.textContent,
-        x: b.getBoundingClientRect().x,
-        y: b.getBoundingClientRect().y,
-      })),
+    await page.getByRole('button', { name: /中间描述/ }).click();
+    await expect(page.getByLabel('中文描述', { exact: true })).toHaveValue(
+      '女孩发现一扇发光的木门，轻轻推开。',
     );
-    expect(positions.map((p) => p.text)).toEqual(['中文', '英文', '生成当前段落']);
-    expect(positions[2].x).toBeGreaterThan(positions[1].x);
-    await footer.getByRole('button', { name: '生成当前段落', exact: true }).click();
-    await page.getByRole('button', { name: '取消', exact: true }).click();
-    await page.getByRole('button', { name: '确认并生成', exact: true }).click();
-    await expect(page.getByLabel('本次生成方式')).toHaveAttribute('data-value', 'T2VA');
-    await expect(page.getByLabel('本次生成方式')).toBeDisabled();
-    await page.getByRole('button', { name: '确认生成', exact: true }).click();
+    await expect(
+      page.locator('.top-actions').getByRole('button', { name: '生成本段', exact: true }),
+    ).toHaveCount(0);
+    await page.getByRole('button', { name: '生成本段', exact: true }).click();
     await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeVisible({
       timeout: 20000,
     });
-    await page.getByRole('button', { name: '预览', exact: true }).click();
-    const player = page.locator('video.full-preview');
+    const player = page.getByLabel('分镜段视频预览');
     await expect.poll(() => player.evaluate((v: HTMLVideoElement) => v.videoWidth)).toBe(320);
     await player.evaluate(async (v: HTMLVideoElement) => {
       await v.play();
@@ -238,20 +219,9 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
     await expect
       .poll(() => player.evaluate((v: HTMLVideoElement) => v.currentTime))
       .toBeGreaterThanOrEqual(0.4);
-    await page.getByRole('button', { name: '关闭结果预览' }).click();
     await page.getByRole('button', { name: '采用此版本', exact: true }).click();
-    await page.getByRole('button', { name: '关闭历史' }).click();
-    await page.getByRole('button', { name: '预览结果', exact: true }).click();
-    await expect
-      .poll(() =>
-        page.locator('video.full-preview').evaluate((v: HTMLVideoElement) => v.videoWidth),
-      )
-      .toBe(320);
-    await page.getByRole('button', { name: '关闭结果预览' }).click();
-    await page
-      .getByRole('complementary')
-      .getByRole('button', { name: '成片剪辑', exact: true })
-      .click();
+    await expect(page.getByRole('tab', { name: /视频.*已采用/ })).toBeVisible();
+    await page.getByRole('button', { name: '进入成片剪辑', exact: true }).click();
     await expect(page.getByRole('heading', { name: '成片剪辑', exact: true })).toBeVisible();
     await queueSaveDialog(app, { path: target });
     await page.getByRole('button', { name: '导出成片', exact: true }).click();

@@ -7,7 +7,7 @@ import { continuousServer } from './helpers/continuous-server';
 import { launchDesktop } from './helpers/desktop';
 import { resolve } from 'node:path';
 
-test('script to episode reference and storyboard image uses actual image input and preserves edits', async () =>
+test('script to episode reference, storyboard image and segment video are produced in one workbench', async () =>
   withContinuousFixture(async (f) => {
     test.setTimeout(150000);
     const old = f.projects.workspace(f.video.id).video;
@@ -101,6 +101,8 @@ test('script to episode reference and storyboard image uses actual image input a
         return r.value;
       }, f.video.id);
       expect(state.shots[0].referenceVersionIds).toHaveLength(1);
+      // 分镜段保存后即同步出视频段落，不再需要“规划段落”。
+      await page.getByRole('tab', { name: /分镜图/ }).click();
       await page.getByRole('button', { name: '编写图片提示词', exact: true }).click();
       await page.getByRole('button', { name: '生成分镜图', exact: true }).click();
       await expect.poll(() => server.uploads, { timeout: 30000 }).toBe(1);
@@ -118,14 +120,31 @@ test('script to episode reference and storyboard image uses actual image input a
             }, f.video.id),
         )
         .toBeTruthy();
-      await page.getByLabel('镜头名称', { exact: true }).fill('推开木门 · 编辑保留');
+      // 采用分镜图后右栏回到视频标签。
+      await expect(page.getByLabel('最终提示词 · English')).toBeVisible();
+      await page.getByLabel('分镜段名称', { exact: true }).fill('推开木门 · 编辑保留');
       await page.getByRole('button', { name: '编辑分镜 2：走进森林', exact: true }).click();
       await page
         .getByRole('button', { name: '编辑分镜 1：推开木门 · 编辑保留', exact: true })
         .click();
-      await expect(page.getByLabel('镜头名称', { exact: true })).toHaveValue('推开木门 · 编辑保留');
+      await expect(page.getByLabel('分镜段名称', { exact: true })).toHaveValue(
+        '推开木门 · 编辑保留',
+      );
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeDisabled();
+      // 采用分镜图后自动判断为首帧生视频；制作栏可收起，收起后分镜段内容仍可编辑。
+      await expect(page.getByRole('radio', { name: '自动（首帧生视频）' })).toBeChecked();
+      await page.getByRole('button', { name: '收起制作栏', exact: true }).click();
+      await expect(page.getByLabel('分镜段名称', { exact: true })).toBeVisible();
+      await page.getByRole('button', { name: '展开制作栏', exact: true }).click();
+      // 在同一工作台写最终提示词、生成并采用本段视频。
+      await page.getByLabel('最终提示词 · English').fill('The girl pushes the wooden door open.');
+      await page.getByRole('button', { name: '生成本段', exact: true }).click();
+      await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeVisible({
+        timeout: 30000,
+      });
+      await page.getByRole('button', { name: '采用此版本', exact: true }).click();
+      await expect(page.getByRole('tab', { name: /视频.*已采用/ })).toBeVisible();
       for (const width of [1280, 1920]) {
         await page.setViewportSize({ width, height: 1080 });
         await page.locator('.main-workspace').evaluate((el) => (el.scrollTop = 0));
@@ -142,26 +161,20 @@ test('script to episode reference and storyboard image uses actual image input a
         f.project.id,
       );
       expect(library.ok && library.value.assets.length).toBe(0);
-      await page.getByRole('button', { name: '确认并继续', exact: true }).click();
-      await expect(page.getByRole('heading', { name: '视频生成', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: '规划段落', exact: true }).click();
-      await expect
-        .poll(async () => {
-          const r = await page.evaluate(
-            async (id) => window.studio.videos.get({ videoId: id }),
-            f.video.id,
-          );
-          return r.ok ? r.value.segments.filter((s) => s.planSource?.boardShotId).length : 0;
-        })
-        .toBe(2);
-      const planned = await page.evaluate(async (id) => {
+      const produced = await page.evaluate(async (id) => {
         const r = await window.studio.videos.get({ videoId: id });
         if (!r.ok) throw Error(r.error.message);
         return r.value;
       }, f.video.id);
-      expect(planned.segments[0].generationMode).toBe('I2VA');
-      expect(planned.segments[0].references.find((r) => r.role === 'first_frame')).toBeTruthy();
-      expect(planned.segments[1].generationMode).toBe('T2VA');
+      expect(produced.segments.map((s) => s.planSource?.boardShotId)).toEqual(
+        state.shots.map((shot) => shot.id),
+      );
+      expect(produced.segments[0].generationMode).toBe('I2VA');
+      expect(produced.segments[0].references[0].role).toBe('first_frame');
+      expect(produced.segments[0].adoptedResultId).toBeTruthy();
+      expect(produced.segments[1].generationMode).toBe('T2VA');
+      await page.getByRole('button', { name: '进入成片剪辑', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '成片剪辑', exact: true })).toBeVisible();
       expect(errors).toEqual([]);
     } finally {
       await app.close();

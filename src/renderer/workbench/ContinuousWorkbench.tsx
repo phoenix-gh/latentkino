@@ -11,11 +11,9 @@ import type { Workspace, Settings, Stage, Video, Segment } from '../../shared/do
 import { Button, unwrap, type ViewProps } from '../ui';
 import { ContinuousBrief } from './ContinuousBrief';
 import { ContinuousGeneration } from './ContinuousGeneration';
-import { usePromptRun } from './prompt-run';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
 import { ContinuationDialog } from './ContinuationDialog';
 import { VideoTemplateDialog } from '../../features/prompts/VideoTemplateDialog';
-import { SavePresetDialog } from '../../features/prompts/SavePresetDialog';
 import type { PromptOperation } from '../../features/prompts/preset-types';
 import { AssetPicker } from '../../features/assets/AssetLibrary';
 import { PreviewModal, HistoryDrawer } from '../../features/history/HistoryDrawer';
@@ -77,7 +75,6 @@ export function ContinuousWorkbench({
     [draft, setDraft] = useState(initialSegment(w)),
     [template, setTemplate] = useState<PromptOperation>(),
     [templateDirty, setTemplateDirty] = useState(false),
-    [preset, setPreset] = useState(false),
     [picker, setPicker] = useState(false),
     [history, setHistory] = useState(false),
     [preview, setPreview] = useState<{ fileId?: string; resultId?: string }>(),
@@ -85,10 +82,9 @@ export function ContinuousWorkbench({
     [notice, setNotice] = useState(''),
     [videoSettings, setVideoSettings] = useState(false),
     [settingsDirty, setSettingsDirty] = useState(false);
-  // 首段与续接是不同的创作环节，各自记住执行方式与适配器。
+  // 首段与续接是不同的创作环节；提示词写法跟随视频工作流。
   const segmentPromptOperation: PromptOperation =
     draft && draft.order > 0 ? 'continuous:continue' : 'continuous:first';
-  const promptRun = usePromptRun(w.video.id, segmentPromptOperation);
   const resolved = resolveVideoGenerationSettings(
       w.video,
       w.project,
@@ -233,7 +229,6 @@ export function ContinuousWorkbench({
         segmentId: draft?.id,
         workflowId: op === 'continuous:image' ? imageWorkflowId : undefined,
         step,
-        adapterVersionId: step ? promptRun.choice?.adapterVersionId : undefined,
       }),
     );
     if (localEditVersion.current !== version || !result.applied) {
@@ -610,7 +605,6 @@ export function ContinuousWorkbench({
               setActiveId(s.id);
               setDraft(s);
             }}
-            promptRun={promptRun}
             onGeneratePrompt={(step) => run(() => generate(segmentPromptOperation, step))}
             onGenerate={(serviceId) =>
               run(async () => {
@@ -710,14 +704,6 @@ export function ContinuousWorkbench({
             }));
           }}
           onClose={() => setVideoSettings(false)}
-          onSaveAs={() => {
-            setVideoSettings(false);
-            if (dirty) {
-              setNotice('请先保存所有编辑，再另存模板。');
-              return;
-            }
-            setPreset(true);
-          }}
         />
       )}
       {template && (
@@ -742,13 +728,6 @@ export function ContinuousWorkbench({
             setTemplate(undefined);
             setTemplateDirty(false);
           }}
-        />
-      )}
-      {preset && (
-        <SavePresetDialog
-          videoId={w.video.id}
-          onClose={() => setPreset(false)}
-          onSaved={() => setNotice('新模板已保存，下次制作时可以选择。')}
         />
       )}
       {picker && (

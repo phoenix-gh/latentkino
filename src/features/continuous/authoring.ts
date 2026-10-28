@@ -15,6 +15,7 @@ import {
   type Asset,
   type AssetVersion,
   type Video,
+  type Workflow,
 } from '../../shared/domain';
 import type { ProjectService } from '../projects/service';
 import type { SettingsService } from '../settings/service';
@@ -23,11 +24,9 @@ import type { LlmClient } from '../authoring/llm-client';
 import { attachVisionInputs } from '../authoring/vision-inputs';
 import { parseGeneratedPrompts } from '../authoring/parse-prompts';
 import { resolveVideoRequest, resolveVideoValues } from '../prompts/request-resolver';
-import { PromptPresetService } from '../prompts/preset-service';
 import type { PromptOperation } from '../prompts/preset-types';
 import type { PromptPairTemplate } from '../prompts/catalog';
 import { assertRunStep, buildRewriteRequest } from '../prompts/adapter-runtime';
-import { PromptRunService } from '../prompts/run-service';
 import { H3_FORMATS } from '../prompts/h3-catalog';
 import { MODE_REQUIREMENTS } from '../../shared/generation-modes';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
@@ -37,9 +36,8 @@ export interface ContinuousAuthoringInput {
   segmentId?: string;
   workflowId?: string;
   templateOverride?: PromptPairTemplate;
-  /** 仅首段 / 续接使用：写中文描述（默认）或适配为最终提示词。 */
+  /** 仅首段 / 续接使用：写中文描述（默认）或按工作流对应的写法适配为最终提示词。 */
   step?: PromptRunStep;
-  adapterVersionId?: string;
 }
 export class ContinuousAuthoringService {
   constructor(
@@ -48,7 +46,6 @@ export class ContinuousAuthoringService {
     private settings: SettingsService,
     private llm: LlmClient,
     private assets: AssetService,
-    private presets = new PromptPresetService(db),
     private validateSource?: (s: Segment) => void,
   ) {}
   private contextData(input: ContinuousAuthoringInput) {
@@ -201,14 +198,14 @@ export class ContinuousAuthoringService {
       '只有首段与续接支持选择执行方式。',
     );
     if (input.step === 'describe') return resolveVideoRequest(this.db, base);
-    assert(input.adapterVersionId, 'ADAPTER_REQUIRED', '请选择模型适配器。');
-    const rewrite = buildRewriteRequest(this.db, {
-      adapterVersionId: input.adapterVersionId,
+    return buildRewriteRequest(this.db, {
+      workflow: context.workflowId
+        ? this.db.get<Workflow>('workflow', context.workflowId)?.data
+        : undefined,
       mode: context.mode,
       values: this.rewriteValues(context),
       description: context.selectedSegment.prompts.description,
     });
-    return { ...rewrite, operationRevision: `adapt:${input.adapterVersionId}` };
   }
   /**
    * 适配改写沿用 H3 变量语义：target_seconds、brief 指当前段；全片信息放入 video_* 变量。
@@ -308,13 +305,6 @@ export class ContinuousAuthoringService {
       (input.operation === 'continuous:plan' && fresh.fingerprint !== before.fingerprint)
     )
       return { applied: false, content: text, reason: '模板或当前内容已变化；原始响应已保留。' };
-    if (input.step && input.adapterVersionId) {
-      new PromptRunService(this.db).remember({
-        videoId: input.videoId,
-        operation: input.operation,
-        adapterVersionId: input.adapterVersionId,
-      });
-    }
     // 首段与续接环节本身只写中文描述；只有“适配”得到最终提示词。
     const writesDescription =
       ['continuous:first', 'continuous:continue'].includes(input.operation) &&

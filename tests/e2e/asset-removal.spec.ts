@@ -77,11 +77,11 @@ test('shared and episode assets can be deleted, canceled deletion keeps the asse
       expect(w.assets.find((a) => a.id === local.id)?.deletedAt).toBeTruthy();
       expect(w.assetVersions.find((a) => a.id === v.id)).toBeTruthy();
       expect(w.segments[0].references[0].assetVersionId).toBe(v.id);
-      await page.getByRole('button', { name: '分镜设计', exact: true }).click();
+      await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
       await page.getByRole('button', { name: '选择素材', exact: true }).click();
       const picker = page.getByRole('dialog', { name: '选择分镜引用素材', exact: true });
       await expect(picker.getByText('已删除 · 保留当前引用', { exact: true })).toBeVisible();
-      await picker.getByRole('button', { name: /v1 · 已选择/ }).click();
+      await picker.getByRole('button', { name: /v1 · 图1/ }).click();
       await expect(picker.getByText('已删除 · 保留当前引用', { exact: true })).toHaveCount(0);
       await picker.getByRole('button', { name: '完成选择', exact: true }).click();
       await page.getByRole('button', { name: '保存修改', exact: true }).click();

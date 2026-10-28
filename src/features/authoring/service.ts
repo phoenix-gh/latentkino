@@ -2,7 +2,11 @@ import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
 import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
-import { boardPlanSignature, assertBoardPlanSource } from '../storyboard/plan-source';
+import {
+  assertBoardPlanSource,
+  boardShotForSegment,
+  syncBoardSegments,
+} from '../storyboard/plan-source';
 import { extractedAssetsSchema, applyExtractedAssets } from '../assets/extraction';
 import type { AssetResolution } from '../../shared/asset-extraction';
 import { AssetService } from '../assets/service';
@@ -18,9 +22,8 @@ import { resolveKeyframes } from '../jobs/keyframes';
 import { PromptTemplateService } from '../prompts/service';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import { assertRunStep, buildRewriteRequest } from '../prompts/adapter-runtime';
-import { PromptRunService } from '../prompts/run-service';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
-import { PromptPresetService } from '../prompts/preset-service';
+import { selectTemplate } from '../prompts/template-source';
 import { AssetTemplateService } from '../prompts/asset-template-service';
 import {
   ASSET_TEMPLATE_STAGES,
@@ -55,6 +58,13 @@ import {
   type MediaFile,
 } from '../../shared/domain';
 import { planDurations } from '../workflows/compiler';
+import {
+  resolveShotMode,
+  SHOT_MODES,
+  shotModeIssue,
+  workflowSupportsReference,
+} from '../storyboard/shot-mode';
+import { shotTextForModel } from '../storyboard/shot-text';
 const shots = z
   .array(
     z.object({
@@ -68,6 +78,7 @@ const shots = z
       zh: z.string().optional(),
       en: z.string().optional(),
       assetNames: z.array(z.string()).optional(),
+      generationMode: z.enum(SHOT_MODES).optional(),
     }),
   )
   .min(1)
@@ -288,8 +299,9 @@ export class AuthoringService {
   }
 
   private stagePromptValues(workspace: Workspace, stage: string) {
+    // 规划分镜和视频段落都需要工作流的单次生成时长限制。
     const workflowId =
-      stage === 'plan'
+      stage === 'plan' || stage === 'storyboard'
         ? resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId
         : undefined;
     const workflow = workflowId ? this.db.require<Workflow>('workflow', workflowId) : undefined;
@@ -396,9 +408,8 @@ export class AuthoringService {
     operation: PromptOperation;
     templateOverride?: PromptPairTemplate;
   }) {
-    const config = new PromptPresetService(this.db).getVideo(input.videoId);
-    const pair = input.templateOverride ?? config.bundle.operations[input.operation];
-    assert(pair, 'INVALID_TEMPLATE');
+    const pair =
+      input.templateOverride ?? selectTemplate(this.db, input.operation, input.videoId).pair;
     const workspace = this.projects.workspace(input.videoId);
     const preview = this.prompts.preview(
       { key: input.operation as PromptKey, ...pair },
@@ -447,6 +458,16 @@ export class AuthoringService {
           'STALE_IMAGE_SOURCE',
           '有分镜图片需要核对，请更新图片后再规划视频段落。',
         );
+        const supportsReference = workflowSupportsReference(
+          this.db.get<Workflow>(
+            'workflow',
+            resolveStoredVideoSettings(this.db, w.video, w.project).workflowId!,
+          )?.data,
+        );
+        for (const [index, boardShot] of board.entries()) {
+          const issue = shotModeIssue(resolveShotMode(boardShot, supportsReference), boardShot);
+          assert(!issue, 'MISSING_INPUT', `镜头 ${index + 1}「${boardShot.title}」：${issue}`);
+        }
         const content = shots.parse(board);
         const saved = this.save({ ...input, content });
         this.applyPlan(w.video.id, content);
@@ -487,7 +508,15 @@ export class AuthoringService {
       this.applyPlan(w.video.id, shots.parse(content));
     return saved;
   }
+  /**
+   * 把规划内容写成视频段落。来自分镜段的内容按段增量同步（ADR-0002），
+   * 不再按工作流时长自动切分；没有分镜段 ID 的旧版规划仍整体重建。
+   */
   applyPlan(videoId: string, content: z.infer<typeof shots>) {
+    if (content.every((shot) => shot.id)) {
+      syncBoardSegments(this.db, videoId);
+      return;
+    }
     const w = this.projects.workspace(videoId),
       workflow = resolveStoredVideoSettings(this.db, w.video, w.project).workflowId
         ? this.db.require<Workflow>(
@@ -505,22 +534,7 @@ export class AuthoringService {
       for (const s of w.segments) this.db.put('segment', s.id, { ...s, active: false }, s.revision);
       let order = 0;
       for (const [shotIndex, shot] of content.entries()) {
-        const stableId = shot.id ? `production:${shot.id}` : undefined;
-        const shotRecord = stableId
-          ? (this.db.get<import('../../shared/domain').Shot>('shot', stableId)?.data ??
-            this.db.put(
-              'shot',
-              stableId,
-              {
-                videoId,
-                order: shotIndex,
-                description: shot.description,
-                motionIntent: shot.motionIntent ?? '',
-              },
-              0,
-              videoId,
-            ).data)
-          : this.projects.newShot(videoId, shotIndex, shot.description);
+        const shotRecord = this.projects.newShot(videoId, shotIndex, shot.description);
         const durations = planDurations(shot.seconds, workflow);
         for (let i = 0; i < durations.length; i++) {
           let s = this.projects.newSegment(
@@ -560,26 +574,11 @@ export class AuthoringService {
             );
             refs = [{ assetVersionId: shot.adoptedVersionId, role: 'first_frame', slot: 0 }];
           }
-          if (i > 0 && shot.id) refs = [];
           s = {
             ...s,
-            ...(shot.adoptedVersionId || (i > 0 && shot.id)
-              ? { generationMode: 'I2VA' as const }
-              : shot.id
-                ? { generationMode: 'T2VA' as const }
-                : {}),
+            ...(shot.adoptedVersionId ? { generationMode: 'I2VA' as const } : {}),
             planSource: plan
               ? {
-                  ...(shot.id
-                    ? {
-                        boardShotId: shot.id,
-                        boardSignature: boardPlanSignature(
-                          this.db.require('board_shot', shot.id),
-                          w.video,
-                        ),
-                        autoContinue: i > 0,
-                      }
-                    : {}),
                   stageId: plan.id,
                   shotIndex,
                   partIndex: i,
@@ -603,8 +602,10 @@ export class AuthoringService {
     const selectedSegment = workspace.segments.find((segment) => segment.id === input.segmentId);
     assert(selectedSegment, 'NOT_FOUND');
 
+    // 分镜段同步出的段落不需要先“规划段落”；旧版段落仍需要规划记录。
+    const boardShot = boardShotForSegment(this.db, selectedSegment);
     assert(
-      this.latest(workspace.video.id, 'plan') && selectedSegment.description.trim(),
+      (boardShot || this.latest(workspace.video.id, 'plan')) && selectedSegment.description.trim(),
       'PLAN_REQUIRED',
       '请先规划段落并填写镜头描述。',
     );
@@ -656,8 +657,22 @@ export class AuthoringService {
     const startSeconds = workspace.segments
       .filter((item) => item.order < selectedSegment.order)
       .reduce((sum, item) => sum + item.plannedSeconds, 0);
-    const sourcePlanShot =
-      source && Array.isArray(source.content)
+    const sourcePlanShot = boardShot
+      ? {
+          title: boardShot.title,
+          description: shotTextForModel(
+            boardShot.description,
+            boardShot.referenceVersionIds,
+            mode === 'Reference',
+          ),
+          motionIntent: shotTextForModel(
+            boardShot.motionIntent,
+            boardShot.referenceVersionIds,
+            mode === 'Reference',
+          ),
+          seconds: boardShot.seconds,
+        }
+      : source && Array.isArray(source.content)
         ? source.content[selectedSegment.planSource!.shotIndex]
         : undefined;
     const segment = {
@@ -728,13 +743,14 @@ export class AuthoringService {
   /**
    * 编写段落提示词，固定两步：
    * - describe：第一步，只写中文描述，保存到 prompts.description。
-   * - adapt：第二步，所选适配器把中文描述改写为最终提示词。
+   * - adapt：第二步，按本次视频工作流对应的写法把中文描述改写为最终提示词；
+   *   未指定工作流时使用视频设置中的视频工作流。
    */
   async generatePrompts(input: {
     videoId: string;
     segmentId: string;
     step: PromptRunStep;
-    adapterVersionId?: string;
+    workflowId?: string;
   }) {
     assertRunStep(input.step);
     const { workspace, selectedSegment, mode, inputs, values } = this.segmentPromptContext(input);
@@ -767,12 +783,6 @@ export class AuthoringService {
       'REVISION_CONFLICT',
       '生成过程中内容已修改，结果未覆盖当前编辑。',
     );
-    if (input.adapterVersionId)
-      new PromptRunService(this.db).remember({
-        videoId: workspace.video.id,
-        operation: 'promptGeneration',
-        adapterVersionId: input.adapterVersionId,
-      });
     if (input.step === 'describe')
       return this.projects.saveSegment({
         ...selectedSegment,
@@ -793,7 +803,7 @@ export class AuthoringService {
   }
 
   private segmentPromptRequest(
-    input: { step: PromptRunStep; adapterVersionId?: string },
+    input: { step: PromptRunStep; workflowId?: string },
     workspace: ReturnType<AuthoringService['segmentPromptContext']>['workspace'],
     selectedSegment: Segment,
     mode: Mode,
@@ -802,9 +812,11 @@ export class AuthoringService {
     const videoId = workspace.video.id;
     if (input.step === 'describe')
       return resolvePrompt(this.db, { operation: 'promptGeneration', videoId, values });
-    assert(input.adapterVersionId, 'ADAPTER_REQUIRED', '请选择模型适配器。');
+    const workflowId =
+      input.workflowId ??
+      resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId;
     return buildRewriteRequest(this.db, {
-      adapterVersionId: input.adapterVersionId,
+      workflow: workflowId ? this.db.get<Workflow>('workflow', workflowId)?.data : undefined,
       mode,
       values,
       description: selectedSegment.prompts.description,
@@ -823,7 +835,7 @@ export class AuthoringService {
     templateSelections?: Asset['templateSelections'];
     assetId?: string;
     draftRevision?: number;
-  }): Promise<{ text: string; templateVersionId: string; promptFormat?: 'complete' }> {
+  }): Promise<{ text: string; promptFormat?: 'complete' }> {
     const parsed = imageCreationStageSchema.safeParse(input);
     assert(parsed.success, 'INVALID_ASSET', '图片创作的类型或输入内容格式无效。');
     const requestInput = parsed.data;
@@ -896,7 +908,7 @@ export class AuthoringService {
         .join('\n\n');
       assert(text, 'EMPTY_PROMPT', '图片模板组装结果为空，请检查模板和画面描述。');
       assert(text.length <= 64000, 'GENERATION_TOO_LARGE', '图片提示词超过 64000 字符。');
-      return { text, templateVersionId: request.version.id, promptFormat: 'complete' };
+      return { text, promptFormat: 'complete' };
     }
     const modelSelection = this.model(project);
     const text = await this.llm.generate(
@@ -927,10 +939,7 @@ export class AuthoringService {
       'REVISION_CONFLICT',
       '编写期间项目或素材已修改，返回结果未覆盖编辑。',
     );
-    return {
-      text,
-      templateVersionId: request.version.id,
-    };
+    return { text };
   }
 
   async generateAssetStage(input: {
@@ -1006,7 +1015,6 @@ export class AuthoringService {
           '编写期间草稿已修改，返回结果未覆盖编辑。',
         );
       }
-      const templateSelections = { ...asset.templateSelections, [input.stage]: request.version.id };
       const patch =
         input.stage === 'design'
           ? { design: text }
@@ -1015,7 +1023,7 @@ export class AuthoringService {
               promptFormat: 'complete' as const,
               promptDesignRevision: assetDesignSignature(asset.design),
             };
-      const editedAsset = { ...asset, ...patch, templateSelections };
+      const editedAsset = { ...asset, ...patch };
       // 共享编辑页的 AI 正文只回写 last edit；正式素材由图片采纳流程单独更新。
       const savedAsset = draftState
         ? assetWithDraft(
@@ -1034,7 +1042,7 @@ export class AuthoringService {
           assetId: asset.id,
           projectId: project.id,
           stage: input.stage,
-          templateVersionId: request.version.id,
+          templatePath: request.template.path,
           previousText: input.stage === 'design' ? (asset.design ?? '') : asset.prompt,
           generatedText: text,
           assetRevision: asset.revision,

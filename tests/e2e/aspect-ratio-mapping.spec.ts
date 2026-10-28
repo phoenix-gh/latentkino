@@ -40,14 +40,16 @@ test('workflow aspect ratio values persist and compile to the configured input',
     await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
-    await selectOption(page.getByLabel('映射 1 转换'), 'aspectRatioMap');
+    await selectOption(page.getByLabel('画面比例 目标 1 转换'), 'aspectRatioMap');
     await page.getByRole('button', { name: '添加比例映射', exact: true }).click();
-    await page.getByLabel('映射 1 比例 1', { exact: true }).fill('16:9');
-    await page.getByLabel('映射 1 工作流值 1', { exact: true }).fill('landscape');
+    await page.getByLabel('画面比例 目标 1 比例 1', { exact: true }).fill('16:9');
+    await page.getByLabel('画面比例 目标 1 工作流值 1', { exact: true }).fill('landscape');
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: '编辑', exact: true }).first().click();
-    await expect(page.getByLabel('映射 1 工作流值 1', { exact: true })).toHaveValue('landscape');
+    await expect(page.getByLabel('画面比例 目标 1 工作流值 1', { exact: true })).toHaveValue(
+      'landscape',
+    );
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toHaveCount(1);
     await page.getByRole('button', { name: '移除', exact: true }).click();

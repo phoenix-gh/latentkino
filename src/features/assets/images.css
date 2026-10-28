@@ -63,7 +63,7 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  resize: vertical;
+  resize: none;
   font-size: 13px;
   line-height: 1.8;
 }
@@ -458,6 +458,11 @@
 }
 .image-creation-editor .image-studio {
   height: 100%;
+}
+@container (max-width: 760px) {
+  .image-creation-editor .image-studio {
+    height: auto;
+  }
 }
 .reference-description-editor .tiptap:has(> p:only-child > br:only-child)::before {
   content: attr(data-placeholder);

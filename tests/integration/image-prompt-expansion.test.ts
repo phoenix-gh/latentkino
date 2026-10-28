@@ -2,10 +2,9 @@ import { expect, test } from 'vitest';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { AuthoringService } from '../../src/features/authoring/service';
 import { SettingsService } from '../../src/features/settings/service';
-import { AssetTemplateService } from '../../src/features/prompts/asset-template-service';
+import { PromptOverrideService } from '../../src/features/prompts/overrides';
 import { AssetDraftService } from '../../src/features/assets/draft-service';
 import type { LlmClient } from '../../src/features/authoring/llm-client';
-import type { AssetTemplateVersion } from '../../src/shared/asset-template';
 import type { Asset, Project } from '../../src/shared/domain';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
@@ -69,7 +68,6 @@ test('unsaved image creation uses both existing template stages without creating
     });
     expect(design).toEqual({
       text: '水彩画面中的黄色雨衣女孩，左手拿着一把红伞。',
-      templateVersionId: 'builtin:asset:character:design:v1',
     });
     expect(requests[0]).toContain('黄色雨衣的女孩拿红伞');
     expect(requests[0]).toContain('项目统一水彩');
@@ -84,7 +82,6 @@ test('unsaved image creation uses both existing template stages without creating
       design: design.text,
     });
     expect(prompt).toMatchObject({
-      templateVersionId: 'builtin:asset:character:imagePrompt:v1',
       promptFormat: 'complete',
     });
     expect(requests).toHaveLength(1);
@@ -98,57 +95,43 @@ test('unsaved image creation uses both existing template stages without creating
     expect(businessRecords(fixture)).toEqual(before);
   }));
 
-test('unsaved image stages respect explicit template versions and the project stage default', async () =>
+test('unsaved image stages use the customized content of the scheme templates', async () =>
   withContinuousFixture(async (fixture) => {
     const requests: string[] = [];
     const { authoring, project } = setupAuthoring(fixture, async (_provider, _model, messages) => {
       requests.push(JSON.stringify(messages));
-      return '由选定模板编写的文字';
+      return '由自定义模板编写的文字';
     });
-    const templates = new AssetTemplateService(fixture.db);
-    const designTemplate = templates.create({
-      name: '专用道具扩写',
-      description: '',
-      assetType: 'prop',
-      stage: 'design',
+    const overrides = new PromptOverrideService(fixture.db);
+    overrides.save({
+      path: 'schemes/general/asset-prop-design.md',
       systemPrompt: '按道具扩写模板编写。',
       taskPrompt: '{{asset_name}}：{{asset_description}}；{{visual_style}}',
+      expectedRevision: 0,
     });
-    const imageTemplate = templates.create({
-      name: '项目道具图片',
-      description: '',
-      assetType: 'prop',
-      stage: 'imagePrompt',
+    overrides.save({
+      path: 'schemes/general/asset-prop-image-prompt.md',
       systemPrompt: '按项目图片模板编写。{{output_requirements}}',
       taskPrompt: '{{asset_design}}；已有正文：{{asset_prompt}}',
+      expectedRevision: 0,
     });
-    const updatedProject = templates.setProjectDefault({
+    await authoring.generateImageCreationStage({
       projectId: project.id,
-      expectedRevision: project.revision,
-      assetType: 'prop',
-      stage: 'imagePrompt',
-      versionId: imageTemplate.versions[0].id,
-    });
-    const design = await authoring.generateImageCreationStage({
-      projectId: updatedProject.id,
       assetType: 'prop',
       name: '红信封',
       stage: 'design',
       brief: '带红色封蜡的旧信封',
-      templateSelections: { design: designTemplate.versions[0].id },
     });
-    expect(design.templateVersionId).toBe(designTemplate.versions[0].id);
     expect(requests[0]).toContain('按道具扩写模板编写');
     expect(requests[0]).toContain('带红色封蜡的旧信封');
     const prompt = await authoring.generateImageCreationStage({
-      projectId: updatedProject.id,
+      projectId: project.id,
       assetType: 'prop',
       name: '红信封',
       stage: 'imagePrompt',
       design: '红封蜡和泛黄纸张',
       prompt: '用户已有的提示词',
     });
-    expect(prompt.templateVersionId).toBe(imageTemplate.versions[0].id);
     expect(requests).toHaveLength(1);
     expect(prompt.text).toBe(
       '按项目图片模板编写。\n\n红封蜡和泛黄纸张；已有正文：用户已有的提示词',
@@ -384,7 +367,6 @@ test('image prompt assembly works without any configured text model and never ca
     });
     expect(result).toMatchObject({
       promptFormat: 'complete',
-      templateVersionId: 'builtin:asset:scene:imagePrompt:v1',
     });
     expect(result.text).toContain('森林深处的旧木屋');
     expect(result.text).toContain('木门半开，石阶上长满青苔');
@@ -402,14 +384,12 @@ test('image assembly rejects empty or oversized templates without using the text
       calls += 1;
       return '不应调用文字模型';
     });
-    const templates = new AssetTemplateService(fixture.db);
-    const empty = templates.create({
-      name: '空正文图片模板',
-      description: '',
-      assetType: 'scene',
-      stage: 'imagePrompt',
+    // 图片生成时 output_requirements 为空，没有已有正文时组装结果为空。
+    new PromptOverrideService(fixture.db).save({
+      path: 'schemes/general/asset-scene-image-prompt.md',
       systemPrompt: '{{output_requirements}}',
       taskPrompt: '{{asset_prompt}}',
+      expectedRevision: 0,
     });
     await expect(
       authoring.generateImageCreationStage({
@@ -419,9 +399,11 @@ test('image assembly rejects empty or oversized templates without using the text
         stage: 'imagePrompt',
         design: '森林中的木屋',
         prompt: '',
-        templateSelections: { imagePrompt: empty.versions[0].id },
       }),
     ).rejects.toMatchObject({ code: 'EMPTY_PROMPT' });
+    new PromptOverrideService(fixture.db).reset({
+      path: 'schemes/general/asset-scene-image-prompt.md',
+    });
     await expect(
       authoring.generateImageCreationStage({
         projectId: project.id,
@@ -435,47 +417,31 @@ test('image assembly rejects empty or oversized templates without using the text
     expect(fixture.db.list('asset')).toHaveLength(0);
   }));
 
-test('builtin image template updates append a version while fixed historical versions keep their text', async () =>
+test('a customized image template is used until it is reset to the builtin content', async () =>
   withContinuousFixture(async (fixture) => {
     const { authoring, project } = setupAuthoring(fixture, async () => {
       throw new Error('图片模板组装不应调用文字模型。');
     });
-    const templates = new AssetTemplateService(fixture.db);
-    const current = templates.resolve({
-      projectId: project.id,
-      assetType: 'scene',
-      stage: 'imagePrompt',
+    const overrides = new PromptOverrideService(fixture.db);
+    const path = 'schemes/general/asset-scene-image-prompt.md';
+    const saved = overrides.save({
+      path,
+      systemPrompt: '自定义的场景要求。{{output_requirements}}',
+      taskPrompt: '{{asset_design}}',
+      expectedRevision: 0,
     });
-    const historical = fixture.db.put(
-      'asset_template_version',
-      current.version.id,
-      {
-        ...current.version,
-        systemPrompt: '旧版固定的场景要求。{{output_requirements}}',
-        taskPrompt: '{{asset_design}}',
-      },
-      current.version.revision,
-    ).data;
-    const result = await authoring.generateImageCreationStage({
+    const input = {
       projectId: project.id,
-      assetType: 'scene',
+      assetType: 'scene' as const,
       name: '木屋',
-      stage: 'imagePrompt',
+      stage: 'imagePrompt' as const,
       design: '森林中的木屋',
-      templateSelections: { imagePrompt: historical.id },
-    });
-    expect(result.text).toBe('旧版固定的场景要求。\n\n森林中的木屋');
-    expect(result.templateVersionId).toBe(historical.id);
-    expect(
-      fixture.db.require<AssetTemplateVersion>('asset_template_version', historical.id),
-    ).toEqual(historical);
-    const latest = templates.resolve({
-      projectId: project.id,
-      assetType: 'scene',
-      stage: 'imagePrompt',
-    });
-    expect(latest.version.id).not.toBe(historical.id);
-    expect(latest.version.version).toBe(historical.version + 1);
-    expect(latest.version.systemPrompt).not.toContain('旧版固定的场景要求');
-    expect(latest.version.systemPrompt).not.toContain('你是图片提示词作者');
+    };
+    expect((await authoring.generateImageCreationStage(input)).text).toBe(
+      '自定义的场景要求。\n\n森林中的木屋',
+    );
+    overrides.reset({ path, expectedRevision: saved.revision });
+    const builtin = await authoring.generateImageCreationStage(input);
+    expect(builtin.text).not.toContain('自定义的场景要求');
+    expect(builtin.text).toContain('森林中的木屋');
   }));

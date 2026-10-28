@@ -100,7 +100,14 @@ test('episode assets reuse the image creator and restore last edits without chan
       page.on('pageerror', (error) => errors.push(error.message));
       await page.getByRole('button', { name: '素材准备', exact: true }).click();
       const card = page.locator('.ea-card').filter({ hasText: asset.name });
+      await page.setViewportSize({ width: 1920, height: 1000 });
+      const overviewBounds = await card.boundingBox();
+      expect(overviewBounds!.width).toBeCloseTo(216, 0);
+      expect(overviewBounds!.width / overviewBounds!.height).toBeCloseTo(16 / 9, 2);
+      await expect(card.locator('.ea-card-type')).toHaveText('角色');
+      await expect(page.locator('.ea-extraction').getByLabel('搜索本集素材')).toBeVisible();
       await card.getByRole('button', { name: `编辑素材 ${asset.name}`, exact: true }).click();
+      expect((await card.boundingBox())!.width).toBeCloseTo(216, 0);
       const dialog = page.getByRole('region', { name: '图片创作', exact: true });
       const editor = dialog.getByRole('complementary', { name: '素材编辑', exact: true });
       await expect(editor.locator('.image-description-composer')).toBeVisible();
@@ -136,6 +143,11 @@ test('episode assets reuse the image creator and restore last edits without chan
         await page.setViewportSize({ width, height: 1000 });
         await editor.getByLabel('画面描述', { exact: true }).scrollIntoViewIfNeeded();
         await expect(editor.getByLabel('画面描述', { exact: true })).toBeVisible();
+        const composerBounds = await editor.locator('.image-description-composer').boundingBox();
+        const previewBounds = await editor.locator('.image-stage').boundingBox();
+        if (Math.abs(composerBounds!.x - previewBounds!.x) < 2) {
+          expect(composerBounds!.y + composerBounds!.height).toBeLessThanOrEqual(previewBounds!.y);
+        }
         const bounds = await dialog.boundingBox();
         expect(bounds!.x).toBeGreaterThanOrEqual(0);
         expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width + 1);

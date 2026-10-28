@@ -1,4 +1,5 @@
-import { assert, type ApiWorkflow, type Mapping } from '../../shared/domain';
+import { assert, type ApiWorkflow, type ListBinding, type Mapping } from '../../shared/domain';
+import { expandListBinding } from './list-bindings';
 export function validateAspectRatioMapping(mapping: Mapping) {
   if (mapping.transform !== 'aspectRatioMap') return;
   assert(mapping.source === 'aspectRatio', 'INVALID_MAPPING', '比例值映射仅适用于视频比例参数。');
@@ -25,7 +26,7 @@ export function validateAspectRatioMapping(mapping: Mapping) {
   }
 }
 export function compileWorkflow(
-  workflow: { template: ApiWorkflow; mappings: Mapping[] },
+  workflow: { template: ApiWorkflow; mappings: Mapping[]; listBindings?: ListBinding[] },
   params: Record<string, unknown>,
 ): ApiWorkflow {
   const output = structuredClone(workflow.template);
@@ -34,6 +35,9 @@ export function compileWorkflow(
     'INVALID_WORKFLOW',
     '请导入 ComfyUI API 格式工作流。',
   );
+  // 先按实际素材数量重建列表槽位，再写入单值参数；单值绑定不允许指向列表接管的节点。
+  for (const binding of workflow.listBindings ?? [])
+    expandListBinding(output, binding, params[binding.source]);
   const emptyImageNodes = new Set<string>(),
     suppliedImageNodes = new Set<string>();
   for (const mapping of workflow.mappings) {

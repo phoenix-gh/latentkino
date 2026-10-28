@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { openDatabase, type StudioDb } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { PromptTemplateService } from '../../src/features/prompts/service';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
-import { AssetTemplateService } from '../../src/features/prompts/asset-template-service';
+import { saveVideoTemplate } from '../helpers/prompt-overrides';
+import { templateCatalog } from '../../src/features/prompts/scheme-templates';
 import { PROMPT_KEYS, PROMPT_DEFINITIONS } from '../../src/features/prompts/catalog';
 import {
   CONTINUOUS_OPERATIONS,
@@ -21,7 +21,6 @@ import {
 import { H3_FORMATS } from '../../src/features/prompts/h3-catalog';
 import {
   ASSET_TEMPLATE_VARIABLES,
-  BUILTIN_ASSET_TEMPLATES,
   assetStageOutputRequirements,
 } from '../../src/features/prompts/asset-template-catalog';
 import { outputRequirements } from '../../src/features/prompts/output-requirements';
@@ -65,7 +64,7 @@ describe('环节定义数据', () => {
   test('默认模板与输出约定', () => {
     expect(PROMPT_DEFINITIONS).toMatchSnapshot('PROMPT_DEFINITIONS');
     expect(continuousDefaults()).toMatchSnapshot('continuousDefaults');
-    expect(BUILTIN_ASSET_TEMPLATES).toMatchSnapshot('BUILTIN_ASSET_TEMPLATES');
+    expect(templateCatalog()).toMatchSnapshot('templateCatalog');
     expect({
       design: assetStageOutputRequirements('design'),
       imagePrompt: assetStageOutputRequirements('imagePrompt'),
@@ -158,23 +157,6 @@ describe('实际请求', () => {
     );
     expect(requests).toMatchSnapshot('resolveVideoRequest');
   });
-
-  test('资产内置模板示例预览', () => {
-    const service = new AssetTemplateService(db);
-    const previews = Object.fromEntries(
-      BUILTIN_ASSET_TEMPLATES.map((template) => [
-        template.id,
-        service.preview({
-          mode: 'example',
-          assetType: template.assetType,
-          stage: template.stage,
-          systemPrompt: template.systemPrompt,
-          taskPrompt: template.taskPrompt,
-        }).messages,
-      ]),
-    );
-    expect(previews).toMatchSnapshot('AssetTemplateService.preview');
-  });
 });
 
 describe('模板来源规则', () => {
@@ -193,7 +175,7 @@ describe('模板来源规则', () => {
     );
   });
 
-  test('有视频副本时读副本，否则读内置文件', () => {
+  test('有自定义时读自定义，否则读内置文件', () => {
     const projects = new ProjectService(db);
     const project = projects.create({ name: 'P' });
     const video = projects.createVideo({ projectId: project.id, title: 'S' });
@@ -201,66 +183,13 @@ describe('模板来源规则', () => {
     expect(service.forVideo(video.id).get('script').systemPrompt).toBe(
       PROMPT_DEFINITIONS.script.defaults.systemPrompt,
     );
-    const presets = new PromptPresetService(db);
-    const config = presets.initializeVideo(video.id);
-    presets.saveOperation({
+    saveVideoTemplate(db, {
       videoId: video.id,
       operation: 'script',
-      systemPrompt: '视频副本',
+      systemPrompt: '自定义',
       taskPrompt: '{{brief}}',
-      expectedRevision: config.revision,
     });
-    expect(service.forVideo(video.id).get('script').systemPrompt).toBe('视频副本');
+    expect(service.forVideo(video.id).get('script').systemPrompt).toBe('自定义');
     expect(service.forVideo(video.id).get('script').customized).toBe(true);
-  });
-
-  test('视频副本缺少的环节补内置内容', () => {
-    const projects = new ProjectService(db);
-    const project = projects.create({ name: 'P' });
-    const storyboardVideo = projects.createVideo({ projectId: project.id, title: 'S' });
-    const continuousVideo = projects.createVideo({
-      projectId: project.id,
-      title: 'C',
-      productionMode: 'continuous',
-    });
-    const presets = new PromptPresetService(db);
-    const storyboardConfig = presets.initializeVideo(storyboardVideo.id);
-    const continuousConfig = presets.initializeVideo(continuousVideo.id);
-    // 模拟早期版本保存的副本：缺少后来新增的环节。
-    const storyboardOperations = { ...storyboardConfig.bundle.operations };
-    delete storyboardOperations.storyboardImage;
-    delete storyboardOperations.promptGeneration;
-    db.put(
-      'video_prompt_config',
-      storyboardConfig.id,
-      {
-        ...storyboardConfig,
-        bundle: { ...storyboardConfig.bundle, operations: storyboardOperations },
-      },
-      storyboardConfig.revision,
-      storyboardVideo.id,
-    );
-    const continuousOperations = { ...continuousConfig.bundle.operations };
-    delete continuousOperations['continuous:plan'];
-    db.put(
-      'video_prompt_config',
-      continuousConfig.id,
-      {
-        ...continuousConfig,
-        bundle: { ...continuousConfig.bundle, operations: continuousOperations },
-      },
-      continuousConfig.revision,
-      continuousVideo.id,
-    );
-    const storyboardBundle = presets.getVideo(storyboardVideo.id).bundle;
-    expect(storyboardBundle.operations.storyboardImage).toEqual(
-      PROMPT_DEFINITIONS.storyboardImage.defaults,
-    );
-    expect(storyboardBundle.operations.promptGeneration).toEqual(
-      PROMPT_DEFINITIONS.promptGeneration.defaults,
-    );
-    expect(presets.getVideo(continuousVideo.id).bundle.operations['continuous:plan']).toEqual(
-      continuousDefaults()['continuous:plan'],
-    );
   });
 });

@@ -1,0 +1,238 @@
+.workflow-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.workflow-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.workflow-editor-section:last-child {
+  border-bottom: none;
+}
+
+.workflow-editor-section-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.workflow-editor-section-heading > h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.workflow-editor-section-heading > :not(:first-child):last-child {
+  margin-left: auto;
+}
+
+.workflow-editor-hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.workflow-editor .mode-checkboxes {
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+}
+
+.workflow-editor .mode-checkboxes .muted {
+  font-size: 12px;
+}
+
+/* 参数绑定 */
+.binding-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.binding-group-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* 已有目标的参数需要整行放置节点和输入下拉，未绑定的参数两列并排以缩短页面。 */
+.binding-parameter.has-targets {
+  grid-column: 1 / -1;
+}
+
+.binding-group > h4 {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.binding-parameter {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.binding-parameter-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.binding-parameter-heading > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.binding-parameter-heading strong {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.binding-parameter-heading .muted {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.binding-target {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+
+.binding-target-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.binding-target-fields > [data-slot='native-select-wrapper'] {
+  flex: 1 1 180px;
+  min-width: 0;
+  max-width: 280px;
+}
+
+.binding-inline-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.binding-inline-field input {
+  width: 64px;
+}
+
+.binding-required {
+  font-size: 12px;
+}
+
+.binding-transform {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 12px;
+}
+
+.binding-aspect-values {
+  flex-direction: column;
+}
+
+.binding-aspect-values > button {
+  align-self: flex-start;
+}
+
+.binding-aspect-values > p {
+  margin: 0;
+}
+
+/* 参考素材列表 */
+.binding-list-empty {
+  margin: 0;
+  font-size: 12px;
+}
+
+.list-binding-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.list-binding-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.list-binding-action {
+  margin-left: auto;
+}
+
+.list-binding-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.list-binding-details dt {
+  color: var(--muted-foreground);
+}
+
+.list-binding-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.list-binding-card > p {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* 底部操作栏：提示固定在左侧，不随内容出现或消失而改变布局 */
+.workflow-editor-actions {
+  align-items: center;
+}
+
+.workflow-editor-gaps {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-editor-gaps.is-warning {
+  color: var(--warning);
+}
+
+/* 底部操作栏吸附在滚动区底边；去掉弹窗底部内边距，避免内容从操作栏下方露出。 */
+.modal-body:has(> .workflow-editor) {
+  padding-bottom: 0;
+}

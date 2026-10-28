@@ -12,7 +12,7 @@ export const CONTINUOUS_LABELS: Partial<Record<PromptOperation, string>> = Objec
 /** 持续镜头各环节共用同一份变量清单。 */
 export const CONTINUOUS_VARIABLES = operationVariableKeys('continuous:plan');
 
-/** 每次返回新对象，调用方可以放心写入视频副本。 */
+/** 每次返回新对象，调用方可以放心修改。 */
 export function continuousDefaults(): Partial<Record<PromptOperation, PromptPairTemplate>> {
   return Object.fromEntries(
     CONTINUOUS_OPERATION_KEYS.map((key) => [key, { ...OPERATIONS[key].defaults! }]),

@@ -2,7 +2,6 @@ import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { SettingsService } from '../../src/features/settings/service';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { launchDesktop } from './helpers/desktop';
 test('video settings persist independent overrides, inherit project/global values, and keep save-as inside settings', async () =>
   withContinuousFixture(async (f) => {
@@ -24,7 +23,6 @@ test('video settings persist independent overrides, inherit project/global value
         maxReferences: 1,
       });
     settings.setGenerationDefaults({ videoWorkflowId: 'global' });
-    new PromptPresetService(f.db).initializeVideo(f.video.id);
     const app = await launchDesktop(f.root);
     try {
       const page = await app.firstWindow();
@@ -152,7 +150,6 @@ test('saving storyboard brief after video settings keeps its workflow overrides'
       durationOptions: [],
       maxReferences: 0,
     });
-    new PromptPresetService(f.db).initializeVideo(video.id);
     const app = await launchDesktop(f.root);
     try {
       const page = await app.firstWindow();

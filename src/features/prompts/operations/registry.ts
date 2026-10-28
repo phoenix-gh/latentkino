@@ -169,7 +169,9 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
   storyboardImage: storyboardOperation('storyboardImage', '分镜图片提示词', {
     produces: 'imageDescription',
   }),
-  storyboard: storyboardOperation('storyboard', '分镜设计'),
+  storyboard: storyboardOperation('storyboard', '分镜设计', {
+    extraVariables: ['workflow_limits'],
+  }),
   assets: storyboardOperation('assets', '素材方案'),
   plan: storyboardOperation('plan', '生成方案 · 规划', {
     extraVariables: ['workflow_limits'],

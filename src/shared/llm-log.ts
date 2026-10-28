@@ -12,8 +12,10 @@ export interface LlmLogContext {
     label: string;
     revision: number;
     customized: boolean;
-    /** 模板实际来源：override / video / global / builtin。 */
+    /** 模板实际来源：override（编辑草稿）/ custom（自定义）/ builtin（内置文件）。 */
     source?: string;
+    /** 内置模板文件路径，即模板编号（ADR-0003）。 */
+    path?: string;
     sourcePresetVersionId?: string;
     operationRevision?: string;
     profileId?: string;

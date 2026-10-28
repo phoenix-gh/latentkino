@@ -12,13 +12,14 @@ import {
 } from '../../shared/asset-editing';
 import { assetDesignSignature } from '../../shared/asset-template';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
-import { registerUnsavedChanges, confirmAction } from '../../renderer/dialogs';
+import { registerUnsavedChanges } from '../../renderer/dialogs';
 import {
   Button,
   Field,
   MediaImage,
   Modal,
   Status,
+  mediaUrl,
   unwrap,
   type ViewProps,
 } from '../../renderer/ui';
@@ -36,6 +37,7 @@ import { promptWithReferenceLabels } from './reference-description';
 import { ImageDescriptionComposer } from './ImageDescriptionComposer';
 import { ImageTemplateTools } from './ImageTemplateTools';
 import './asset-image-creation.css';
+import { ImageViewer } from '../../renderer/ImageViewer';
 
 type AssetImageCreationEditorProps = ViewProps & {
   videoId?: string;
@@ -79,7 +81,6 @@ export function AssetImageCreationEditor({
   const connection = useImageCreationOptions(project, preferences, false);
   const [pending, setPending] = useState('');
   const [descriptionOpen, setDescriptionOpen] = useState(false);
-  const [templateDirty, setTemplateDirty] = useState(false);
   const [zoom, setZoom] = useState<AssetVersion>();
   const alive = useRef(true);
   const locked = useRef(false);
@@ -120,19 +121,16 @@ export function AssetImageCreationEditor({
   }, [draftKey, preferences, connection.ready, connection.connectionDraft]);
   useEffect(() => {
     onStateChange({
-      dirty: dirty || templateDirty,
+      dirty,
       pending: busy,
       flush: async () => {
         if (ready) await flush();
-        return { dirty: templateDirty };
+        return { dirty: false };
       },
     });
     return () => onStateChange({ dirty: false, pending: false });
-  }, [dirty, templateDirty, busy, ready, flush, onStateChange]);
-  useEffect(
-    () => registerUnsavedChanges(() => dirty || templateDirty || locked.current),
-    [dirty, templateDirty],
-  );
+  }, [dirty, busy, ready, flush, onStateChange]);
+  useEffect(() => registerUnsavedChanges(() => dirty || locked.current), [dirty]);
 
   async function runAction(name: string, action: () => Promise<void>) {
     if (locked.current) return;
@@ -151,7 +149,6 @@ export function AssetImageCreationEditor({
   async function closeEditor() {
     await runAction('close', async () => {
       if (ready) await flush();
-      if (templateDirty && !(await confirmAction('模板有未保存修改，放弃并关闭？'))) return;
       onClose();
     });
   }
@@ -196,10 +193,6 @@ export function AssetImageCreationEditor({
       prompt: assembled.text,
       promptFormat: 'complete',
       promptDesignRevision: assetDesignSignature(source.design),
-      templateSelections: {
-        ...source.templateSelections,
-        imagePrompt: assembled.templateVersionId,
-      },
     });
     const submitted = await flush();
     const width = Number(connection.size.split('x')[0]);
@@ -331,7 +324,6 @@ export function AssetImageCreationEditor({
               onChange={(templateSelections) => setDraft({ ...draft, templateSelections })}
               asset={draft}
               disabled={busy || !ready}
-              onDirtyChange={setTemplateDirty}
             />
           </>
         }
@@ -481,7 +473,7 @@ export function AssetImageCreationEditor({
       )}
       {zoom && (
         <Modal title="参考图预览" wide onClose={() => setZoom(undefined)}>
-          <MediaImage fileId={zoom.fileId} className="full-preview" alt={draft.name} />
+          <ImageViewer src={mediaUrl(zoom.fileId)} alt={draft.name} />
         </Modal>
       )}
     </>

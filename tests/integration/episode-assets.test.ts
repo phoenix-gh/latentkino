@@ -95,7 +95,7 @@ test('script alone prepares scoped assets; shared reuse pins versions and image 
     expect(f.assets.list(f.project.id).assets.map((a) => a.id)).toContain(published.id);
   }));
 
-test('stable storyboard images become only their own shot first frame when the shot is split', async () =>
+test('storyboard images become their own segment first frame and long segments are not split', async () =>
   withContinuousFixture(async (f) => {
     const video = f.projects.createVideo({
         projectId: f.project.id,
@@ -143,24 +143,29 @@ test('stable storyboard images become only their own shot first frame when the s
     }
     await author.generate({ videoId: video.id, stage: 'plan' });
     const w = f.projects.workspace(video.id);
-    expect(w.segments).toHaveLength(3);
-    expect(w.segments[0].shotId).toBe(w.segments[1].shotId);
-    expect(w.segments[2].shotId).not.toBe(w.segments[1].shotId);
-    expect(w.segments.map((s) => s.references.length)).toEqual([1, 0, 1]);
+    // 一个分镜段对应一次生成：超过工作流上限的 8 秒段不再自动切分，由生成前校验提示。
+    expect(w.segments.map((s) => s.plannedSeconds)).toEqual([8, 3]);
+    expect(w.segments.map((s) => s.generationMode)).toEqual(['I2VA', 'I2VA']);
+    expect(w.segments.map((s) => s.references.map((r) => r.role))).toEqual([
+      ['first_frame'],
+      ['first_frame'],
+    ]);
     expect(w.segments[0].references[0].assetVersionId).not.toBe(
-      w.segments[2].references[0].assetVersionId,
+      w.segments[1].references[0].assetVersionId,
     );
-    expect(w.segments[1].planSource?.partIndex).toBe(1);
-    expect(w.segments[2].planSource?.partIndex).toBe(0);
     const current = board.get({ videoId: video.id });
     board.save({
       videoId: video.id,
       expectedRevision: f.projects.workspace(video.id).video.revision,
       shots: current.shots.map((s, i) => (i === 0 ? { ...s, description: 'changed shot' } : s)),
     });
+    // 内容变化后原地更新同一段落，提示词需重新编写后才能确认。
+    const changed = f.projects.workspace(video.id).segments[0];
+    expect(changed.id).toBe(w.segments[0].id);
+    expect(changed.description).toBe('changed shot');
     expect(() =>
-      author.confirm({ videoId: video.id, stage: 'plan', segmentIds: [w.segments[0].id] }),
-    ).toThrow(expect.objectContaining({ code: 'STORYBOARD_CHANGED' }));
+      author.confirm({ videoId: video.id, stage: 'plan', segmentIds: [changed.id] }),
+    ).toThrow(expect.objectContaining({ code: 'EMPTY_PROMPT' }));
     author.save({
       videoId: video.id,
       stage: 'storyboard',

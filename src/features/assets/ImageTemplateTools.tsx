@@ -1,13 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Settings2, BookOpen } from 'lucide-react';
+import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Asset, Project } from '../../shared/domain';
-import type { AssetTemplateListItem, AssetTemplateStage } from '../../shared/asset-template';
-import { ASSET_TEMPLATE_STAGE_LABELS } from '../../shared/asset-template';
+import type { AssetTemplateStage } from '../../shared/asset-template';
+import { ASSET_TEMPLATE_STAGE_LABELS, ASSET_TEMPLATE_STAGES } from '../../shared/asset-template';
 import { Button, Field, Modal, unwrap } from '../../renderer/ui';
-import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
-import { AssetTemplateLibrary } from '../prompts/AssetTemplateLibrary';
+import type { AssetTemplateOption } from '../prompts/scheme-templates';
 
 type ImageTemplateToolsProps = {
   project: Project;
@@ -16,10 +15,12 @@ type ImageTemplateToolsProps = {
   onChange: (selections: Asset['templateSelections']) => void;
   asset?: Asset;
   disabled?: boolean;
-  onDirtyChange?: (dirty: boolean) => void;
 };
 
-/** 两种创作入口共用模板工具，切换模板不改写已输入的简单描述及画面描述。 */
+/**
+ * 图片创作的模板选择：只选择内置的展示方式（如角色全身、头像），默认跟随创作方案。
+ * 模板文字在“设置 → 提示词模板”中修改（ADR-0003）；切换选择不改写已输入的描述。
+ */
 export function ImageTemplateTools({
   project,
   assetType,
@@ -27,66 +28,56 @@ export function ImageTemplateTools({
   onChange,
   asset,
   disabled,
-  onDirtyChange,
 }: ImageTemplateToolsProps) {
   const [open, setOpen] = useState(false);
-  const [templates, setTemplates] = useState<AssetTemplateListItem[]>([]);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryDirty, setLibraryDirty] = useState(false);
+  const [options, setOptions] = useState<
+    Partial<Record<AssetTemplateStage, AssetTemplateOption[]>>
+  >({});
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || assetType === 'frame') return;
     let live = true;
-    void unwrap(window.studio.assetTemplates.list({ includeArchived: true }))
-      .then((rows) => {
-        if (live) setTemplates(rows);
+    void Promise.all(
+      ASSET_TEMPLATE_STAGES.map((stage) =>
+        unwrap(
+          window.studio.assetTemplates.options({
+            projectId: project.id,
+            assetId: asset?.id,
+            videoId: asset?.videoId,
+            assetType,
+            stage,
+          }),
+        ).then((rows) => [stage, rows] as const),
+      ),
+    )
+      .then((entries) => {
+        if (live) setOptions(Object.fromEntries(entries));
       })
       .catch((error) => toast.error(error instanceof Error ? error.message : String(error)));
     return () => {
       live = false;
     };
-  }, [open, libraryOpen]);
+  }, [open, project.id, asset?.id, asset?.videoId, assetType]);
 
-  useEffect(() => {
-    onDirtyChange?.(libraryDirty);
-    return () => onDirtyChange?.(false);
-  }, [libraryDirty, onDirtyChange]);
-
-  async function closeTools() {
-    if (libraryDirty && !(await confirmAction('模板有未保存修改，放弃并关闭？'))) return;
-    setOpen(false);
-  }
-
-  async function closeLibrary() {
-    if (libraryDirty && !(await confirmAction('模板有未保存修改，放弃并关闭？'))) return;
-    setLibraryOpen(false);
-    setLibraryDirty(false);
-  }
-
-  function renderTemplateSelection(stage: AssetTemplateStage) {
-    const choices = templates.filter(
-      (template) => template.assetType === assetType && template.stage === stage,
-    );
+  function renderSelection(stage: AssetTemplateStage) {
+    const choices = options[stage] ?? [];
     const selectedId = selections?.[stage] ?? '';
     return (
       <Field label={`${ASSET_TEMPLATE_STAGE_LABELS[stage]}模板`} key={stage}>
         <NativeSelect
-          value={selectedId}
+          value={choices.some((choice) => choice.templateId === selectedId) ? selectedId : ''}
           onChange={(event) =>
             onChange({ ...selections, [stage]: event.target.value || undefined })
           }
         >
-          <option value="">跟随项目默认</option>
-          {choices.flatMap((template) =>
-            template.versions
-              .filter((version) => !template.archived || version.id === selectedId)
-              .map((version) => (
-                <option key={version.id} value={version.id}>
-                  {template.name} · v{version.version}
-                  {template.archived ? '（已归档）' : ''}
-                </option>
-              )),
-          )}
+          <option value="">默认（跟随创作方案）</option>
+          {choices
+            .filter((choice) => !choice.base)
+            .map((choice) => (
+              <option key={choice.templateId} value={choice.templateId}>
+                {choice.name}
+              </option>
+            ))}
         </NativeSelect>
       </Field>
     );
@@ -99,27 +90,12 @@ export function ImageTemplateTools({
         模板
       </Button>
       {open && (
-        <Modal title="图片创作模板" onClose={() => void closeTools()}>
-          {renderTemplateSelection('design')}
-          {renderTemplateSelection('imagePrompt')}
+        <Modal title="图片创作模板" onClose={() => setOpen(false)}>
+          {ASSET_TEMPLATE_STAGES.map(renderSelection)}
+          <p className="muted">模板文字可在“设置 → 提示词模板”中修改，修改后对所有素材生效。</p>
           <div className="modal-actions">
-            <Button onClick={() => setLibraryOpen(true)}>
-              <BookOpen size={16} />
-              管理模板库
-            </Button>
-            <Button onClick={() => void closeTools()}>完成</Button>
+            <Button onClick={() => setOpen(false)}>完成</Button>
           </div>
-        </Modal>
-      )}
-      {libraryOpen && assetType !== 'frame' && (
-        <Modal title="资产模板库" wide onClose={() => void closeLibrary()}>
-          <AssetTemplateLibrary
-            project={project}
-            asset={asset}
-            initialAssetType={assetType}
-            initialStage="design"
-            onDirtyChange={setLibraryDirty}
-          />
         </Modal>
       )}
     </>

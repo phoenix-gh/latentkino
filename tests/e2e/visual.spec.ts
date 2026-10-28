@@ -1,5 +1,4 @@
 import { closeDesktop } from './helpers/desktop';
-import { selectOption } from './helpers/select';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -90,20 +89,24 @@ test('confirmed layout remains readable with real reference assets at desktop an
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1672, height: 941 });
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
-    await page.getByTestId('segment-cards').getByRole('button').nth(1).click();
-    await expect(page.getByLabel('镜头描述', { exact: true })).toContainText('');
+    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '编辑分镜 2：推门进入', exact: true }).click();
+    await expect(page.getByLabel('最终提示词 · English')).toHaveValue(/A young explorer/);
     await page.waitForTimeout(300);
-    const assertFilled = async () => {
-      const bounds = await page.locator('.editor-columns').evaluate((element) => {
-        const outer = element.getBoundingClientRect();
-        return [...element.querySelectorAll(':scope>.editor-panel')].map((panel) =>
-          Math.abs(panel.getBoundingClientRect().bottom - outer.bottom),
+    // 三栏都在可视宽度内，页面不出现横向滚动。
+    const assertFits = async () => {
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      const overflow = await page.locator('.board-layout').evaluate((layout) => {
+        const outer = layout.getBoundingClientRect();
+        return [...layout.children].map(
+          (panel) => panel.getBoundingClientRect().right - outer.right,
         );
       });
-      for (const gap of bounds) expect(gap).toBeLessThanOrEqual(2);
+      for (const gap of overflow) expect(gap).toBeLessThanOrEqual(1);
     };
-    await assertFilled();
+    await assertFits();
     mkdirSync('docs/verification/screenshots', { recursive: true });
     await page.screenshot({ path: 'docs/verification/screenshots/workbench-1672.png' });
     await page.getByRole('button', { name: '历史', exact: true }).click();
@@ -111,15 +114,9 @@ test('confirmed layout remains readable with real reference assets at desktop an
     await page.screenshot({ path: 'docs/verification/screenshots/history-1672.png' });
     await page.getByRole('button', { name: '关闭历史' }).click();
     await page.setViewportSize({ width: 1280, height: 800 });
-    await expect(page.getByLabel('最终提示词 · 中文')).toBeVisible();
-    await assertFilled();
+    await expect(page.getByLabel('最终提示词 · English')).toBeVisible();
+    await assertFits();
     await page.screenshot({ path: 'docs/verification/screenshots/workbench-1280.png' });
-    await page.setViewportSize({ width: 1672, height: 1000 });
-    await selectOption(page.getByLabel('当前段生成类型'), 'I2VA');
-    await assertFilled();
-    await page.getByRole('button', { name: '查看提示词警示' }).hover();
-    await expect(page.getByRole('tooltip')).toBeVisible();
-    await page.screenshot({ path: 'docs/verification/screenshots/prompt-warning-popover.png' });
     await expect(page.getByRole('button', { name: 'Log', exact: true })).toHaveCount(0);
   } finally {
     await closeDesktop(app);

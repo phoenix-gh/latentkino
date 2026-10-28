@@ -1,7 +1,6 @@
 import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 import { ContinuousService } from '../../src/features/continuous/service';
 import { FrameService } from '../../src/features/media/frame-service';
 import { launchDesktop } from './helpers/desktop';
@@ -29,7 +28,6 @@ test('continuous workbench and template dialog remain usable at desktop and smal
         maxReferences: 0,
       }).data;
     f.projects.save({ ...f.project, videoWorkflowId: wf.id });
-    new PromptPresetService(f.db).initializeVideo(f.video.id);
     new ContinuousService(f.db, f.projects, new FrameService(f.db, f.assets)).saveBrief({
       videoId: f.video.id,
       expectedRevision: f.video.revision,

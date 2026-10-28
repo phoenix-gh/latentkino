@@ -1,0 +1,93 @@
+/**
+ * 右栏：分镜段的制作。以标签页切换“视频”和可选的“分镜图”，可收起成窄条专心编写内容。
+ */
+import type { ReactNode } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { Workspace } from '../../shared/domain';
+import { Button, MediaImage } from '../../renderer/ui';
+import { Badge } from '../../components/ui/badge';
+import type { BoardShot } from './types';
+import { shotImageStatus, shotThumbnail } from './board-view';
+import { shotProductionStatus } from './board-production';
+
+export type ProductionTab = 'video' | 'image';
+
+export function ShotProductionPanel({
+  workspace,
+  shot,
+  tab,
+  collapsed,
+  onTabChange,
+  onToggle,
+  video,
+  image,
+}: {
+  workspace: Workspace;
+  shot: BoardShot;
+  tab: ProductionTab;
+  collapsed: boolean;
+  onTabChange: (tab: ProductionTab) => void;
+  onToggle: () => void;
+  video: ReactNode;
+  image: ReactNode;
+}) {
+  const videoStatus = shotProductionStatus(workspace, shot.id);
+  const imageStatus = shotImageStatus(workspace, shot);
+
+  if (collapsed) {
+    const thumbnail = shotThumbnail(workspace, shot);
+    return (
+      <aside className="board-production is-collapsed" aria-label="分镜段制作">
+        <button type="button" aria-label="展开制作栏" title="展开制作栏" onClick={onToggle}>
+          <ChevronLeft size={16} />
+          {thumbnail && <MediaImage fileId={thumbnail.fileId} alt="" />}
+          <span className="board-production-collapsed-label">视频 · {videoStatus}</span>
+        </button>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="board-production" aria-label="分镜段制作">
+      <div className="board-production-heading">
+        <div className="board-production-tabs" role="tablist" aria-label="制作内容">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'video'}
+            onClick={() => onTabChange('video')}
+          >
+            视频
+            <Badge variant={statusVariant(videoStatus)}>{videoStatus}</Badge>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'image'}
+            onClick={() => onTabChange('image')}
+            title={
+              shot.imageNeedsReview
+                ? '分镜段内容或参考素材已变化，已采用的分镜图需要重新核对。'
+                : undefined
+            }
+          >
+            分镜图
+            <Badge variant={imageStatus === '待核对' ? 'warning' : 'outline'}>
+              {imageStatus === '未生成' ? '可选' : imageStatus}
+            </Badge>
+          </button>
+        </div>
+        <Button small aria-label="收起制作栏" title="收起制作栏" onClick={onToggle}>
+          <ChevronRight size={16} />
+        </Button>
+      </div>
+      {tab === 'video' ? video : image}
+    </aside>
+  );
+}
+
+function statusVariant(status: string) {
+  if (status === '已采用') return 'success';
+  if (status === '内容已改') return 'warning';
+  return 'secondary';
+}

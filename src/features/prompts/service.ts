@@ -9,11 +9,7 @@ import {
 import { buildPromptExampleValues } from './placeholder-catalog';
 import { getOperation, operationVariableKeys } from './operations';
 import type { PromptOperation } from './preset-types';
-import {
-  isLegacyTemplateCustomized,
-  selectLegacyTemplate,
-  type SelectedTemplate,
-} from './template-source';
+import { selectTemplate, type SelectedTemplate } from './template-source';
 import { renderTemplateTexts, validateTemplateText, type PromptValues } from './template-runtime';
 function definition(key: PromptKey) {
   assert(PROMPT_KEYS.includes(key), 'INVALID_TEMPLATE', '未知的 LLM 提示词环节。');
@@ -42,7 +38,7 @@ export class PromptTemplateService {
   }
   private select(key: PromptKey): SelectedTemplate {
     definition(key);
-    return selectLegacyTemplate(this.db, key, this.videoId);
+    return selectTemplate(this.db, key, this.videoId);
   }
   private describe(key: PromptKey, selected: SelectedTemplate) {
     const definitionEntry = definition(key);
@@ -51,8 +47,9 @@ export class PromptTemplateService {
       label: definitionEntry.label,
       systemPrompt: selected.pair.systemPrompt,
       taskPrompt: selected.pair.taskPrompt,
-      revision: selected.revision,
-      customized: isLegacyTemplateCustomized(key, selected.pair),
+      path: selected.path,
+      revision: 0,
+      customized: selected.customized,
       defaults: { ...definitionEntry.defaults },
       placeholders: definitionEntry.variables.map(([key, label]) => ({ key, label })),
       outputRequirements: definitionEntry.outputRequirements,
@@ -82,6 +79,7 @@ export class PromptTemplateService {
         revision: template.revision,
         customized: template.customized,
         source: selected.source,
+        path: selected.path,
       },
       messages,
     };

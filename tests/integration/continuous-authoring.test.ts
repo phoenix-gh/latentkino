@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
+import { saveVideoTemplate } from '../helpers/prompt-overrides';
 import { ContinuousAuthoringService } from '../../src/features/continuous/authoring';
 import { AssetService } from '../../src/features/assets/service';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
@@ -20,9 +20,7 @@ test('text-only first request has no image dependency, preview matches request a
         title: 'C',
         brief: '森林小路持续向前',
         productionMode: 'continuous',
-      }),
-      presets = new PromptPresetService(db),
-      config = presets.initializeVideo(v.id);
+      });
     db.put('workflow', 'wf', {
       enabled: true,
       outputType: 'video',
@@ -41,7 +39,6 @@ test('text-only first request has no image dependency, preview matches request a
         },
       } as any,
       new AssetService(db, join(root, 'media')),
-      presets,
     );
     const input = {
       videoId: v.id,
@@ -55,12 +52,11 @@ test('text-only first request has no image dependency, preview matches request a
     expect(captured).toEqual(preview.messages);
     expect(JSON.stringify(captured)).toContain('T2VA');
     expect(captured.every((m: any) => typeof m.content === 'string')).toBe(true);
-    presets.saveOperation({
+    saveVideoTemplate(db, {
       videoId: v.id,
       operation: 'continuous:first',
       systemPrompt: '新规则',
       taskPrompt: '{{context_json}}',
-      expectedRevision: config.revision,
     });
     release!(JSON.stringify({ zh: '沿路前行', en: 'Move forward along the trail.' }));
     const response = await pending;
@@ -74,8 +70,6 @@ test('text-only first request has no image dependency, preview matches request a
 });
 test('first and continuation segments use independent operation templates', async () =>
   withContinuousFixture(async (f) => {
-    const presets = new PromptPresetService(f.db),
-      config = presets.initializeVideo(f.video.id);
     f.db.put('workflow', 'i2va-profile', { enabled: true, outputType: 'video', modes: ['I2VA'] });
     const base = {
       videoId: f.video.id,
@@ -88,12 +82,11 @@ test('first and continuation segments use independent operation templates', asyn
     expect(first.messages[0].content).toContain('第一段');
     expect(continuation.messages[0].content).toContain('从实际选定帧继续');
     expect(continuation.messages[0].content).not.toContain('未安排动作的剩余时长明确保持结束姿态');
-    presets.saveOperation({
+    saveVideoTemplate(f.db, {
       videoId: f.video.id,
       operation: 'continuous:continue',
       systemPrompt: '仅修改续接规则 {{output_requirements}}',
       taskPrompt: '{{context_json}}',
-      expectedRevision: config.revision,
     });
     expect(resolveVideoRequest(f.db, { ...base, operation: 'continuous:first' }).messages).toEqual(
       first.messages,

@@ -12,9 +12,14 @@ import { EditingService } from '../features/editing/service';
 import { PromptTemplateService } from '../features/prompts/service';
 import { AssetTemplateService } from '../features/prompts/asset-template-service';
 import { PromptFragmentService } from '../features/prompts/fragment-service';
-import { PromptPresetService } from '../features/prompts/preset-service';
-import { PromptAdapterService } from '../features/prompts/adapter-service';
-import { PromptRunService } from '../features/prompts/run-service';
+import { PromptOverrideService } from '../features/prompts/overrides';
+import {
+  schemeName,
+  schemeOptions,
+  templateCatalog,
+  videoSchemeId,
+  videoTemplatePath,
+} from '../features/prompts/scheme-templates';
 import type { ProductionMode } from '../shared/production-flows';
 import { FrameService } from '../features/media/frame-service';
 import { ContinuousService } from '../features/continuous/service';
@@ -62,12 +67,10 @@ export function createRouter(
     db.put('preference', 'initial-services', { configured: true });
   }
   assets.media.root = settings.list().mediaRoot;
-  const presets = new PromptPresetService(db);
+  const promptOverrides = new PromptOverrideService(db);
   const assetDrafts = new AssetDraftService(db);
   const assetTemplates = new AssetTemplateService(db);
   const promptFragments = new PromptFragmentService(db);
-  const promptAdapters = new PromptAdapterService(db);
-  const promptRuns = new PromptRunService(db);
   const frames = new FrameService(db, assets),
     continuous = new ContinuousService(db, projects, frames);
   const logs = new ConsoleLlmLogger((entry) => notify({ type: 'console.llm', entry })),
@@ -86,7 +89,6 @@ export function createRouter(
     settings,
     llm,
     assets,
-    presets,
     (s) => assertContinuationSource(db, s),
   );
   const storyboard = new StoryboardService(db, projects, assets, settings, llm, jobs),
@@ -95,34 +97,9 @@ export function createRouter(
   const images = new ImageCreationService(db, assets, settings, jobs, notify);
   const styles = new StylePresetService(db);
   const routes = {
-    promptAdapters: {
-      list: (input?: Parameters<PromptAdapterService['list']>[0]) => promptAdapters.list(input),
-      get: (input: Parameters<PromptAdapterService['get']>[0]) => promptAdapters.get(input),
-      create: (input: Parameters<PromptAdapterService['create']>[0]) =>
-        promptAdapters.create(input),
-      saveVersion: (input: Parameters<PromptAdapterService['saveVersion']>[0]) =>
-        promptAdapters.saveVersion(input),
-      archive: (input: Parameters<PromptAdapterService['archive']>[0]) =>
-        promptAdapters.archive(input),
-    },
-    promptRuns: {
-      choice: (input: Parameters<PromptRunService['choice']>[0]) => promptRuns.choice(input),
-    },
     assetTemplates: {
-      list: (input?: Parameters<AssetTemplateService['list']>[0]) => assetTemplates.list(input),
-      get: (input: Parameters<AssetTemplateService['get']>[0]) => assetTemplates.get(input),
-      create: (input: Parameters<AssetTemplateService['create']>[0]) =>
-        assetTemplates.create(input),
-      saveVersion: (input: Parameters<AssetTemplateService['saveVersion']>[0]) =>
-        assetTemplates.saveVersion(input),
-      archive: (input: Parameters<AssetTemplateService['archive']>[0]) =>
-        assetTemplates.archive(input),
-      resolve: (input: Parameters<AssetTemplateService['resolve']>[0]) =>
-        assetTemplates.resolve(input),
-      setProjectDefault: (input: Parameters<AssetTemplateService['setProjectDefault']>[0]) =>
-        assetTemplates.setProjectDefault(input),
-      preview: (input: Parameters<AssetTemplateService['preview']>[0]) =>
-        assetTemplates.preview(input),
+      options: (input: Parameters<AssetTemplateService['options']>[0]) =>
+        assetTemplates.options(input),
       history: (input: Parameters<AssetTemplateService['history']>[0]) =>
         assetTemplates.history(input),
     },
@@ -184,6 +161,8 @@ export function createRouter(
       generateImage: (input: Parameters<StoryboardService['generateImage']>[0]) =>
         storyboard.generateImage(input),
       adopt: (input: Parameters<StoryboardService['adopt']>[0]) => storyboard.adopt(input),
+      useTailFrame: (input: Parameters<StoryboardService['useTailFrame']>[0]) =>
+        storyboard.useTailFrame(input),
       ensureTail: (input: { videoId: string; segmentId: string }) =>
         storyboardContinuation.ensure(input),
     },
@@ -221,24 +200,38 @@ export function createRouter(
         title: string;
         brief?: string;
         productionMode?: ProductionMode;
-        presetVersionId?: string;
-      }) =>
-        db.transaction(() => {
-          const video = projects.createVideo(input);
-          presets.initializeVideo(video.id, input.presetVersionId);
-          return video;
-        }),
+        creativeSchemeId?: string;
+      }) => projects.createVideo(input),
       list: (input: { projectId: string }) => projects.listVideos(id(input.projectId)),
       get: (input: { videoId: string }) => projects.workspace(id(input.videoId)),
       save: (input: Video) => projects.saveVideo(input),
     },
-    promptPresets: {
-      list: (input?: { productionMode?: ProductionMode }) => presets.list(input?.productionMode),
-      get: (input: { versionId: string }) => presets.getVersion(input.versionId),
-      saveAs: (input: Parameters<PromptPresetService['saveAs']>[0]) => presets.saveAs(input),
+    promptTemplates: {
+      schemes: () => schemeOptions(),
+      /** 设置页列出的全部模板及其自定义状态。 */
+      catalog: () => ({
+        ...templateCatalog(),
+        status: Object.fromEntries(
+          promptOverrides.customizedPaths().map((path) => {
+            const state = promptOverrides.describe(path);
+            return [path, { customized: true, builtinChanged: state.builtinChanged }];
+          }),
+        ),
+      }),
+      get: (input: { path: string }) => promptOverrides.describe(input.path),
+      save: (input: Parameters<PromptOverrideService['save']>[0]) => promptOverrides.save(input),
+      reset: (input: Parameters<PromptOverrideService['reset']>[0]) => promptOverrides.reset(input),
     },
     videoPrompts: {
-      get: (input: { videoId: string }) => presets.getVideo(input.videoId),
+      /** 视频中某个环节当前使用的模板；修改它即修改同一方案下所有视频使用的模板。 */
+      get: (input: { videoId: string; operation: string }) => {
+        const schemeId = videoSchemeId(db, input.videoId);
+        return {
+          ...promptOverrides.describe(videoTemplatePath(db, input.videoId, input.operation)),
+          schemeId,
+          schemeName: schemeName(schemeId),
+        };
+      },
       context: (
         input: Parameters<AuthoringService['templateContext']>[0] &
           Parameters<ContinuousAuthoringService['templateContext']>[0],
@@ -246,8 +239,24 @@ export function createRouter(
         input.operation.startsWith('continuous:')
           ? continuousAuthoring.templateContext(input)
           : authoring.templateContext(input),
-      save: (input: Parameters<PromptPresetService['saveOperation']>[0]) =>
-        presets.saveOperation(input),
+      save: (input: {
+        videoId: string;
+        operation: string;
+        systemPrompt: string;
+        taskPrompt: string;
+        expectedRevision: number;
+      }) =>
+        promptOverrides.save({
+          path: videoTemplatePath(db, input.videoId, input.operation),
+          systemPrompt: input.systemPrompt,
+          taskPrompt: input.taskPrompt,
+          expectedRevision: input.expectedRevision,
+        }),
+      reset: (input: { videoId: string; operation: string; expectedRevision: number }) =>
+        promptOverrides.reset({
+          path: videoTemplatePath(db, input.videoId, input.operation),
+          expectedRevision: input.expectedRevision,
+        }),
       preview: (
         input: Parameters<ContinuousAuthoringService['preview']>[0] & {
           generationMode?: import('../shared/domain').Mode;
@@ -372,7 +381,7 @@ export function createRouter(
       remove: (input: { workflowId: string; revision: number }) => workflows.remove(input),
       restore: (input: { workflowId: string; revision: number }) => workflows.restore(input),
       autoBind: (input: Parameters<WorkflowAutoBinder['analyze']>[0]) =>
-        new WorkflowAutoBinder(settings, llm).analyze(input),
+        new WorkflowAutoBinder(settings, llm, db).analyze(input),
       save: (
         input: Partial<Workflow> & Pick<Workflow, 'name' | 'outputType' | 'template' | 'mappings'>,
       ) => workflows.save(input),

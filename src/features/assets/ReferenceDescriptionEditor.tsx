@@ -3,10 +3,12 @@ import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Mention from '@tiptap/extension-mention';
-import type { ReferenceImage } from '../../shared/domain';
-import { descriptionToDocument, documentToDescription } from './reference-description';
-
-type MentionChoice = { id: string; label: string };
+import {
+  descriptionToDocument,
+  documentToDescription,
+  type MentionChoice,
+} from './reference-description';
+import './images.css';
 type MentionMenu = {
   items: MentionChoice[];
   command: (item: MentionChoice) => void;
@@ -15,23 +17,31 @@ type MentionMenu = {
   top: number;
 };
 
-/** 描述仍以文字保存，图片标签作为不可拆分的行内节点编辑。 */
+/** 描述仍以文字保存，引用标签作为不可拆分的行内节点编辑。 */
 export function ReferenceDescriptionEditor({
   value,
   onChange,
-  references,
+  choices,
   disabled,
+  label = '画面描述',
+  placeholder = '描述主体外貌、环境布局或道具细节，也可从简单描述扩写…',
+  emptyHint = '上传参考图后输入 @ 引用',
+  menuLabel = '选择参考图',
 }: {
   value: string;
   onChange: (value: string) => void;
-  references: ReferenceImage[];
+  choices: MentionChoice[];
   disabled: boolean;
+  label?: string;
+  placeholder?: string;
+  emptyHint?: string;
+  menuLabel?: string;
 }) {
-  const referencesRef = useRef(references);
+  const choicesRef = useRef(choices);
   const onChangeRef = useRef(onChange);
   const menuRef = useRef<MentionMenu | null>(null);
   const [menu, setMenu] = useState<MentionMenu | null>(null);
-  referencesRef.current = references;
+  choicesRef.current = choices;
   onChangeRef.current = onChange;
   function updateMenu(next: MentionMenu | null) {
     menuRef.current = next;
@@ -57,9 +67,9 @@ export function ReferenceDescriptionEditor({
         suggestion: {
           allowedPrefixes: null,
           items: ({ query }) =>
-            referencesRef.current
-              .map((image, index) => ({ id: image.id, label: `图${index + 1}` }))
-              .filter((image) => image.label.toLowerCase().includes(query.toLowerCase())),
+            choicesRef.current.filter((choice) =>
+              choice.label.toLowerCase().includes(query.toLowerCase()),
+            ),
           render: () => ({
             onStart: (props) =>
               updateMenu({
@@ -105,14 +115,14 @@ export function ReferenceDescriptionEditor({
         },
       }),
     ],
-    content: descriptionToDocument(value, references),
+    content: descriptionToDocument(value, choices),
     editorProps: {
       attributes: {
-        'aria-label': '画面描述',
+        'aria-label': label,
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-disabled': String(disabled),
-        'data-placeholder': '描述主体外貌、环境布局或道具细节，也可从简单描述扩写…',
+        'data-placeholder': placeholder,
       },
     },
     onUpdate: ({ editor: instance }) =>
@@ -124,10 +134,10 @@ export function ReferenceDescriptionEditor({
     editor.setEditable(!disabled, false);
   }, [editor, disabled]);
   useEffect(() => {
-    const document = descriptionToDocument(value, references);
+    const document = descriptionToDocument(value, choices);
     if (editor && documentToDescription(editor.getJSON()) !== documentToDescription(document))
       editor.commands.setContent(document, { emitUpdate: false });
-  }, [editor, value, references]);
+  }, [editor, value, choices]);
   return (
     <div className="reference-description-editor">
       <EditorContent editor={editor} />
@@ -136,7 +146,7 @@ export function ReferenceDescriptionEditor({
           <div
             className="reference-mention-menu"
             role="listbox"
-            aria-label="选择参考图"
+            aria-label={menuLabel}
             style={{ left: menu.left, top: menu.top }}
           >
             {menu.items.length ? (
@@ -153,7 +163,7 @@ export function ReferenceDescriptionEditor({
                 </button>
               ))
             ) : (
-              <span>{references.length ? '没有匹配的参考图' : '上传参考图后输入 @ 引用'}</span>
+              <span>{choices.length ? '没有匹配的引用' : emptyHint}</span>
             )}
           </div>,
           document.body,

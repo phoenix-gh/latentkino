@@ -2,7 +2,6 @@ import { unlinkSync, existsSync } from 'node:fs';
 import { test, expect } from 'vitest';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { ContinuousAuthoringService } from '../../src/features/continuous/authoring';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
 test('expanded full video becomes three editable segments in one shot, without losing full content', async () =>
   withContinuousFixture(async (f) => {
     const w = f.projects.workspace(f.video.id);
@@ -27,8 +26,6 @@ test('expanded full video becomes three editable segments in one shot, without l
       maxSeconds: 10,
       durationOptions: [],
     });
-    const presets = new PromptPresetService(f.db);
-    presets.initializeVideo(f.video.id);
     let reply = JSON.stringify({
       segments: [
         { title: '树林', description: '穿过树林', seconds: 8 },
@@ -48,7 +45,6 @@ test('expanded full video becomes three editable segments in one shot, without l
         },
       } as any,
       f.assets,
-      presets,
     );
     const input = { videoId: f.video.id, operation: 'continuous:plan' as any, workflowId: 'wf' };
     expect((await author.generate(input)).applied).toBe(true);
@@ -167,32 +163,6 @@ test('manual source selection prepares the existing planned next segment and dis
     expect(reset.id).toBe(next.id);
     expect(reset.description).toBe('抵达溪边');
     expect(reset.continuationSource).toBeUndefined();
-  }));
-test('old video template snapshots gain only the new planning operation and keep custom templates', async () =>
-  withContinuousFixture(async (f) => {
-    const presets = new PromptPresetService(f.db),
-      c = presets.initializeVideo(f.video.id);
-    const operations = { ...c.bundle.operations };
-    delete operations['continuous:plan'];
-    operations['continuous:first'] = {
-      systemPrompt: '保留自定义首段规则',
-      taskPrompt: '{{context_json}}',
-    };
-    f.db.put(
-      'video_prompt_config',
-      c.id,
-      { ...c, bundle: { ...c.bundle, operations } },
-      c.revision,
-    );
-    const enriched = presets.getVideo(f.video.id);
-    expect(enriched.bundle.operations['continuous:plan']).toBeDefined();
-    expect(enriched.bundle.operations['continuous:first']?.systemPrompt).toBe('保留自定义首段规则');
-    const saved = presets.saveAs({
-      videoId: f.video.id,
-      name: '包含拆分的旧套装',
-      expectedRevision: enriched.revision,
-    });
-    expect(saved.bundle.operations['continuous:plan']).toBeDefined();
   }));
 test('late planning response cannot overwrite a concurrently edited later planned part', async () =>
   withContinuousFixture(async (f) => {

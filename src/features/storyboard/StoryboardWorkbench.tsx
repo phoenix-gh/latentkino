@@ -1,41 +1,65 @@
+/**
+ * 分镜与生成：把脚本拆成分镜段，为每段确定内容、参考素材和生成方式，并在同一处生成视频。
+ *
+ * 一个分镜段对应一次视频生成（ADR-0002）。左栏为分镜段列表，中栏编辑分镜段内容，
+ * 右栏以标签页切换视频与可选的分镜图。分镜段保存后由服务端同步视频段落；
+ * 本组件负责分镜草稿、各段最终提示词的草稿、保存和离开确认，各栏展示由子组件负责。
+ */
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  ChevronRight,
+  Grid2X2,
+  LayoutPanelLeft,
+  Play,
+  Plus,
+  Save,
+  Settings2,
+  Sparkles,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import type {
+  Mode,
+  PromptPair,
+  Segment,
+  Settings,
+  Stage,
+  Workflow,
+  Workspace,
+} from '../../shared/domain';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { resolveVideoGenerationSettings } from '../../shared/video-settings';
 import { confirmAction } from '../../renderer/dialogs';
+import { Button, Empty, Modal, mediaUrl, unwrap, type ViewProps } from '../../renderer/ui';
+import { ImageViewer } from '../../renderer/ImageViewer';
 import {
   canRetryImageDownload,
   ImageGenerationHint,
   useImageGenerationTarget,
 } from '../settings/ImageGenerationHint';
-import { isJobFollowUpActive } from '../../shared/asset-job-state';
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  ChevronLeft,
-  ChevronRight,
-  Grid2X2,
-  ImagePlus,
-  LayoutPanelLeft,
-  Plus,
-  Save,
-  Settings2,
-  Sparkles,
-  Trash2,
-  Upload,
-  ZoomIn,
-} from 'lucide-react';
-import type { Asset, Settings, Stage, Workspace } from '../../shared/domain';
-import type { BoardShot } from './types';
-import { Button, Empty, Field, MediaImage, Modal, unwrap } from '../../renderer/ui';
-import { Input } from '../../components/ui/input';
-import { Textarea } from '../../components/ui/textarea';
-import { Badge } from '../../components/ui/badge';
 import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
 import { VideoTemplateDialog } from '../prompts/VideoTemplateDialog';
-import { SavePresetDialog } from '../prompts/SavePresetDialog';
+import { GenerationDialog, type GenerationChoice } from '../jobs/GenerationDialog';
+import { HistoryDrawer } from '../history/HistoryDrawer';
 import { EpisodeAssetsWorkbench } from './EpisodeAssetsWorkbench';
+import type { BoardShot } from './types';
+import { shotWithReferences } from './board-view';
+import {
+  boardSegments,
+  durationIssue,
+  pendingGenerationSegments,
+  shotProductionStatus,
+} from './board-production';
+import { resolveShotMode, workflowSupportsReference } from './shot-mode';
+import { ShotRail } from './ShotRail';
+import { ShotContentPanel } from './ShotContentPanel';
+import { ShotReferencePicker } from './ShotReferencePicker';
+import { ShotProductionPanel, type ProductionTab } from './ShotProductionPanel';
+import { StoryboardImagePanel } from './StoryboardImagePanel';
+import { StoryboardVideoPanel } from './StoryboardVideoPanel';
+import { StoryboardOverview } from './StoryboardOverview';
 import './storyboard.css';
 
-type Props = {
+type Props = Partial<Pick<ViewProps, 'busy' | 'run'>> & {
   workspace: Workspace;
   settings?: Settings;
   refresh: () => Promise<void>;
@@ -43,101 +67,139 @@ type Props = {
   onDirtyChange: (dirty: boolean) => void;
   setGuard: (fn: ((next: () => void) => void) | null) => void;
 };
-const content = (shots: BoardShot[]) =>
-  JSON.stringify(
-    shots.map(({ revision, updatedAt, createdAt, imageNeedsReview, missingAssetNames, ...s }) => s),
+
+type ShotOperation = 'generatePrompt' | 'generateImage' | 'adopt' | 'clearAdoption';
+type PromptDrafts = Record<string, PromptPair>;
+
+const PRODUCTION_COLLAPSED_KEY = 'storyboard-production-collapsed';
+const PRODUCTION_TAB_KEY = 'storyboard-production-tab';
+
+/** 比较是否有未保存修改时忽略服务端派生和版本字段。 */
+function editableContent(shots: BoardShot[]) {
+  return JSON.stringify(
+    shots.map(
+      ({ revision, updatedAt, createdAt, imageNeedsReview, missingAssetNames, ...editable }) =>
+        editable,
+    ),
   );
+}
+
+/** 界面偏好只存在本机浏览器存储中，读取失败时使用默认值。 */
+function readPreference(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writePreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // 偏好写入失败不影响编辑。
+  }
+}
+
 export function StoryboardWorkbench(props: Props) {
   return <BoardSession key={props.workspace.video.id} {...props} />;
 }
+
 function BoardSession({
-  workspace: w,
+  workspace,
   settings,
   refresh,
+  run,
   onStage,
   onDirtyChange,
   setGuard,
 }: Props) {
-  const [shots, setShots] = useState<BoardShot[]>([]),
-    [base, setBase] = useState('[]'),
-    [ready, setReady] = useState(false),
-    [selected, setSelected] = useState(''),
-    [overview, setOverview] = useState(false),
-    [rail, setRail] = useState(true),
-    [tab, setTab] = useState<'image' | 'edit'>('image');
-  const [pending, setPending] = useState(''),
-    [error, setError] = useState(''),
-    [previewVersion, setPreviewVersion] = useState(''),
-    [large, setLarge] = useState<string>(),
-    [refsOpen, setRefsOpen] = useState(false),
-    [assetSearch, setAssetSearch] = useState(''),
-    [supplement, setSupplement] = useState(false),
-    [childDirty, setChildDirty] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false),
-    [settingsDirty, setSettingsDirty] = useState(false),
-    [template, setTemplate] = useState<'storyboard' | 'storyboardImage'>(),
-    [templateDirty, setTemplateDirty] = useState(false),
-    [preset, setPreset] = useState(false);
-  const imageGeneration = useImageGenerationTarget(w.project, settings);
-  const live = useRef(true),
-    locked = useRef(false),
-    revision = useRef(w.video.revision),
-    dragging = useRef(''),
-    draftRef = useRef(shots),
-    nestedGuard = useRef<((next: () => void) => void) | null>(null);
-  draftRef.current = shots;
-  const dirty = content(shots) !== base,
-    anyDirty = dirty || childDirty || settingsDirty || templateDirty,
-    busy = !!pending,
-    current = shots.find((s) => s.id === selected) ?? shots[0];
-  const versions = w.assetVersions.filter((v) => v.assetId === current?.imageAssetId),
-    version =
-      versions.find((v) => v.id === previewVersion) ??
-      versions.find((v) => v.id === current?.adoptedVersionId) ??
-      versions.at(-1);
-  const active =
-    current &&
-    w.jobs.find((job) => job.assetId === current.imageAssetId && isJobFollowUpActive(job));
-  const latestJob = current && w.jobs.filter((job) => job.assetId === current.imageAssetId).at(-1);
-  const recoverableJob = canRetryImageDownload(active ?? latestJob)
-    ? (active ?? latestJob)
-    : undefined;
-  const assets = w.assets.filter(
-    (a) => a.type !== 'frame' && (!a.videoId || a.videoId === w.video.id),
+  const [shots, setShots] = useState<BoardShot[]>([]);
+  const [savedContent, setSavedContent] = useState('[]');
+  const [promptDrafts, setPromptDrafts] = useState<PromptDrafts>({});
+  const [ready, setReady] = useState(false);
+  const [selectedId, setSelectedId] = useState('');
+  const [overview, setOverview] = useState(false);
+  const [productionCollapsed, setProductionCollapsed] = useState(
+    () => readPreference(PRODUCTION_COLLAPSED_KEY) === 'true',
   );
-  async function fetchState() {
-    const state = await unwrap(window.studio.storyboard.get({ videoId: w.video.id })),
-      fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id }));
-    return { state, video: fresh.video };
-  }
-  function apply(value: Awaited<ReturnType<typeof fetchState>>) {
-    if (!live.current) return;
-    revision.current = value.video.revision;
-    setShots(value.state.shots);
-    setBase(content(value.state.shots));
-    setSelected((id) =>
-      value.state.shots.some((s) => s.id === id) ? id : (value.state.shots[0]?.id ?? ''),
-    );
-    setReady(true);
-  }
-  async function reload() {
-    const next = await fetchState();
-    apply(next);
-    await refresh();
-    return next;
-  }
+  const [productionTab, setProductionTab] = useState<ProductionTab>(() =>
+    readPreference(PRODUCTION_TAB_KEY) === 'image' ? 'image' : 'video',
+  );
+  const [workflowChoices, setWorkflowChoices] = useState<Partial<Record<Mode, string>>>({});
+  const [serviceId, setServiceId] = useState<string>();
+  const [pending, setPending] = useState('');
+  const [zoomFileId, setZoomFileId] = useState<string>();
+  const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [historySegment, setHistorySegment] = useState<Segment>();
+  const [supplementOpen, setSupplementOpen] = useState(false);
+  const [supplementDirty, setSupplementDirty] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [template, setTemplate] = useState<'storyboard' | 'storyboardImage' | 'promptGeneration'>();
+  const [templateDirty, setTemplateDirty] = useState(false);
+  const imageGeneration = useImageGenerationTarget(workspace.project, settings);
+  const live = useRef(true);
+  const locked = useRef(false);
+  const revision = useRef(workspace.video.revision);
+  const draftRef = useRef(shots);
+  const promptDraftRef = useRef(promptDrafts);
+  const supplementGuard = useRef<((next: () => void) => void) | null>(null);
+  draftRef.current = shots;
+  promptDraftRef.current = promptDrafts;
+
+  const boardDirty = editableContent(shots) !== savedContent;
+  // 各段最终提示词的草稿合并到段落上显示；与已保存内容相同的草稿不算修改。
+  const segments = workspace.segments.map((segment) =>
+    promptDrafts[segment.id] ? { ...segment, prompts: promptDrafts[segment.id] } : segment,
+  );
+  const promptDirty = segments.some(
+    (segment, index) =>
+      JSON.stringify(segment.prompts) !== JSON.stringify(workspace.segments[index].prompts),
+  );
+  const dirty = boardDirty || promptDirty;
+  const anyDirty = dirty || supplementDirty || settingsDirty || templateDirty;
+  const busy = !!pending;
+  const currentIndex = Math.max(
+    0,
+    shots.findIndex((shot) => shot.id === selectedId),
+  );
+  const current = shots[currentIndex];
+  const defaultWorkflow = resolveVideoGenerationSettings(
+    workspace.video,
+    workspace.project,
+    settings ?? { workflows: [] },
+  ).workflow;
+  const supportsReference = workflowSupportsReference(defaultWorkflow);
+  const productionWorkspace = { ...workspace, segments };
+  const pendingSegments = pendingGenerationSegments(productionWorkspace);
+  const adoptedCount = shots.filter(
+    (shot) => shotProductionStatus(productionWorkspace, shot.id) === '已采用',
+  ).length;
+  const imageJobs = workspace.jobs.filter(
+    (job) => !!current?.imageAssetId && job.assetId === current.imageAssetId,
+  );
+  const activeImageJob = imageJobs.find((job) => isJobFollowUpActive(job));
+  const latestImageJob = imageJobs.at(-1);
+  const recoverableJob = canRetryImageDownload(activeImageJob ?? latestImageJob)
+    ? (activeImageJob ?? latestImageJob)
+    : undefined;
+  const totalSeconds = shots.reduce((sum, shot) => sum + shot.seconds, 0);
+
   useEffect(() => {
     live.current = true;
-    void reload().catch((e) => setError(e.message));
+    void reload().catch((reason) => toast.error(reason.message));
     return () => {
       live.current = false;
     };
-  }, [w.video.id]);
+  }, [workspace.video.id]);
+
   useEffect(() => {
     onDirtyChange(anyDirty);
     setGuard(async (next) => {
       if (locked.current) {
-        setError('操作进行中，请稍候。');
+        toast.info('操作进行中，请稍候。');
         return;
       }
       if (!anyDirty || (await confirmAction('分镜有未保存修改，放弃修改并离开？'))) next();
@@ -147,93 +209,172 @@ function BoardSession({
       setGuard(null);
     };
   }, [anyDirty, busy]);
-  async function action(key: string, fn: () => Promise<unknown>) {
-    if (locked.current) return;
-    locked.current = true;
-    setPending(key);
-    setError('');
-    try {
-      await fn();
-    } catch (e) {
-      if (live.current) setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      locked.current = false;
-      if (live.current) setPending('');
-    }
+
+  useEffect(
+    () => writePreference(PRODUCTION_COLLAPSED_KEY, String(productionCollapsed)),
+    [productionCollapsed],
+  );
+  useEffect(() => writePreference(PRODUCTION_TAB_KEY, productionTab), [productionTab]);
+
+  async function fetchState() {
+    const state = await unwrap(window.studio.storyboard.get({ videoId: workspace.video.id }));
+    const fresh = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
+    return { state, video: fresh.video, segments: fresh.segments };
   }
-  async function save() {
-    if (content(draftRef.current) !== base) {
-      await unwrap(
-        window.studio.storyboard.save({
-          videoId: w.video.id,
-          shots: draftRef.current,
-          expectedRevision: revision.current,
-        }),
-      );
-      return reload();
-    }
+
+  function apply(value: Awaited<ReturnType<typeof fetchState>>) {
+    if (!live.current) return;
+    revision.current = value.video.revision;
+    setShots(value.state.shots);
+    setSavedContent(editableContent(value.state.shots));
+    setPromptDrafts({});
+    setSelectedId((id) =>
+      value.state.shots.some((shot) => shot.id === id) ? id : (value.state.shots[0]?.id ?? ''),
+    );
+    setReady(true);
+  }
+
+  async function reload() {
     const next = await fetchState();
     apply(next);
     await refresh();
     return next;
   }
-  function change(patch: Partial<BoardShot>) {
-    if (!current || busy) return;
-    setShots((rows) => rows.map((s) => (s.id === current.id ? { ...s, ...patch } : s)));
+
+  async function action(key: string, task: () => Promise<unknown>) {
+    if (locked.current) return;
+    locked.current = true;
+    setPending(key);
+    try {
+      await task();
+    } catch (reason) {
+      if (live.current) toast.error(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      locked.current = false;
+      if (live.current) setPending('');
+    }
   }
-  function choose(id: string) {
-    setSelected(id);
-    setPreviewVersion('');
+
+  /**
+   * 先保存分镜段（服务端随即同步视频段落），再把提示词草稿写到同步后的最新段落上，
+   * 避免用旧版本号覆盖同步结果。
+   */
+  async function save() {
+    if (editableContent(draftRef.current) !== savedContent)
+      await unwrap(
+        window.studio.storyboard.save({
+          videoId: workspace.video.id,
+          shots: draftRef.current,
+          expectedRevision: revision.current,
+        }),
+      );
+    const drafts = Object.entries(promptDraftRef.current);
+    if (drafts.length) {
+      const latest = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
+      for (const [segmentId, prompts] of drafts) {
+        const segment = latest.segments.find((item) => item.id === segmentId);
+        if (!segment || JSON.stringify(segment.prompts) === JSON.stringify(prompts)) continue;
+        await unwrap(window.studio.segments.save({ ...segment, prompts }));
+      }
+    }
+    return reload();
+  }
+
+  function changeCurrent(patch: Partial<BoardShot>) {
+    if (!current || busy) return;
+    setShots((rows) => rows.map((shot) => (shot.id === current.id ? { ...shot, ...patch } : shot)));
+  }
+
+  function changePrompts(segment: Segment, prompts: PromptPair) {
+    if (busy) return;
+    setPromptDrafts((drafts) => ({ ...drafts, [segment.id]: prompts }));
+  }
+
+  function selectShot(shotId: string) {
+    setSelectedId(shotId);
     setOverview(false);
   }
-  function move(id: string, to: number) {
+
+  function moveShot(shotId: string, to: number) {
     if (busy) return;
     setShots((rows) => {
-      const next = [...rows],
-        index = next.findIndex((s) => s.id === id);
-      if (index < 0 || to < 0 || to >= next.length) return rows;
-      next.splice(to, 0, next.splice(index, 1)[0]);
-      return next.map((s, order) => ({ ...s, order }));
+      const next = [...rows];
+      const from = next.findIndex((shot) => shot.id === shotId);
+      if (from < 0 || to < 0 || to >= next.length) return rows;
+      next.splice(to, 0, next.splice(from, 1)[0]);
+      return next.map((shot, order) => ({ ...shot, order }));
     });
   }
-  function add() {
-    const now = new Date().toISOString(),
-      shot: BoardShot = {
-        id: crypto.randomUUID(),
-        videoId: w.video.id,
-        revision: 0,
-        createdAt: now,
-        updatedAt: now,
-        order: shots.length,
-        title: `镜头 ${shots.length + 1}`,
-        description: '',
-        motionIntent: '',
-        seconds: 5,
-        referenceVersionIds: [],
-        imagePrompt: { zh: '', en: '' },
-        active: true,
-      };
+
+  function addShot() {
+    const now = new Date().toISOString();
+    const shot: BoardShot = {
+      id: crypto.randomUUID(),
+      videoId: workspace.video.id,
+      revision: 0,
+      createdAt: now,
+      updatedAt: now,
+      order: shots.length,
+      title: `分镜段 ${shots.length + 1}`,
+      description: '',
+      motionIntent: '',
+      seconds: 5,
+      referenceVersionIds: [],
+      imagePrompt: { zh: '', en: '' },
+      active: true,
+    };
     setShots((rows) => [...rows, shot]);
-    choose(shot.id);
-    setTab('edit');
+    selectShot(shot.id);
   }
-  async function operation(
-    name: 'generatePrompt' | 'generateImage' | 'adopt' | 'clearAdoption',
-    versionId?: string,
-  ) {
+
+  async function removeCurrent() {
     if (!current) return;
-    const id = current.id,
-      next = await save();
+    if (!(await confirmAction('将当前分镜段移出分镜？已有图片和视频会保留在历史中。'))) return;
+    setShots((rows) =>
+      rows.filter((shot) => shot.id !== current.id).map((shot, order) => ({ ...shot, order })),
+    );
+  }
+
+  function toggleReference(versionId: string) {
+    if (!current) return;
+    const ids = current.referenceVersionIds.includes(versionId)
+      ? current.referenceVersionIds.filter((id) => id !== versionId)
+      : [...current.referenceVersionIds, versionId];
+    changeCurrent(shotWithReferences(workspace, current, ids));
+  }
+
+  /** 视频工作流：按生成方式记住本次选择，默认使用视频设置中的工作流。 */
+  function videoWorkflows(mode: Mode): Workflow[] {
+    return (settings?.workflows ?? []).filter(
+      (item) => item.enabled && item.outputType === 'video' && item.modes.includes(mode),
+    );
+  }
+
+  function workflowFor(mode: Mode) {
+    const compatible = videoWorkflows(mode);
+    return (
+      compatible.find((item) => item.id === workflowChoices[mode]) ??
+      compatible.find((item) => item.id === defaultWorkflow?.id) ??
+      compatible[0]
+    );
+  }
+
+  /** 分镜图操作前先保存草稿，服务端按最新分镜段内容校验来源。 */
+  async function shotOperation(name: ShotOperation, versionId?: string) {
+    if (!current) return;
+    const shotId = current.id;
+    const saved = await save();
     await unwrap<unknown>(
       window.studio.storyboard[name]({
-        videoId: w.video.id,
-        shotId: id,
-        expectedRevision: next.video.revision,
+        videoId: workspace.video.id,
+        shotId,
+        expectedRevision: saved.video.revision,
         versionId: versionId!,
       }),
     );
     await reload();
   }
+
   function generateOrRecoverImage() {
     if (recoverableJob) {
       return action('retry-image', async () => {
@@ -241,90 +382,214 @@ function BoardSession({
         await refresh();
       });
     }
-    return action('image', () => operation('generateImage'));
+    return action('image', () => shotOperation('generateImage'));
   }
-  function assetFor(id: string): Asset | undefined {
-    return (
-      assets.find(
-        (a) =>
-          a.videoId === w.video.id && (a.adoptedVersionId === id || a.sourceAssetVersionId === id),
-      ) ?? assets.find((a) => a.id === w.assetVersions.find((v) => v.id === id)?.assetId)
-    );
-  }
-  function toggleRef(id: string) {
-    if (!current) return;
-    const ids = current.referenceVersionIds.includes(id)
-      ? current.referenceVersionIds.filter((x) => x !== id)
-      : [...current.referenceVersionIds, id];
-    change({
-      referenceVersionIds: ids,
-      assetNames: [
-        ...new Set([
-          ...missing,
-          ...ids.map((id) => assetFor(id)?.name).filter((n): n is string => !!n),
-        ]),
-      ],
+
+  function adoptImage(versionId: string) {
+    return action('adopt', async () => {
+      await shotOperation('adopt', versionId);
+      // 采用分镜图后通常接着生成视频。
+      setProductionTab('video');
     });
   }
-  const missing =
-    current?.missingAssetNames?.filter(
-      (name) => !current.referenceVersionIds.some((id) => assetFor(id)?.name === name),
-    ) ?? [];
-  function shotStatus(s: BoardShot) {
-    if (s.imageNeedsReview) return '待核对';
-    if (w.jobs.some((job) => job.assetId === s.imageAssetId && isJobFollowUpActive(job)))
-      return '生成中';
-    return s.adoptedVersionId
-      ? '已采用'
-      : w.assetVersions.some((v) => v.assetId === s.imageAssetId)
-        ? '待采用'
-        : '待生成';
+
+  /** 上一分镜段已采用视频时，提取其尾帧作为本段分镜图。 */
+  function useTailFrame() {
+    if (!current) return;
+    const shotId = current.id;
+    return action('tail-frame', async () => {
+      const saved = await save();
+      await unwrap(
+        window.studio.storyboard.useTailFrame({
+          videoId: workspace.video.id,
+          shotId,
+          expectedRevision: saved.video.revision,
+        }),
+      );
+      await reload();
+      setProductionTab('video');
+    });
   }
-  function tile(s: BoardShot, index: number) {
-    const v =
-      w.assetVersions.find((v) => v.id === s.adoptedVersionId) ??
-      w.assetVersions.filter((v) => v.assetId === s.imageAssetId).at(-1);
-    return (
-      <button
-        key={s.id}
-        className={`board-tile${current?.id === s.id ? ' is-selected' : ''}`}
-        disabled={busy}
-        draggable={!busy}
-        onDragStart={() => {
-          dragging.current = s.id;
-        }}
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          move(dragging.current, index);
-        }}
-        onClick={() => choose(s.id)}
-        aria-label={`编辑分镜 ${index + 1}：${s.title}`}
-        aria-pressed={current?.id === s.id}
-      >
-        <MediaImage fileId={v?.fileId} alt={s.title} />
-        <span className="board-tile-duration">{s.seconds} 秒</span>
-        <span className="board-tile-status">{shotStatus(s)}</span>
-        <span className="board-tile-title">
-          <small>{String(index + 1).padStart(2, '0')}</small>
-          {s.title || '未命名镜头'}
-        </span>
-      </button>
-    );
+
+  function importImage() {
+    if (!current) return;
+    const shotId = current.id;
+    return action('import', async () => {
+      await save();
+      const asset = await unwrap(
+        window.studio.storyboard.imageAsset({ videoId: workspace.video.id, shotId }),
+      );
+      await unwrap(window.studio.assets.import({ assetId: asset.id }));
+      await reload();
+    });
   }
+
+  /** 编写最终提示词：先写中文描述，再按所选模型适配改写，两步连续完成。 */
+  function writePrompt(segment: Segment) {
+    return action('write-prompt', async () => {
+      if (
+        (segment.prompts.zh || segment.prompts.en) &&
+        !(await confirmAction('重新编写将替换本段的中文描述和最终提示词，继续？'))
+      )
+        return;
+      await save();
+      for (const step of ['describe', 'adapt'] as const)
+        await unwrap(
+          window.studio.authoring.generatePrompts({
+            videoId: workspace.video.id,
+            segmentId: segment.id,
+            step,
+            workflowId: workflowFor(segment.generationMode ?? 'T2VA')?.id,
+          }),
+        );
+      await reload();
+    });
+  }
+
+  function translatePrompt(segment: Segment, from: 'zh' | 'en') {
+    return action('translate', async () => {
+      await save();
+      await unwrap(
+        window.studio.authoring.translate({
+          videoId: workspace.video.id,
+          segmentId: segment.id,
+          from,
+        }),
+      );
+      await reload();
+    });
+  }
+
+  /** 生成单段：保存、确认本段提示词，再提交任务。 */
+  function generateSegment(segment: Segment, workflow: Workflow) {
+    return action('generate-video', async () => {
+      const mode = segment.generationMode ?? 'T2VA';
+      if (
+        (segment.prompts.zh || segment.prompts.en) &&
+        (segment.promptsForMode ?? mode) !== mode &&
+        !(await confirmAction('本段生成方式已改变，请确认最终提示词已按当前方式核对。继续生成？'))
+      )
+        return;
+      await save();
+      await unwrap(
+        window.studio.authoring.confirm({
+          videoId: workspace.video.id,
+          stage: 'plan',
+          segmentIds: [segment.id],
+        }),
+      );
+      await unwrap(
+        window.studio.jobs.enqueue({
+          videoId: workspace.video.id,
+          segmentIds: [segment.id],
+          serviceId,
+          mode,
+          workflowId: workflow.id,
+          workflowIds: { [mode]: workflow.id },
+        }),
+      );
+      await reload();
+      toast.success('已提交生成任务，完成后会显示在视频栏。', { duration: 3500 });
+    });
+  }
+
+  /** 批量生成：只提交已写好提示词、尚未生成过的段落。 */
+  function generateBatch(choice: GenerationChoice) {
+    return action('batch', async () => {
+      await save();
+      const latest = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
+      const segmentIds = pendingGenerationSegments(latest).map((segment) => segment.id);
+      setBatchOpen(false);
+      if (!segmentIds.length) {
+        toast.info('没有需要生成的段落。');
+        return;
+      }
+      await unwrap(
+        window.studio.authoring.confirm({ videoId: workspace.video.id, stage: 'plan', segmentIds }),
+      );
+      await unwrap(
+        window.studio.jobs.enqueue({ videoId: workspace.video.id, segmentIds, ...choice }),
+      );
+      await reload();
+      toast.success(`已提交 ${segmentIds.length} 个段落的生成任务。`, { duration: 3500 });
+    });
+  }
+
+  function adoptVideo(segment: Segment, resultId: string) {
+    return action('adopt-video', async () => {
+      await save();
+      await unwrap(
+        window.studio.history.adopt({
+          videoId: workspace.video.id,
+          segmentId: segment.id,
+          resultId,
+        }),
+      );
+      await reload();
+    });
+  }
+
+  function planStoryboard() {
+    return action('plan', async () => {
+      if (
+        shots.length &&
+        !(await confirmAction(
+          '重新规划将更新分镜段，内容未变的分镜段保留已生成的视频，其余需重新生成。继续？',
+        ))
+      )
+        return;
+      await save();
+      await unwrap(
+        window.studio.authoring.generate({ videoId: workspace.video.id, stage: 'storyboard' }),
+      );
+      await reload();
+    });
+  }
+
+  function continueToEditing() {
+    return action('confirm', async () => {
+      await save();
+      await unwrap(
+        window.studio.authoring.confirm({ videoId: workspace.video.id, stage: 'storyboard' }),
+      );
+      await refresh();
+      onStage('export');
+    });
+  }
+
+  function openSupplement() {
+    return action('supplement', async () => {
+      await save();
+      setReferencePickerOpen(false);
+      setSupplementOpen(true);
+    });
+  }
+
+  function closeSupplement() {
+    setSupplementOpen(false);
+    setSupplementDirty(false);
+    void action('refresh', reload);
+  }
+
+  const modeOf = (shot: BoardShot) => resolveShotMode(shot, supportsReference);
+  const currentSegments = current ? boardSegments(productionWorkspace, current.id) : [];
+  const previousShot = currentIndex > 0 ? shots[currentIndex - 1] : undefined;
+  const previousAdopted =
+    !!previousShot && !!boardSegments(productionWorkspace, previousShot.id).at(-1)?.adoptedResultId;
+
   return (
     <div className="workbench storyboard-workbench">
       <div className="workbench-heading">
         <div>
-          <h1>分镜设计</h1>
+          <h1>分镜与生成</h1>
           <p>
-            {shots.length} 个镜头 · {shots.reduce((n, s) => n + s.seconds, 0)} 秒 ·{' '}
+            {shots.length} 个分镜段 · {totalSeconds} 秒 · 已采用 {adoptedCount}/{shots.length} ·{' '}
             {dirty ? '有未保存修改' : '已保存'}
           </p>
         </div>
         <div className="top-actions">
-          <Button disabled={busy || !ready} onClick={() => setOverview(!overview)}>
-            {overview ? <LayoutPanelLeft size={16} /> : <Grid2X2 size={16} />}{' '}
+          <Button disabled={busy || !ready || !shots.length} onClick={() => setOverview(!overview)}>
+            {overview ? <LayoutPanelLeft size={16} /> : <Grid2X2 size={16} />}
             {overview ? '编辑模式' : '总览'}
           </Button>
           <Button
@@ -342,22 +607,7 @@ function BoardSession({
           <Button
             disabled={busy || !ready}
             loading={pending === 'plan'}
-            onClick={() =>
-              action('plan', async () => {
-                if (
-                  shots.length &&
-                  !(await confirmAction(
-                    '重新规划将更新分镜，未匹配的镜头会归档，已有图片和视频保留。继续？',
-                  ))
-                )
-                  return;
-                await save();
-                await unwrap(
-                  window.studio.authoring.generate({ videoId: w.video.id, stage: 'storyboard' }),
-                );
-                await reload();
-              })
-            }
+            onClick={() => void planStoryboard()}
           >
             <Sparkles size={16} />
             {shots.length ? '重新规划' : '规划分镜'}
@@ -371,482 +621,203 @@ function BoardSession({
             保存修改
           </Button>
           <Button
-            primary
-            disabled={busy || !shots.length}
-            onClick={() =>
-              action('confirm', async () => {
-                await save();
-                await unwrap(
-                  window.studio.authoring.confirm({ videoId: w.video.id, stage: 'storyboard' }),
-                );
-                await refresh();
-                onStage('plan');
-              })
-            }
+            disabled={busy || !pendingSegments.length}
+            loading={pending === 'batch'}
+            title="提交已写好提示词、尚未生成过的段落"
+            onClick={() => setBatchOpen(true)}
           >
-            确认并继续
+            <Play size={16} />
+            {pendingSegments.length ? `生成 ${pendingSegments.length} 个待生成段` : '批量生成'}
+          </Button>
+          <Button primary disabled={busy || !shots.length} onClick={() => void continueToEditing()}>
+            进入成片剪辑
             <ChevronRight size={16} />
           </Button>
         </div>
       </div>
-      {error && (
-        <p className="inline-error" role="alert">
-          {error}
-        </p>
-      )}
+
       {!ready ? (
         <p>正在载入分镜…</p>
       ) : !shots.length ? (
         <Empty
-          title="把故事变成镜头"
-          description="根据脚本规划分镜，引用本集角色、场景和道具生成画面。"
+          title="把故事变成分镜段"
+          description="根据脚本规划分镜段，每段确定画面、参考素材和生成方式后生成一段视频。"
         >
-          <Button primary disabled={busy} onClick={add}>
+          <Button primary disabled={busy} onClick={addShot}>
             <Plus size={16} />
-            手动添加镜头
+            手动添加分镜段
           </Button>
         </Empty>
       ) : overview ? (
-        <div className="board-overview">
-          {shots.map(tile)}
-          <button className="board-add-tile" disabled={busy} onClick={add}>
-            <Plus />
-            添加镜头
-          </button>
-        </div>
+        <StoryboardOverview
+          workspace={productionWorkspace}
+          shots={shots}
+          busy={busy}
+          modeOf={modeOf}
+          onSelect={selectShot}
+          onAdd={addShot}
+        />
       ) : (
         current && (
-          <>
-            <div className="board-mobile-tabs">
-              <Button onClick={() => setTab('image')} primary={tab === 'image'}>
-                画面
-              </Button>
-              <Button onClick={() => setTab('edit')} primary={tab === 'edit'}>
-                编辑
-              </Button>
-            </div>
-            <div className={`board-layout${rail ? '' : ' rail-collapsed'}`} data-tab={tab}>
-              {rail && (
-                <aside className="board-rail">
-                  <div className="board-section-title">
-                    <strong>镜头列表</strong>
-                    <Button small aria-label="收起镜头列表" onClick={() => setRail(false)}>
-                      <ChevronLeft size={16} />
-                    </Button>
-                  </div>
-                  <div className="board-rail-list">{shots.map(tile)}</div>
-                  <Button disabled={busy} onClick={add}>
-                    <Plus size={16} />
-                    添加镜头
-                  </Button>
-                </aside>
-              )}
-              <section className="board-picture" aria-label="分镜画面">
-                <div className="board-section-title">
-                  <strong>{current.title}</strong>
-                  <div className="board-tools">
-                    {!rail && (
-                      <Button small onClick={() => setRail(true)}>
-                        镜头列表
-                      </Button>
-                    )}
-                    <Badge
-                      variant={
-                        current.adoptedVersionId && !current.imageNeedsReview
-                          ? 'success'
-                          : 'secondary'
-                      }
-                    >
-                      {shotStatus(current)}
-                    </Badge>
-                  </div>
-                </div>
-                <button
-                  className="board-large-image"
-                  style={{ aspectRatio: w.video.spec.aspectRatio.replace(':', '/') }}
-                  disabled={!version}
-                  aria-label="放大分镜图片"
-                  onClick={() => version && setLarge(version.fileId)}
-                >
-                  {version ? (
-                    <>
-                      <MediaImage fileId={version.fileId} alt={current.title} />
-                      <span>
-                        <ZoomIn size={16} />
-                        放大查看
-                      </span>
-                    </>
-                  ) : (
-                    <div>
-                      <ImagePlus size={36} />
-                      <strong>本镜头的起始画面</strong>
-                      <p>引用角色、场景和道具后，生成或导入分镜图</p>
-                    </div>
-                  )}
-                </button>
-                {current.imageNeedsReview && (
-                  <p className="context-hint">
-                    镜头内容或引用已变化，已采用图片需要重新核对。可重新生成，或取消采用后使用文字生成视频。
-                  </p>
-                )}
-                <div className="board-versions" aria-label="分镜图片版本">
-                  {versions.map((v, i) => (
-                    <button
-                      key={v.id}
-                      className={version?.id === v.id ? 'selected' : ''}
-                      onClick={() => setPreviewVersion(v.id)}
-                      aria-label={`预览分镜版本 ${i + 1}`}
-                    >
-                      <MediaImage fileId={v.fileId} alt={`版本 ${i + 1}`} />
-                      <span>
-                        v{i + 1}
-                        {v.id === current.adoptedVersionId ? ' · 已采用' : ''}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-                <div className="board-tools">
-                  <Button
-                    disabled={
-                      busy ||
-                      !version ||
-                      (current.adoptedVersionId === version?.id && !current.imageNeedsReview)
-                    }
-                    loading={pending === 'adopt'}
-                    onClick={() => action('adopt', () => operation('adopt', version?.id))}
-                  >
-                    <Check size={16} />
-                    采用此版本
-                  </Button>
-                  <Button
-                    disabled={busy}
-                    loading={pending === 'import'}
-                    onClick={() =>
-                      action('import', async () => {
-                        const id = current.id;
-                        await save();
-                        const a = await unwrap(
-                          window.studio.storyboard.imageAsset({ videoId: w.video.id, shotId: id }),
-                        );
-                        await unwrap(window.studio.assets.import({ assetId: a.id }));
-                        await reload();
-                      })
-                    }
-                  >
-                    <Upload size={16} />
-                    导入图片
-                  </Button>
-                  {current.adoptedVersionId && (
-                    <Button
-                      small
-                      disabled={busy}
-                      onClick={() => action('clear', () => operation('clearAdoption'))}
-                    >
-                      取消采用
-                    </Button>
-                  )}
-                </div>
-                {latestJob?.error && <p className="inline-error">{latestJob.error}</p>}
-              </section>
-              <section className="board-edit" aria-label="分镜编辑">
-                <div className="board-section-title">
-                  <strong>镜头内容</strong>
-                  <div className="board-tools">
-                    <Button
-                      small
-                      disabled={busy || current.order === 0}
-                      aria-label="镜头前移"
-                      onClick={() => move(current.id, current.order - 1)}
-                    >
-                      <ArrowUp size={15} />
-                    </Button>
-                    <Button
-                      small
-                      disabled={busy || current.order === shots.length - 1}
-                      aria-label="镜头后移"
-                      onClick={() => move(current.id, current.order + 1)}
-                    >
-                      <ArrowDown size={15} />
-                    </Button>
-                    <Button
-                      small
-                      disabled={busy}
-                      aria-label="移除当前镜头"
-                      onClick={async () => {
-                        if (await confirmAction('将当前镜头移出分镜？已有图片和视频会保留。'))
-                          setShots((rows) =>
-                            rows
-                              .filter((s) => s.id !== current.id)
-                              .map((s, order) => ({ ...s, order })),
-                          );
-                      }}
-                    >
-                      <Trash2 size={15} />
-                    </Button>
-                  </div>
-                </div>
-                <fieldset disabled={busy}>
-                  <div className="board-name-row">
-                    <Field label="镜头名称">
-                      <Input
-                        value={current.title}
-                        onChange={(e) => change({ title: e.target.value })}
-                      />
-                    </Field>
-                    <Field label="时长（秒）">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={600}
-                        value={current.seconds}
-                        onChange={(e) => change({ seconds: Number(e.target.value) })}
-                      />
-                    </Field>
-                  </div>
-                  <Field label="画面描述">
-                    <Textarea
-                      className="board-description min-h-[180px]"
-                      value={current.description}
-                      onChange={(e) => change({ description: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="动作、运镜与声音">
-                    <Textarea
-                      className="min-h-[100px]"
-                      value={current.motionIntent}
-                      onChange={(e) => change({ motionIntent: e.target.value })}
-                    />
-                  </Field>
-                </fieldset>
-                <div className="board-section-title">
-                  <strong>引用素材</strong>
-                  <Button small disabled={busy} onClick={() => setRefsOpen(true)}>
-                    选择素材
-                  </Button>
-                </div>
-                <div className="board-references">
-                  {current.referenceVersionIds.map((id) => {
-                    const v = w.assetVersions.find((v) => v.id === id),
-                      a = assetFor(id);
-                    return (
-                      <button key={id} onClick={() => setRefsOpen(true)}>
-                        <MediaImage fileId={v?.fileId} alt={a?.name ?? '缺失素材'} />
-                        <span>{a?.name ?? '素材已不可用'}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-                {!!missing.length && (
-                  <div className="context-hint">
-                    待补充：
-                    {missing.map((name) => (
-                      <span key={name}>
-                        {name}
-                        <Button
-                          small
-                          disabled={busy}
-                          aria-label={`移除缺失引用 ${name}`}
-                          onClick={() =>
-                            change({
-                              assetNames: current.assetNames?.filter((n) => n !== name),
-                              missingAssetNames: current.missingAssetNames?.filter(
-                                (n) => n !== name,
-                              ),
-                            })
-                          }
-                        >
-                          移除引用
-                        </Button>
-                      </span>
-                    ))}
-                    <Button
-                      small
-                      disabled={busy}
-                      onClick={() =>
-                        action('supplement', async () => {
-                          await save();
-                          setSupplement(true);
-                        })
-                      }
-                    >
-                      补充素材
-                    </Button>
-                  </div>
-                )}
-                {!current.referenceVersionIds.length && (
-                  <p className="muted">可选择本集或共享素材的具体图片版本，也可仅依据文字生成。</p>
-                )}
-                <div className="board-section-title">
-                  <strong>图片提示词</strong>
-                  <Button
-                    small
-                    disabled={busy || !current.description.trim()}
-                    loading={pending === 'prompt'}
-                    onClick={() => action('prompt', () => operation('generatePrompt'))}
-                  >
-                    <Sparkles size={15} />
-                    编写图片提示词
-                  </Button>
-                </div>
-                <Field label="中文图片提示词">
-                  <Textarea
-                    disabled={busy}
-                    className="min-h-[140px]"
-                    value={current.imagePrompt.zh}
-                    onChange={(e) =>
-                      change({ imagePrompt: { ...current.imagePrompt, zh: e.target.value } })
-                    }
-                  />
-                </Field>
-                <Field label="English 图片提示词">
-                  <Textarea
-                    disabled={busy}
-                    className="min-h-[140px]"
-                    value={current.imagePrompt.en}
-                    onChange={(e) =>
-                      change({ imagePrompt: { ...current.imagePrompt, en: e.target.value } })
-                    }
-                  />
-                </Field>
-                <ImageGenerationHint
-                  project={w.project}
-                  settings={imageGeneration.settings}
-                  spec={w.video.spec}
+          <div className={`board-layout${productionCollapsed ? ' production-collapsed' : ''}`}>
+            <ShotRail
+              workspace={productionWorkspace}
+              shots={shots}
+              selectedId={current.id}
+              busy={busy}
+              modeOf={modeOf}
+              onSelect={selectShot}
+              onMove={moveShot}
+              onAdd={addShot}
+            />
+            <ShotContentPanel
+              key={current.id}
+              workspace={workspace}
+              shot={current}
+              index={currentIndex}
+              count={shots.length}
+              busy={busy}
+              supportsReference={supportsReference}
+              durationHint={durationIssue(current.seconds, workflowFor(modeOf(current)))}
+              onChange={changeCurrent}
+              onMove={(order) => moveShot(current.id, order)}
+              onRemove={() => void removeCurrent()}
+              onPickReferences={() => setReferencePickerOpen(true)}
+              onSupplement={() => void openSupplement()}
+            />
+            <ShotProductionPanel
+              workspace={productionWorkspace}
+              shot={current}
+              tab={productionTab}
+              collapsed={productionCollapsed}
+              onTabChange={setProductionTab}
+              onToggle={() => setProductionCollapsed(!productionCollapsed)}
+              video={
+                <StoryboardVideoPanel
+                  key={`video-${current.id}`}
+                  workspace={productionWorkspace}
+                  settings={settings}
+                  segments={currentSegments}
+                  busy={busy}
+                  pending={pending}
+                  workflows={videoWorkflows}
+                  workflowFor={workflowFor}
+                  serviceId={serviceId}
+                  onWorkflowChange={(mode, workflowId) =>
+                    setWorkflowChoices((choices) => ({ ...choices, [mode]: workflowId }))
+                  }
+                  onServiceChange={setServiceId}
+                  onPromptsChange={changePrompts}
+                  onWritePrompt={(segment) => void writePrompt(segment)}
+                  onTranslate={(segment, from) => void translatePrompt(segment, from)}
+                  onGenerate={(segment, workflow) => void generateSegment(segment, workflow)}
+                  onAdopt={(segment, resultId) => void adoptVideo(segment, resultId)}
+                  onHistory={setHistorySegment}
                 />
-                <Button
-                  primary
-                  disabled={
-                    busy ||
-                    (!recoverableJob &&
-                      (!imageGeneration.available ||
-                        !!active ||
-                        !current.description.trim() ||
-                        (!current.imagePrompt.en.trim() && !current.imagePrompt.zh.trim())))
+              }
+              image={
+                <StoryboardImagePanel
+                  key={`image-${current.id}`}
+                  workspace={workspace}
+                  shot={current}
+                  busy={busy}
+                  pending={pending}
+                  activeJob={activeImageJob}
+                  latestJob={latestImageJob}
+                  recoverableJob={recoverableJob}
+                  generationAvailable={imageGeneration.available}
+                  generationHint={
+                    <ImageGenerationHint
+                      project={workspace.project}
+                      settings={imageGeneration.settings}
+                      spec={workspace.video.spec}
+                    />
                   }
-                  loading={
-                    pending === 'image' ||
-                    pending === 'retry-image' ||
-                    (!!active && !recoverableJob)
+                  onChange={changeCurrent}
+                  onGeneratePrompt={() =>
+                    void action('prompt', () => shotOperation('generatePrompt'))
                   }
-                  onClick={generateOrRecoverImage}
-                >
-                  <Sparkles size={16} />
-                  {recoverableJob ? '重新下载图片' : '生成分镜图'}
-                </Button>
-              </section>
-            </div>
-          </>
+                  onGenerateImage={() => void generateOrRecoverImage()}
+                  onAdopt={(versionId) => void adoptImage(versionId)}
+                  onClearAdoption={() => void action('clear', () => shotOperation('clearAdoption'))}
+                  onImport={() => void importImage()}
+                  onUseTailFrame={
+                    previousAdopted && currentSegments.length
+                      ? () => void useTailFrame()
+                      : undefined
+                  }
+                  onZoom={setZoomFileId}
+                />
+              }
+            />
+          </div>
         )
       )}
-      {refsOpen && current && (
-        <Modal title="选择分镜引用素材" wide onClose={() => setRefsOpen(false)}>
-          <Input
-            placeholder="搜索角色、场景或道具"
-            aria-label="搜索分镜素材"
-            value={assetSearch}
-            onChange={(e) => setAssetSearch(e.target.value)}
-          />
-          <div className="board-reference-picker">
-            {assets
-              .filter(
-                (a) =>
-                  (!a.deletedAt ||
-                    current.referenceVersionIds.some(
-                      (id) =>
-                        w.assetVersions.some((v) => v.id === id && v.assetId === a.id) ||
-                        id === a.sourceAssetVersionId,
-                    )) &&
-                  a.name.includes(assetSearch),
-              )
-              .map((a) => (
-                <article key={a.id}>
-                  <h3>
-                    {a.name}{' '}
-                    <small>
-                      {a.deletedAt ? '已删除 · 保留当前引用' : a.videoId ? '本集' : '共享'}
-                    </small>
-                  </h3>
-                  <div>
-                    {w.assetVersions
-                      .filter(
-                        (v) =>
-                          (v.assetId === a.id || v.id === a.sourceAssetVersionId) &&
-                          (!a.deletedAt || current.referenceVersionIds.includes(v.id)),
-                      )
-                      .map((v, i) => (
-                        <button
-                          key={v.id}
-                          className={current.referenceVersionIds.includes(v.id) ? 'selected' : ''}
-                          onClick={() => toggleRef(v.id)}
-                          aria-pressed={current.referenceVersionIds.includes(v.id)}
-                        >
-                          <MediaImage fileId={v.fileId} alt={a.name} />
-                          <span>
-                            v{i + 1}
-                            {current.referenceVersionIds.includes(v.id) ? ' · 已选择' : ''}
-                          </span>
-                        </button>
-                      ))}
-                  </div>
-                </article>
-              ))}
-          </div>
-          <div className="modal-actions">
-            <Button
-              onClick={() =>
-                action('supplement', async () => {
-                  await save();
-                  setRefsOpen(false);
-                  setSupplement(true);
-                })
-              }
-            >
-              补充素材
-            </Button>
-            <Button primary onClick={() => setRefsOpen(false)}>
-              完成选择
-            </Button>
-          </div>
+
+      {referencePickerOpen && current && (
+        <ShotReferencePicker
+          workspace={workspace}
+          shot={current}
+          onToggle={toggleReference}
+          onSupplement={() => void openSupplement()}
+          onClose={() => setReferencePickerOpen(false)}
+        />
+      )}
+      {batchOpen && (
+        <GenerationDialog
+          workspace={{ ...workspace, segments: pendingSegments }}
+          settings={settings}
+          scope="batch"
+          initialServiceId={serviceId}
+          busy={busy}
+          onClose={() => setBatchOpen(false)}
+          onSubmit={(choice) => void generateBatch(choice)}
+        />
+      )}
+      {historySegment && run && (
+        <HistoryDrawer
+          workspace={workspace}
+          segment={historySegment}
+          busy={busy}
+          run={run}
+          refresh={refresh}
+          onClose={() => {
+            setHistorySegment(undefined);
+            void action('refresh', reload);
+          }}
+          onAdopt={() => void action('refresh', reload)}
+          onRestore={() => void action('refresh', reload)}
+        />
+      )}
+      {zoomFileId && (
+        <Modal title="分镜图片预览" wide onClose={() => setZoomFileId(undefined)}>
+          <ImageViewer src={mediaUrl(zoomFileId)} />
         </Modal>
       )}
-      {large && (
-        <Modal title="分镜图片预览" wide onClose={() => setLarge(undefined)}>
-          <MediaImage fileId={large} className="full-preview" />
-        </Modal>
-      )}
-      {supplement && (
+      {supplementOpen && (
         <Modal
           title="补充本集素材"
           wide
-          onClose={() => {
-            const close = () => {
-              setSupplement(false);
-              setChildDirty(false);
-              void action('refresh', reload);
-            };
-            nestedGuard.current ? nestedGuard.current(close) : close();
-          }}
+          onClose={() =>
+            supplementGuard.current ? supplementGuard.current(closeSupplement) : closeSupplement()
+          }
         >
           <EpisodeAssetsWorkbench
-            workspace={w}
+            workspace={workspace}
             settings={settings}
             refresh={refresh}
-            onStage={() => {
-              setSupplement(false);
-              setChildDirty(false);
-              void action('refresh', reload);
-            }}
-            onDirtyChange={setChildDirty}
-            setGuard={(fn) => {
-              nestedGuard.current = fn;
+            onStage={closeSupplement}
+            onDirtyChange={setSupplementDirty}
+            setGuard={(guard) => {
+              supplementGuard.current = guard;
             }}
           />
         </Modal>
       )}
       {settingsOpen && settings && (
         <VideoSettingsDialog
-          video={w.video}
-          project={w.project}
+          video={workspace.video}
+          project={workspace.project}
           settings={settings}
           onDirtyChange={setSettingsDirty}
           onSaved={async () => {
@@ -857,24 +828,27 @@ function BoardSession({
             setSettingsOpen(false);
             setSettingsDirty(false);
           }}
-          onSaveAs={() => {
-            setSettingsOpen(false);
-            setPreset(true);
-          }}
-          templateActions={(['storyboard', 'storyboardImage'] as const).map((op) => ({
-            label: op === 'storyboard' ? '编辑分镜规划模板' : '编辑分镜图片模板',
-            onClick: () => {
-              setSettingsOpen(false);
-              setTemplate(op);
-            },
-          }))}
+          templateActions={(['storyboard', 'storyboardImage', 'promptGeneration'] as const).map(
+            (operation) => ({
+              label: {
+                storyboard: '编辑分镜规划模板',
+                storyboardImage: '编辑分镜图片模板',
+                promptGeneration: '编辑段落提示词模板',
+              }[operation],
+              onClick: () => {
+                setSettingsOpen(false);
+                setTemplate(operation);
+              },
+            }),
+          )}
         />
       )}
       {template && (
         <VideoTemplateDialog
-          videoId={w.video.id}
+          videoId={workspace.video.id}
           operation={template}
           shotId={current?.id}
+          segmentId={currentSegments[0]?.id}
           onDirtyChange={setTemplateDirty}
           onClose={() => {
             setTemplate(undefined);
@@ -883,7 +857,6 @@ function BoardSession({
           }}
         />
       )}
-      {preset && <SavePresetDialog videoId={w.video.id} onClose={() => setPreset(false)} />}
     </div>
   );
 }

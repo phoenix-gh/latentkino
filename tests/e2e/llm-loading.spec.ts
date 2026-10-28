@@ -67,8 +67,8 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
   db.put('segment', s.id, { ...s, description: 'shot' }, s.revision);
   db.put(
     'stage',
-    'plan',
-    { videoId: v.id, stage: 'plan', content: [], status: 'pending_confirmation' },
+    'script',
+    { videoId: v.id, stage: 'script', content: 'script', status: 'confirmed' },
     0,
     v.id,
   );
@@ -104,34 +104,38 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
         await expect(button).not.toHaveAttribute('aria-busy', 'true');
         await expect(button.locator('.button-spinner')).toHaveCount(0);
       };
-    await page.getByRole('button', { name: '视频生成', exact: true }).click();
+    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await expect(page.getByRole('button', { name: '编辑翻译模板', exact: true })).toHaveCount(0);
-    // 段落提示词分两步：先写中文描述，再用适配器改写为最终提示词。
-    const describe = page.getByRole('button', { name: '写中文描述', exact: true });
-    await start(describe, 1);
+    // 编写连续完成两步请求：先写中文描述，再用适配器改写为最终提示词，期间按钮保持加载。
+    const write = page.getByRole('button', { name: '编写最终提示词', exact: true });
+    await start(write, 1);
     await expect(page.getByRole('button', { name: '保存修改', exact: true })).not.toHaveAttribute(
       'aria-busy',
       'true',
     );
     reply('镜头中文描述');
-    await done(describe);
-    const prompts = page.getByRole('button', { name: '适配为最终提示词', exact: true });
-    await start(prompts, 2);
+    await expect.poll(() => requests.length).toBe(2);
+    await expect(write).toHaveAttribute('aria-busy', 'true');
     reply(JSON.stringify({ zh: '中文', en: 'English' }));
-    await done(prompts);
+    await done(write);
+    await expect(page.getByLabel('最终提示词 · English')).toHaveValue('English');
     const translation = page.getByTitle('以英文为源更新中文', { exact: true });
     await start(translation, 3);
     reply('翻译完成');
     await done(translation);
+    await page.getByRole('tab', { name: /^中文/ }).click();
     await expect(page.getByLabel('最终提示词 · 中文')).toHaveValue('翻译完成');
-    await start(prompts, 4, true);
+    await start(write, 4, true);
     reply('', 500);
-    await done(prompts);
+    await done(write);
     await expect(page.getByText(/模型服务返回 HTTP 500/)).toBeVisible();
     const plan = page.getByRole('button', { name: '重新规划', exact: true });
     await start(plan, 5, true);
     reply(JSON.stringify([{ title: 'planned', description: 'planned shot', seconds: 5 }]));
     await done(plan);
+    await expect(
+      page.getByRole('button', { name: '编辑分镜 1：planned', exact: true }),
+    ).toBeVisible();
     await page.getByRole('button', { name: '创意与脚本', exact: true }).click();
     const generate = page.getByRole('button', { name: 'LLM 生成', exact: true });
     await start(generate, 6);

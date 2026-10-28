@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openDatabase, type StudioDb } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
-import { PromptPresetService } from '../../src/features/prompts/preset-service';
+import { saveVideoTemplate } from '../helpers/prompt-overrides';
 import { resolvePrompt } from '../../src/features/prompts/prompt-resolver';
 import { buildPromptExampleValues } from '../../src/features/prompts/placeholder-catalog';
 
@@ -28,7 +28,7 @@ function createVideo(productionMode?: 'continuous') {
   return projects.createVideo({ projectId: project.id, title: 'V', productionMode });
 }
 
-test('分镜环节来自视频副本，没有副本时用内置文件，不再读取旧版全局设置', () => {
+test('分镜环节有自定义时用自定义，否则用内置文件，不再读取旧版全局设置', () => {
   const video = createVideo();
   const values = buildPromptExampleValues('script');
   const request = () => resolvePrompt(db, { operation: 'script', videoId: video.id, values });
@@ -42,17 +42,13 @@ test('分镜环节来自视频副本，没有副本时用内置文件，不再�
   );
   expect(request().template.source).toBe('builtin');
   expect(request().messages[0].content).not.toContain('全局');
-
-  const presets = new PromptPresetService(db);
-  const config = presets.initializeVideo(video.id);
-  presets.saveOperation({
+  saveVideoTemplate(db, {
     videoId: video.id,
     operation: 'script',
     systemPrompt: '视频 {{project_name}}',
     taskPrompt: '{{brief}}',
-    expectedRevision: config.revision,
   });
-  expect(request().template.source).toBe('video');
+  expect(request().template.source).toBe('custom');
   expect(request().messages[0].content).toBe('视频 示例项目');
 });
 
@@ -65,7 +61,7 @@ test('workflowBinding 不需要数据库，也不读取全局设置', () => {
   expect(withDatabase.messages).toEqual(withoutDatabase.messages);
 });
 
-test('持续镜头环节走视频副本，区分草稿、视频副本与内置方案', () => {
+test('持续镜头环节区分草稿、自定义与内置文件', () => {
   const video = createVideo('continuous');
   const values = buildPromptExampleValues('continuous:idea');
   const request = (templateOverride?: { systemPrompt: string; taskPrompt: string }) =>
@@ -79,18 +75,14 @@ test('持续镜头环节走视频副本，区分草稿、视频副本与内置�
   expect(request({ systemPrompt: '草稿', taskPrompt: '{{creative}}' }).template.source).toBe(
     'override',
   );
-
-  const presets = new PromptPresetService(db);
-  const config = presets.initializeVideo(video.id);
-  presets.saveOperation({
+  saveVideoTemplate(db, {
     videoId: video.id,
     operation: 'continuous:idea',
-    systemPrompt: '视频副本',
+    systemPrompt: '自定义',
     taskPrompt: '{{creative}}',
-    expectedRevision: config.revision,
   });
-  expect(request().template.source).toBe('video');
-  expect(request().messages[0].content).toBe('视频副本');
+  expect(request().template.source).toBe('custom');
+  expect(request().messages[0].content).toBe('自定义');
 });
 
 test('拒绝未知环节、缺少视频的持续镜头环节以及旧版环节的草稿覆盖', () => {
