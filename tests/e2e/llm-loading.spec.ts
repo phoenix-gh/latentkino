@@ -132,7 +132,7 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
     await start(plan, 5, true);
     reply(JSON.stringify([{ title: 'planned', description: 'planned shot', seconds: 5 }]));
     await done(plan);
-    await page.getByRole('button', { name: '故事脚本', exact: true }).click();
+    await page.getByRole('button', { name: '创意与脚本', exact: true }).click();
     const generate = page.getByRole('button', { name: 'LLM 生成', exact: true });
     await start(generate, 6);
     reply('script');

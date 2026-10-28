@@ -12,7 +12,7 @@ import { NativeSelect } from '../components/ui/native-select';
 import { ThemeToggle } from './theme';
 import { Toaster } from '../components/ui/sonner';
 import { toast as notify } from 'sonner';
-import { getProductionFlow, type ProductionMode } from '../shared/production-flows';
+import { flowPageStage, getProductionFlow, type ProductionMode } from '../shared/production-flows';
 import { ContinuousWorkbench } from './workbench/ContinuousWorkbench';
 import type { PromptPresetService } from '../features/prompts/preset-service';
 import { writeLlmConsole } from '../shared/console-log';
@@ -179,6 +179,8 @@ export default function App() {
       }
     });
   const props = { busy, run, refresh };
+  // 分镜制作的创意阶段并入“创意与脚本”页面，导航高亮和工作台都按实际页面阶段处理。
+  const pageStage = workspace ? flowPageStage(workspace.video, stage) : stage;
   const completedStages = workspace
     ? (
         workspace.progress ??
@@ -309,7 +311,7 @@ export default function App() {
               key={s}
               aria-label={getProductionFlow(workspace?.video ?? {}).labels[i]}
               disabled={!workspace}
-              className={page === 'workspace' && stage === s ? 'active' : ''}
+              className={page === 'workspace' && pageStage === s ? 'active' : ''}
               onClick={() =>
                 navigate(() => {
                   setPage('workspace');
@@ -383,19 +385,19 @@ export default function App() {
         {page === 'workspace' &&
           workspace &&
           React.createElement(
-            stage === 'export'
+            pageStage === 'export'
               ? EditingWorkbench
               : workspace.video.productionMode === 'continuous'
                 ? ContinuousWorkbench
-                : stage === 'assets'
+                : pageStage === 'assets'
                   ? EpisodeAssetsWorkbench
-                  : stage === 'storyboard'
+                  : pageStage === 'storyboard'
                     ? StoryboardWorkbench
                     : VideoWorkbench,
             {
               key: workspace.video.id,
               workspace,
-              stage,
+              stage: pageStage,
               settings,
               ...props,
               onDirtyChange: setHasUnsaved,

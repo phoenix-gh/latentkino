@@ -177,10 +177,9 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
       );
     }, url);
     await page.reload();
-    await page.getByRole('button', { name: '确认并继续', exact: true }).click();
-    await expect(
-      page.getByRole('heading', { name: '故事脚本', exact: true }).first(),
-    ).toBeVisible();
+    // 分镜制作的创意与故事脚本在同一页面：打开视频即可生成脚本，确认时一并确认创意。
+    await expect(page.getByRole('heading', { name: '创意与脚本', exact: true })).toBeVisible();
+    await expect(page.getByLabel('创意描述')).toHaveValue('女孩发现森林里发光的木门。');
     await page.getByRole('button', { name: 'LLM 生成', exact: true }).click();
     await page.getByRole('button', { name: '确认并继续', exact: true }).click();
     await expect(page.getByRole('heading', { name: '素材准备', exact: true })).toBeVisible();

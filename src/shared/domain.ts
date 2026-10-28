@@ -25,7 +25,7 @@ export const STAGES = [
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS = [
   '创意开发',
-  '故事脚本',
+  '创意与脚本',
   '素材准备',
   '分镜设计',
   '视频生成',

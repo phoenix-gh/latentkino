@@ -782,6 +782,24 @@
   .creative-input {
     min-height: 210px;
   }
+  .creative-script {
+    display: grid;
+    grid-template-columns: minmax(340px, 2fr) minmax(0, 3fr);
+    gap: 24px;
+    align-items: start;
+    flex: 1;
+  }
+  .creative-script .creative-input {
+    min-height: max(180px, 24vh);
+  }
+  .creative-script .form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @media (max-width: 1100px) {
+    .creative-script {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .script-input {
     width: 100%;
     min-height: 450px;

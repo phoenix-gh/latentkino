@@ -47,79 +47,81 @@ export function StageEditor({
       spec: { ...video.spec, width, height: Math.round((width * rh) / rw / 2) * 2 },
     });
   };
-  if (stage === 'brief')
-    return (
-      <section className="panel stage-editor">
-        <h2>从一小段创意开始</h2>
-        <Field label="视频名称">
-          <Input
-            value={video.title}
-            onChange={(e) => onVideoChange({ ...video, title: e.target.value })}
-          />
-        </Field>
-        <Field label="创意描述">
-          <Textarea
-            className="creative-input"
-            value={video.brief}
-            onChange={(e) => onVideoChange({ ...video, brief: e.target.value })}
-            placeholder="描述想讲述的故事、情绪或画面，例如：一个女孩推开木门，发现门后是一片发光的森林。"
-          />
-        </Field>
-        <div className="form-grid">
-          <Field label="目标时长（秒）" hint="允许浮动，分镜完成后会展示预计时长。">
-            <Input
-              type="number"
-              min={1}
-              max={3600}
-              value={video.spec.targetSeconds}
-              onChange={(e) =>
-                onVideoChange({
-                  ...video,
-                  spec: { ...video.spec, targetSeconds: Number(e.target.value) },
-                })
-              }
-            />
-          </Field>
-          <Field label="视频宽度（像素）" hint="高度按视频比例自动计算，适用于整个视频。">
-            <Input
-              type="number"
-              min={64}
-              max={8192}
-              step={2}
-              value={video.spec.width}
-              onChange={(e) => resize(Number(e.target.value))}
-            />
-          </Field>
-          <Field label="视频高度（像素）">
-            <Input type="number" readOnly value={video.spec.height} />
-          </Field>
-          <Field label="帧率">
-            <Input
-              type="number"
-              min={1}
-              max={120}
-              value={video.spec.fps}
-              onChange={(e) =>
-                onVideoChange({ ...video, spec: { ...video.spec, fps: Number(e.target.value) } })
-              }
-            />
-          </Field>
-        </div>
-      </section>
-    );
   if (stage === 'script')
     return (
-      <section className="panel stage-editor flex flex-col">
-        <h2>故事脚本</h2>
-        <p className="muted">编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入分镜。</p>
-        <Textarea
-          aria-label="故事脚本"
-          className="script-input min-h-[max(450px,55dvh)] flex-1 resize-y text-base leading-loose md:text-base"
-          value={text}
-          onChange={(e) => onChange(e.target.value)}
-          placeholder="可以直接编写脚本，也可以点击右上角「LLM 生成」。"
-        />
-      </section>
+      // 创意与脚本同页编辑：宽屏左右并排，窄屏上下排列。
+      <div className="creative-script">
+        <section className="panel stage-editor creative-brief" aria-label="创意">
+          <h2>创意</h2>
+          <Field label="视频名称">
+            <Input
+              value={video.title}
+              onChange={(e) => onVideoChange({ ...video, title: e.target.value })}
+            />
+          </Field>
+          <Field label="创意描述">
+            <Textarea
+              className="creative-input"
+              value={video.brief}
+              onChange={(e) => onVideoChange({ ...video, brief: e.target.value })}
+              placeholder="描述想讲述的故事、情绪或画面，例如：一个女孩推开木门，发现门后是一片发光的森林。"
+            />
+          </Field>
+          <div className="form-grid">
+            <Field label="目标时长（秒）" hint="允许浮动，分镜完成后会展示预计时长。">
+              <Input
+                type="number"
+                min={1}
+                max={3600}
+                value={video.spec.targetSeconds}
+                onChange={(e) =>
+                  onVideoChange({
+                    ...video,
+                    spec: { ...video.spec, targetSeconds: Number(e.target.value) },
+                  })
+                }
+              />
+            </Field>
+            <Field label="视频宽度（像素）" hint="高度按视频比例自动计算，适用于整个视频。">
+              <Input
+                type="number"
+                min={64}
+                max={8192}
+                step={2}
+                value={video.spec.width}
+                onChange={(e) => resize(Number(e.target.value))}
+              />
+            </Field>
+            <Field label="视频高度（像素）">
+              <Input type="number" readOnly value={video.spec.height} />
+            </Field>
+            <Field label="帧率">
+              <Input
+                type="number"
+                min={1}
+                max={120}
+                value={video.spec.fps}
+                onChange={(e) =>
+                  onVideoChange({ ...video, spec: { ...video.spec, fps: Number(e.target.value) } })
+                }
+              />
+            </Field>
+          </div>
+        </section>
+        <section className="panel stage-editor flex flex-col">
+          <h2>故事脚本</h2>
+          <p className="muted">
+            编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。
+          </p>
+          <Textarea
+            aria-label="故事脚本"
+            className="script-input min-h-[max(450px,55dvh)] flex-1 resize-y text-base leading-loose md:text-base"
+            value={text}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder="可以直接编写脚本，也可以点击右上角「LLM 生成」。"
+          />
+        </section>
+      </div>
     );
   if (stage === 'storyboard')
     return (

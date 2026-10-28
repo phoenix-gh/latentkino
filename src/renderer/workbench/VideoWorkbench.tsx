@@ -25,6 +25,7 @@ import { Button, Modal, Status, Empty, unwrap, type ViewProps, mediaUrl } from '
 import { AssetPicker, AssetLibrary } from '../../features/assets/AssetLibrary';
 import { HistoryDrawer, PreviewModal } from '../../features/history/HistoryDrawer';
 import { StageEditor } from '../../features/authoring/StageEditor';
+import { getProductionFlow } from '../../shared/production-flows';
 function textOf(content: unknown) {
   return typeof content === 'string'
     ? content
@@ -73,6 +74,13 @@ export function VideoWorkbench({
   const latest = w.stages.filter((r) => r.stage === stage).at(-1),
     selected = w.segments.find((s) => s.id === activeId) ?? w.segments[0],
     isEditor = stage === 'plan' || stage === 'review';
+  // 分镜制作的“创意与脚本”页面同时编辑视频创意（video）和脚本（script 阶段）。
+  const briefDirty =
+    stage === 'script' &&
+    (videoDraft.brief !== w.video.brief ||
+      videoDraft.title !== w.video.title ||
+      JSON.stringify(videoDraft.spec) !== JSON.stringify(w.video.spec));
+  const scriptDirty = text !== textOf(latest?.content);
   const contentDirty = isEditor
     ? !!draft &&
       !!selected &&
@@ -90,11 +98,7 @@ export function VideoWorkbench({
           r: selected.references,
           m: selected.generationMode ?? 'T2VA',
         })
-    : stage === 'brief'
-      ? videoDraft.brief !== w.video.brief ||
-        videoDraft.title !== w.video.title ||
-        JSON.stringify(videoDraft.spec) !== JSON.stringify(w.video.spec)
-      : text !== textOf(latest?.content);
+    : briefDirty || scriptDirty;
   const resolved = resolveVideoGenerationSettings(
     w.video,
     w.project,
@@ -131,16 +135,8 @@ export function VideoWorkbench({
     return () => onDirtyChange(false);
   }, [dirty]);
   async function save() {
-    if (stage === 'brief') {
-      const v = await unwrap(
-        window.studio.videos.save({
-          ...w.video,
-          title: videoDraft.title,
-          brief: videoDraft.brief,
-          spec: videoDraft.spec,
-        }),
-      );
-      setVideoDraft(v);
+    if (stage === 'script') {
+      await saveCreativeScript();
     } else if (isEditor && draft) {
       const s = await unwrap(
         window.studio.segments.save({ ...draft, generationMode: draft.generationMode ?? 'T2VA' }),
@@ -158,6 +154,29 @@ export function VideoWorkbench({
       await unwrap(window.studio.authoring.save({ videoId: w.video.id, stage, content }));
     }
     await view.refresh();
+  }
+  /** 先保存创意（会使已确认的后续步骤标记为需更新），再保存有改动的脚本。 */
+  async function saveCreativeScript() {
+    if (briefDirty) {
+      const video = await unwrap(
+        window.studio.videos.save({
+          ...w.video,
+          title: videoDraft.title,
+          brief: videoDraft.brief,
+          spec: videoDraft.spec,
+        }),
+      );
+      setVideoDraft(video);
+    }
+    if (scriptDirty)
+      await unwrap(window.studio.authoring.save({ videoId: w.video.id, stage, content: text }));
+  }
+  /** 确认“创意与脚本”：创意未确认或已需更新时先确认创意，再确认脚本。 */
+  async function confirmCreativeScript() {
+    const fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id }));
+    if (fresh.video.stageStates.brief !== 'confirmed')
+      await unwrap(window.studio.authoring.confirm({ videoId: w.video.id, stage: 'brief' }));
+    await unwrap(window.studio.authoring.confirm({ videoId: w.video.id, stage: 'script' }));
   }
   async function generate() {
     if (isEditor) {
@@ -240,7 +259,8 @@ export function VideoWorkbench({
       return;
     }
     await save();
-    await unwrap(window.studio.authoring.confirm({ videoId: w.video.id, stage }));
+    if (stage === 'script') await confirmCreativeScript();
+    else await unwrap(window.studio.authoring.confirm({ videoId: w.video.id, stage }));
     const next = STAGES[STAGES.indexOf(stage) + 1];
     if (next) onStage(next === 'review' ? 'export' : next);
     await view.refresh();
@@ -270,7 +290,8 @@ export function VideoWorkbench({
       s.references.find((r) => r.role === 'first_frame' || r.role === 'scene') ?? s.references[0];
     return w.assetVersions.find((v) => v.id === r?.assetVersionId)?.fileId;
   };
-  const title = STAGE_LABELS[STAGES.indexOf(stage)],
+  const flow = getProductionFlow(w.video);
+  const title = flow.labels[flow.stages.indexOf(stage)] ?? STAGE_LABELS[STAGES.indexOf(stage)],
     status = w.video.stageStates[stage] ?? 'editing',
     currentJob = selected && w.jobs.filter((j) => j.segmentId === selected.id).at(-1);
   const latestResult = draft ? w.results.filter((r) => r.segmentId === draft.id).at(-1) : undefined;
@@ -328,11 +349,13 @@ export function VideoWorkbench({
                 ? '预览每个段落的结果，采用满意的版本后确认。'
                 : stage === 'export'
                   ? '按已采用的段落结果生成成片，预览确认后导出。'
-                  : '编辑并确认当前步骤，按你的节奏推进视频制作。'}
+                  : stage === 'script'
+                    ? '写下创意并生成故事脚本，确认后进入素材准备。'
+                    : '编辑并确认当前步骤，按你的节奏推进视频制作。'}
           </p>
         </div>
         <div className="top-actions">
-          {stage !== 'brief' && stage !== 'review' && stage !== 'export' && (
+          {stage !== 'review' && stage !== 'export' && (
             <Button
               small
               onClick={() =>
@@ -354,7 +377,7 @@ export function VideoWorkbench({
             <Save size={17} />
             保存修改
           </Button>
-          {stage !== 'brief' && stage !== 'export' && stage !== 'review' && stage !== 'plan' && (
+          {stage !== 'export' && stage !== 'review' && stage !== 'plan' && (
             <Button disabled={view.busy} onClick={() => view.run(generate)}>
               <Sparkles size={17} />
               LLM 生成
