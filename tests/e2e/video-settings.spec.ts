@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { SettingsService } from '../../src/features/settings/service';
 import { launchDesktop } from './helpers/desktop';
-test('video settings persist independent overrides, inherit project/global values, and keep save-as inside settings', async () =>
+test('video settings persist independent overrides, inherit project/global values, and offer no scheme save-as', async () =>
   withContinuousFixture(async (f) => {
     // 完整流程包含两种窗口尺寸、重新加载和多次浮层交互，隐藏测试窗口需要更长总预算。
     test.setTimeout(180000);
@@ -121,10 +121,11 @@ test('video settings persist independent overrides, inherit project/global value
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
       await expect(dialog.getByText(/生效工作流：global workflow/)).toBeVisible();
+      // 模板只有内置默认与自定义（ADR-0003），不再提供另存为创作方案。
       await dialog.getByRole('tab', { name: '提示词模板', exact: true }).click();
-      await expect(
-        dialog.getByRole('button', { name: '另存为创作方案', exact: true }),
-      ).toBeEnabled();
+      await expect(dialog.getByRole('button', { name: '另存为创作方案', exact: true })).toHaveCount(
+        0,
+      );
     } finally {
       await app.close();
     }

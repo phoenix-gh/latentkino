@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
+import { PromptOverrideService } from '../../src/features/prompts/overrides';
 import { SettingsService } from '../../src/features/settings/service';
 import { AssetService } from '../../src/features/assets/service';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
@@ -104,13 +105,13 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       enabled: true,
       models: [{ id: 'm', name: 'vision', model: 'mock', timeoutMs: 10000 }],
     });
-    // 早期版本的全局 H3 模板记录，启动后迁移为“MiniMax H3（我的模板）”并被默认选中。
-    db.put(
-      'preference',
-      'llm-template:h3:FL2VA',
-      { systemPrompt: 'exact system', taskPrompt: 'exact task {{generation_mode}}' },
-      0,
-    );
+    // 没有视频工作流时使用“通用视频”写法；自定义它的改写模板（ADR-0003）。
+    new PromptOverrideService(db).save({
+      path: 'adapters/generic-video/rewrite.md',
+      systemPrompt: 'exact system',
+      taskPrompt: 'exact task {{generation_mode}}',
+      expectedRevision: 0,
+    });
     db.put('video', v.id, { ...v, stageStates: { assets: 'confirmed' } }, v.revision);
     db.put(
       'segment',
@@ -146,7 +147,7 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       const capturedEntries = async () =>
         (await Promise.all(consoleValues)).flat().filter(isLlmLogEntry);
       await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
-      // 编写连续两步：写中文描述，再由迁移得到的 H3 适配器（含自定义 FL2VA 模板）改写。
+      // 编写连续两步：写中文描述，再按自定义的“通用视频”写法改写。
       await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
       await expect(page.getByLabel('最终提示词 · English')).toHaveValue('I can see both frames.');
       await page.getByRole('button', { name: /中间描述/ }).click();

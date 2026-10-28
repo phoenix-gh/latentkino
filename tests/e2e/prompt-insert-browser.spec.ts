@@ -29,10 +29,8 @@ test('insertion preserves the second editor selection, undo and independent frag
     const page = await app.firstWindow();
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
-    // 复制内置适配器得到可编辑的系统 / 任务提示词编辑框。
-    await page.getByRole('button', { name: '模型适配', exact: true }).click();
-    await page.getByRole('button', { name: '复制为新适配器', exact: true }).click();
-    await expect(page.getByLabel('适配器名称')).toHaveValue(/（副本）/);
+    // 提示词模板页直接打开第一份模板的编辑框（内置默认 + 自定义，见 ADR-0003）。
+    await expect(page.getByLabel('任务提示词模板')).toBeVisible();
     const system = page.getByLabel('系统提示词模板');
     const task = page.getByLabel('任务提示词模板');
     await system.fill('系统正文');
