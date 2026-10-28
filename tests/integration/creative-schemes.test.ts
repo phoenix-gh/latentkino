@@ -199,3 +199,39 @@ test('资产未选择模板时使用所属方案内置模板的最新版本', ()
   expect(resolved.version.id).toBe(`${builtin.id}:v2`);
   expect(resolved.version.systemPrompt).toBe(builtin.systemPrompt);
 });
+
+test('内置“产品广告”方案：新建视频与本集、共享资产都使用广告模板', () => {
+  const adScheme = builtinSchemes().find((scheme) => scheme.id === 'builtin:scheme:ad')!;
+  expect(adScheme.directory).toBe('schemes/ad');
+  expect(adScheme.name).toBe('产品广告');
+  const presets = new PromptPresetService(db);
+  expect(presets.list().map((preset) => preset.id)).toContain(adScheme.id);
+
+  const project = projects.create({ name: '气泡水广告' });
+  const stored = db.require<Project>('project', project.id);
+  projects.save({ ...stored, creativeSchemeId: adScheme.id });
+  const video = projects.createVideo({ projectId: project.id, title: '30 秒竖屏' });
+  const config = presets.initializeVideo(video.id);
+  expect(config.sourcePresetVersionId).toBe(presets.latestVersionId(adScheme.id));
+  expect(config.bundle.operations.script).toEqual(adScheme.bundle.operations.script);
+  expect(config.bundle.operations.script?.systemPrompt).toContain('广告');
+
+  const assets = new AssetService(db, join(root, 'media'));
+  const templates = new AssetTemplateService(db);
+  const product = assets.create({
+    projectId: project.id,
+    videoId: video.id,
+    type: 'prop',
+    name: '气泡水',
+  });
+  expect(
+    templates.resolve({ projectId: project.id, assetId: product.id, stage: 'design' }).version
+      .templateId,
+  ).toBe('builtin-ad:asset:prop:design');
+  // 共享资产跟随项目默认方案。
+  const shared = assets.create({ projectId: project.id, type: 'character', name: '代言人' });
+  expect(
+    templates.resolve({ projectId: project.id, assetId: shared.id, stage: 'imagePrompt' }).version
+      .templateId,
+  ).toBe('builtin-ad:asset:character:imagePrompt');
+});

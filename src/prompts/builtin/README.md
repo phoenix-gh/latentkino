@@ -12,7 +12,7 @@
 ## 目录
 
 ```
-schemes/<方案>/            创作方案：各制作环节的创作模板
+schemes/<方案>/            创作方案：各制作环节的创作模板（general 通用、ad 产品广告）
   _scheme.md               方案名称与说明（只有元信息）
   script.md                故事脚本
   storyboard.md            分镜设计
@@ -50,6 +50,6 @@ name: 故事脚本
 - 开头 `---` 之间是元信息，每行写成 `名称: 值`，列表写成 `[a, b]`。
 - 正文必须依次包含 `## 系统提示词` 和 `## 任务提示词` 两节；每节首尾的空行会被去掉，中间的换行原样保留。
 - `operation` 必须是已登记的环节；`{{...}}` 只能使用该环节支持的占位符（可在应用的模板编辑器“插入 → 占位符”中查看）。
-- 资产模板另需 `template`（固定编号，如 `builtin:asset:character:design`）与 `description`。展示方式变体在编号后追加名称，如 `builtin:asset:character:imagePrompt:portrait`。
+- 资产模板另需 `template`（固定编号，如 `builtin:asset:character:design`）与 `description`。展示方式变体在编号后追加名称，如 `builtin:asset:character:imagePrompt:portrait`。其他方案用自己的前缀并保持同样的段数，如 `builtin-ad:asset:prop:design`；程序按段数区分基础模板与变体。
 - `{{output_requirements}}` 是与结果解析配套的输出格式约定，由程序填入，不在这里编写。
 
