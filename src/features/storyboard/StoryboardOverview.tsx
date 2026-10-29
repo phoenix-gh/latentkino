@@ -12,6 +12,7 @@ export function StoryboardOverview({
   workspace,
   shots,
   busy,
+  structuralBusy,
   modeOf,
   onSelect,
   onAdd,
@@ -19,6 +20,7 @@ export function StoryboardOverview({
   workspace: Workspace;
   shots: BoardShot[];
   busy: boolean;
+  structuralBusy: boolean;
   modeOf: (shot: BoardShot) => ShotMode;
   onSelect: (shotId: string) => void;
   onAdd: () => void;
@@ -89,7 +91,7 @@ export function StoryboardOverview({
           })}
         </tbody>
       </table>
-      <Button small disabled={busy} onClick={onAdd}>
+      <Button small disabled={busy || structuralBusy} onClick={onAdd}>
         <Plus size={15} />
         添加分镜段
       </Button>

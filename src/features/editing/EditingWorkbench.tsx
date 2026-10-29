@@ -1,3 +1,4 @@
+import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
@@ -144,7 +145,15 @@ export function EditingWorkbench({
       setState(next);
       if (!documentRef.current) {
         setDoc(next.document);
-        setSelectedId(next.document.clips[0]?.id ?? '');
+        const preferredId = readEditingPreference(`editing-selected-clip:${w.video.id}`);
+        setSelectedId(
+          next.document.clips.find((clip) => clip.id === preferredId)?.id ??
+            next.document.clips[0]?.id ??
+            '',
+        );
+        const savedTime = Number(readEditingPreference(`editing-position:${w.video.id}`));
+        if (Number.isFinite(savedTime) && savedTime >= 0)
+          setTime(Math.min(savedTime, editDuration(next.document.clips) / 1e6));
       }
     }
     return next;
@@ -179,6 +188,11 @@ export function EditingWorkbench({
       setGuard(null);
     };
   }, [dirty]);
+  useEffect(() => {
+    if (!doc || !state) return;
+    writeEditingPreference(`editing-selected-clip:${w.video.id}`, selectedId);
+    writeEditingPreference(`editing-position:${w.video.id}`, String(time));
+  }, [doc, state, selectedId, time, w.video.id]);
   useEffect(() => {
     timeline.current?.setTime(Math.min(time, duration));
     if (time > duration) setTime(duration);

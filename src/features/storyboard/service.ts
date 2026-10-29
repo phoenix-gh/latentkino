@@ -10,6 +10,7 @@ import {
   type AssetVersion,
   type Job,
   type MediaFile,
+  type Project,
   type StageRevision,
   type Video,
 } from '../../shared/domain';
@@ -334,6 +335,9 @@ export class StoryboardService {
           raw.imageAssetId === old?.imageAssetId && raw.adoptedVersionId === old?.adoptedVersionId,
           'IMAGE_OPERATION_REQUIRED',
         );
+        // 其他分镜段未改变时保留其版本，避免打断正在进行的单段操作。
+        if (old && JSON.stringify(fields.parse(old)) === JSON.stringify({ ...value, order }))
+          continue;
         this.db.put(
           'board_shot',
           value.id,
@@ -501,11 +505,25 @@ export class StoryboardService {
       ),
     );
     return this.db.transaction(() => {
-      this.video(video.id, input.expectedRevision);
+      const latestVideo = this.video(video.id);
+      assert(
+        JSON.stringify([
+          latestVideo.brief,
+          latestVideo.title,
+          latestVideo.spec,
+          latestVideo.visualStyle,
+        ]) === JSON.stringify([video.brief, video.title, video.spec, video.visualStyle]),
+        'REVISION_CONFLICT',
+      );
+      assert(
+        this.db.require<Project>('project', workspace.project.id).revision ===
+          workspace.project.revision,
+        'REVISION_CONFLICT',
+      );
       assert(this.shot(video.id, shot.id).revision === shot.revision, 'REVISION_CONFLICT');
       this.db.put('board_shot', shot.id, { ...shot, imagePrompt: parsed }, shot.revision);
       this.snapshot(video.id);
-      this.touch(video);
+      this.touch(latestVideo);
       return this.get(input);
     });
   }

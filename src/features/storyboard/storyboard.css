@@ -33,7 +33,7 @@
 .board-rail,
 .board-production {
   position: sticky;
-  top: 130px;
+  top: 120px;
 }
 
 .board-tools {
@@ -52,6 +52,7 @@
 
 /* 镜头列表 */
 .board-rail {
+  max-height: calc(100vh - 150px);
   gap: 10px;
   padding: 12px;
 }
@@ -72,6 +73,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-height: 0;
   max-height: 68vh;
   margin: 0 -4px;
   padding: 2px 4px;
@@ -469,6 +471,7 @@
 }
 
 .board-image-content {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -503,6 +506,7 @@
 }
 
 .board-large-image {
+  flex-shrink: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -588,6 +592,7 @@
 
 /* 图片提示词：输入框和操作在同一个框内，参照共享素材的画面描述输入区 */
 .board-image-prompt {
+  flex: 1;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--input, var(--border));
@@ -624,13 +629,14 @@
 }
 
 .board-image-prompt textarea {
+  flex: 1;
   min-height: 130px;
   border: none;
   box-shadow: none;
   background: transparent;
   font-size: 13px;
   line-height: 1.7;
-  resize: vertical;
+  resize: none;
 }
 
 .board-image-prompt textarea:focus-visible {
@@ -654,6 +660,7 @@
 
 /* 视频 */
 .board-video {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -688,6 +695,7 @@
 }
 
 .board-video-stage {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -753,12 +761,8 @@
   margin-left: auto;
 }
 
-.board-video-source {
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
 .board-video-prompt {
+  flex: 1;
   display: flex;
   flex-direction: column;
   border: 1px solid var(--input, var(--border));
@@ -771,108 +775,111 @@
 }
 
 .board-video-prompt textarea {
+  flex: 1;
   min-height: 150px;
   border: none;
   box-shadow: none;
   background: transparent;
   font-size: 13px;
   line-height: 1.7;
-  resize: vertical;
+  resize: none;
+}
+
+.board-prompt-editor {
+  flex: 1;
+  min-height: 130px;
+  position: relative;
+  overflow: hidden;
+}
+
+.board-video-prompt .board-prompt-editor {
+  min-height: 150px;
+}
+
+.board-prompt-editor .tiptap {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  min-width: 0;
+  padding: 8px 12px;
+  color: var(--foreground);
+  font-size: 13px;
+  line-height: 1.7;
+  outline: none;
+}
+
+.board-prompt-editor .tiptap pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  font: inherit;
+}
+
+.board-prompt-editor .tiptap code {
+  font: inherit;
+}
+
+.board-prompt-editor .tiptap[data-empty='true']::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  pointer-events: none;
+  color: var(--muted-foreground);
+}
+
+.board-prompt-token.is-section {
+  color: #7841b6;
+  font-weight: 600;
+}
+.board-prompt-token.is-shot {
+  color: #1b66b6;
+}
+.board-prompt-token.is-reference {
+  color: #08765a;
+}
+.board-prompt-token.is-dialogue {
+  color: #a7432b;
+}
+.board-prompt-token.is-tag {
+  color: #896300;
+}
+.dark .board-prompt-token.is-section {
+  color: #caa2ff;
+}
+.dark .board-prompt-token.is-shot {
+  color: #7eb6ff;
+}
+.dark .board-prompt-token.is-reference {
+  color: #63d6b0;
+}
+.dark .board-prompt-token.is-dialogue {
+  color: #ffa58d;
+}
+.dark .board-prompt-token.is-tag {
+  color: #e5bf65;
 }
 
 .board-video-prompt textarea:focus-visible {
   box-shadow: none;
 }
 
-.board-video-prompt textarea.board-video-description {
-  min-height: 90px;
-  border-top: 1px dashed var(--border);
-  border-radius: 0;
+.board-video-prompt .board-image-prompt-toolbar {
+  flex-wrap: wrap;
 }
 
-.board-image-prompt-tabs small {
-  margin-left: 4px;
-  color: var(--primary);
-  font-size: 10px;
-}
-
-.board-video-adapter {
-  min-width: 0;
-  max-width: 150px;
-}
-
-.board-video-description-toggle {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  border-top: 1px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 12px;
-  text-align: left;
-}
-
-.board-video-hint {
-  min-height: 1.5em;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-}
-
-.board-video-hint.is-warning {
-  color: var(--warning);
-}
-
-.board-video-generate {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.board-video-field {
+.board-video-prompt-actions {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12px;
+  margin-left: auto;
 }
 
-.board-video-field > span {
-  flex-shrink: 0;
+.board-video-prompt-info {
+  display: inline-flex;
   color: var(--muted-foreground);
 }
 
-.board-video-field > [data-slot='native-select-wrapper'] {
-  flex: 1;
-  min-width: 0;
-}
-
-/* 执行位置与视频工作流对齐为同一行样式 */
-.board-video-generate .execution-target {
-  margin: 0;
-}
-
-.board-video-generate .execution-target label {
-  flex: 1;
-  min-width: 0;
-  gap: 8px;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.board-video-generate .execution-target label > [data-slot='native-select-wrapper'] {
-  flex: 1;
-  min-width: 0;
-  max-width: none;
-}
-
-.board-video-generate-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+.board-video-generate-control {
+  display: inline-flex;
 }
 
 /* 总览 */
@@ -1023,6 +1030,27 @@
 
   .board-text-editor.is-description {
     min-height: 220px;
+  }
+}
+
+/* 宽屏三栏共享容器高度，列表过长时仍在栏内滚动。 */
+@media (min-width: 1251px) {
+  .board-layout {
+    align-items: stretch;
+  }
+
+  .board-rail,
+  .board-production {
+    position: static;
+    max-height: none;
+  }
+
+  .board-rail-list {
+    flex: 1;
+  }
+
+  .board-rail > button:last-child {
+    margin-top: auto;
   }
 }
 

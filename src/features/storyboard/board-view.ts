@@ -101,8 +101,9 @@ export function shotThumbnail(workspace: Workspace, shot: BoardShot) {
 }
 
 export function shotImageJobActive(workspace: Workspace, shot: BoardShot) {
-  return workspace.jobs.some(
-    (job) => job.assetId === shot.imageAssetId && isJobFollowUpActive(job),
+  return (
+    !!shot.imageAssetId &&
+    workspace.jobs.some((job) => job.assetId === shot.imageAssetId && isJobFollowUpActive(job))
   );
 }
 

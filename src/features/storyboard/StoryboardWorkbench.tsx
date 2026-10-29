@@ -44,6 +44,7 @@ import { EpisodeAssetsWorkbench } from './EpisodeAssetsWorkbench';
 import type { BoardShot } from './types';
 import { shotWithReferences } from './board-view';
 import {
+  activeSegmentJob,
   boardSegments,
   durationIssue,
   pendingGenerationSegments,
@@ -84,6 +85,56 @@ function editableContent(shots: BoardShot[]) {
   );
 }
 
+/** 后台结果只更新未被本地再次编辑的字段，避免覆盖其他分镜段的草稿。 */
+function mergeShotDrafts(fresh: BoardShot[], base: BoardShot[], local: BoardShot[]): BoardShot[] {
+  const baseById = new Map(base.map((shot) => [shot.id, shot]));
+  const freshById = new Map(fresh.map((shot) => [shot.id, shot]));
+  const localById = new Map(local.map((shot) => [shot.id, shot]));
+  const localOrder = local.map((shot) => shot.id);
+  const baseOrder = base.map((shot) => shot.id);
+  const ordered =
+    JSON.stringify(localOrder) === JSON.stringify(baseOrder)
+      ? fresh.map((shot) => shot.id)
+      : [
+          ...localOrder,
+          ...fresh
+            .filter((shot) => !baseById.has(shot.id) && !localById.has(shot.id))
+            .map((shot) => shot.id),
+        ];
+  const editableKeys = [
+    'title',
+    'description',
+    'motionIntent',
+    'seconds',
+    'referenceVersionIds',
+    'assetNames',
+    'imagePrompt',
+    'generationMode',
+    'active',
+  ] as const;
+  return ordered
+    .flatMap((id) => {
+      const current = localById.get(id);
+      const previous = baseById.get(id);
+      const remote = freshById.get(id);
+      if (!current) return previous ? [] : remote ? [remote] : [];
+      if (!previous || !remote) return [current];
+      const merged = { ...remote };
+      for (const key of editableKeys) {
+        if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) {
+          if (
+            JSON.stringify(remote[key]) !== JSON.stringify(previous[key]) &&
+            JSON.stringify(remote[key]) !== JSON.stringify(current[key])
+          )
+            throw new Error('分镜内容已在其他操作中修改，请先核对当前草稿。');
+          Object.assign(merged, { [key]: current[key] });
+        }
+      }
+      return [merged];
+    })
+    .map((shot, order) => ({ ...shot, order }));
+}
+
 /** 界面偏好只存在本机浏览器存储中，读取失败时使用默认值。 */
 function readPreference(key: string) {
   try {
@@ -118,17 +169,23 @@ function BoardSession({
   const [savedContent, setSavedContent] = useState('[]');
   const [promptDrafts, setPromptDrafts] = useState<PromptDrafts>({});
   const [ready, setReady] = useState(false);
-  const [selectedId, setSelectedId] = useState('');
-  const [overview, setOverview] = useState(false);
+  const [selectedId, setSelectedId] = useState(
+    () => readPreference(`storyboard-selected-shot:${workspace.video.id}`) ?? '',
+  );
+  const [overview, setOverview] = useState(
+    () => readPreference(`storyboard-overview:${workspace.video.id}`) === 'true',
+  );
   const [productionCollapsed, setProductionCollapsed] = useState(
     () => readPreference(PRODUCTION_COLLAPSED_KEY) === 'true',
   );
+  const [historyPart, setHistoryPart] = useState({ shotId: '', index: 0 });
   const [productionTab, setProductionTab] = useState<ProductionTab>(() =>
     readPreference(PRODUCTION_TAB_KEY) === 'image' ? 'image' : 'video',
   );
   const [workflowChoices, setWorkflowChoices] = useState<Partial<Record<Mode, string>>>({});
   const [serviceId, setServiceId] = useState<string>();
   const [pending, setPending] = useState('');
+  const [shotPending, setShotPending] = useState<Record<string, string>>({});
   const [zoomFileId, setZoomFileId] = useState<string>();
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
   const [batchOpen, setBatchOpen] = useState(false);
@@ -142,6 +199,11 @@ function BoardSession({
   const imageGeneration = useImageGenerationTarget(workspace.project, settings);
   const live = useRef(true);
   const locked = useRef(false);
+  const shotLocks = useRef(new Map<string, string>());
+  const savedShotsRef = useRef<BoardShot[] | null>(null);
+  const syncQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const selectedIdRef = useRef(selectedId);
+  selectedIdRef.current = selectedId;
   const revision = useRef(workspace.video.revision);
   const draftRef = useRef(shots);
   const promptDraftRef = useRef(promptDrafts);
@@ -160,7 +222,9 @@ function BoardSession({
   );
   const dirty = boardDirty || promptDirty;
   const anyDirty = dirty || supplementDirty || settingsDirty || templateDirty;
-  const busy = !!pending;
+  const globalBusy = !!pending;
+  const anyShotBusy = Object.keys(shotPending).length > 0;
+  const currentPending = shotPending[selectedId] ?? '';
   const currentIndex = Math.max(
     0,
     shots.findIndex((shot) => shot.id === selectedId),
@@ -185,6 +249,13 @@ function BoardSession({
   const recoverableJob = canRetryImageDownload(activeImageJob ?? latestImageJob)
     ? (activeImageJob ?? latestImageJob)
     : undefined;
+  const activeVideoJob =
+    current &&
+    boardSegments(productionWorkspace, current.id).some(
+      (segment) => !!activeSegmentJob(workspace, segment),
+    );
+  const busy =
+    globalBusy || !!currentPending || !!activeVideoJob || (!!activeImageJob && !recoverableJob);
   const totalSeconds = shots.reduce((sum, shot) => sum + shot.seconds, 0);
 
   useEffect(() => {
@@ -198,7 +269,7 @@ function BoardSession({
   useEffect(() => {
     onDirtyChange(anyDirty);
     setGuard(async (next) => {
-      if (locked.current) {
+      if (locked.current || shotLocks.current.size) {
         toast.info('操作进行中，请稍候。');
         return;
       }
@@ -208,13 +279,20 @@ function BoardSession({
       onDirtyChange(false);
       setGuard(null);
     };
-  }, [anyDirty, busy]);
+  }, [anyDirty, globalBusy, anyShotBusy]);
 
   useEffect(
     () => writePreference(PRODUCTION_COLLAPSED_KEY, String(productionCollapsed)),
     [productionCollapsed],
   );
   useEffect(() => writePreference(PRODUCTION_TAB_KEY, productionTab), [productionTab]);
+  useEffect(() => {
+    if (ready && selectedId)
+      writePreference(`storyboard-selected-shot:${workspace.video.id}`, selectedId);
+  }, [ready, selectedId, workspace.video.id]);
+  useEffect(() => {
+    if (ready) writePreference(`storyboard-overview:${workspace.video.id}`, String(overview));
+  }, [ready, overview, workspace.video.id]);
 
   async function fetchState() {
     const state = await unwrap(window.studio.storyboard.get({ videoId: workspace.video.id }));
@@ -222,23 +300,49 @@ function BoardSession({
     return { state, video: fresh.video, segments: fresh.segments };
   }
 
-  function apply(value: Awaited<ReturnType<typeof fetchState>>) {
+  function apply(
+    value: Awaited<ReturnType<typeof fetchState>>,
+    savedSnapshot?: BoardShot[],
+    savedPrompts?: PromptDrafts,
+  ) {
     if (!live.current) return;
+    const base = savedSnapshot ?? savedShotsRef.current;
+    const merged = base
+      ? mergeShotDrafts(value.state.shots, base, draftRef.current)
+      : value.state.shots;
     revision.current = value.video.revision;
-    setShots(value.state.shots);
+    savedShotsRef.current = value.state.shots;
+    draftRef.current = merged;
+    setShots(merged);
     setSavedContent(editableContent(value.state.shots));
-    setPromptDrafts({});
-    setSelectedId((id) =>
-      value.state.shots.some((shot) => shot.id === id) ? id : (value.state.shots[0]?.id ?? ''),
-    );
+    if (savedPrompts) {
+      const remaining = { ...promptDraftRef.current };
+      for (const [segmentId, prompts] of Object.entries(savedPrompts)) {
+        if (JSON.stringify(remaining[segmentId]) === JSON.stringify(prompts))
+          delete remaining[segmentId];
+      }
+      promptDraftRef.current = remaining;
+      setPromptDrafts(remaining);
+    }
+    setSelectedId((id) => (merged.some((shot) => shot.id === id) ? id : (merged[0]?.id ?? '')));
     setReady(true);
   }
 
-  async function reload() {
+  function synchronize<T>(task: () => Promise<T>): Promise<T> {
+    const result = syncQueue.current.then(task, task);
+    syncQueue.current = result.catch(() => {});
+    return result;
+  }
+
+  async function reloadNow(savedSnapshot?: BoardShot[], savedPrompts?: PromptDrafts) {
     const next = await fetchState();
-    apply(next);
+    apply(next, savedSnapshot, savedPrompts);
     await refresh();
     return next;
+  }
+
+  function reload() {
+    return synchronize(() => reloadNow());
   }
 
   async function action(key: string, task: () => Promise<unknown>) {
@@ -255,49 +359,98 @@ function BoardSession({
     }
   }
 
-  /**
-   * 先保存分镜段（服务端随即同步视频段落），再把提示词草稿写到同步后的最新段落上，
-   * 避免用旧版本号覆盖同步结果。
-   */
-  async function save() {
-    if (editableContent(draftRef.current) !== savedContent)
-      await unwrap(
-        window.studio.storyboard.save({
-          videoId: workspace.video.id,
-          shots: draftRef.current,
-          expectedRevision: revision.current,
-        }),
-      );
-    const drafts = Object.entries(promptDraftRef.current);
-    if (drafts.length) {
-      const latest = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
-      for (const [segmentId, prompts] of drafts) {
-        const segment = latest.segments.find((item) => item.id === segmentId);
-        if (!segment || JSON.stringify(segment.prompts) === JSON.stringify(prompts)) continue;
-        await unwrap(window.studio.segments.save({ ...segment, prompts }));
-      }
+  async function shotAction(shotId: string, key: string, task: () => Promise<unknown>) {
+    if (locked.current || shotLocks.current.has(shotId)) return;
+    shotLocks.current.set(shotId, key);
+    setShotPending((pendingShots) => ({ ...pendingShots, [shotId]: key }));
+    try {
+      await task();
+    } catch (reason) {
+      if (live.current) toast.error(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      shotLocks.current.delete(shotId);
+      if (live.current)
+        setShotPending((pendingShots) => {
+          const next = { ...pendingShots };
+          delete next[shotId];
+          return next;
+        });
     }
-    return reload();
+  }
+
+  /** 保存过程串行化；等待服务端时允许其他分镜继续产生草稿。 */
+  function save() {
+    return synchronize(async () => {
+      // 后台任务可能刚写入另一段，先合并最新结果，再按最新版本保存草稿。
+      apply(await fetchState());
+      let snapshot = draftRef.current;
+      let boardSaved = false;
+      const promptsToSave = { ...promptDraftRef.current };
+      const savedPrompts: PromptDrafts = {};
+      try {
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          snapshot = draftRef.current;
+          if (editableContent(snapshot) === editableContent(savedShotsRef.current ?? [])) break;
+          const result = await window.studio.storyboard.save({
+            videoId: workspace.video.id,
+            shots: snapshot,
+            expectedRevision: revision.current,
+          });
+          if (result.ok) {
+            boardSaved = true;
+            break;
+          }
+          if (result.error.code !== 'REVISION_CONFLICT' || attempt === 2)
+            throw new Error(result.error.message);
+          apply(await fetchState());
+        }
+        if (Object.keys(promptsToSave).length) {
+          const latest = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
+          for (const [segmentId, prompts] of Object.entries(promptsToSave)) {
+            const segment = latest.segments.find((item) => item.id === segmentId);
+            if (!segment) continue;
+            if (JSON.stringify(segment.prompts) !== JSON.stringify(prompts))
+              await unwrap(window.studio.segments.save({ ...segment, prompts }));
+            savedPrompts[segmentId] = prompts;
+          }
+        }
+      } catch (error) {
+        await reloadNow(boardSaved ? snapshot : undefined, savedPrompts);
+        throw error;
+      }
+      return reloadNow(boardSaved ? snapshot : undefined, savedPrompts);
+    });
+  }
+
+  function updateShots(update: (rows: BoardShot[]) => BoardShot[]) {
+    const next = update(draftRef.current);
+    draftRef.current = next;
+    setShots(next);
   }
 
   function changeCurrent(patch: Partial<BoardShot>) {
     if (!current || busy) return;
-    setShots((rows) => rows.map((shot) => (shot.id === current.id ? { ...shot, ...patch } : shot)));
+    updateShots((rows) =>
+      rows.map((shot) => (shot.id === current.id ? { ...shot, ...patch } : shot)),
+    );
   }
 
   function changePrompts(segment: Segment, prompts: PromptPair) {
     if (busy) return;
-    setPromptDrafts((drafts) => ({ ...drafts, [segment.id]: prompts }));
+    const next = { ...promptDraftRef.current, [segment.id]: prompts };
+    promptDraftRef.current = next;
+    setPromptDrafts(next);
   }
 
   function selectShot(shotId: string) {
+    selectedIdRef.current = shotId;
     setSelectedId(shotId);
     setOverview(false);
   }
 
   function moveShot(shotId: string, to: number) {
-    if (busy) return;
-    setShots((rows) => {
+    if (busy || shotLocks.current.size) return;
+    updateShots((rows) => {
       const next = [...rows];
       const from = next.findIndex((shot) => shot.id === shotId);
       if (from < 0 || to < 0 || to >= next.length) return rows;
@@ -323,14 +476,14 @@ function BoardSession({
       imagePrompt: { zh: '', en: '' },
       active: true,
     };
-    setShots((rows) => [...rows, shot]);
+    updateShots((rows) => [...rows, shot]);
     selectShot(shot.id);
   }
 
   async function removeCurrent() {
-    if (!current) return;
+    if (!current || shotLocks.current.size) return;
     if (!(await confirmAction('将当前分镜段移出分镜？已有图片和视频会保留在历史中。'))) return;
-    setShots((rows) =>
+    updateShots((rows) =>
       rows.filter((shot) => shot.id !== current.id).map((shot, order) => ({ ...shot, order })),
     );
   }
@@ -377,19 +530,19 @@ function BoardSession({
 
   function generateOrRecoverImage() {
     if (recoverableJob) {
-      return action('retry-image', async () => {
+      return shotAction(current!.id, 'retry-image', async () => {
         await unwrap(window.studio.jobs.retryImageDownload({ jobId: recoverableJob.id }));
         await refresh();
       });
     }
-    return action('image', () => shotOperation('generateImage'));
+    return shotAction(current!.id, 'image', () => shotOperation('generateImage'));
   }
 
   function adoptImage(versionId: string) {
-    return action('adopt', async () => {
+    return shotAction(current!.id, 'adopt', async () => {
       await shotOperation('adopt', versionId);
       // 采用分镜图后通常接着生成视频。
-      setProductionTab('video');
+      if (selectedIdRef.current === current?.id) setProductionTab('video');
     });
   }
 
@@ -397,7 +550,7 @@ function BoardSession({
   function useTailFrame() {
     if (!current) return;
     const shotId = current.id;
-    return action('tail-frame', async () => {
+    return shotAction(current!.id, 'tail-frame', async () => {
       const saved = await save();
       await unwrap(
         window.studio.storyboard.useTailFrame({
@@ -407,14 +560,14 @@ function BoardSession({
         }),
       );
       await reload();
-      setProductionTab('video');
+      if (selectedIdRef.current === shotId) setProductionTab('video');
     });
   }
 
   function importImage() {
     if (!current) return;
     const shotId = current.id;
-    return action('import', async () => {
+    return shotAction(current!.id, 'import', async () => {
       await save();
       const asset = await unwrap(
         window.studio.storyboard.imageAsset({ videoId: workspace.video.id, shotId }),
@@ -424,30 +577,30 @@ function BoardSession({
     });
   }
 
-  /** 编写最终提示词：先写中文描述，再按所选模型适配改写，两步连续完成。 */
+  /** 根据分镜内容和所选工作流直接编写最终提示词。 */
   function writePrompt(segment: Segment) {
-    return action('write-prompt', async () => {
+    return shotAction(segment.planSource?.boardShotId ?? current!.id, 'write-prompt', async () => {
       if (
         (segment.prompts.zh || segment.prompts.en) &&
-        !(await confirmAction('重新编写将替换本段的中文描述和最终提示词，继续？'))
+        !(await confirmAction('重新编写将替换本段的最终提示词，继续？'))
       )
         return;
       await save();
-      for (const step of ['describe', 'adapt'] as const)
-        await unwrap(
-          window.studio.authoring.generatePrompts({
-            videoId: workspace.video.id,
-            segmentId: segment.id,
-            step,
-            workflowId: workflowFor(segment.generationMode ?? 'T2VA')?.id,
-          }),
-        );
+      await unwrap(
+        window.studio.authoring.generatePrompts({
+          videoId: workspace.video.id,
+          segmentId: segment.id,
+          step: 'adapt',
+          direct: true,
+          workflowId: workflowFor(segment.generationMode ?? 'T2VA')?.id,
+        }),
+      );
       await reload();
     });
   }
 
   function translatePrompt(segment: Segment, from: 'zh' | 'en') {
-    return action('translate', async () => {
+    return shotAction(segment.planSource?.boardShotId ?? current!.id, 'translate', async () => {
       await save();
       await unwrap(
         window.studio.authoring.translate({
@@ -462,35 +615,39 @@ function BoardSession({
 
   /** 生成单段：保存、确认本段提示词，再提交任务。 */
   function generateSegment(segment: Segment, workflow: Workflow) {
-    return action('generate-video', async () => {
-      const mode = segment.generationMode ?? 'T2VA';
-      if (
-        (segment.prompts.zh || segment.prompts.en) &&
-        (segment.promptsForMode ?? mode) !== mode &&
-        !(await confirmAction('本段生成方式已改变，请确认最终提示词已按当前方式核对。继续生成？'))
-      )
-        return;
-      await save();
-      await unwrap(
-        window.studio.authoring.confirm({
-          videoId: workspace.video.id,
-          stage: 'plan',
-          segmentIds: [segment.id],
-        }),
-      );
-      await unwrap(
-        window.studio.jobs.enqueue({
-          videoId: workspace.video.id,
-          segmentIds: [segment.id],
-          serviceId,
-          mode,
-          workflowId: workflow.id,
-          workflowIds: { [mode]: workflow.id },
-        }),
-      );
-      await reload();
-      toast.success('已提交生成任务，完成后会显示在视频栏。', { duration: 3500 });
-    });
+    return shotAction(
+      segment.planSource?.boardShotId ?? current!.id,
+      'generate-video',
+      async () => {
+        const mode = segment.generationMode ?? 'T2VA';
+        if (
+          (segment.prompts.zh || segment.prompts.en) &&
+          (segment.promptsForMode ?? mode) !== mode &&
+          !(await confirmAction('本段生成方式已改变，请确认最终提示词已按当前方式核对。继续生成？'))
+        )
+          return;
+        await save();
+        await unwrap(
+          window.studio.authoring.confirm({
+            videoId: workspace.video.id,
+            stage: 'plan',
+            segmentIds: [segment.id],
+          }),
+        );
+        await unwrap(
+          window.studio.jobs.enqueue({
+            videoId: workspace.video.id,
+            segmentIds: [segment.id],
+            serviceId,
+            mode,
+            workflowId: workflow.id,
+            workflowIds: { [mode]: workflow.id },
+          }),
+        );
+        await reload();
+        toast.success('已提交生成任务，完成后会显示在视频栏。', { duration: 3500 });
+      },
+    );
   }
 
   /** 批量生成：只提交已写好提示词、尚未生成过的段落。 */
@@ -516,7 +673,7 @@ function BoardSession({
   }
 
   function adoptVideo(segment: Segment, resultId: string) {
-    return action('adopt-video', async () => {
+    return shotAction(segment.planSource?.boardShotId ?? current!.id, 'adopt-video', async () => {
       await save();
       await unwrap(
         window.studio.history.adopt({
@@ -573,6 +730,7 @@ function BoardSession({
 
   const modeOf = (shot: BoardShot) => resolveShotMode(shot, supportsReference);
   const currentSegments = current ? boardSegments(productionWorkspace, current.id) : [];
+  const historyPartIndex = historyPart.shotId === current?.id ? historyPart.index : 0;
   const previousShot = currentIndex > 0 ? shots[currentIndex - 1] : undefined;
   const previousAdopted =
     !!previousShot && !!boardSegments(productionWorkspace, previousShot.id).at(-1)?.adoptedResultId;
@@ -588,7 +746,10 @@ function BoardSession({
           </p>
         </div>
         <div className="top-actions">
-          <Button disabled={busy || !ready || !shots.length} onClick={() => setOverview(!overview)}>
+          <Button
+            disabled={globalBusy || !ready || !shots.length}
+            onClick={() => setOverview(!overview)}
+          >
             {overview ? <LayoutPanelLeft size={16} /> : <Grid2X2 size={16} />}
             {overview ? '编辑模式' : '总览'}
           </Button>
@@ -605,7 +766,7 @@ function BoardSession({
             视频设置
           </Button>
           <Button
-            disabled={busy || !ready}
+            disabled={globalBusy || anyShotBusy || !ready}
             loading={pending === 'plan'}
             onClick={() => void planStoryboard()}
           >
@@ -613,7 +774,7 @@ function BoardSession({
             {shots.length ? '重新规划' : '规划分镜'}
           </Button>
           <Button
-            disabled={busy || !dirty}
+            disabled={globalBusy || !dirty}
             loading={pending === 'save'}
             onClick={() => action('save', save)}
           >
@@ -621,7 +782,7 @@ function BoardSession({
             保存修改
           </Button>
           <Button
-            disabled={busy || !pendingSegments.length}
+            disabled={globalBusy || anyShotBusy || !pendingSegments.length}
             loading={pending === 'batch'}
             title="提交已写好提示词、尚未生成过的段落"
             onClick={() => setBatchOpen(true)}
@@ -629,7 +790,11 @@ function BoardSession({
             <Play size={16} />
             {pendingSegments.length ? `生成 ${pendingSegments.length} 个待生成段` : '批量生成'}
           </Button>
-          <Button primary disabled={busy || !shots.length} onClick={() => void continueToEditing()}>
+          <Button
+            primary
+            disabled={globalBusy || anyShotBusy || !shots.length}
+            onClick={() => void continueToEditing()}
+          >
             进入成片剪辑
             <ChevronRight size={16} />
           </Button>
@@ -652,7 +817,8 @@ function BoardSession({
         <StoryboardOverview
           workspace={productionWorkspace}
           shots={shots}
-          busy={busy}
+          busy={globalBusy}
+          structuralBusy={anyShotBusy}
           modeOf={modeOf}
           onSelect={selectShot}
           onAdd={addShot}
@@ -664,7 +830,9 @@ function BoardSession({
               workspace={productionWorkspace}
               shots={shots}
               selectedId={current.id}
-              busy={busy}
+              busy={globalBusy}
+              reorderBusy={globalBusy || anyShotBusy}
+              shotPending={shotPending}
               modeOf={modeOf}
               onSelect={selectShot}
               onMove={moveShot}
@@ -677,6 +845,7 @@ function BoardSession({
               index={currentIndex}
               count={shots.length}
               busy={busy}
+              structuralBusy={anyShotBusy}
               supportsReference={supportsReference}
               durationHint={durationIssue(current.seconds, workflowFor(modeOf(current)))}
               onChange={changeCurrent}
@@ -690,8 +859,17 @@ function BoardSession({
               shot={current}
               tab={productionTab}
               collapsed={productionCollapsed}
-              onTabChange={setProductionTab}
+              onTabChange={(tab) => {
+                setProductionTab(tab);
+                setHistoryPart({ shotId: current.id, index: 0 });
+              }}
               onToggle={() => setProductionCollapsed(!productionCollapsed)}
+              historyDisabled={globalBusy || !!currentPending || !currentSegments.length}
+              onHistory={() => {
+                const segment =
+                  currentSegments[Math.min(historyPartIndex, currentSegments.length - 1)];
+                if (segment) setHistorySegment(segment);
+              }}
               video={
                 <StoryboardVideoPanel
                   key={`video-${current.id}`}
@@ -699,20 +877,15 @@ function BoardSession({
                   settings={settings}
                   segments={currentSegments}
                   busy={busy}
-                  pending={pending}
-                  workflows={videoWorkflows}
+                  pending={currentPending}
                   workflowFor={workflowFor}
                   serviceId={serviceId}
-                  onWorkflowChange={(mode, workflowId) =>
-                    setWorkflowChoices((choices) => ({ ...choices, [mode]: workflowId }))
-                  }
-                  onServiceChange={setServiceId}
                   onPromptsChange={changePrompts}
                   onWritePrompt={(segment) => void writePrompt(segment)}
                   onTranslate={(segment, from) => void translatePrompt(segment, from)}
                   onGenerate={(segment, workflow) => void generateSegment(segment, workflow)}
                   onAdopt={(segment, resultId) => void adoptVideo(segment, resultId)}
-                  onHistory={setHistorySegment}
+                  onPartChange={(index) => setHistoryPart({ shotId: current.id, index })}
                 />
               }
               image={
@@ -721,7 +894,7 @@ function BoardSession({
                   workspace={workspace}
                   shot={current}
                   busy={busy}
-                  pending={pending}
+                  pending={currentPending}
                   activeJob={activeImageJob}
                   latestJob={latestImageJob}
                   recoverableJob={recoverableJob}
@@ -735,11 +908,13 @@ function BoardSession({
                   }
                   onChange={changeCurrent}
                   onGeneratePrompt={() =>
-                    void action('prompt', () => shotOperation('generatePrompt'))
+                    void shotAction(current.id, 'prompt', () => shotOperation('generatePrompt'))
                   }
                   onGenerateImage={() => void generateOrRecoverImage()}
                   onAdopt={(versionId) => void adoptImage(versionId)}
-                  onClearAdoption={() => void action('clear', () => shotOperation('clearAdoption'))}
+                  onClearAdoption={() =>
+                    void shotAction(current.id, 'clear', () => shotOperation('clearAdoption'))
+                  }
                   onImport={() => void importImage()}
                   onUseTailFrame={
                     previousAdopted && currentSegments.length
@@ -819,6 +994,22 @@ function BoardSession({
           video={workspace.video}
           project={workspace.project}
           settings={settings}
+          executionSelection={
+            current
+              ? {
+                  mode: modeOf(current),
+                  workflows: videoWorkflows(modeOf(current)),
+                  workflowId: workflowFor(modeOf(current))?.id,
+                  serviceId,
+                  onWorkflowChange: (workflowId) =>
+                    setWorkflowChoices((choices) => ({
+                      ...choices,
+                      [modeOf(current)]: workflowId,
+                    })),
+                  onServiceChange: setServiceId,
+                }
+              : undefined
+          }
           onDirtyChange={setSettingsDirty}
           onSaved={async () => {
             await refresh();
@@ -828,19 +1019,16 @@ function BoardSession({
             setSettingsOpen(false);
             setSettingsDirty(false);
           }}
-          templateActions={(['storyboard', 'storyboardImage', 'promptGeneration'] as const).map(
-            (operation) => ({
-              label: {
-                storyboard: '编辑分镜规划模板',
-                storyboardImage: '编辑分镜图片模板',
-                promptGeneration: '编辑段落提示词模板',
-              }[operation],
-              onClick: () => {
-                setSettingsOpen(false);
-                setTemplate(operation);
-              },
-            }),
-          )}
+          templateActions={(['storyboard', 'storyboardImage'] as const).map((operation) => ({
+            label: {
+              storyboard: '编辑分镜规划模板',
+              storyboardImage: '编辑分镜图片模板',
+            }[operation],
+            onClick: () => {
+              setSettingsOpen(false);
+              setTemplate(operation);
+            },
+          }))}
         />
       )}
       {template && (

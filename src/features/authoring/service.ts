@@ -751,10 +751,12 @@ export class AuthoringService {
     segmentId: string;
     step: PromptRunStep;
     workflowId?: string;
+    direct?: boolean;
   }) {
     assertRunStep(input.step);
     const { workspace, selectedSegment, mode, inputs, values } = this.segmentPromptContext(input);
     const request = this.segmentPromptRequest(input, workspace, selectedSegment, mode, values);
+    const scriptContent = JSON.stringify(this.latest(workspace.video.id, 'script')?.content);
     const messages = await attachVisionInputs(
       request.messages,
       inputs.map(
@@ -776,8 +778,27 @@ export class AuthoringService {
       mode,
       template: { ...request.template, step: input.step },
     });
+    const latestVideo = this.db.require<Video>('video', workspace.video.id);
     assert(
-      this.db.require<Video>('video', workspace.video.id).revision === workspace.video.revision &&
+      JSON.stringify([
+        latestVideo.brief,
+        latestVideo.title,
+        latestVideo.deletedAt,
+        latestVideo.spec,
+        latestVideo.visualStyle,
+        latestVideo.videoWorkflowId,
+      ]) ===
+        JSON.stringify([
+          workspace.video.brief,
+          workspace.video.title,
+          workspace.video.deletedAt,
+          workspace.video.spec,
+          workspace.video.visualStyle,
+          workspace.video.videoWorkflowId,
+        ]) &&
+        this.db.require<Project>('project', workspace.project.id).revision ===
+          workspace.project.revision &&
+        JSON.stringify(this.latest(workspace.video.id, 'script')?.content) === scriptContent &&
         this.db.require<Segment>('segment', selectedSegment.id).revision ===
           selectedSegment.revision,
       'REVISION_CONFLICT',
@@ -803,7 +824,7 @@ export class AuthoringService {
   }
 
   private segmentPromptRequest(
-    input: { step: PromptRunStep; workflowId?: string },
+    input: { step: PromptRunStep; workflowId?: string; direct?: boolean },
     workspace: ReturnType<AuthoringService['segmentPromptContext']>['workspace'],
     selectedSegment: Segment,
     mode: Mode,
@@ -819,7 +840,23 @@ export class AuthoringService {
       workflow: workflowId ? this.db.get<Workflow>('workflow', workflowId)?.data : undefined,
       mode,
       values,
-      description: selectedSegment.prompts.description,
+      description: input.direct
+        ? [
+            selectedSegment.description,
+            (() => {
+              const shot = boardShotForSegment(this.db, selectedSegment);
+              return shot
+                ? shotTextForModel(
+                    shot.motionIntent,
+                    shot.referenceVersionIds,
+                    mode === 'Reference',
+                  )
+                : '';
+            })(),
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : selectedSegment.prompts.description,
     });
   }
 

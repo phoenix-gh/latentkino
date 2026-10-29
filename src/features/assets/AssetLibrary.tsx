@@ -1,3 +1,4 @@
+import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
 import { assetSummary } from '../../shared/asset-content';
 import type { AssetEditorState } from './asset-editor-state';
@@ -52,7 +53,9 @@ export function AssetLibrary({
   onDirtyChange?: (dirty: boolean) => void;
   setGuard?: (guard: ((next: () => void) => void) | null) => void;
 }) {
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(() =>
+    embedded ? '' : readEditingPreference(`shared-selected-asset:${project.id}`),
+  );
   const [search, setSearch] = useState('');
   const [jobs, setJobs] = useState<Job[]>([]);
   const [editorPending, setEditorPending] = useState(false);
@@ -151,6 +154,7 @@ export function AssetLibrary({
   const load = async () => {
     const library = await unwrap(window.studio.assets.list({ projectId: project.id }));
     setAssets(library.assets);
+    setSelectedId((id) => (id && !library.assets.some((asset) => asset.id === id) ? '' : id));
     setVersions(library.versions);
     setJobs((current) => {
       const merged = new Map(current.map((job) => [job.id, job]));
@@ -165,6 +169,9 @@ export function AssetLibrary({
     return window.studio.subscribe(() => void load());
   }, [project.id, workspace?.assetVersions.length]);
   const selectedAsset = assets.find((asset) => asset.id === selectedId);
+  useEffect(() => {
+    if (!embedded) writeEditingPreference(`shared-selected-asset:${project.id}`, selectedId);
+  }, [embedded, project.id, selectedId]);
   const hasActiveJobs = jobs.some(isJobFollowUpActive);
   useEffect(() => {
     if (!hasActiveJobs) return;

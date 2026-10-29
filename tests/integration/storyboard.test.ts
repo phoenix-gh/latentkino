@@ -13,6 +13,7 @@ import {
 } from '../../src/features/storyboard/service';
 import { PromptTemplateService } from '../../src/features/prompts/service';
 import type { BoardShot } from '../../src/features/storyboard/types';
+import { shotImageJobActive } from '../../src/features/storyboard/board-view';
 import type { Asset, Job, Video, Segment } from '../../src/shared/domain';
 
 let root: string,
@@ -288,6 +289,60 @@ test('bilingual prompt generation uses current-shot context and cannot overwrite
   await expect(pending).rejects.toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
   expect(board().shots[0].description).toBe('New edit');
   expect(board().shots[0].imagePrompt.en).toBe('Girl opens door');
+});
+
+test('另一分镜段保存不会中断当前分镜图提示词生成', async () => {
+  const shots = initial();
+  let resolve!: (text: string) => void;
+  llm.generate.mockImplementationOnce(
+    () =>
+      new Promise<string>((done) => {
+        resolve = done;
+      }),
+  );
+  const pending = service.generatePrompt(operation(shots[0]));
+  const changed = save([shots[0], { ...shots[1], description: '第二段的新内容' }]);
+  expect(changed.shots[0].revision).toBe(shots[0].revision);
+  resolve('{"zh":"第一段图片","en":"First image"}');
+  await pending;
+  expect(board().shots[0].imagePrompt.en).toBe('First image');
+  expect(board().shots[1].description).toBe('第二段的新内容');
+});
+
+test('视频任务不会让没有图片素材的其他分镜显示为图片生成中', () => {
+  const shots = initial();
+  const segment = projects.workspace(video.id).segments[0];
+  db.put(
+    'job',
+    randomUUID(),
+    {
+      videoId: video.id,
+      segmentId: segment.id,
+      projectId: video.projectId,
+      status: 'running',
+      snapshot: {},
+      resultIds: [],
+    },
+    0,
+    video.id,
+  );
+  expect(shotImageJobActive(projects.workspace(video.id), shots[1])).toBe(false);
+});
+
+test('分镜图提示词生成期间视频规格改变时拒绝旧结果', async () => {
+  const shots = initial();
+  let resolve!: (text: string) => void;
+  llm.generate.mockImplementationOnce(
+    () =>
+      new Promise<string>((done) => {
+        resolve = done;
+      }),
+  );
+  const pending = service.generatePrompt(operation(shots[0]));
+  const current = db.require<Video>('video', video.id);
+  db.put('video', current.id, { ...current, brief: '已经变化' }, current.revision);
+  resolve('{"zh":"旧图片","en":"old image"}');
+  await expect(pending).rejects.toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
 });
 
 test('migration binds unique episode assets, preserves unresolved names, and permits text planning', async () => {

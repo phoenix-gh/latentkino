@@ -33,6 +33,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
     clip,
   ]);
   let submissions = 0;
+  let finalPromptRequest = '';
   const accepted = new Map<string, unknown>();
   const server = createServer(async (req, res) => {
     let raw = '';
@@ -43,18 +44,27 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
       const system = body.messages[0].content;
       let content = '女孩发现一扇发光的木门，轻轻推开。';
       if (system.includes('按叙事分镜'))
-        content = JSON.stringify([{ title: '发现木门', description: '女孩推开木门', seconds: 1 }]);
-      else if (system.includes('提取需要保持一致')) content = '[]';
-      else if (system.includes('包含 zh、en'))
-        content = JSON.stringify({
-          zh: '女孩推开木门，林间鸟鸣。',
-          en: 'A girl opens a wooden door. Forest birdsong.',
-        });
-      else if (system.includes('assetNames'))
         content = JSON.stringify([
           {
             title: '发现木门',
             description: '女孩推开木门',
+            motionIntent: '镜头缓慢推进，林间鸟鸣。',
+            seconds: 1,
+          },
+        ]);
+      else if (system.includes('提取需要保持一致')) content = '[]';
+      else if (system.includes('包含 zh、en')) {
+        finalPromptRequest = JSON.stringify(body.messages);
+        content = JSON.stringify({
+          zh: '女孩推开木门，林间鸟鸣。',
+          en: 'A girl opens a wooden door. Forest birdsong.',
+        });
+      } else if (system.includes('assetNames'))
+        content = JSON.stringify([
+          {
+            title: '发现木门',
+            description: '女孩推开木门',
+            motionIntent: '镜头缓慢推进，林间鸟鸣。',
             seconds: 1,
             zh: '女孩推开木门，林间鸟鸣。',
             en: 'A girl opens a wooden door. Forest birdsong.',
@@ -190,18 +200,16 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
     await expect(page.getByRole('heading', { name: '分镜与生成', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '规划分镜', exact: true }).click();
     // 分镜段规划后直接在同一工作台编写提示词、生成和采用，无需“规划段落”。
-    await expect(page.getByLabel('最终提示词 · English')).toHaveValue('');
+    await expect(page.getByLabel('最终提示词 · English')).toHaveText('');
     await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
     // H3 改写请求会延迟返回，期间编辑区保持锁定。
     await expect(page.getByLabel('分镜段名称', { exact: true })).toBeDisabled();
     await expect(page.getByRole('radio', { name: '文生视频', exact: true })).toBeDisabled();
-    await expect(page.getByLabel('最终提示词 · English')).toHaveValue(
+    await expect(page.getByLabel('最终提示词 · English')).toHaveText(
       'A girl opens a wooden door. Forest birdsong.',
     );
-    await page.getByRole('button', { name: /中间描述/ }).click();
-    await expect(page.getByLabel('中文描述', { exact: true })).toHaveValue(
-      '女孩发现一扇发光的木门，轻轻推开。',
-    );
+    await expect(page.getByRole('button', { name: /中间描述/ })).toHaveCount(0);
+    expect(finalPromptRequest).toContain('镜头缓慢推进，林间鸟鸣。');
     await expect(
       page.locator('.top-actions').getByRole('button', { name: '生成本段', exact: true }),
     ).toHaveCount(0);

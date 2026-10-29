@@ -14,6 +14,8 @@ import { FieldGroup } from '../../components/ui/field';
 import { SlidersHorizontal, Clapperboard, FileText, X, ArrowUpRight } from 'lucide-react';
 import './video-settings-dialog.css';
 import { GenerationSettingsFields } from './GenerationSettingsFields';
+import { ExecutionTarget } from '../cloud/ExecutionTarget';
+import type { Mode, Workflow } from '../../shared/domain';
 export function VideoSettingsDialog({
   video,
   project,
@@ -22,6 +24,7 @@ export function VideoSettingsDialog({
   onSaved,
   onDirtyChange,
   templateActions = [],
+  executionSelection,
 }: {
   video: Video;
   project: Project;
@@ -30,12 +33,22 @@ export function VideoSettingsDialog({
   onSaved: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   templateActions?: { label: string; onClick: () => void }[];
+  executionSelection?: {
+    mode: Mode;
+    workflows: Workflow[];
+    workflowId?: string;
+    serviceId?: string;
+    onWorkflowChange: (workflowId: string) => void;
+    onServiceChange: (serviceId: string | undefined) => void;
+  };
 }) {
   const [initial, setInitial] = useState<VideoGenerationSettings>({
     videoWorkflowId: video.videoWorkflowId,
   });
   const [draft, setDraft] = useState(initial);
   const [revision, setRevision] = useState(video.revision);
+  const [selectedWorkflowId, setSelectedWorkflowId] = useState(executionSelection?.workflowId);
+  const [selectedServiceId, setSelectedServiceId] = useState(executionSelection?.serviceId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [aspectRatio, setAspectRatio] = useState(video.spec.aspectRatio);
@@ -47,6 +60,8 @@ export function VideoSettingsDialog({
   const [activeSection, setActiveSection] = useState('basic');
   const dirty =
     editingStyle ||
+    selectedWorkflowId !== executionSelection?.workflowId ||
+    selectedServiceId !== executionSelection?.serviceId ||
     JSON.stringify(style) !== JSON.stringify(initialStyle) ||
     aspectRatio !== initialRatio ||
     JSON.stringify(draft) !== JSON.stringify(initial);
@@ -72,6 +87,9 @@ export function VideoSettingsDialog({
           visualStyle: style,
         }),
       );
+      if (executionSelection && selectedWorkflowId)
+        executionSelection.onWorkflowChange(selectedWorkflowId);
+      if (executionSelection) executionSelection.onServiceChange(selectedServiceId);
       setInitialStyle(saved.visualStyle ?? { mode: 'inherit' });
       setStyle(saved.visualStyle ?? { mode: 'inherit' });
       setInitial(draft);
@@ -164,6 +182,32 @@ export function VideoSettingsDialog({
                   }
                 />
               </fieldset>
+              {executionSelection && (
+                <FieldGroup>
+                  <Field label={`当前分镜工作流（${executionSelection.mode}）`}>
+                    <NativeSelect
+                      aria-label="当前分镜视频工作流"
+                      value={selectedWorkflowId ?? ''}
+                      onChange={(event) => setSelectedWorkflowId(event.target.value)}
+                    >
+                      {!executionSelection.workflows.length && (
+                        <option value="">没有兼容的工作流</option>
+                      )}
+                      {executionSelection.workflows.map((workflow) => (
+                        <option key={workflow.id} value={workflow.id}>
+                          {workflow.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                  <ExecutionTarget
+                    settings={settings}
+                    workflowId={selectedWorkflowId}
+                    serviceId={selectedServiceId}
+                    onServiceChange={setSelectedServiceId}
+                  />
+                </FieldGroup>
+              )}
               <section className="vs-service" aria-label="生成服务">
                 <span className="muted">ComfyUI 服务</span>
                 <strong>

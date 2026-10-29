@@ -31,6 +31,7 @@ type ShotContentPanelProps = {
   index: number;
   count: number;
   busy: boolean;
+  structuralBusy: boolean;
   supportsReference: boolean;
   /** 时长不符合当前视频工作流限制的原因。 */
   durationHint?: string;
@@ -47,6 +48,7 @@ export function ShotContentPanel({
   index,
   count,
   busy,
+  structuralBusy,
   supportsReference,
   durationHint,
   onChange,
@@ -85,7 +87,7 @@ export function ShotContentPanel({
         <div className="board-tools">
           <Button
             small
-            disabled={busy || index === 0}
+            disabled={busy || structuralBusy || index === 0}
             aria-label="分镜段前移"
             onClick={() => onMove(index - 1)}
           >
@@ -93,13 +95,18 @@ export function ShotContentPanel({
           </Button>
           <Button
             small
-            disabled={busy || index === count - 1}
+            disabled={busy || structuralBusy || index === count - 1}
             aria-label="分镜段后移"
             onClick={() => onMove(index + 1)}
           >
             <ArrowDown size={15} />
           </Button>
-          <Button small disabled={busy} aria-label="移除当前分镜段" onClick={onRemove}>
+          <Button
+            small
+            disabled={busy || structuralBusy}
+            aria-label="移除当前分镜段"
+            onClick={onRemove}
+          >
             <Trash2 size={15} />
           </Button>
         </div>

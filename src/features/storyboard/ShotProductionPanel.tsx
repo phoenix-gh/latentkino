@@ -2,7 +2,7 @@
  * 右栏：分镜段的制作。以标签页切换“视频”和可选的“分镜图”，可收起成窄条专心编写内容。
  */
 import type { ReactNode } from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, History } from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import { Badge } from '../../components/ui/badge';
@@ -21,6 +21,8 @@ export function ShotProductionPanel({
   onToggle,
   video,
   image,
+  onHistory,
+  historyDisabled,
 }: {
   workspace: Workspace;
   shot: BoardShot;
@@ -30,6 +32,8 @@ export function ShotProductionPanel({
   onToggle: () => void;
   video: ReactNode;
   image: ReactNode;
+  onHistory: () => void;
+  historyDisabled: boolean;
 }) {
   const videoStatus = shotProductionStatus(workspace, shot.id);
   const imageStatus = shotImageStatus(workspace, shot);
@@ -77,6 +81,17 @@ export function ShotProductionPanel({
             </Badge>
           </button>
         </div>
+        {tab === 'video' && (
+          <Button
+            small
+            aria-label="生成历史"
+            title="生成历史"
+            disabled={historyDisabled}
+            onClick={onHistory}
+          >
+            <History size={16} />
+          </Button>
+        )}
         <Button small aria-label="收起制作栏" title="收起制作栏" onClick={onToggle}>
           <ChevronRight size={16} />
         </Button>

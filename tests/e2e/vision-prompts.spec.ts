@@ -147,13 +147,12 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       const capturedEntries = async () =>
         (await Promise.all(consoleValues)).flat().filter(isLlmLogEntry);
       await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
-      // 编写连续两步：写中文描述，再按自定义的“通用视频”写法改写。
+      // 直接按自定义的“通用视频”写法编写。
       await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
-      await expect(page.getByLabel('最终提示词 · English')).toHaveValue('I can see both frames.');
-      await page.getByRole('button', { name: /中间描述/ }).click();
-      await expect(page.getByLabel('中文描述', { exact: true })).not.toHaveValue('');
-      expect(requests).toHaveLength(2);
-      const adaptRequest = requests[1];
+      await expect(page.getByLabel('最终提示词 · English')).toHaveText('I can see both frames.');
+      await expect(page.getByRole('button', { name: /中间描述/ })).toHaveCount(0);
+      expect(requests).toHaveLength(1);
+      const adaptRequest = requests[0];
       if (apiType === 'responses') {
         expect(adaptRequest.input).toEqual([
           { role: 'system', content: [{ type: 'input_text', text: 'exact system' }] },
@@ -175,8 +174,8 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       }
       await expect
         .poll(async () => (await capturedEntries()).map((entry) => entry.status))
-        .toEqual(['pending', 'succeeded', 'pending', 'succeeded']);
-      const entries = (await capturedEntries()).slice(2);
+        .toEqual(['pending', 'succeeded']);
+      const entries = await capturedEntries();
       expect(entries[0].id).toBe(entries[1].id);
       expect(entries[1].httpStatus).toBe(200);
       expect(entries[0].request).toEqual(adaptRequest);

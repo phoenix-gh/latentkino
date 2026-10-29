@@ -1,4 +1,5 @@
 import { confirmAction } from '../dialogs';
+import { readEditingPreference, writeEditingPreference } from '../editing-session';
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import {
@@ -19,6 +20,10 @@ import { AssetPicker } from '../../features/assets/AssetLibrary';
 import { PreviewModal, HistoryDrawer } from '../../features/history/HistoryDrawer';
 function initialSegment(w: Workspace) {
   return (
+    w.segments.find(
+      (segment) =>
+        segment.id === readEditingPreference(`continuous-selected-segment:${w.video.id}`),
+    ) ??
     w.segments.find((s) => !s.adoptedResultId && (s.order === 0 || s.continuationSource)) ??
     w.segments.find((s) => !s.adoptedResultId) ??
     w.segments.at(-1)
@@ -108,6 +113,9 @@ export function ContinuousWorkbench({
       continuationDirty ||
       imageDirty ||
       settingsDirty;
+  useEffect(() => {
+    if (selected) writeEditingPreference(`continuous-selected-segment:${w.video.id}`, selected.id);
+  }, [selected?.id, w.video.id]);
   useEffect(() => {
     if (!imageDirty) setImagePrompt(imageAsset?.prompt ?? '');
   }, [imageAsset?.id, imageAsset?.revision]);

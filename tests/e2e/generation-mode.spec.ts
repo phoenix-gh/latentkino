@@ -109,30 +109,43 @@ test('project has no generation mode and each storyboard segment generates with 
     await expect(page.getByLabel('生成方式', { exact: true })).toHaveCount(0);
     // 旧版直接规划的段落自动挂接为分镜段，在“分镜与生成”中逐段生成。
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
-    await expect(page.getByLabel('视频工作流', { exact: true })).toHaveAttribute(
+    await page.getByRole('button', { name: '视频设置', exact: true }).click();
+    await page.getByRole('tab', { name: '生成设置', exact: true }).click();
+    await expect(page.getByLabel('当前分镜视频工作流', { exact: true })).toHaveAttribute(
       'data-value',
       text.id,
     );
     await selectOption(page.getByLabel('本次执行位置', { exact: true }), remoteService.id);
+    await page.getByRole('button', { name: '保存视频设置', exact: true }).click();
+    await page.getByRole('button', { name: '关闭视频设置', exact: true }).click();
+    await page.getByRole('tab', { name: /^中文/ }).click();
+    await expect(page.getByRole('button', { name: '设为提交' })).toHaveCount(0);
+    await expect(page.getByRole('tab', { name: /^中文/ })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('tab', { name: '中文', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '生成本段', exact: true }).click();
     await expect(page.getByRole('alertdialog')).toHaveCount(0);
     await expect
       .poll(async () => {
         const r = await page.evaluate((id) => window.studio.videos.get({ videoId: id }), v.id);
-        return r.ok ? r.value.jobs.map((job) => [job.segmentId, job.snapshot.serviceId]) : [];
+        return r.ok
+          ? r.value.jobs.map((job) => [job.segmentId, job.snapshot.serviceId, job.snapshot.prompt])
+          : [];
       })
-      .toEqual([[segment.id, remoteService.id]]);
+      .toEqual([[segment.id, remoteService.id, '开门']]);
 
     // 第二段仍是首帧生视频但没有分镜图：方式与提示词的问题都直接显示，不能生成。
     await page.getByRole('button', { name: '编辑分镜 2：另一段未核对', exact: true }).click();
     await expect(page.getByRole('radio', { name: '首帧生视频', exact: true })).toBeChecked();
     await expect(page.getByText('首帧生视频需要先采用一张分镜图。')).toBeVisible();
-    await expect(page.getByLabel('视频工作流', { exact: true })).toHaveAttribute(
+    await page.getByRole('button', { name: '视频设置', exact: true }).click();
+    await page.getByRole('tab', { name: '生成设置', exact: true }).click();
+    await expect(page.getByLabel('当前分镜视频工作流', { exact: true })).toHaveAttribute(
       'data-value',
       image.id,
     );
-    await expect(page.getByText('生成方式已改变，请重新编写或核对最终提示词。')).toBeVisible();
-    await expect(page.getByText('当前生成类型需要选择图片素材。')).toBeVisible();
+    await page.getByRole('button', { name: '关闭视频设置', exact: true }).click();
+    await expect(page.getByLabel('生成方式已改变，请重新编写或核对最终提示词。')).toBeVisible();
+    await expect(page.getByLabel('当前生成类型需要选择图片素材。')).toBeVisible();
     await expect(page.getByRole('button', { name: '生成本段', exact: true })).toBeDisabled();
 
     // 批量生成同样按段校验，存在问题时不能提交。

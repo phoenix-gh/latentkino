@@ -1,4 +1,5 @@
 import { registerUnsavedChanges } from './dialogs';
+import { readEditingSession, restoredStage, writeEditingSession } from './editing-session';
 import { ComfyPage } from '../features/comfy/ComfyPage';
 import { TaskDrawer } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
@@ -72,6 +73,7 @@ export default function App() {
       live = false;
     };
   }, [modal, productionMode, projects, projectId]);
+  const [sessionReady, setSessionReady] = useState(false);
   const [hasUnsaved, setHasUnsaved] = useState(false);
   useEffect(() => {
     return registerUnsavedChanges(() => hasUnsaved);
@@ -99,13 +101,15 @@ export default function App() {
     setWorkspace(w);
     setPage('workspace');
     setStage('brief');
+    return w;
   }
-  async function openProject(id: string) {
+  async function openProject(id: string, preferredVideoId?: string) {
     currentProject.current = id;
     setProjectId(id);
     const list = await unwrap(window.studio.videos.list({ projectId: id }));
     setVideos(list);
-    if (list.length) await openVideo(list[0].id);
+    if (list.length)
+      await openVideo(list.find((video) => video.id === preferredVideoId)?.id ?? list[0].id);
     else {
       setWorkspace(undefined);
       currentVideo.current = '';
@@ -129,11 +133,28 @@ export default function App() {
         setProjects(list);
         setSettings(await unwrap(window.studio.settings.list()));
         if (list.length) {
+          const session = readEditingSession();
           const last = await unwrap(window.studio.projects.lastOpened());
-          await openProject(list.find((p) => p.id === last.projectId)?.id ?? list[0].id);
+          const restoredProjectId = list.find((item) => item.id === session?.projectId)?.id;
+          const initialProjectId =
+            restoredProjectId ?? list.find((item) => item.id === last.projectId)?.id ?? list[0].id;
+          await openProject(initialProjectId, restoredProjectId ? session?.videoId : undefined);
+          if (restoredProjectId && session) {
+            const selectedVideo = currentVideo.current
+              ? await unwrap(window.studio.videos.get({ videoId: currentVideo.current }))
+              : undefined;
+            if (selectedVideo && selectedVideo.video.id === session.videoId) {
+              setStage(restoredStage(selectedVideo.video, session.stage));
+              setPage(session.page);
+            } else if (session.page !== 'workspace') {
+              setPage(session.page);
+            }
+          }
         }
       } catch (error) {
         showError(error);
+      } finally {
+        setSessionReady(true);
       }
     })();
     return window.studio?.subscribe((event) => {
@@ -144,6 +165,15 @@ export default function App() {
       void refresh().catch(showError);
     });
   }, []);
+  useEffect(() => {
+    if (!sessionReady || !projectId) return;
+    writeEditingSession({
+      projectId,
+      videoId: workspace?.video.projectId === projectId ? workspace.video.id : '',
+      page: page as Parameters<typeof writeEditingSession>[0]['page'],
+      stage,
+    });
+  }, [sessionReady, projectId, workspace?.video.id, page, stage]);
   useEffect(() => {
     if (!toast) return;
     notify.error(toast, { duration: 6500 });

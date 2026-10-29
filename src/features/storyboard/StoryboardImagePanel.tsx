@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { Check, Film, ImagePlus, Sparkles, Upload, WandSparkles, ZoomIn } from 'lucide-react';
 import type { Job, Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
-import { Textarea } from '../../components/ui/textarea';
+import { PromptTextEditor } from './PromptTextEditor';
 import type { BoardShot } from './types';
 import { shotImageVersions } from './board-view';
 
@@ -168,14 +168,14 @@ export function StoryboardImagePanel({
             </button>
           ))}
         </div>
-        <Textarea
+        <PromptTextEditor
           key={language}
           aria-label={language === 'zh' ? '中文图片提示词' : 'English 图片提示词'}
           placeholder="可根据镜头内容和参考素材自动编写，也可直接填写。"
           disabled={busy}
           value={shot.imagePrompt[language]}
-          onChange={(event) =>
-            onChange({ imagePrompt: { ...shot.imagePrompt, [language]: event.target.value } })
+          onChange={(value) =>
+            onChange({ imagePrompt: { ...shot.imagePrompt, [language]: value } })
           }
         />
         <div className="board-image-prompt-toolbar">

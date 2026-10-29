@@ -2,25 +2,14 @@
  * 分镜段的视频：结果预览与采用、最终提示词、生成。
  *
  * 一个分镜段对应一次生成。生成方式与参考素材来自分镜段（中栏），这里只读；
- * 最终提示词是唯一提交给视频模型的文字，中间的中文描述折叠在“中间描述”中供细调。
+ * 最终提示词是唯一提交给视频模型的文字。
  */
 import { useState } from 'react';
-import {
-  Check,
-  ChevronDown,
-  ChevronRight,
-  History,
-  Languages,
-  Play,
-  Video,
-  WandSparkles,
-} from 'lucide-react';
+import { Check, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
 import type { Mode, PromptPair, Segment, Settings, Workflow, Workspace } from '../../shared/domain';
 import { Button, Status, mediaUrl } from '../../renderer/ui';
 import { Badge } from '../../components/ui/badge';
-import { NativeSelect } from '../../components/ui/native-select';
-import { Textarea } from '../../components/ui/textarea';
-import { ExecutionTarget } from '../cloud/ExecutionTarget';
+import { PromptTextEditor } from './PromptTextEditor';
 import { WorkflowWarning } from '../workflows/WorkflowWarning';
 import { adapterName, workflowAdapterId } from '../prompts/adapter-templates';
 import {
@@ -30,7 +19,6 @@ import {
   segmentResults,
   segmentStatus,
 } from './board-production';
-import { SHOT_MODE_LABELS, type ShotMode } from './shot-mode';
 
 type Language = 'zh' | 'en';
 
@@ -43,17 +31,14 @@ type StoryboardVideoPanelProps = {
   segments: Segment[];
   busy: boolean;
   pending: string;
-  workflows: (mode: Mode) => Workflow[];
   workflowFor: (mode: Mode) => Workflow | undefined;
   serviceId?: string;
-  onWorkflowChange: (mode: Mode, workflowId: string) => void;
-  onServiceChange: (serviceId: string | undefined) => void;
   onPromptsChange: (segment: Segment, prompts: PromptPair) => void;
   onWritePrompt: (segment: Segment) => void;
   onTranslate: (segment: Segment, from: Language) => void;
   onGenerate: (segment: Segment, workflow: Workflow) => void;
   onAdopt: (segment: Segment, resultId: string) => void;
-  onHistory: (segment: Segment) => void;
+  onPartChange: (index: number) => void;
 };
 
 export function StoryboardVideoPanel(props: StoryboardVideoPanelProps) {
@@ -77,7 +62,10 @@ export function StoryboardVideoPanel(props: StoryboardVideoPanelProps) {
               role="tab"
               key={item.id}
               aria-selected={item.id === segment.id}
-              onClick={() => setPartIndex(index)}
+              onClick={() => {
+                setPartIndex(index);
+                props.onPartChange(index);
+              }}
             >
               第 {index + 1}/{segments.length} 段
             </button>
@@ -95,21 +83,16 @@ function SegmentVideo({
   segment,
   busy,
   pending,
-  workflows,
   workflowFor,
   serviceId,
-  onWorkflowChange,
-  onServiceChange,
   onPromptsChange,
   onWritePrompt,
   onTranslate,
   onGenerate,
   onAdopt,
-  onHistory,
 }: StoryboardVideoPanelProps & { segment: Segment }) {
   const [selectedResultId, setSelectedResultId] = useState('');
-  const [language, setLanguage] = useState<Language>(segment.prompts.submitLanguage);
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const language: Language = segment.prompts.submitLanguage;
   const mode = segment.generationMode ?? 'T2VA';
   const results = segmentResults(workspace, segment);
   const result =
@@ -129,7 +112,7 @@ function SegmentVideo({
       ? '分镜段内容已修改，请核对提示词后重新生成。'
       : prompts.syncState === 'outdated'
         ? '中英文内容可能不一致，可用翻译同步。'
-        : '编写会先写中文描述，再按所选模型适配改写为最终提示词。';
+        : undefined;
   const resultAdopted = !!result && result.id === segment.adoptedResultId;
 
   function changePrompts(patch: Partial<PromptPair>) {
@@ -193,16 +176,7 @@ function SegmentVideo({
               {status === '内容已改' ? '已采用 · 内容已改' : '已采用'}
             </Badge>
           )}
-          <Button small disabled={busy} onClick={() => onHistory(segment)}>
-            <History size={15} />
-            历史
-          </Button>
         </div>
-      </div>
-
-      <div className="board-video-source">
-        生成方式：{SHOT_MODE_LABELS[mode as ShotMode] ?? mode} · 图片 {segment.references.length} 张
-        · {segment.plannedSeconds} 秒
       </div>
 
       <div className="board-video-prompt">
@@ -214,14 +188,14 @@ function SegmentVideo({
               role="tab"
               key={item}
               aria-selected={language === item}
-              onClick={() => setLanguage(item)}
+              disabled={busy}
+              onClick={() => changePrompts({ submitLanguage: item })}
             >
               {LANGUAGE_LABELS[item]}
-              {prompts.submitLanguage === item && <small>提交</small>}
             </button>
           ))}
         </div>
-        <Textarea
+        <PromptTextEditor
           key={language}
           aria-label={`最终提示词 · ${LANGUAGE_LABELS[language]}`}
           placeholder={
@@ -231,13 +205,13 @@ function SegmentVideo({
           }
           disabled={busy}
           value={prompts[language]}
-          onChange={(event) => changePrompts({ [language]: event.target.value })}
+          onChange={(value) => changePrompts({ [language]: value })}
         />
         <div className="board-image-prompt-toolbar">
           <Button
             small
             aria-label="编写最终提示词"
-            title="先写中文描述，再按工作流对应的提示词写法改写为最终提示词"
+            title={`根据分镜内容生成最终提示词 · 写法：${adapterName(workflowAdapterId(workflow))}`}
             disabled={busy}
             loading={pending === 'write-prompt'}
             onClick={() => onWritePrompt(segment)}
@@ -255,83 +229,37 @@ function SegmentVideo({
             <Languages size={15} />
             翻译
           </Button>
-          <span
-            className="board-video-adapter"
-            title="提示词写法跟随视频工作流，可在工作流设置中更改"
-          >
-            写法：{adapterName(workflowAdapterId(workflow))}
-          </span>
-          {prompts.submitLanguage !== language && (
-            <Button
-              small
-              disabled={busy}
-              onClick={() => changePrompts({ submitLanguage: language })}
+          <div className="board-video-prompt-actions">
+            {promptHint && (
+              <span
+                className="board-video-prompt-info"
+                role="img"
+                tabIndex={0}
+                aria-label={promptHint}
+                title={promptHint}
+              >
+                <Info size={16} />
+              </span>
+            )}
+            <WorkflowWarning workflowId={workflow?.id} settings={settings} serviceId={serviceId} />
+            <span
+              className="board-video-generate-control"
+              title={issue ?? (!workflow ? '请在视频设置中选择兼容的工作流。' : undefined)}
+              tabIndex={issue || !workflow ? 0 : undefined}
+              aria-label={issue ?? (!workflow ? '请在视频设置中选择兼容的工作流。' : undefined)}
             >
-              设为提交
-            </Button>
-          )}
-        </div>
-        <button
-          type="button"
-          className="board-video-description-toggle"
-          aria-expanded={descriptionOpen}
-          onClick={() => setDescriptionOpen(!descriptionOpen)}
-        >
-          {descriptionOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-          中间描述（与模型无关的中文描述）
-        </button>
-        {descriptionOpen && (
-          <Textarea
-            aria-label="中文描述"
-            className="board-video-description"
-            disabled={busy}
-            placeholder="编写时自动生成；为空时按分镜段内容适配。"
-            value={prompts.description ?? ''}
-            onChange={(event) => changePrompts({ description: event.target.value })}
-          />
-        )}
-      </div>
-      <p className={`board-video-hint${modeChanged || status === '内容已改' ? ' is-warning' : ''}`}>
-        {promptHint}
-      </p>
-
-      <div className="board-video-generate">
-        <label className="board-video-field">
-          <span>视频工作流</span>
-          <NativeSelect
-            aria-label="视频工作流"
-            disabled={busy}
-            value={workflow?.id ?? ''}
-            onChange={(event) => onWorkflowChange(mode, event.target.value)}
-          >
-            {!workflows(mode).length && <option value="">没有兼容的工作流</option>}
-            {workflows(mode).map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
-        <ExecutionTarget
-          settings={settings}
-          workflowId={workflow?.id}
-          serviceId={serviceId}
-          onServiceChange={onServiceChange}
-        />
-        <p className={`board-video-hint${issue ? ' is-warning' : ''}`}>
-          {issue ?? '生成前会保存当前修改，并确认本段的提示词。'}
-        </p>
-        <div className="board-video-generate-actions">
-          <WorkflowWarning workflowId={workflow?.id} settings={settings} serviceId={serviceId} />
-          <Button
-            primary
-            disabled={busy || !!issue || !!activeJob || !workflow}
-            loading={pending === 'generate-video' || !!activeJob}
-            onClick={() => workflow && onGenerate(segment, workflow)}
-          >
-            <Play size={15} />
-            {segment.adoptedResultId || results.length ? '重新生成本段' : '生成本段'}
-          </Button>
+              <Button
+                small
+                primary
+                disabled={busy || !!issue || !!activeJob || !workflow}
+                loading={pending === 'generate-video' || !!activeJob}
+                onClick={() => workflow && onGenerate(segment, workflow)}
+              >
+                <Play size={15} />
+                {segment.adoptedResultId || results.length ? '重新生成本段' : '生成本段'}
+              </Button>
+            </span>
+          </div>
         </div>
       </div>
     </div>

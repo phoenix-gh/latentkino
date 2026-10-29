@@ -1,3 +1,4 @@
+import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
 import { assetSummary, assetSummaryFields, changeAssetType } from '../../shared/asset-content';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
@@ -105,7 +106,9 @@ function EpisodeAssetsSession({
   const latest = workspace.stages.filter((s) => s.stage === 'assets').at(-1);
   const [rows, setRows] = useState(() => suggestions(latest?.content));
   const [baseRows, setBaseRows] = useState(() => JSON.stringify(suggestions(latest?.content)));
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(() =>
+    readEditingPreference(`episode-selected-asset:${workspace.video.id}`),
+  );
   const [zoom, setZoom] = useState<AssetVersion>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const [editorDirty, setEditorDirty] = useState(false);
@@ -118,7 +121,16 @@ function EpisodeAssetsSession({
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [showList, setShowList] = useState(latest?.status !== 'confirmed');
+  const [showList, setShowList] = useState(() => {
+    const savedAssetExists = workspace.assets.some(
+      (asset) =>
+        asset.id === selectedId &&
+        !asset.deletedAt &&
+        asset.type !== 'frame' &&
+        (!asset.videoId || asset.videoId === workspace.video.id),
+    );
+    return !savedAssetExists && latest?.status !== 'confirmed';
+  });
   const [confirmation, setConfirmation] = useState<{
     stageId: string;
     rows: Suggestion[];
@@ -150,6 +162,9 @@ function EpisodeAssetsSession({
   const dirty = rowsDirty || settingsDirty || templateDirty || editorDirty;
   const busy = externalBusy || !!pending || editorPending;
   const selected = assets.find((asset) => asset.id === selectedId);
+  useEffect(() => {
+    writeEditingPreference(`episode-selected-asset:${workspace.video.id}`, selected?.id ?? '');
+  }, [selected?.id, workspace.video.id]);
   const versionsFor = (a: ScopedAsset) =>
     workspace.assetVersions.filter((v) => v.assetId === a.id || v.id === a.sourceAssetVersionId);
   const adopted = (a: ScopedAsset) =>

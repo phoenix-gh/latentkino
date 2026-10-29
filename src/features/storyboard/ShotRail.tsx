@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import type { BoardShot } from './types';
-import { shotThumbnail } from './board-view';
+import { shotImageJobActive, shotThumbnail } from './board-view';
 import { shotProductionStatus } from './board-production';
 import { SHOT_MODE_LABELS, type ShotMode } from './shot-mode';
 
@@ -13,6 +13,8 @@ export function ShotRail({
   shots,
   selectedId,
   busy,
+  reorderBusy,
+  shotPending,
   modeOf,
   onSelect,
   onMove,
@@ -22,6 +24,8 @@ export function ShotRail({
   shots: BoardShot[];
   selectedId?: string;
   busy: boolean;
+  reorderBusy: boolean;
+  shotPending: Record<string, string>;
   modeOf: (shot: BoardShot) => ShotMode;
   onSelect: (shotId: string) => void;
   onMove: (shotId: string, order: number) => void;
@@ -47,7 +51,7 @@ export function ShotRail({
               type="button"
               className={`board-rail-item${shot.id === selectedId ? ' is-selected' : ''}`}
               disabled={busy}
-              draggable={!busy}
+              draggable={!reorderBusy}
               aria-label={`编辑分镜 ${index + 1}：${shot.title}`}
               aria-pressed={shot.id === selectedId}
               onDragStart={() => {
@@ -56,7 +60,7 @@ export function ShotRail({
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => {
                 event.preventDefault();
-                onMove(draggingId.current, index);
+                if (!reorderBusy) onMove(draggingId.current, index);
               }}
               onClick={() => onSelect(shot.id)}
             >
@@ -70,7 +74,11 @@ export function ShotRail({
                   className="board-rail-status"
                   data-status={shotProductionStatus(workspace, shot.id)}
                 >
-                  {shotProductionStatus(workspace, shot.id)}
+                  {shotPending[shot.id]
+                    ? '处理中…'
+                    : shotImageJobActive(workspace, shot)
+                      ? '生成中'
+                      : shotProductionStatus(workspace, shot.id)}
                 </small>
               </span>
               {thumbnail && <MediaImage fileId={thumbnail.fileId} alt="" />}
@@ -78,7 +86,7 @@ export function ShotRail({
           );
         })}
       </div>
-      <Button small disabled={busy} onClick={onAdd}>
+      <Button small disabled={reorderBusy} onClick={onAdd}>
         <Plus size={15} />
         添加分镜段
       </Button>

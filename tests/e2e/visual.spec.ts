@@ -91,7 +91,7 @@ test('confirmed layout remains readable with real reference assets at desktop an
     await page.setViewportSize({ width: 1672, height: 941 });
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await page.getByRole('button', { name: '编辑分镜 2：推门进入', exact: true }).click();
-    await expect(page.getByLabel('最终提示词 · English')).toHaveValue(/A young explorer/);
+    await expect(page.getByLabel('最终提示词 · English')).toHaveText(/A young explorer/);
     await page.waitForTimeout(300);
     // 三栏都在可视宽度内，页面不出现横向滚动。
     const assertFits = async () => {

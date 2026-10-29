@@ -14,15 +14,13 @@ test('customizing the MiniMax H3 writing in settings is used by H3 workflows and
   test.setTimeout(120000);
   const data = mkdtempSync(join(tmpdir(), 'mk-adapter-ui-'));
   const requests: any[] = [];
-  const description = '女孩缓慢推开木门，门缝透出暖光。';
   const native =
     'integrated_multimodal_description: [Shot 1] Open the door.\noverall_soundscape: Birdsong.\nnon_diegetic_music: N/A';
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += chunk;
     requests.push(JSON.parse(raw));
-    // 第一次请求是“写中文描述”，之后都是最终提示词。
-    const content = requests.length === 1 ? description : native;
+    const content = native;
     res.setHeader('Content-Type', 'application/json');
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));
   });
@@ -112,23 +110,24 @@ test('customizing the MiniMax H3 writing in settings is used by H3 workflows and
 
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await expect(page.getByRole('heading', { name: '分镜与生成', exact: true })).toBeVisible();
-    await expect(page.getByText('写法：MiniMax H3', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '编写最终提示词' })).toHaveAttribute(
+      'title',
+      /写法：MiniMax H3/,
+    );
 
-    // 编写连续完成两步：写中文描述，再按工作流对应的写法改写为最终提示词。
+    // 直接根据段落内容生成最终提示词，只发送一次模型请求。
+    await expect(page.getByRole('button', { name: /中间描述/ })).toHaveCount(0);
     await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
-    await expect(page.getByLabel('最终提示词 · English')).toHaveValue(native);
-    await page.getByRole('button', { name: /中间描述/ }).click();
-    await expect(page.getByLabel('中文描述', { exact: true })).toHaveValue(description);
-    expect(requests[0].messages[0].content).toContain('只返回中文的本段视频描述正文');
-    expect(requests[1].messages[0]).toEqual({ role: 'system', content: 'custom T2VA H3项目' });
-    expect(requests[1].messages[1].content).toBe(`${description} / 5.00 / T2VA`);
-
+    await expect(page.getByLabel('最终提示词 · English')).toHaveText(native);
+    expect(requests).toHaveLength(1);
+    expect(requests[0].messages[0]).toEqual({ role: 'system', content: 'custom T2VA H3项目' });
+    expect(requests[0].messages[1].content).toBe('手工镜头描述 / 5.00 / T2VA');
     await expect
       .poll(
         async () =>
           (await Promise.all(consoleLogs)).filter((entry) => entry.status === 'succeeded').length,
       )
-      .toBe(2);
+      .toBe(1);
     const adaptLog = (await Promise.all(consoleLogs)).find(
       (entry) => entry.status === 'succeeded' && entry.context.template?.key === 'adapter:rewrite',
     )!;
