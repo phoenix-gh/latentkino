@@ -1,6 +1,6 @@
 ---
 operation: continuous:image
-name: 广告起始画面提示词（可选）
+name: 起始画面提示词（可选）
 ---
 
 ## 系统提示词

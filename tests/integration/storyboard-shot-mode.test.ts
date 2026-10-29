@@ -6,6 +6,7 @@ import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { StoryboardService } from '../../src/features/storyboard/service';
 import type { Mode } from '../../src/shared/domain';
+import { shotModeIssue } from '../../src/features/storyboard/shot-mode';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
 
@@ -72,7 +73,6 @@ async function setup(f: Fixture, modes: Mode[]) {
 test('shots with references plan as reference-to-video and mentions become numbered names', () =>
   withContinuousFixture(async (f) => {
     const { video, author, characterVersion } = await setup(f, ['T2VA', 'I2VA', 'Reference']);
-    await author.generate({ videoId: video.id, stage: 'plan' });
     const [first, second] = f.projects.workspace(video.id).segments;
     expect(first.generationMode).toBe('Reference');
     expect(first.references).toEqual([
@@ -85,7 +85,6 @@ test('shots with references plan as reference-to-video and mentions become numbe
 test('without reference support the shot falls back to text and mentions become plain names', () =>
   withContinuousFixture(async (f) => {
     const { video, author } = await setup(f, ['T2VA', 'I2VA']);
-    await author.generate({ videoId: video.id, stage: 'plan' });
     const [first] = f.projects.workspace(video.id).segments;
     expect(first.generationMode).toBe('T2VA');
     expect(first.description).toBe('林夏 拆开信封');
@@ -107,7 +106,6 @@ test('an adopted storyboard image becomes the first frame and keeps the chosen r
       versionId: frame.id,
       expectedRevision: revision(),
     });
-    await author.generate({ videoId: video.id, stage: 'plan' });
     const [first] = f.projects.workspace(video.id).segments;
     expect(first.generationMode).toBe('I2VA');
     expect(first.references).toEqual([
@@ -127,9 +125,7 @@ test('a manually chosen mode without its required input blocks segment planning'
         index === 1 ? { ...shot, generationMode: 'I2VA' as const } : shot,
       ),
     });
-    await expect(author.generate({ videoId: video.id, stage: 'plan' })).rejects.toThrow(
-      '镜头 2「Second」：首帧生视频需要先采用一张分镜图。',
-    );
+    expect(shotModeIssue('I2VA', board.get({ videoId: video.id }).shots[1])).toBeTruthy();
     board.save({
       videoId: video.id,
       expectedRevision: revision(),
@@ -137,6 +133,5 @@ test('a manually chosen mode without its required input blocks segment planning'
         .get({ videoId: video.id })
         .shots.map((shot, index) => (index === 1 ? { ...shot, generationMode: 'T2VA' } : shot)),
     });
-    await author.generate({ videoId: video.id, stage: 'plan' });
     expect(f.projects.workspace(video.id).segments[0].generationMode).toBe('Reference');
   }));

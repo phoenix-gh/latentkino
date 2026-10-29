@@ -3,7 +3,8 @@
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
+  flex: 1;
 }
 
 .prompt-template-list {
@@ -13,6 +14,7 @@
   flex-direction: column;
   gap: 12px;
   max-height: calc(100vh - 180px);
+  align-self: start;
   padding: 10px;
   overflow: auto;
   border: 1px solid var(--border);
@@ -26,6 +28,28 @@
   color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 600;
+}
+
+.prompt-flow-switch {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.prompt-template-list .prompt-flow-switch button {
+  justify-content: center;
+  padding: 6px 4px;
+  color: var(--muted-foreground);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.prompt-template-list .prompt-flow-switch button[aria-pressed='true'] {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 1px 3px #0000001a;
 }
 
 .prompt-template-list button {
@@ -62,7 +86,7 @@
 .prompt-template-editor {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--border);
@@ -76,9 +100,17 @@
 
 .prompt-template-heading {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.prompt-template-title {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
 .prompt-template-heading h2 {
@@ -87,7 +119,7 @@
 }
 
 .prompt-template-heading p {
-  margin: 4px 0 0;
+  margin: 0;
   font-size: 12px;
 }
 
@@ -109,5 +141,171 @@
   .prompt-template-list {
     position: static;
     max-height: 40vh;
+  }
+}
+
+/* 模板类别与方案选择保持独立，避免把所有方案和工具堆在同一个长列表中。 */
+.prompt-library {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  flex: 1;
+}
+
+.prompt-library-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.prompt-library-categories {
+  display: flex;
+  gap: 4px;
+  width: fit-content;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+
+.prompt-library-categories button {
+  min-height: 34px;
+  padding: 6px 14px;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.prompt-library-categories button[aria-selected='true'] {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 1px 3px #0000001a;
+}
+
+.prompt-scheme-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.prompt-scheme-select {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.prompt-scheme-select > [data-slot='native-select-wrapper'] {
+  width: min(210px, 22vw);
+}
+
+.prompt-scheme-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.prompt-scheme-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.prompt-scheme-form p {
+  margin: 0;
+  font-size: 13px;
+}
+
+@media (max-width: 650px) {
+  .prompt-scheme-bar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .prompt-scheme-select > [data-slot='native-select-wrapper'] {
+    width: 100%;
+  }
+}
+
+.prompt-template-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.prompt-template-empty {
+  margin: 4px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.prompt-template-editor > .modal-actions {
+  margin: 0 -16px -16px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 10px 10px;
+  background: var(--card);
+}
+
+.prompt-fragment-list > .button {
+  justify-content: center;
+}
+
+.prompt-fragment-list .prompt-browser-choice {
+  align-items: flex-start;
+}
+
+.prompt-fragment-editor .template-text-editor textarea {
+  width: 100%;
+  min-height: clamp(320px, 48vh, 700px);
+  resize: none;
+  line-height: 1.65;
+}
+
+.prompt-template-editor > .template-fields {
+  flex: 1;
+  grid-template-rows: auto minmax(320px, 1fr);
+  align-items: stretch;
+}
+
+.prompt-template-editor > .template-fields textarea {
+  height: 100%;
+}
+
+.prompt-fragment-editor > .template-text-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.prompt-fragment-editor .template-text-editor textarea {
+  flex: 1;
+}
+
+.prompt-fragment-name {
+  width: min(360px, 100%);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.prompt-fragment-badge {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .prompt-template-editor > .template-fields {
+    grid-template-rows: auto auto minmax(320px, 1fr);
   }
 }

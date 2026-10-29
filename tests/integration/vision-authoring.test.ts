@@ -106,11 +106,16 @@ test('H3 sends real frame bytes in its existing user message, with mode-specific
       expect(messages).toHaveLength(2);
       expect(messages[0]).toEqual({ role: 'system', content: 'my system' });
       if (mode === 'T2VA') {
-        expect(messages[1].content).toBe('my task T2VA | shot | whole video');
+        expect(messages[1].content).toBe(
+          'my task T2VA | shot | whole video\n\n只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。',
+        );
       } else {
         expect(messages[1].content[0]).toEqual({
           type: 'text',
-          text: 'my task ' + mode + ' | shot | whole video',
+          text:
+            'my task ' +
+            mode +
+            ' | shot | whole video\n\n只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。',
         });
         const actual = messages[1].content.slice(1).map((part: any) => part.image_url.url);
         expect(actual).toEqual(

@@ -141,7 +141,7 @@ test('storyboard images become their own segment first frame and long segments a
         expectedRevision: f.projects.workspace(video.id).video.revision,
       });
     }
-    await author.generate({ videoId: video.id, stage: 'plan' });
+    board.get({ videoId: video.id });
     const w = f.projects.workspace(video.id);
     // 一个分镜段对应一次生成：超过工作流上限的 8 秒段不再自动切分，由生成前校验提示。
     expect(w.segments.map((s) => s.plannedSeconds)).toEqual([8, 3]);
@@ -171,6 +171,6 @@ test('storyboard images become their own segment first frame and long segments a
       stage: 'storyboard',
       content: [{ title: 'Fresh', description: 'newly planned shot', seconds: 2 }],
     });
-    await author.generate({ videoId: video.id, stage: 'plan' });
+    board.get({ videoId: video.id });
     expect(f.projects.workspace(video.id).segments[0].description).toBe('newly planned shot');
   }));

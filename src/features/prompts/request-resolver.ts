@@ -64,7 +64,7 @@ export function resolveVideoRequest(db: StudioDb, input: VideoPromptRequestInput
   const { values, workflowRevision } = resolveRequestContext(db, input);
   const selected = selectTemplate(db, input.operation, input.videoId, input.templateOverride);
   const pair = selected.pair;
-  validateTemplate(selected.path, pair);
+  validateTemplate(selected.path, pair, db);
   const [system, task] = renderTemplateTexts([pair.systemPrompt, pair.taskPrompt], values, {
     allowedVariables: promptVariables(input.operation),
   });

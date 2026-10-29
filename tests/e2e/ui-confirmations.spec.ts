@@ -15,6 +15,7 @@ test('discarding a settings draft uses an in-app confirmation and cancel keeps t
       await page.getByRole('button', { name: '设置', exact: true }).click();
       await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
       // 提示词模板页直接打开第一份模板的编辑框（内置默认 + 自定义，见 ADR-0003）。
+      await page.getByRole('tab', { name: '任务提示词', exact: true }).click();
       await expect(page.getByLabel('任务提示词模板')).toBeVisible();
       const draft = page.getByLabel('任务提示词模板', { exact: true });
       const unsavedText = '尚未保存的工作台模板 {{brief}}';

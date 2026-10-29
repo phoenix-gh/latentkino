@@ -1,49 +1,80 @@
-/**
- * 提示词模板浏览与编辑（ADR-0003）：列出全部内置模板，每份只有“默认 / 已修改”两种状态。
- * 保存即覆盖默认值并对所有使用它的地方生效；重置即删除修改，恢复内置内容。
- */
-import { useEffect, useMemo, useState } from 'react';
+/** 提示词设置：按创作方案、模型适配与工具浏览固定模板，并管理用户创作方案。 */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
-import { Button, unwrap } from '../../renderer/ui';
+import { Button, Field, Modal, unwrap } from '../../renderer/ui';
 import { Badge } from '../../components/ui/badge';
+import { Input } from '../../components/ui/input';
+import { NativeSelect } from '../../components/ui/native-select';
 import type { PromptPairTemplate } from './catalog';
 import type { TemplateState } from './overrides';
 import { operationVariableKeys } from './operations';
 import { buildTemplateEditorContext } from './placeholder-catalog';
 import { renderTemplateTexts } from './template-runtime';
 import { outputRequirements } from './output-requirements';
+import { requiresStructuredOutput } from './output-requirements';
 import { OutputRequirementsHelp } from './OutputRequirementsHelp';
 import { TemplateFields } from './TemplateFields';
+import { PromptFragmentLibrary } from './PromptFragmentLibrary';
 import type { PromptOperation } from './preset-types';
 import './prompt-templates.css';
 
 type Catalog = Awaited<ReturnType<typeof loadCatalog>>;
 type CatalogItem = { path: string; label: string };
 type CatalogGroup = { title: string; description?: string; items: CatalogItem[] };
+type Category = 'schemes' | 'adapters' | 'tools' | 'fragments';
+type ProductionFlow = 'storyboard' | 'continuous';
+type SchemeDialog = 'create' | 'rename';
+
+// 按工作台的创作步骤排列，未列出的新增环节保留在末尾。
+const FLOW_OPERATION_ORDER: Record<ProductionFlow, readonly string[]> = {
+  storyboard: ['script', 'assets', 'storyboard', 'storyboardImage', 'promptGeneration'],
+  continuous: [
+    'continuous:idea',
+    'continuous:plan',
+    'continuous:image',
+    'continuous:first',
+    'continuous:continue',
+  ],
+};
 
 async function loadCatalog() {
   return unwrap(window.studio.promptTemplates.catalog());
 }
 
-/** 按“方案 · 创作环节 / 方案 · 素材 / 模型写法 / 工具”分组，顺序与制作流程一致。 */
-function catalogGroups(catalog: Catalog): CatalogGroup[] {
-  return [
-    ...catalog.schemes.flatMap((scheme) => [
-      {
-        title: `${scheme.name} · 创作环节`,
-        description: scheme.description,
-        items: scheme.operations,
-      },
-      { title: `${scheme.name} · 素材`, items: scheme.assets },
-    ]),
-    ...catalog.adapters.map((adapter) => ({
-      title: `模型写法 · ${adapter.name}`,
+function catalogGroups(
+  catalog: Catalog,
+  category: Category,
+  schemeId: string,
+  flow: ProductionFlow,
+): CatalogGroup[] {
+  if (category === 'schemes') {
+    const scheme = catalog.schemes.find((item) => item.id === schemeId);
+    if (!scheme) return [];
+    const order = FLOW_OPERATION_ORDER[flow];
+    const operations = scheme.operations
+      .filter((item) => item.family === flow)
+      .sort((first, second) => {
+        const firstIndex = order.indexOf(first.operation);
+        const secondIndex = order.indexOf(second.operation);
+        return (
+          (firstIndex < 0 ? order.length : firstIndex) -
+          (secondIndex < 0 ? order.length : secondIndex)
+        );
+      });
+    return [
+      { title: '创作环节', items: operations },
+      { title: '素材', items: scheme.assets },
+    ].filter((group) => group.items.length);
+  }
+  if (category === 'adapters')
+    return catalog.adapters.map((adapter) => ({
+      title: adapter.name,
       description: adapter.description,
       items: adapter.templates,
-    })),
-    { title: '工具', items: catalog.tools },
-  ];
+    }));
+  return category === 'tools' ? [{ title: '工具模板', items: catalog.tools }] : [];
 }
 
 export function PromptTemplateBrowser({
@@ -52,12 +83,39 @@ export function PromptTemplateBrowser({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [catalog, setCatalog] = useState<Catalog>();
+  const [category, setCategory] = useState<Category>('schemes');
+  const [fragmentDirty, setFragmentDirty] = useState(false);
+  const [flow, setFlow] = useState<ProductionFlow>('storyboard');
+  const [schemeId, setSchemeId] = useState('');
   const [selectedPath, setSelectedPath] = useState('');
   const [state, setState] = useState<TemplateState>();
   const [draft, setDraft] = useState<PromptPairTemplate>({ systemPrompt: '', taskPrompt: '' });
   const [pending, setPending] = useState(false);
-  const groups = useMemo(() => (catalog ? catalogGroups(catalog) : []), [catalog]);
-  const dirty = !!state && JSON.stringify(state.current) !== JSON.stringify(draft);
+  const [schemeDialog, setSchemeDialog] = useState<SchemeDialog>();
+  const [schemeName, setSchemeName] = useState('');
+  const [sourceSchemeId, setSourceSchemeId] = useState('');
+  const [search, setSearch] = useState('');
+  const requestId = useRef(0);
+  const groups = useMemo(
+    () => (catalog ? catalogGroups(catalog, category, schemeId, flow) : []),
+    [catalog, category, schemeId, flow],
+  );
+  const selectedScheme = catalog?.schemes.find((item) => item.id === schemeId);
+  const filteredGroups = groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) =>
+        `${group.title} ${item.label}`
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase()),
+      ),
+    }))
+    .filter((group) => group.items.length);
+  const isCustomScheme = schemeId.startsWith('custom:scheme:');
+  const dirty =
+    category === 'fragments'
+      ? fragmentDirty
+      : !!state && JSON.stringify(state.current) !== JSON.stringify(draft);
   const operation = state?.operation ?? '';
   const editorContext = useMemo(
     () =>
@@ -68,13 +126,22 @@ export function PromptTemplateBrowser({
   );
 
   useEffect(() => {
+    let live = true;
     void loadCatalog()
       .then((loaded) => {
+        if (!live) return;
         setCatalog(loaded);
-        const first = catalogGroups(loaded)[0]?.items[0]?.path;
+        const firstScheme = loaded.schemes[0]?.id ?? '';
+        setSchemeId(firstScheme);
+        const first = catalogGroups(loaded, 'schemes', firstScheme, 'storyboard')[0]?.items[0]
+          ?.path;
         if (first) void open(first);
       })
       .catch((error) => toast.error(error instanceof Error ? error.message : String(error)));
+    return () => {
+      live = false;
+      requestId.current += 1;
+    };
   }, []);
 
   useEffect(() => {
@@ -87,16 +154,80 @@ export function PromptTemplateBrowser({
   }, [dirty]);
 
   async function open(path: string) {
+    const request = ++requestId.current;
     const loaded = await unwrap(window.studio.promptTemplates.get({ path }));
+    if (request !== requestId.current) return false;
     setSelectedPath(path);
     setState(loaded);
     setDraft(loaded.current);
+    return true;
+  }
+
+  async function canLeave() {
+    return !dirty || (await confirmAction('当前模板有未保存修改，放弃并切换？'));
   }
 
   async function select(path: string) {
-    if (path === selectedPath) return;
-    if (dirty && !(await confirmAction('当前模板有未保存修改，放弃并切换？'))) return;
+    if (path === selectedPath || pending || !(await canLeave())) return;
     await open(path).catch((error) => toast.error(error.message));
+  }
+
+  async function changeCategory(next: Category) {
+    if (next === category || pending || !(await canLeave()) || !catalog) return;
+    if (next === 'fragments') {
+      setCategory(next);
+      setSearch('');
+      return;
+    }
+    const first = catalogGroups(catalog, next, schemeId, flow)[0]?.items[0]?.path;
+    try {
+      if (first) {
+        if (!(await open(first))) return;
+      } else {
+        setSelectedPath('');
+        setState(undefined);
+      }
+      setCategory(next);
+      setSearch('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function changeScheme(next: string) {
+    if (next === schemeId || pending || !(await canLeave()) || !catalog) return;
+    const first = catalogGroups(catalog, 'schemes', next, flow)[0]?.items[0]?.path;
+    try {
+      if (first) {
+        if (!(await open(first))) return;
+      } else {
+        setSelectedPath('');
+        setState(undefined);
+      }
+      setSchemeId(next);
+      setSearch('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function changeFlow(next: ProductionFlow) {
+    if (next === flow || pending || !catalog) return;
+    const nextGroups = catalogGroups(catalog, 'schemes', schemeId, next);
+    const visible = nextGroups.some((group) =>
+      group.items.some((item) => item.path === selectedPath),
+    );
+    if (!visible && !(await canLeave())) return;
+    try {
+      if (!visible) {
+        const first = nextGroups[0]?.items[0]?.path;
+        if (first && !(await open(first))) return;
+      }
+      setFlow(next);
+      setSearch('');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    }
   }
 
   async function run(task: () => Promise<TemplateState | undefined>, message: string) {
@@ -107,7 +238,12 @@ export function PromptTemplateBrowser({
       setState(next);
       setDraft(next.current);
       setCatalog(await loadCatalog());
-      toast.success(message, { duration: 3500 });
+      toast.success(
+        next.outputRequirementsInserted
+          ? '已保存，并在任务提示词末尾自动插入输出格式占位符。'
+          : message,
+        { duration: 3500 },
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -126,107 +262,359 @@ export function PromptTemplateBrowser({
             expectedRevision: state.revision,
           }),
         ),
-      '已保存，之后的编写都会使用修改后的模板。',
+      '已保存，之后的编写会使用修改后的模板。',
     );
   }
 
   function reset() {
     if (!state) return;
     return run(async () => {
-      if (!(await confirmAction('重置将删除你的修改，恢复为默认提示词。继续？'))) return;
+      if (!(await confirmAction('恢复默认将删除这份模板的修改，继续？'))) return;
       return unwrap(
         window.studio.promptTemplates.reset({ path: state.path, expectedRevision: state.revision }),
       );
-    }, '已重置为默认提示词。');
+    }, '已恢复默认模板。');
   }
 
-  function statusOf(path: string) {
-    return catalog?.status[path];
+  async function openSchemeDialog(mode: SchemeDialog) {
+    if (pending || !(await canLeave())) return;
+    if (dirty && state) setDraft(state.current);
+    setSchemeName(mode === 'rename' ? (selectedScheme?.name ?? '') : '');
+    setSourceSchemeId(schemeId);
+    setSchemeDialog(mode);
+  }
+
+  async function saveScheme() {
+    if (!schemeDialog || pending || !schemeName.trim() || !catalog) return;
+    setPending(true);
+    try {
+      if (schemeDialog === 'create') {
+        const created = await unwrap(
+          window.studio.promptTemplates.createScheme({ name: schemeName, sourceSchemeId }),
+        );
+        const next = await loadCatalog();
+        setCatalog(next);
+        setSchemeId(created.id);
+        setSchemeDialog(undefined);
+        const first = catalogGroups(next, 'schemes', created.id, flow)[0]?.items[0]?.path;
+        if (first) await open(first);
+        toast.success('创作方案已创建。');
+      } else {
+        const option = await unwrap(window.studio.promptTemplates.schemes());
+        const current = option.find((item) => item.id === schemeId);
+        if (!current?.revision) throw new Error('方案已不可用，请重新打开。');
+        await unwrap(
+          window.studio.promptTemplates.renameScheme({
+            schemeId,
+            name: schemeName,
+            expectedRevision: current.revision,
+          }),
+        );
+        setCatalog(await loadCatalog());
+        setSchemeDialog(undefined);
+        toast.success('方案名称已更新。');
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function deleteScheme() {
+    if (!isCustomScheme || pending || !(await canLeave())) return;
+    if (dirty && state) setDraft(state.current);
+    if (
+      !(await confirmAction(
+        `删除创作方案「${selectedScheme?.name ?? ''}」及其模板修改？此操作无法撤销。`,
+      ))
+    )
+      return;
+    setPending(true);
+    try {
+      const option = await unwrap(window.studio.promptTemplates.schemes());
+      const current = option.find((item) => item.id === schemeId);
+      if (!current?.revision) throw new Error('方案已不可用，请重新打开。');
+      await unwrap(
+        window.studio.promptTemplates.removeScheme({
+          schemeId,
+          expectedRevision: current.revision,
+        }),
+      );
+      const next = await loadCatalog();
+      const firstScheme = next.schemes[0]?.id ?? '';
+      setCatalog(next);
+      setSchemeId(firstScheme);
+      const first = catalogGroups(next, 'schemes', firstScheme, flow)[0]?.items[0]?.path;
+      if (first) await open(first);
+      toast.success('创作方案已删除。');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
-    <div className="prompt-template-browser">
-      <nav className="prompt-template-list" aria-label="提示词模板列表">
-        {groups.map((group) => (
-          <section key={group.title}>
-            <h3 title={group.description}>{group.title}</h3>
-            {group.items.map((item) => {
-              const status = statusOf(item.path);
-              return (
+    <div className="prompt-library">
+      <div className="prompt-library-toolbar">
+        <div className="prompt-library-categories" role="tablist" aria-label="模板类别">
+          {(
+            [
+              ['schemes', '创作方案'],
+              ['adapters', '模型适配'],
+              ['tools', '工具'],
+              ['fragments', '提示词片段'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={category === key}
+              disabled={pending}
+              onClick={() => void changeCategory(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {category === 'schemes' && (
+          <div className="prompt-scheme-bar">
+            <label className="prompt-scheme-select">
+              <span>创作方案</span>
+              <NativeSelect
+                aria-label="创作方案"
+                value={schemeId}
+                disabled={pending || !catalog}
+                onChange={(event) => void changeScheme(event.target.value)}
+              >
+                {catalog?.schemes.map((scheme) => (
+                  <option key={scheme.id} value={scheme.id}>
+                    {scheme.name}
+                  </option>
+                ))}
+              </NativeSelect>
+            </label>
+            <div className="prompt-scheme-actions">
+              {isCustomScheme && (
+                <Button
+                  small
+                  aria-label="重命名方案"
+                  title="重命名方案"
+                  disabled={pending}
+                  onClick={() => void openSchemeDialog('rename')}
+                >
+                  <Pencil size={15} />
+                </Button>
+              )}
+              {isCustomScheme && (
+                <Button
+                  small
+                  aria-label="删除方案"
+                  title="删除方案"
+                  disabled={pending}
+                  onClick={() => void deleteScheme()}
+                >
+                  <Trash2 size={15} />
+                </Button>
+              )}
+              <Button
+                small
+                disabled={pending || !catalog?.schemes.length}
+                onClick={() => void openSchemeDialog('create')}
+              >
+                <Plus size={15} />
+                新建方案
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+      {category === 'fragments' ? (
+        <PromptFragmentLibrary onDirtyChange={setFragmentDirty} />
+      ) : (
+        <div className="prompt-template-browser">
+          <nav className="prompt-template-list" aria-label="提示词模板列表">
+            {category === 'schemes' && (
+              <div className="prompt-flow-switch" role="group" aria-label="制作流程">
                 <button
                   type="button"
-                  key={item.path}
-                  className={item.path === selectedPath ? 'is-selected' : ''}
-                  aria-current={item.path === selectedPath}
-                  onClick={() => void select(item.path)}
+                  aria-pressed={flow === 'storyboard'}
+                  disabled={pending}
+                  onClick={() => void changeFlow('storyboard')}
                 >
-                  <span>{item.label}</span>
-                  {status && (
-                    <span
-                      className={`prompt-template-mark${status.builtinChanged ? ' is-warning' : ''}`}
-                      title={status.builtinChanged ? '已修改，内置提示词之后有更新' : '已修改'}
-                    >
-                      已修改
-                    </span>
-                  )}
+                  多分镜制作
                 </button>
-              );
-            })}
-          </section>
-        ))}
-      </nav>
-      {state ? (
-        <section className="prompt-template-editor" aria-label={`编辑模板：${state.name}`}>
-          <div className="prompt-template-heading">
-            <div>
-              <h2>{state.name}</h2>
-              <p className="muted">
-                <code>src/prompts/builtin/{state.path}</code>
-              </p>
-            </div>
-            <Badge variant={state.customized ? 'warning' : 'secondary'}>
-              {state.customized ? '已修改' : '默认'}
-            </Badge>
-          </div>
-          <p className={`prompt-template-note${state.builtinChanged ? ' is-warning' : ''}`}>
-            {state.builtinChanged
-              ? '内置提示词在你修改之后有更新。重置可改用最新的默认内容（会丢弃你的修改）。'
-              : state.customized
-                ? '正在使用你的修改，所有使用这份模板的地方都会生效。'
-                : '正在使用内置默认内容。修改并保存后对所有使用这份模板的地方生效。'}
-          </p>
-          {outputRequirements(operation as PromptOperation) && (
-            <OutputRequirementsHelp
-              requirements={outputRequirements(operation as PromptOperation)}
-            />
-          )}
-          <TemplateFields
-            value={draft}
-            onChange={setDraft}
-            variables={operationVariableKeys(operation)}
-            editorContext={editorContext}
-            previewProvider={async () => {
-              const [system, task] = renderTemplateTexts(
-                [draft.systemPrompt, draft.taskPrompt],
-                { ...editorContext.exampleValues },
-                { allowedVariables: editorContext.allowedVariables },
-              );
-              return { system, task };
-            }}
-          />
-          <div className="modal-actions">
-            {state.customized && (
-              <Button disabled={pending} onClick={() => void reset()}>
-                重置
-              </Button>
+                <button
+                  type="button"
+                  aria-pressed={flow === 'continuous'}
+                  disabled={pending}
+                  onClick={() => void changeFlow('continuous')}
+                >
+                  持续镜头制作
+                </button>
+              </div>
             )}
-            <Button primary disabled={pending || !dirty} onClick={() => void save()}>
-              保存
-            </Button>
-          </div>
-        </section>
-      ) : (
-        <p className="muted">正在读取模板…</p>
+            <Input
+              aria-label="搜索模板"
+              placeholder="搜索模板"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+            {filteredGroups.map((group) => (
+              <section key={group.title}>
+                <h3 title={group.description}>{group.title}</h3>
+                {group.items.map((item) => {
+                  const status = catalog?.status[item.path];
+                  return (
+                    <button
+                      type="button"
+                      key={item.path}
+                      disabled={pending}
+                      className={item.path === selectedPath ? 'is-selected' : ''}
+                      aria-current={item.path === selectedPath}
+                      onClick={() => void select(item.path)}
+                    >
+                      <span>{item.label}</span>
+                      {status && (
+                        <span
+                          className={`prompt-template-mark${status.builtinChanged ? ' is-warning' : ''}`}
+                          title={status.builtinChanged ? '已修改，默认内容之后有更新' : '已修改'}
+                        >
+                          已修改
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </section>
+            ))}
+            {!filteredGroups.length && <p className="prompt-template-empty">没有匹配的模板</p>}
+          </nav>
+          {state ? (
+            <section className="prompt-template-editor" aria-label={`编辑模板：${state.name}`}>
+              <div
+                className="prompt-template-heading"
+                title="保存后，所有使用这份模板的地方都会生效。"
+              >
+                <div className="prompt-template-title">
+                  <h2>{state.name}</h2>
+                  <p className="muted">
+                    {category === 'schemes'
+                      ? selectedScheme?.name
+                      : category === 'adapters'
+                        ? '模型适配'
+                        : '工具'}
+                  </p>
+                </div>
+                <div className="prompt-template-badges">
+                  {requiresStructuredOutput(operation) && (
+                    <OutputRequirementsHelp
+                      requirements={outputRequirements(operation as PromptOperation)}
+                    />
+                  )}
+                  <Badge variant="secondary">
+                    {isCustomScheme && category === 'schemes' ? '用户方案' : '内置'}
+                  </Badge>
+                  <Badge variant={state.customized ? 'warning' : 'secondary'}>
+                    {state.customized ? '已修改' : '默认'}
+                  </Badge>
+                </div>
+              </div>
+              {state.builtinChanged && (
+                <p className="prompt-template-note is-warning">
+                  默认模板已有更新，恢复默认将丢弃当前修改。
+                </p>
+              )}
+              <TemplateFields
+                value={draft}
+                onChange={setDraft}
+                readOnly={pending}
+                variables={operationVariableKeys(operation)}
+                editorContext={editorContext}
+                previewProvider={async () => {
+                  const [system, task] = renderTemplateTexts(
+                    [draft.systemPrompt, draft.taskPrompt],
+                    { ...editorContext.exampleValues },
+                    { allowedVariables: editorContext.allowedVariables },
+                  );
+                  return { system, task };
+                }}
+              />
+              <div className="modal-actions">
+                {state.customized && (
+                  <Button disabled={pending} onClick={() => void reset()}>
+                    恢复默认
+                  </Button>
+                )}
+                <Button primary disabled={pending || !dirty} onClick={() => void save()}>
+                  保存
+                </Button>
+              </div>
+            </section>
+          ) : (
+            <p className="muted">正在读取模板…</p>
+          )}
+        </div>
+      )}
+      {schemeDialog && (
+        <Modal
+          title={schemeDialog === 'create' ? '新建创作方案' : '重命名创作方案'}
+          onClose={() => {
+            if (!pending) setSchemeDialog(undefined);
+          }}
+        >
+          <form
+            className="prompt-scheme-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void saveScheme();
+            }}
+          >
+            <Field label="方案名称">
+              <Input
+                aria-label="方案名称"
+                value={schemeName}
+                maxLength={80}
+                disabled={pending}
+                onChange={(event) => setSchemeName(event.target.value)}
+              />
+            </Field>
+            {schemeDialog === 'create' && (
+              <Field label="复制自">
+                <NativeSelect
+                  aria-label="复制自"
+                  value={sourceSchemeId}
+                  disabled={pending}
+                  onChange={(event) => setSourceSchemeId(event.target.value)}
+                >
+                  {catalog?.schemes.map((scheme) => (
+                    <option key={scheme.id} value={scheme.id}>
+                      {scheme.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
+            {schemeDialog === 'create' && (
+              <p className="muted">复制来源方案当前生效的模板，创建后可独立修改。</p>
+            )}
+            <div className="modal-actions">
+              <Button disabled={pending} onClick={() => setSchemeDialog(undefined)}>
+                取消
+              </Button>
+              <Button
+                primary
+                disabled={pending || !schemeName.trim()}
+                loading={pending}
+                onClick={() => void saveScheme()}
+              >
+                {schemeDialog === 'create' ? '创建方案' : '保存名称'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

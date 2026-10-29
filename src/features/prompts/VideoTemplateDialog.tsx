@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { Button, Modal, unwrap, Field } from '../../renderer/ui';
 import { TemplateFields } from './TemplateFields';
 import { OutputRequirementsHelp } from './OutputRequirementsHelp';
-import { outputRequirements } from './output-requirements';
+import { outputRequirements, requiresStructuredOutput } from './output-requirements';
 import type { PromptPairTemplate } from './catalog';
 import { getOperation, operationVariableKeys } from './operations';
 import type { PromptOperation } from './preset-types';
@@ -14,6 +14,7 @@ import { buildTemplateEditorContext, previewMessages, previewValue } from './pla
 import { renderTemplateTexts } from './template-runtime';
 import type { PromptValues, TemplateEditorPreview } from './editor-types';
 import { NoticeToast } from '../../renderer/NoticeToast';
+import { toast } from 'sonner';
 type VideoTemplateState = TemplateState & { schemeId: string; schemeName: string };
 
 /**
@@ -158,7 +159,9 @@ export function VideoTemplateDialog({
               内置提示词在你修改之后有更新，可重置为最新的默认内容（会丢弃你的修改）。
             </p>
           )}
-          <OutputRequirementsHelp requirements={outputRequirements(operation)} />
+          {requiresStructuredOutput(operation) && (
+            <OutputRequirementsHelp requirements={outputRequirements(operation)} />
+          )}
           <TemplateFields
             value={pair}
             onChange={(p) => {
@@ -221,7 +224,7 @@ export function VideoTemplateDialog({
               primary
               onClick={() =>
                 perform(async () => {
-                  await unwrap(
+                  const saved = await unwrap(
                     window.studio.videoPrompts.save({
                       videoId,
                       operation,
@@ -229,6 +232,8 @@ export function VideoTemplateDialog({
                       expectedRevision: state.revision,
                     }),
                   );
+                  if (saved.outputRequirementsInserted)
+                    toast.success('已保存，并在任务提示词末尾自动插入输出格式占位符。');
                   onDirtyChange?.(false);
                   onSaved?.();
                   onClose();

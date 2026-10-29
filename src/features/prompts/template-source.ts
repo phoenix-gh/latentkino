@@ -2,6 +2,7 @@
  * 模板来源规则：决定一次请求实际使用哪一份模板文字（ADR-0003）。
  * 编辑器草稿 → 自定义 → 内置文件；请求与预览都经由这里读取，避免各处各写一套优先级。
  */
+import { parseCustomTemplatePath } from './creative-scheme-store';
 import type { StudioDb } from '../../storage/database';
 import type { PromptPairTemplate } from './operations';
 import { effectiveTemplate } from './overrides';
@@ -33,7 +34,7 @@ export function selectTemplate(
   return {
     pair: effective.pair,
     path,
-    source: effective.customized ? 'custom' : 'builtin',
+    source: effective.customized || parseCustomTemplatePath(path) ? 'custom' : 'builtin',
     customized: effective.customized,
   };
 }

@@ -1,6 +1,6 @@
 ---
 operation: continuous:plan
-name: 广告一镜到底 · 拆分生成计划
+name: 拆分生成计划
 ---
 
 ## 系统提示词

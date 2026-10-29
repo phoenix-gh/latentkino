@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { AuthoringService } from '../../src/features/authoring/service';
-test('missing video workflow is rejected before a plan requests an LLM', async () => {
+test('旧规划生成环节已移除', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-preflight-')),
     db = openDatabase(join(root, 'db.sqlite'));
   try {
@@ -15,7 +15,7 @@ test('missing video workflow is rejected before a plan requests an LLM', async (
     db.put('video', v.id, { ...v, stageStates: { assets: 'confirmed' } }, v.revision);
     const author = new AuthoringService(db, ps, {} as any, {} as any);
     await expect(author.generate({ videoId: v.id, stage: 'plan' })).rejects.toThrow(
-      expect.objectContaining({ code: 'WORKFLOW_NOT_CONFIGURED' }),
+      expect.objectContaining({ code: 'INVALID_STAGE' }),
     );
   } finally {
     db.close();

@@ -66,8 +66,7 @@ export function VideoWorkbench({
   const [templateKey, setTemplateKey] = useState<PromptOperation>(),
     [templateDirty, setTemplateDirty] = useState(false);
   const [taskServiceId, setTaskServiceId] = useState<string>();
-  const [generationRequest, setGenerationRequest] = useState<'current' | 'batch' | null>(null),
-    [planning, setPlanning] = useState(false);
+  const [generationRequest, setGenerationRequest] = useState<'current' | 'batch' | null>(null);
   const latest = w.stages.filter((r) => r.stage === stage).at(-1),
     selected = w.segments.find((s) => s.id === activeId) ?? w.segments[0],
     isEditor = stage === 'plan' || stage === 'review';
@@ -374,40 +373,6 @@ export function VideoWorkbench({
               <Sparkles size={17} />
               LLM 生成
             </Button>
-          )}
-          {stage === 'plan' && (
-            <>
-              <Button
-                loading={planning}
-                disabled={view.busy}
-                onClick={() =>
-                  guard(() => {
-                    setPlanning(true);
-                    void view
-                      .run(async () => {
-                        if (
-                          latest &&
-                          !(await confirmAction('重新规划将替换当前段落及提示词，继续？'))
-                        )
-                          return;
-                        await unwrap(
-                          window.studio.authoring.generate({ videoId: w.video.id, stage: 'plan' }),
-                        );
-                        const fresh = await unwrap(
-                          window.studio.videos.get({ videoId: w.video.id }),
-                        );
-                        setActiveId(fresh.segments[0]?.id);
-                        setDraft(fresh.segments[0]);
-                        await view.refresh();
-                      })
-                      .finally(() => setPlanning(false));
-                  })
-                }
-              >
-                <Sparkles size={17} />
-                {latest ? '重新规划' : '规划段落'}
-              </Button>
-            </>
           )}
           <Button primary disabled={view.busy} onClick={() => void view.run(confirmStage)}>
             {stage === 'plan'

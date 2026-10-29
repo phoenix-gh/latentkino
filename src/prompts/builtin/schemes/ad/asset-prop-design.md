@@ -1,7 +1,7 @@
 ---
 template: builtin-ad:asset:prop:design
 operation: asset:prop:design
-name: 产品 / 道具设定（广告）
+name: 道具美术设计
 description: 把产品写成可复现的外观设定：形态、包装、颜色、材质、Logo 与文字位置，只用已提供的信息。
 ---
 
@@ -22,7 +22,7 @@ description: 把产品写成可复现的外观设定：形态、包装、颜色�
 【输出】
 
 用连贯的中文分段输出：主体与尺度 → 形态与结构 → 包装与配色 → 材质与表面质感 → Logo 与文字（位置、颜色、字体气质）→ 推荐展示角度与布光。约 300–600 字，不写持有人物和剧情。
-{{output_requirements}}
+
 
 ## 任务提示词
 

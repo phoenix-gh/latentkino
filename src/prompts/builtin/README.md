@@ -17,7 +17,6 @@ schemes/<方案>/            创作方案：各制作环节的创作模板（gen
   script.md                故事脚本
   storyboard.md            分镜设计
   assets.md                素材方案
-  plan.md                  生成方案 · 规划
   prompt-generation.md     段落中文描述（分镜制作，两步方式第一步）
   storyboard-image.md      分镜图片提示词
   continuous-*.md          持续镜头各环节
@@ -40,7 +39,7 @@ name: 故事脚本
 
 ## 系统提示词
 
-你是视频制作策划。……{{output_requirements}}
+你是视频制作策划。……
 
 ## 任务提示词
 
@@ -51,5 +50,5 @@ name: 故事脚本
 - 正文必须依次包含 `## 系统提示词` 和 `## 任务提示词` 两节；每节首尾的空行会被去掉，中间的换行原样保留。
 - `operation` 必须是已登记的环节；`{{...}}` 只能使用该环节支持的占位符（可在应用的模板编辑器“插入 → 占位符”中查看）。
 - 资产模板另需 `template`（固定编号，如 `builtin:asset:character:design`）与 `description`。展示方式变体在编号后追加名称，如 `builtin:asset:character:imagePrompt:portrait`。其他方案用自己的前缀并保持同样的段数，如 `builtin-ad:asset:prop:design`；程序按段数区分基础模板与变体。
-- `{{output_requirements}}` 是与结果解析配套的输出格式约定，由程序填入，不在这里编写。
+- `{{output_requirements}}` 是与结果解析配套的输出格式约定，由程序填入。需要 JSON 等固定返回结构的环节必须包含它；普通文本环节无需使用。保存固定结构模板时若缺少该占位符，程序会在任务提示词末尾补入并提示。
 

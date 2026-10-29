@@ -1,9 +1,10 @@
 /**
  * 资产模板（角色、场景、道具的美术设定与图片提示词，ADR-0003）。
  *
- * 模板来自资产所属创作方案的内置文件，可被自定义覆盖；资产只能选择内置的展示方式变体
+ * 模板来自资产所属创作方案的固定目录，可被自定义覆盖；资产只能选择方案提供的展示方式变体
  * （如角色全身、头像），选择记录内置模板编号。没有版本、项目默认值或用户新建模板。
  */
+import { parseCustomTemplatePath } from './creative-scheme-store';
 import type { StudioDb } from '../../storage/database';
 import { assert, type Asset, type Project, type Video } from '../../shared/domain';
 import { assetSummary } from '../../shared/asset-content';
@@ -18,8 +19,12 @@ import {
 import { ASSET_TEMPLATE_VARIABLES, assetStageOutputRequirements } from './asset-template-catalog';
 import { renderTemplateTexts, type PromptValues } from './template-runtime';
 import { effectiveTemplate, validateTemplate } from './overrides';
-import { builtinSchemes } from './scheme-catalog';
-import { schemeAssetTemplates, videoSchemeId, type AssetTemplateOption } from './scheme-templates';
+import {
+  schemeAssetTemplates,
+  schemeOptions,
+  videoSchemeId,
+  type AssetTemplateOption,
+} from './scheme-templates';
 
 type TemplateContent = { systemPrompt: string; taskPrompt: string };
 type AssetTemplateContextInput = {
@@ -37,10 +42,10 @@ type AssetTemplateContextInput = {
 const allowedVariables = ASSET_TEMPLATE_VARIABLES.map(([key]) => key);
 
 /** 全部方案中的内置资产模板，用于校验选择；不同方案的同一变体编号不同。 */
-function knownAssetTemplates() {
+function knownAssetTemplates(db: StudioDb) {
   return new Map(
-    builtinSchemes()
-      .flatMap((scheme) => schemeAssetTemplates(scheme.id))
+    schemeOptions(db)
+      .flatMap((scheme) => schemeAssetTemplates(scheme.id, db))
       .map((option) => [option.templateId, option] as const),
   );
 }
@@ -84,7 +89,7 @@ export class AssetTemplateService {
     const project = this.db.require<Project>('project', input.projectId);
     const asset = input.assetId ? this.db.get<Asset>('asset', input.assetId)?.data : undefined;
     const schemeId = this.schemeId(project, asset ?? { videoId: input.videoId });
-    return schemeAssetTemplates(schemeId)
+    return schemeAssetTemplates(schemeId, this.db)
       .filter((option) => option.assetType === input.assetType && option.stage === input.stage)
       .sort((first, second) => Number(second.base) - Number(first.base));
   }
@@ -100,7 +105,7 @@ export class AssetTemplateService {
     if (!selections) return;
     assert(assetType !== 'frame', 'ASSET_TEMPLATE_MISMATCH', '镜头画面不使用资产模板。');
     assert(typeof selections === 'object' && !Array.isArray(selections), 'INVALID_TEMPLATE');
-    const known = knownAssetTemplates();
+    const known = knownAssetTemplates(this.db);
     for (const stage of Object.keys(selections)) {
       assert(ASSET_TEMPLATE_STAGES.includes(stage as AssetTemplateStage), 'INVALID_ASSET_STAGE');
       const templateId = selections[stage as AssetTemplateStage];
@@ -236,7 +241,7 @@ export class AssetTemplateService {
     );
     const resolved = this.resolve(input);
     const pair = input.templateOverride ?? resolved.pair;
-    validateTemplate(resolved.option.path, pair);
+    validateTemplate(resolved.option.path, pair, this.db);
     const values = this.values(input, false, input.purpose === 'image-generation');
     // 图片模型直接执行图像要求，不接收文字编写阶段的输出格式指令。
     if (input.purpose === 'image-generation') values.output_requirements = '';
@@ -257,7 +262,10 @@ export class AssetTemplateService {
         label: resolved.option.name,
         revision: 0,
         customized: resolved.customized,
-        source: resolved.customized ? 'custom' : 'builtin',
+        source:
+          resolved.customized || parseCustomTemplatePath(resolved.option.path)
+            ? 'custom'
+            : 'builtin',
         path: resolved.option.path,
       },
     };

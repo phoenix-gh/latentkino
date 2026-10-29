@@ -2,16 +2,12 @@ import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
 import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
-import {
-  assertBoardPlanSource,
-  boardShotForSegment,
-  syncBoardSegments,
-} from '../storyboard/plan-source';
+import { assertBoardPlanSource, boardShotForSegment } from '../storyboard/plan-source';
 import { extractedAssetsSchema, applyExtractedAssets } from '../assets/extraction';
 import type { AssetResolution } from '../../shared/asset-extraction';
 import { AssetService } from '../assets/service';
 import { AssetDraftService } from '../assets/draft-service';
-import { StoryboardService, storyboardImageNeedsReview } from '../storyboard/service';
+import { StoryboardService } from '../storyboard/service';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
 import { parseGeneratedPrompts } from './parse-prompts';
 import { attachVisionInputs } from './vision-inputs';
@@ -57,13 +53,7 @@ import {
   type Workspace,
   type MediaFile,
 } from '../../shared/domain';
-import { planDurations } from '../workflows/compiler';
-import {
-  resolveShotMode,
-  SHOT_MODES,
-  shotModeIssue,
-  workflowSupportsReference,
-} from '../storyboard/shot-mode';
+import { SHOT_MODES } from '../storyboard/shot-mode';
 import { shotTextForModel } from '../storyboard/shot-text';
 const shots = z
   .array(
@@ -425,60 +415,19 @@ export class AuthoringService {
   async generate(input: { videoId: string; stage: Stage }): Promise<StageRevision> {
     const w = this.projects.workspace(input.videoId),
       index = STAGES.indexOf(input.stage);
-    assert(index > 0 && index < 5, 'INVALID_STAGE');
+    assert(index > 0 && index < 5 && input.stage !== 'plan', 'INVALID_STAGE');
     if (input.stage === 'script') assert(w.video.brief.trim(), 'EMPTY_BRIEF', '请先填写创意。');
-    else if (input.stage !== 'plan')
+    else
       assert(
         String(this.latest(w.video.id, 'script')?.content ?? '').trim(),
         'INVALID_SCRIPT',
         '请先保存故事脚本。',
       );
-    if (input.stage === 'plan')
-      assert(
-        resolveStoredVideoSettings(this.db, w.video, w.project).workflowId &&
-          this.db.get<Workflow>(
-            'workflow',
-            resolveStoredVideoSettings(this.db, w.video, w.project).workflowId!,
-          )?.data.enabled,
-        'WORKFLOW_NOT_CONFIGURED',
-        '请在视频设置、项目设置或全局默认中选择视频工作流。',
-      );
-    if (input.stage === 'plan') {
-      const board = new StoryboardService(
-        this.db,
-        this.projects,
-        new AssetService(this.db, ''),
-        this.settings,
-        this.llm,
-        {} as any,
-      ).get({ videoId: w.video.id }).shots;
-      if (board.length) {
-        assert(
-          !board.some((s) => storyboardImageNeedsReview(s, w.video)),
-          'STALE_IMAGE_SOURCE',
-          '有分镜图片需要核对，请更新图片后再规划视频段落。',
-        );
-        const supportsReference = workflowSupportsReference(
-          this.db.get<Workflow>(
-            'workflow',
-            resolveStoredVideoSettings(this.db, w.video, w.project).workflowId!,
-          )?.data,
-        );
-        for (const [index, boardShot] of board.entries()) {
-          const issue = shotModeIssue(resolveShotMode(boardShot, supportsReference), boardShot);
-          assert(!issue, 'MISSING_INPUT', `镜头 ${index + 1}「${boardShot.title}」：${issue}`);
-        }
-        const content = shots.parse(board);
-        const saved = this.save({ ...input, content });
-        this.applyPlan(w.video.id, content);
-        return saved;
-      }
-    }
     const beforeRevision = w.video.revision;
     const { provider, model } = this.model(w.project);
     const values = this.stagePromptValues(w, input.stage);
     const request = resolvePrompt(this.db, {
-      operation: input.stage as 'script' | 'storyboard' | 'assets' | 'plan',
+      operation: input.stage as 'script' | 'storyboard' | 'assets',
       videoId: w.video.id,
       values,
     });
@@ -504,94 +453,7 @@ export class AuthoringService {
       }
     }
     const saved = this.save({ ...input, content });
-    if (input.stage === 'plan' && shots.safeParse(content).success)
-      this.applyPlan(w.video.id, shots.parse(content));
     return saved;
-  }
-  /**
-   * 把规划内容写成视频段落。来自分镜段的内容按段增量同步（ADR-0002），
-   * 不再按工作流时长自动切分；没有分镜段 ID 的旧版规划仍整体重建。
-   */
-  applyPlan(videoId: string, content: z.infer<typeof shots>) {
-    if (content.every((shot) => shot.id)) {
-      syncBoardSegments(this.db, videoId);
-      return;
-    }
-    const w = this.projects.workspace(videoId),
-      workflow = resolveStoredVideoSettings(this.db, w.video, w.project).workflowId
-        ? this.db.require<Workflow>(
-            'workflow',
-            resolveStoredVideoSettings(this.db, w.video, w.project).workflowId!,
-          )
-        : undefined;
-    assert(
-      workflow,
-      'WORKFLOW_NOT_CONFIGURED',
-      '请在视频设置、项目设置或全局默认中选择视频工作流。',
-    );
-    const plan = this.latest(videoId, 'plan');
-    this.db.transaction(() => {
-      for (const s of w.segments) this.db.put('segment', s.id, { ...s, active: false }, s.revision);
-      let order = 0;
-      for (const [shotIndex, shot] of content.entries()) {
-        const shotRecord = this.projects.newShot(videoId, shotIndex, shot.description);
-        const durations = planDurations(shot.seconds, workflow);
-        for (let i = 0; i < durations.length; i++) {
-          let s = this.projects.newSegment(
-            videoId,
-            order++,
-            shot.title + (durations.length > 1 ? ` · ${i + 1}/${durations.length}` : ''),
-            durations[i],
-            shot.description,
-            shotRecord.id,
-          );
-          let refs: import('../../shared/domain').AssetRef[] = (shot.assetNames ?? [])
-            .flatMap((name) => {
-              const asset = w.assets.find((a) => a.name === name),
-                version = asset
-                  ? w.assetVersions.filter((v) => v.assetId === asset.id).at(-1)
-                  : undefined;
-              return version && asset
-                ? [{ assetVersionId: version.id, role: asset.type, slot: 0 }]
-                : [];
-            })
-            .map((r, slot) => ({ ...r, slot }));
-          if (shot.referenceVersionIds?.length)
-            refs = shot.referenceVersionIds.map((id, slot) => {
-              const v = w.assetVersions.find((v) => v.id === id);
-              assert(v, 'INVALID_SOURCE');
-              return {
-                assetVersionId: id,
-                role: w.assets.find((a) => a.id === v.assetId)?.type ?? 'character',
-                slot,
-              };
-            });
-          if (shot.adoptedVersionId && i === 0) {
-            assert(
-              w.assetVersions.some((v) => v.id === shot.adoptedVersionId),
-              'INVALID_SOURCE',
-              '分镜图片已不可用。',
-            );
-            refs = [{ assetVersionId: shot.adoptedVersionId, role: 'first_frame', slot: 0 }];
-          }
-          s = {
-            ...s,
-            ...(shot.adoptedVersionId ? { generationMode: 'I2VA' as const } : {}),
-            planSource: plan
-              ? {
-                  stageId: plan.id,
-                  shotIndex,
-                  partIndex: i,
-                  partCount: durations.length,
-                }
-              : undefined,
-            prompts: { zh: '', en: '', submitLanguage: 'en', syncState: 'synced' },
-            references: refs,
-          };
-          this.db.put('segment', s.id, s, s.revision);
-        }
-      }
-    });
   }
   private segmentPromptContext(input: {
     videoId: string;

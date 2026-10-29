@@ -1,10 +1,10 @@
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useEffect, useState } from 'react';
-import { Button, Field, unwrap } from '../../renderer/ui';
+import { Button, unwrap } from '../../renderer/ui';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { TemplateTextEditor } from './TemplateTextEditor';
 import { buildFragmentEditorContext } from './placeholder-catalog';
-import { NativeSelect } from '../../components/ui/native-select';
+import { Input } from '../../components/ui/input';
 import type { PromptFragment } from './editor-types';
 
 const EMPTY_DRAFT = { name: '', content: '', tags: '', description: '' };
@@ -20,7 +20,6 @@ export function PromptFragmentLibrary({
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
-  const [exampleOperation, setExampleOperation] = useState('script');
   const selected = fragments.find((fragment) => fragment.id === selectedId);
   const original = selected
     ? {
@@ -32,12 +31,12 @@ export function PromptFragmentLibrary({
     : EMPTY_DRAFT;
   const dirty = JSON.stringify(draft) !== JSON.stringify(original);
   const visible = fragments.filter((fragment) =>
-    [fragment.name, fragment.description, fragment.content, ...fragment.tags]
+    [fragment.name, fragment.content]
       .join('\n')
       .toLocaleLowerCase()
       .includes(search.toLocaleLowerCase()),
   );
-  const editorContext = buildFragmentEditorContext(exampleOperation);
+  const editorContext = buildFragmentEditorContext();
 
   useEffect(() => {
     void unwrap(window.studio.promptFragments.list())
@@ -119,106 +118,64 @@ export function PromptFragmentLibrary({
   }
 
   return (
-    <section className="panel prompt-fragment-library">
-      <div className="section-heading">
-        <div>
-          <h2>提示词片段</h2>
-          <p className="muted">片段插入为可编辑文字副本，后续修改或删除不影响已经插入的内容。</p>
-        </div>
-        <Button onClick={() => choose()}>新建片段</Button>
-      </div>
-      <div className="prompt-fragment-layout">
-        <div>
-          <input
-            aria-label="搜索提示词片段"
-            placeholder="搜索名称、标签或说明"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          {visible.map((fragment) => (
-            <button
-              key={fragment.id}
-              className={
-                selectedId === fragment.id
-                  ? 'prompt-browser-choice selected'
-                  : 'prompt-browser-choice'
-              }
-              onClick={() => choose(fragment)}
-            >
-              <strong>{fragment.name}</strong>
-              <span>
-                {fragment.builtin ? '内置 · ' : ''}
-                {fragment.tags.join(' · ')}
-              </span>
-            </button>
-          ))}
-        </div>
-        <div>
-          <Field label="片段名称">
-            <input
+    <section className="prompt-fragment-library prompt-template-browser" aria-label="提示词片段">
+      <nav className="prompt-template-list prompt-fragment-list" aria-label="片段列表">
+        <Button onClick={() => choose()}>＋ 新建片段</Button>
+        <Input
+          aria-label="搜索提示词片段"
+          placeholder="搜索名称或正文"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {visible.map((fragment) => (
+          <button
+            key={fragment.id}
+            className={
+              selectedId === fragment.id
+                ? 'prompt-browser-choice selected'
+                : 'prompt-browser-choice'
+            }
+            onClick={() => choose(fragment)}
+          >
+            <strong>{fragment.name}</strong>
+            {fragment.builtin && <span>内置</span>}
+          </button>
+        ))}
+      </nav>
+      <div className="prompt-template-editor prompt-fragment-editor">
+        <div className="prompt-template-heading">
+          {selected ? (
+            <h2>{selected.name}</h2>
+          ) : (
+            <Input
+              className="prompt-fragment-name"
+              aria-label="片段名称"
+              placeholder="为新片段命名"
               value={draft.name}
-              disabled={selected?.builtin}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
-          </Field>
-          <Field label="标签（逗号分隔）">
-            <input
-              value={draft.tags}
-              disabled={selected?.builtin}
-              onChange={(event) => setDraft({ ...draft, tags: event.target.value })}
-            />
-          </Field>
-          <Field label="片段说明">
-            <input
-              value={draft.description}
-              disabled={selected?.builtin}
-              onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-            />
-          </Field>
-          <Field label="占位符示例场景">
-            <NativeSelect
-              value={exampleOperation}
-              onChange={(event) => setExampleOperation(event.target.value)}
-            >
-              <option value="script">普通视频 · 故事脚本</option>
-              <option value="continuous:continue">持续镜头 · 续接任务</option>
-              {['T2VA', 'I2VA', 'FL2VA', 'L2VA', 'Reference'].map((mode) => (
-                <option key={mode} value={`h3:${mode}`}>
-                  H3 · {mode}
-                </option>
-              ))}
-              {[
-                ['character', '角色'],
-                ['scene', '场景'],
-                ['prop', '道具'],
-              ].map(([type, label]) => (
-                <option key={type} value={`asset:${type}:design`}>
-                  资产 · {label}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="片段正文">
-            <TemplateTextEditor
-              aria-label="片段正文"
-              rows={8}
-              value={draft.content}
-              readOnly={selected?.builtin}
-              editorContext={editorContext}
-              onChange={(event) => setDraft({ ...draft, content: event.target.value })}
-            />
-          </Field>
-          <div className="row">
-            <Button
-              primary
-              disabled={!!selected?.builtin || !draft.name.trim() || !draft.content.trim()}
-              onClick={save}
-            >
-              保存片段
-            </Button>
-            {selected ? <Button onClick={() => choose(selected, true)}>复制片段</Button> : null}
-            {selected && !selected.builtin ? <Button onClick={remove}>删除片段</Button> : null}
-          </div>
+          )}
+          {selected?.builtin && <span className="prompt-fragment-badge">内置</span>}
+        </div>
+        <TemplateTextEditor
+          aria-label="片段正文"
+          rows={18}
+          spellCheck={false}
+          value={draft.content}
+          readOnly={selected?.builtin}
+          editorContext={editorContext}
+          onChange={(event) => setDraft({ ...draft, content: event.target.value })}
+        />
+        <div className="modal-actions">
+          <Button
+            primary
+            disabled={!!selected?.builtin || !draft.name.trim() || !draft.content.trim()}
+            onClick={save}
+          >
+            保存片段
+          </Button>
+          {selected ? <Button onClick={() => choose(selected, true)}>复制片段</Button> : null}
+          {selected && !selected.builtin ? <Button onClick={remove}>删除片段</Button> : null}
         </div>
       </div>
       <NoticeToast message={notice} />

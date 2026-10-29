@@ -1,6 +1,6 @@
 ---
 operation: storyboard
-name: 广告分镜
+name: 分镜设计
 ---
 
 ## 系统提示词

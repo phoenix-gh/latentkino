@@ -6,6 +6,12 @@
  */
 import { createHash } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
+import {
+  CREATIVE_SCHEME_KIND,
+  parseCustomTemplatePath,
+  sourceTemplatePath,
+  type CreativeScheme,
+} from './creative-scheme-store';
 import { assert } from '../../shared/domain';
 import { BUILTIN_FILES, metaText, requireTemplate, type BuiltinFile } from './builtin-content';
 import {
@@ -15,6 +21,7 @@ import {
   type PromptPairTemplate,
 } from './operations';
 import { validateTemplateText } from './template-runtime';
+import { ensureOutputRequirements } from './output-requirements';
 
 const OVERRIDE_KIND = 'prompt_override';
 
@@ -38,6 +45,7 @@ export interface TemplateState {
   builtinChanged: boolean;
   /** 自定义记录的版本号，仅用于并发保存检查；未自定义时为 0。 */
   revision: number;
+  outputRequirementsInserted?: boolean;
 }
 
 function overrideId(path: string) {
@@ -51,14 +59,24 @@ export function templateHash(pair: PromptPairTemplate) {
 }
 
 export function builtinTemplateFile(path: string): BuiltinFile & { template: PromptPairTemplate } {
-  const file = BUILTIN_FILES.find((candidate) => candidate.path === path);
+  const file = BUILTIN_FILES.find((candidate) => candidate.path === sourceTemplatePath(path));
   assert(file?.template, 'TEMPLATE_NOT_FOUND', `内置提示词 ${path} 不存在。`);
   return file as BuiltinFile & { template: PromptPairTemplate };
 }
 
 /** 适配器目录下的改写模板没有 operation 元信息，统一归入“模型适配 · 改写”。 */
-export function templateOperation(path: string): string {
-  if (path.startsWith('adapters/')) return ADAPTER_REWRITE_OPERATION_KEY;
+export function templateOperation(path: string, db?: StudioDb): string {
+  const custom = parseCustomTemplatePath(path);
+  if (custom) {
+    const scheme = db?.get<CreativeScheme>(CREATIVE_SCHEME_KIND, custom.schemeId)?.data;
+    const operation = Object.entries(scheme?.operations ?? {}).find(
+      ([, source]) => source === custom.sourcePath,
+    )?.[0];
+    const asset = scheme?.assets.find((item) => item.path === custom.sourcePath);
+    assert(operation || asset, 'TEMPLATE_NOT_FOUND', '方案中的模板不可用。');
+    return operation ?? `asset:${asset!.assetType}:${asset!.stage}`;
+  }
+  if (sourceTemplatePath(path).startsWith('adapters/')) return ADAPTER_REWRITE_OPERATION_KEY;
   return metaText(builtinTemplateFile(path), 'operation');
 }
 
@@ -72,9 +90,20 @@ function readOverride(db: StudioDb | undefined, path: string) {
   return db?.get<PromptOverride>(OVERRIDE_KIND, overrideId(path));
 }
 
-/** 本次请求实际使用的模板文字：有自定义用自定义，否则用内置文件。 */
+/** 用户方案的默认值是复制时的快照，不随来源方案修改变化。 */
+function templateDefault(db: StudioDb | undefined, path: string): PromptPairTemplate {
+  const custom = parseCustomTemplatePath(path);
+  if (!custom) return requireTemplate(builtinTemplateFile(path));
+  assert(db, 'SCHEME_NOT_FOUND', '用户方案不可用。');
+  const scheme = db.get<CreativeScheme>(CREATIVE_SCHEME_KIND, custom.schemeId)?.data;
+  const pair = scheme?.defaults[custom.sourcePath];
+  assert(pair, 'TEMPLATE_NOT_FOUND', '方案中的模板不可用。');
+  return { ...pair };
+}
+
+/** 本次请求实际使用的模板文字：有自定义用自定义，否则用默认值。 */
 export function effectiveTemplate(db: StudioDb | undefined, path: string) {
-  const builtin = requireTemplate(builtinTemplateFile(path));
+  const builtin = templateDefault(db, path);
   const override = readOverride(db, path)?.data;
   return {
     path,
@@ -85,8 +114,8 @@ export function effectiveTemplate(db: StudioDb | undefined, path: string) {
   };
 }
 
-export function validateTemplate(path: string, pair: PromptPairTemplate) {
-  const variables = operationVariableKeys(templateOperation(path));
+export function validateTemplate(path: string, pair: PromptPairTemplate, db?: StudioDb) {
+  const variables = operationVariableKeys(templateOperation(path, db));
   validateTemplateText(pair.systemPrompt, variables);
   validateTemplateText(pair.taskPrompt, variables);
   assert(
@@ -100,13 +129,23 @@ export class PromptOverrideService {
   constructor(private db: StudioDb) {}
 
   describe(path: string): TemplateState {
-    const file = builtinTemplateFile(path);
-    const builtin = requireTemplate(file);
+    const custom = parseCustomTemplatePath(path);
+    const scheme =
+      custom && this.db.get<CreativeScheme>(CREATIVE_SCHEME_KIND, custom.schemeId)?.data;
+    const operation = templateOperation(path, this.db);
+    const name = custom
+      ? (scheme?.assets.find((item) => item.path === custom.sourcePath)?.name ??
+        (BUILTIN_FILES.find((item) => item.path === custom.sourcePath)?.meta.name as
+          string | undefined) ??
+        getOperation(operation)?.label ??
+        operation)
+      : templateName(builtinTemplateFile(path));
+    const builtin = templateDefault(this.db, path);
     const stored = readOverride(this.db, path);
     return {
       path,
-      operation: templateOperation(path),
-      name: templateName(file),
+      operation,
+      name,
       builtin,
       current: stored
         ? { systemPrompt: stored.data.systemPrompt, taskPrompt: stored.data.taskPrompt }
@@ -119,23 +158,30 @@ export class PromptOverrideService {
 
   /** 保存自定义；内容与内置文件完全相同时视为重置，不留下多余记录。 */
   save(input: PromptPairTemplate & { path: string; expectedRevision: number }): TemplateState {
-    const builtin = requireTemplate(builtinTemplateFile(input.path));
-    const pair = { systemPrompt: input.systemPrompt, taskPrompt: input.taskPrompt };
-    validateTemplate(input.path, pair);
+    const builtin = templateDefault(this.db, input.path);
+    const inputPair = { systemPrompt: input.systemPrompt, taskPrompt: input.taskPrompt };
+    validateTemplate(input.path, inputPair, this.db);
+    const { pair, inserted } = ensureOutputRequirements(
+      templateOperation(input.path, this.db),
+      inputPair,
+    );
     if (templateHash(pair) === templateHash(builtin))
-      return this.reset({ path: input.path, expectedRevision: input.expectedRevision });
+      return {
+        ...this.reset({ path: input.path, expectedRevision: input.expectedRevision }),
+        outputRequirementsInserted: inserted,
+      };
     this.db.put<PromptOverride>(
       OVERRIDE_KIND,
       overrideId(input.path),
       { path: input.path, ...pair, builtinHash: templateHash(builtin) },
       input.expectedRevision,
     );
-    return this.describe(input.path);
+    return { ...this.describe(input.path), outputRequirementsInserted: inserted };
   }
 
   /** 重置：删除自定义，恢复为内置文件内容。 */
   reset(input: { path: string; expectedRevision?: number }): TemplateState {
-    builtinTemplateFile(input.path);
+    templateDefault(this.db, input.path);
     this.db.remove(
       OVERRIDE_KIND,
       overrideId(input.path),

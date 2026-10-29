@@ -116,7 +116,7 @@ export function SettingsPage({
               {...view}
             />
           </TabsContent>
-          <TabsContent value="prompts" className="settings-panel">
+          <TabsContent value="prompts" className="settings-panel settings-prompt-panel">
             <SettingsSectionHeading
               title="提示词模板"
               description="管理创作方案、模型适配与各环节的编写规则。"

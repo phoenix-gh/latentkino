@@ -48,7 +48,16 @@ export const API_METHODS = {
   system: ['health', 'chooseMediaRoot'],
   projects: ['create', 'list', 'save', 'lastOpened', 'rememberOpened'],
   videos: ['remove', 'summaries', 'saveGenerationSettings', 'create', 'list', 'get', 'save'],
-  promptTemplates: ['schemes', 'catalog', 'get', 'save', 'reset'],
+  promptTemplates: [
+    'schemes',
+    'catalog',
+    'get',
+    'save',
+    'reset',
+    'createScheme',
+    'renameScheme',
+    'removeScheme',
+  ],
   videoPrompts: ['get', 'save', 'reset', 'preview', 'context'],
   continuous: [
     'ensureTailSource',

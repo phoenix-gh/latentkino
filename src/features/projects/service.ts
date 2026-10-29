@@ -66,7 +66,7 @@ export class ProjectService {
     return this.db.transaction(() => {
       const old = this.db.require<Project>('project', input.id);
       if (input.creativeSchemeId && input.creativeSchemeId !== old.creativeSchemeId)
-        assertScheme(input.creativeSchemeId);
+        assertScheme(input.creativeSchemeId, this.db);
       const { mode: _legacyMode, ...value } = input;
       const saved = this.db.put('project', input.id, value, input.revision).data;
       if (
@@ -104,7 +104,7 @@ export class ProjectService {
   }): Video {
     const p = this.db.require<Project>('project', input.projectId);
     assert(input.title.trim(), 'INVALID_NAME', '请输入视频名称。');
-    if (input.creativeSchemeId) assertScheme(input.creativeSchemeId);
+    if (input.creativeSchemeId) assertScheme(input.creativeSchemeId, this.db);
     return this.db.transaction(() => {
       getProductionFlow({ productionMode: input.productionMode });
       const v = this.db.put(

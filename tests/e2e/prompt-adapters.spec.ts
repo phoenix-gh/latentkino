@@ -90,21 +90,31 @@ test('customizing the MiniMax H3 writing in settings is used by H3 workflows and
     await page.setViewportSize({ width: 1672, height: 1100 });
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
-    // 模板只有“默认 / 已修改”：直接编辑 MiniMax H3 写法的 T2VA 改写模板。
+    // 模型适配分区中编辑 MiniMax H3 各模式共用的改写模板。
+    await page.getByRole('tab', { name: '模型适配', exact: true }).click();
     const list = page.getByRole('navigation', { name: '提示词模板列表' });
-    await list.getByRole('button', { name: 'T2VA', exact: true }).click();
-    await expect(page.getByText('src/prompts/builtin/adapters/minimax-h3/T2VA.md')).toBeVisible();
+    await list.getByRole('button', { name: 'T2VA、I2VA、FL2VA、L2VA', exact: true }).click();
+    await expect(
+      page.getByRole('navigation', { name: '提示词模板列表' }).getByText('MiniMax H3'),
+    ).toBeVisible();
     await page.getByLabel('系统提示词模板').fill('custom T2VA {{project_name}}');
+    await page.getByRole('tab', { name: '任务提示词', exact: true }).click();
     await page
       .getByLabel('任务提示词模板')
       .fill('{{source_description}} / {{segment_seconds_fixed}} / {{generation_mode}}');
     await page.screenshot({ path: testInfo.outputPath('prompt-templates.png') });
 
     // 未保存时切换分类需要确认；取消后保留草稿。
-    await page.getByRole('button', { name: '提示词片段', exact: true }).click();
+    await page.getByRole('tab', { name: '提示词片段', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
+    await page.getByRole('tab', { name: '系统提示词', exact: true }).click();
     await expect(page.getByLabel('系统提示词模板')).toHaveValue('custom T2VA {{project_name}}');
     await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(
+      page.getByText('已保存，并在任务提示词末尾自动插入输出格式占位符。'),
+    ).toBeVisible();
+    await page.getByRole('tab', { name: '任务提示词', exact: true }).click();
+    await expect(page.getByLabel('任务提示词模板')).toHaveValue(/\{\{output_requirements\}\}$/);
     await expect(list.getByRole('button', { name: /T2VA.*已修改/ })).toBeVisible();
     expect(requests).toHaveLength(0);
 
@@ -121,7 +131,9 @@ test('customizing the MiniMax H3 writing in settings is used by H3 workflows and
     await expect(page.getByLabel('最终提示词 · English')).toHaveText(native);
     expect(requests).toHaveLength(1);
     expect(requests[0].messages[0]).toEqual({ role: 'system', content: 'custom T2VA H3项目' });
-    expect(requests[0].messages[1].content).toBe('手工镜头描述 / 5.00 / T2VA');
+    expect(requests[0].messages[1].content).toBe(
+      '手工镜头描述 / 5.00 / T2VA\n\n只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。',
+    );
     await expect
       .poll(
         async () =>
@@ -133,15 +145,16 @@ test('customizing the MiniMax H3 writing in settings is used by H3 workflows and
     )!;
     expect(adaptLog.context.template).toMatchObject({
       customized: true,
-      path: 'adapters/minimax-h3/T2VA.md',
+      path: 'adapters/minimax-h3/rewrite.md',
       step: 'adapt',
     });
 
     // 重置即删除修改，恢复内置内容。
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
+    await page.getByRole('tab', { name: '模型适配', exact: true }).click();
     await list.getByRole('button', { name: /T2VA/ }).click();
-    await page.getByRole('button', { name: '重置', exact: true }).click();
+    await page.getByRole('button', { name: '恢复默认', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click();
     await expect(page.getByText('默认', { exact: true })).toBeVisible();
     await expect(page.getByLabel('系统提示词模板')).not.toHaveValue('custom T2VA {{project_name}}');

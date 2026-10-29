@@ -1,6 +1,6 @@
 ---
 operation: storyboardImage
-name: 广告分镜图片提示词
+name: 分镜图片提示词
 ---
 
 ## 系统提示词

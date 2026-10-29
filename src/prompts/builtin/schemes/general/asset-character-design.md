@@ -67,8 +67,6 @@ description: 从简单描述完善可复用设定
 
 以约 800—1200 字为参考，优先保证信息有效、设计统一，不为凑字数重复或增加无关内容。
 
-{{output_requirements}}
-
 ## 任务提示词
 
 项目背景：{{project_background}}

@@ -83,6 +83,12 @@
   display: none;
 }
 
+.settings-prompt-panel[data-state='active'] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
 .settings-section-heading {
   display: flex;
   align-items: flex-start;

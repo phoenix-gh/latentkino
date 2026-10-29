@@ -6,11 +6,14 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { AuthoringService } from '../../src/features/authoring/service';
+import { StoryboardService } from '../../src/features/storyboard/service';
+import { AssetService } from '../../src/features/assets/service';
 import { PromptTemplateService } from '../../src/features/prompts/service';
 import { WorkflowAutoBinder } from '../../src/features/workflows/auto-bind';
 import { saveAdapterTemplate, saveVideoTemplate } from '../helpers/prompt-overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import type { PromptOperation } from '../../src/features/prompts/preset-types';
+import { outputRequirements } from '../../src/features/prompts/output-requirements';
 test('LLM authoring uses the video copy and deterministic planning preserves storyboard identity', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-stage-templates-')),
     db = openDatabase(join(root, 'db.sqlite'));
@@ -63,21 +66,22 @@ test('LLM authoring uses the video copy and deterministic planning preserves sto
     });
     const author = new AuthoringService(db, ps, settings, { generate } as any);
     author.confirm({ videoId: v.id, stage: 'brief' });
-    for (const stage of ['script', 'assets', 'storyboard', 'plan'] as const) {
+    for (const stage of ['script', 'assets', 'storyboard'] as const) {
       saveTemplate(stage, `${stage} {{project_name}}`, '{{video_title}}：{{brief}}');
-      const calls = generate.mock.calls.length;
       await author.generate({ videoId: v.id, stage });
-      if (stage === 'plan') {
-        expect(generate.mock.calls.length).toBe(calls);
-        continue;
-      }
       const messages = generate.mock.calls.at(-1)![2];
       expect(messages).toEqual([
         { role: 'system', content: `${stage} P` },
-        { role: 'user', content: 'V：创意内容' },
+        {
+          role: 'user',
+          content: `V：创意内容${stage === 'script' ? '' : `\n\n${outputRequirements(stage)}`}`,
+        },
       ]);
       author.confirm({ videoId: v.id, stage });
     }
+    new StoryboardService(db, ps, new AssetService(db, root), settings, {} as any, {} as any).get({
+      videoId: v.id,
+    });
     const planned = ps.workspace(v.id).segments[0];
     expect(planned.prompts.zh).toBe('');
     expect(planned.prompts.en).toBe('');
@@ -96,7 +100,10 @@ test('LLM authoring uses the video copy and deterministic planning preserves sto
     await author.generatePrompts(adapt);
     expect(generate.mock.calls.at(-1)![2]).toEqual([
       { role: 'system', content: 'promptGeneration P' },
-      { role: 'user', content: '开门 / 5 / []' },
+      {
+        role: 'user',
+        content: `开门 / 5 / []\n\n${outputRequirements('adapter:rewrite' as PromptOperation)}`,
+      },
     ]);
     expect(ps.workspace(v.id).segments[0].description).toBe(planned.description);
     const native =

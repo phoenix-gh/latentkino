@@ -1,6 +1,46 @@
 .template-text-editor {
   min-width: 0;
 }
+.template-fields {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+}
+.template-fields [data-slot='tabs-list'] {
+  display: inline-flex;
+  flex-direction: row;
+  align-self: flex-start;
+  height: auto;
+}
+.template-fields-panel[hidden] {
+  display: none;
+}
+.template-fields-panel:not([hidden]),
+.template-fields-panel .template-text-editor {
+  display: contents;
+}
+.template-fields-panel .template-editor-toolbar {
+  grid-column: 2;
+  grid-row: 1;
+  justify-content: flex-end;
+  margin: 0;
+}
+.template-fields-panel textarea {
+  grid-column: 1 / -1;
+  min-height: clamp(320px, 48vh, 700px);
+  width: 100%;
+  resize: none;
+  line-height: 1.65;
+}
+@media (max-width: 1100px) {
+  .template-fields-panel .template-editor-toolbar {
+    justify-content: flex-start;
+    grid-column: 1 / -1;
+    grid-row: auto;
+  }
+}
 .template-editor-toolbar,
 .prompt-browser-tabs {
   display: flex;

@@ -1,6 +1,6 @@
 ---
 operation: assets
-name: 广告素材方案
+name: 素材方案
 ---
 
 ## 系统提示词

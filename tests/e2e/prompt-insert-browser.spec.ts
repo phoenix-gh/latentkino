@@ -30,10 +30,11 @@ test('insertion preserves the second editor selection, undo and independent frag
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
     // 提示词模板页直接打开第一份模板的编辑框（内置默认 + 自定义，见 ADR-0003）。
-    await expect(page.getByLabel('任务提示词模板')).toBeVisible();
+    await expect(page.getByLabel('系统提示词模板')).toBeVisible();
     const system = page.getByLabel('系统提示词模板');
     const task = page.getByLabel('任务提示词模板');
     await system.fill('系统正文');
+    await page.getByRole('tab', { name: '任务提示词', exact: true }).click();
     await task.fill('中文前段\n尾段');
     await task.evaluate((element: HTMLTextAreaElement) => {
       element.focus();
@@ -46,7 +47,9 @@ test('insertion preserves the second editor selection, undo and independent frag
     await expect(browser.getByText('当前值不可用', { exact: true })).toBeVisible();
     await browser.getByRole('button', { name: '插入所选内容', exact: true }).click();
     await expect(task).toHaveValue('中文{{project_name}}\n尾段');
+    await page.getByRole('tab', { name: '系统提示词', exact: true }).click();
     await expect(system).toHaveValue('系统正文');
+    await page.getByRole('tab', { name: '任务提示词', exact: true }).click();
     await task.press('Control+z');
     await expect(task).toHaveValue('中文前段\n尾段');
     await task.evaluate((element: HTMLTextAreaElement) => {
@@ -102,6 +105,7 @@ test('nested video editor opens token details by right click and previews real c
     await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
     await page.getByRole('button', { name: '编辑创意展开模板', exact: true }).click();
     const editor = page.getByRole('dialog', { name: '编辑模板 · 创意展开' });
+    await editor.getByRole('tab', { name: '任务提示词', exact: true }).click();
     const task = editor.getByLabel('任务提示词模板', { exact: true });
     await task.fill('开头{{creative}}尾巴');
     await task.evaluate((element: HTMLTextAreaElement) => {

@@ -6,6 +6,8 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { AuthoringService } from '../../src/features/authoring/service';
+import { StoryboardService } from '../../src/features/storyboard/service';
+import { AssetService } from '../../src/features/assets/service';
 import { saveAdapterTemplate } from '../helpers/prompt-overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 test('adapter rewrite sends exactly the configured pair and only includes context through explicit placeholders', async () => {
@@ -49,7 +51,24 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
       { title: 'B', description: 'second segment', seconds: 8 },
     ];
     author.save({ videoId: v.id, stage: 'plan', content: plan });
-    author.applyPlan(v.id, plan);
+    const board = new StoryboardService(
+      db,
+      projects,
+      new AssetService(db, root),
+      settings,
+      {} as any,
+      {} as any,
+    );
+    const shots = board.get({ videoId: v.id }).shots;
+    board.save({
+      videoId: v.id,
+      expectedRevision: projects.workspace(v.id).video.revision,
+      shots: shots.map((shot, index) => ({
+        ...shot,
+        description: index === 0 ? 'first segment' : 'second segment',
+        seconds: 3,
+      })),
+    });
     const video = db.require<any>('video', v.id);
     db.put(
       'video',
@@ -67,14 +86,18 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
       });
     saveT2va('Duration: {{segment_seconds}}; Creative brief: {{source_description}}');
     const segments = projects.workspace(v.id).segments,
-      target = segments[2];
+      target = segments[1];
     const adapt = (segmentId: string) =>
       author.generatePrompts({ videoId: v.id, segmentId, step: 'adapt' });
     await adapt(target.id);
     const originalMessages = generate.mock.calls[0][2];
     expect(originalMessages).toEqual([
       { role: 'system', content: 'my H3 guide' },
-      { role: 'user', content: 'Duration: 3; Creative brief: second segment' },
+      {
+        role: 'user',
+        content:
+          'Duration: 3; Creative brief: second segment\n\n只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。',
+      },
     ]);
     saveT2va(
       'Duration: {{segment_seconds}}; Creative brief: {{source_description}}\n{{context_json}}',
@@ -90,19 +113,23 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
     expect(data.creative).toBe('second segment');
     expect(data.video_brief).toBe('whole video brief');
     expect(data.script).toBe('script dialogue to preserve');
-    expect(data.storyboard[1].description).toBe('second shot with dialogue');
+    expect(data.storyboard[1].description).toBe('second segment');
     expect(data.plan).toEqual(plan);
     expect(data.segment).toMatchObject({
       id: target.id,
-      order: 2,
+      order: 1,
       seconds: 3,
       description: 'second segment',
-      partIndex: 1,
-      partCount: 2,
+      partIndex: 0,
+      partCount: 1,
     });
-    expect(data.segment.sourcePlanShot).toEqual(plan[1]);
-    expect(data.segment.startSeconds).toBe(8);
-    expect(data.segment.endSeconds).toBe(11);
+    expect(data.segment.sourcePlanShot).toMatchObject({
+      title: 'B',
+      description: 'second segment',
+      seconds: 3,
+    });
+    expect(data.segment.startSeconds).toBe(3);
+    expect(data.segment.endSeconds).toBe(6);
     expect(data.scope).toBe('current_segment_only');
     expect(data.generation_mode).toBe('T2VA');
     expect(data.input_manifest).toEqual({
@@ -114,13 +141,6 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
     expect(data.mode_requirements).toContain('T2VA');
     expect(data.mode_requirements).toContain('无参考图');
     expect(projects.workspace(v.id).segments[0].prompts.en).toBe('');
-    const legacy = projects.workspace(v.id).segments[1];
-    db.put('segment', legacy.id, { ...legacy, planSource: undefined }, legacy.revision);
-    await adapt(legacy.id);
-    const legacyData = JSON.parse(generate.mock.calls[2][2][1].content.split('\n')[1]);
-    expect(legacyData.segment.id).toBe(legacy.id);
-    expect(legacyData.segment.seconds).toBe(5);
-    expect(legacyData.script).toBe('script dialogue to preserve');
   } finally {
     db.close();
     rmSync(root, { recursive: true, force: true });

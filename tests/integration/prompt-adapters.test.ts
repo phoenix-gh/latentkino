@@ -35,7 +35,13 @@ test('内置写法对每种支持的生成方式都有改写模板文件', () =>
       expect(adapter.rewrites[mode]).toBeDefined();
       expect(adapterTemplatePath(adapter.id, mode)).toMatch(/^adapters\/.+\.md$/);
     }
-  expect(adapterTemplatePath(BUILTIN_ADAPTER_IDS.h3, 'I2VA')).toBe('adapters/minimax-h3/I2VA.md');
+  // H3 的四种首尾帧类型共用一份指南，参考生视频使用单独的模板。
+  expect(adapterTemplatePath(BUILTIN_ADAPTER_IDS.h3, 'I2VA')).toBe(
+    'adapters/minimax-h3/rewrite.md',
+  );
+  expect(adapterTemplatePath(BUILTIN_ADAPTER_IDS.h3, 'Reference')).toBe(
+    'adapters/minimax-h3/Reference.md',
+  );
   expect(adapterTemplatePath(BUILTIN_ADAPTER_IDS.genericVideo, 'I2VA')).toBe(
     'adapters/generic-video/rewrite.md',
   );
@@ -167,7 +173,7 @@ test('持续镜头首段：先写描述不带模型规范，再按 MiniMax H3 �
 
   generate.mockResolvedValueOnce(JSON.stringify({ zh: '最终', en: 'Final' }));
   const preview = await author.preview({ ...base, step: 'adapt' });
-  expect(preview.template).toMatchObject({ path: 'adapters/minimax-h3/T2VA.md' });
+  expect(preview.template).toMatchObject({ path: 'adapters/minimax-h3/rewrite.md' });
   const adapted = await author.generate({ ...base, step: 'adapt' });
   expect(adapted.applied).toBe(true);
   const adaptTask = (generate.mock.calls.at(-1) as any)[2][1].content as string;

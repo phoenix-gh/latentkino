@@ -19,7 +19,6 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
     '只返回 JSON 数组，每项包含 title、description、motionIntent、seconds、assetNames。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为秒数，合计接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
   assets:
     '只返回 JSON 数组，每项包含 name、type(character/scene/prop)、prompt。角色（character）使用 brief 描述外貌与用途，不输出 description；场景和道具使用 description，不输出 brief。直接从故事脚本提取需要保持一致的角色、场景和关键道具；无需已有分镜。结合提供的素材建议复用，但不要改写共享设定。prompt 为生成参考图的中文提示词。',
-  plan: '只返回 JSON 数组，每项包含 title、description、seconds、assetNames。依据已确认分镜规划视频段落、镜头描述、时长和引用素材，不编写最终提示词。按参考素材名称选择 assetNames。考虑 workflow_limits 中的单次时长限制。',
   // 段落提示词的第一步只写中文描述，最终提示词由模型适配改写。
   promptGeneration: DESCRIPTION_OUTPUT_CONTRACT,
   translate: '只返回翻译后的提示词正文。',

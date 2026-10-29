@@ -28,7 +28,7 @@ test('segment modes use the adapter rewrite for their own mode without hidden ru
       enabled: true,
       models: [{ id: 'm', model: 'm', name: 'm', timeoutMs: 1000 }],
     });
-    // 每种生成类型使用写法中各自的改写模板：工作流指定 MiniMax H3 写法，并逐类型自定义。
+    // 工作流指定 MiniMax H3 写法；首尾帧类型共用 rewrite.md，参考生视频单独一份，逐个自定义。
     const workflowId = 'h3-workflow';
     db.put('workflow', workflowId, {
       enabled: true,
@@ -41,7 +41,7 @@ test('segment modes use the adapter rewrite for their own mode without hidden ru
       saveAdapterTemplate(db, {
         adapterId: BUILTIN_ADAPTER_IDS.h3,
         mode,
-        systemPrompt: `custom ${mode}`,
+        systemPrompt: 'custom {{generation_mode}}',
         taskPrompt: '{{generation_mode}} / {{mode_requirements}} / {{reference_assets}}',
       });
     const generate = vi.fn(async () => JSON.stringify({ zh: '开门', en: 'Open the door' })),
@@ -97,7 +97,7 @@ test('segment modes use the adapter rewrite for their own mode without hidden ru
         description: '手工描述',
         references: s.references,
       });
-      if (mode === 'T2VA') expect(messages[2][1].content.endsWith(' / []')).toBe(true);
+      if (mode === 'T2VA') expect(messages[2][1].content).toContain(' / []\n\n只返回 JSON 对象');
     }
     const before = generate.mock.calls.length,
       s = ps.workspace(v.id).segments[0];

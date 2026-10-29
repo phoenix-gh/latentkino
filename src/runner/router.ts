@@ -12,6 +12,7 @@ import { EditingService } from '../features/editing/service';
 import { PromptTemplateService } from '../features/prompts/service';
 import { AssetTemplateService } from '../features/prompts/asset-template-service';
 import { PromptFragmentService } from '../features/prompts/fragment-service';
+import { CreativeSchemeService } from '../features/prompts/creative-scheme-service';
 import { PromptOverrideService } from '../features/prompts/overrides';
 import {
   schemeName,
@@ -68,6 +69,7 @@ export function createRouter(
   }
   assets.media.root = settings.list().mediaRoot;
   const promptOverrides = new PromptOverrideService(db);
+  const creativeSchemes = new CreativeSchemeService(db);
   const assetDrafts = new AssetDraftService(db);
   const assetTemplates = new AssetTemplateService(db);
   const promptFragments = new PromptFragmentService(db);
@@ -207,17 +209,36 @@ export function createRouter(
       save: (input: Video) => projects.saveVideo(input),
     },
     promptTemplates: {
-      schemes: () => schemeOptions(),
+      schemes: () => schemeOptions(db),
+      createScheme: (input: Parameters<CreativeSchemeService['create']>[0]) =>
+        creativeSchemes.create(input),
+      renameScheme: (input: Parameters<CreativeSchemeService['rename']>[0]) =>
+        creativeSchemes.rename(input),
+      removeScheme: (input: Parameters<CreativeSchemeService['remove']>[0]) =>
+        creativeSchemes.remove(input),
       /** 设置页列出的全部模板及其自定义状态。 */
-      catalog: () => ({
-        ...templateCatalog(),
-        status: Object.fromEntries(
-          promptOverrides.customizedPaths().map((path) => {
-            const state = promptOverrides.describe(path);
-            return [path, { customized: true, builtinChanged: state.builtinChanged }];
-          }),
-        ),
-      }),
+      catalog: () => {
+        const catalog = templateCatalog(db);
+        const paths = new Set(
+          [
+            ...catalog.schemes.flatMap((scheme) => [...scheme.operations, ...scheme.assets]),
+            ...catalog.adapters.flatMap((adapter) => adapter.templates),
+            ...catalog.tools,
+          ].map((item) => item.path),
+        );
+        return {
+          ...catalog,
+          status: Object.fromEntries(
+            promptOverrides
+              .customizedPaths()
+              .filter((path) => paths.has(path))
+              .map((path) => {
+                const state = promptOverrides.describe(path);
+                return [path, { customized: true, builtinChanged: state.builtinChanged }];
+              }),
+          ),
+        };
+      },
       get: (input: { path: string }) => promptOverrides.describe(input.path),
       save: (input: Parameters<PromptOverrideService['save']>[0]) => promptOverrides.save(input),
       reset: (input: Parameters<PromptOverrideService['reset']>[0]) => promptOverrides.reset(input),
@@ -229,7 +250,7 @@ export function createRouter(
         return {
           ...promptOverrides.describe(videoTemplatePath(db, input.videoId, input.operation)),
           schemeId,
-          schemeName: schemeName(schemeId),
+          schemeName: schemeName(schemeId, db),
         };
       },
       context: (

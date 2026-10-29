@@ -21,6 +21,8 @@ import { resolvePrompt } from '../../src/features/prompts/prompt-resolver';
 import { buildPromptExampleValues } from '../../src/features/prompts/placeholder-catalog';
 import { GENERAL_SCHEME_ID } from '../../src/features/prompts/scheme-catalog';
 import type { Project } from '../../src/shared/domain';
+import { requiresStructuredOutput } from '../../src/features/prompts/output-requirements';
+import { templateOperation } from '../../src/features/prompts/overrides';
 
 const AD_SCHEME_ID = 'builtin:scheme:ad';
 
@@ -37,6 +39,53 @@ beforeEach(() => {
 afterEach(() => {
   db.close();
   rmSync(root, { recursive: true, force: true });
+});
+
+test('固定结构模板保存时补全输出要求，普通文本模板不自动插入', () => {
+  const overrides = new PromptOverrideService(db);
+  for (const path of [
+    'schemes/general/storyboard.md',
+    'schemes/general/continuous-plan.md',
+    'tools/workflow-binding.md',
+    'adapters/minimax-h3/rewrite.md',
+  ]) {
+    const saved = overrides.save({
+      path,
+      systemPrompt: '系统正文',
+      taskPrompt: '任务正文',
+      expectedRevision: 0,
+    });
+    expect(saved.outputRequirementsInserted).toBe(true);
+    expect(saved.current.taskPrompt).toBe('任务正文\n\n{{output_requirements}}');
+    const repeated = overrides.save({ path, ...saved.current, expectedRevision: saved.revision });
+    expect(repeated.outputRequirementsInserted).toBe(false);
+    expect(repeated.current).toEqual(saved.current);
+  }
+  const normal = overrides.save({
+    path: 'schemes/general/script.md',
+    systemPrompt: '编剧规则',
+    taskPrompt: '故事',
+    expectedRevision: 0,
+  });
+  expect(normal.outputRequirementsInserted).toBe(false);
+  expect(normal.current.taskPrompt).toBe('故事');
+});
+
+test('全部内置模板的输出要求占位符与结构需求一致', () => {
+  const catalog = templateCatalog();
+  const paths = [
+    ...catalog.schemes.flatMap((scheme) => [...scheme.operations, ...scheme.assets]),
+    ...catalog.adapters.flatMap((adapter) => adapter.templates),
+    ...catalog.tools,
+  ];
+  const overrides = new PromptOverrideService(db);
+  for (const { path } of paths) {
+    const pair = overrides.describe(path).builtin;
+    const hasToken = /\{\{\s*output_requirements\s*\}\}/.test(
+      `${pair.systemPrompt}\n${pair.taskPrompt}`,
+    );
+    expect(hasToken, path).toBe(requiresStructuredOutput(templateOperation(path, db)));
+  }
 });
 
 test('保存即覆盖内置文件，重置即删除自定义；与内置相同的内容不留记录', () => {

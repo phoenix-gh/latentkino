@@ -1,7 +1,7 @@
 ---
 template: builtin-ad:asset:character:design
 operation: asset:character:design
-name: 代言人 / 模特设定（广告）
+name: 角色美术设计
 description: 把出镜人物写成贴合品牌调性、可在各镜头保持一致的形象设定。
 ---
 
@@ -20,7 +20,6 @@ description: 把出镜人物写成贴合品牌调性、可在各镜头保持一�
 【输出】
 
 用连贯的中文分段输出：人物定位 → 外形与比例 → 面部与发型 → 服装与配色 → 表情与典型动作 → 适合的布光。约 400–800 字，不写剧情。
-{{output_requirements}}
 
 ## 任务提示词
 
