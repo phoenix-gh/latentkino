@@ -63,6 +63,13 @@ export class ProjectService {
     specSchema.parse(input.defaultSpec);
     if (input.imageGeneration !== undefined)
       validateImageGenerationTarget(this.db, input.imageGeneration);
+    // 新目标在项目入口校验；旧工作流已失效时，仍允许用户修改项目名称等无关内容。
+    if (input.videoGeneration !== undefined || input.videoGenerationByMode !== undefined) {
+      validateGenerationSettings(this.db, {
+        videoGeneration: input.videoGeneration,
+        videoGenerationByMode: input.videoGenerationByMode,
+      });
+    }
     return this.db.transaction(() => {
       const old = this.db.require<Project>('project', input.id);
       if (input.creativeSchemeId && input.creativeSchemeId !== old.creativeSchemeId)

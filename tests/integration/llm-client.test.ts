@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { createServer } from 'node:http';
 import { LlmClient } from '../../src/features/authoring/llm-client';
 test('compatible requests use configured headers and endpoint, with no silent retry', async () => {
@@ -41,5 +41,33 @@ test('compatible requests use configured headers and endpoint, with no silent re
     expect(count).toBe(2);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
+  }
+});
+
+test('cancelling one request leaves another request running', async () => {
+  const responses: import('node:http').ServerResponse[] = [];
+  const server = createServer((_request, response) => responses.push(response));
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const client = new LlmClient();
+    const provider: any = {
+      baseUrl: `http://127.0.0.1:${(server.address() as any).port}/v1`,
+      apiKey: 'key',
+      headers: [],
+    };
+    const model: any = { model: 'chosen', timeoutMs: 10000 };
+    const first = client.withCancellation('first', () => client.generate(provider, model, []));
+    const second = client.withCancellation('second', () => client.generate(provider, model, []));
+    const rejected = expect(first).rejects.toMatchObject({ code: 'LLM_CANCELLED' });
+    await vi.waitFor(() => expect(responses).toHaveLength(2));
+    expect(client.cancel('first')).toEqual({ cancelled: true });
+    await rejected;
+    responses[1].writeHead(200, { 'Content-Type': 'application/json' });
+    responses[1].end(JSON.stringify({ choices: [{ message: { content: '完成' } }] }));
+    await expect(second).resolves.toBe('完成');
+    expect(client.cancel('first')).toEqual({ cancelled: false });
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

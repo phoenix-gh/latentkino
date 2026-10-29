@@ -183,12 +183,13 @@ export function StoryboardImagePanel({
             small
             aria-label="编写图片提示词"
             title="根据镜头内容和参考素材编写图片提示词"
-            disabled={busy || !shot.description.trim()}
+            disabled={pending !== 'prompt' && (busy || !shot.description.trim())}
             loading={pending === 'prompt'}
+            cancelable={pending === 'prompt'}
             onClick={onGeneratePrompt}
           >
             <WandSparkles size={15} />
-            编写
+            {pending === 'prompt' ? '取消编写' : '编写'}
           </Button>
           <div className="board-image-prompt-actions">
             {generationHint}

@@ -1,6 +1,7 @@
 import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
 import { canRetryImageDownload } from '../settings/ImageGenerationHint';
+import { canRetryVideoDownload } from '../../shared/job-result-recovery';
 import React, { useEffect, useState } from 'react';
 import { Clock3, Play, Download, Check, RotateCcw, RefreshCw } from 'lucide-react';
 import type { Workspace, Segment, Job, GenerationResult, Composition } from '../../shared/domain';
@@ -227,7 +228,7 @@ export function HistoryDrawer({
                   </div>
                 ))}
                 {job.error && <p className="inline-error">{job.error}</p>}
-                {canRetryImageDownload(job) && (
+                {(canRetryImageDownload(job) || canRetryVideoDownload(job)) && (
                   <Button
                     small
                     disabled={view.busy}
@@ -238,7 +239,7 @@ export function HistoryDrawer({
                       })
                     }
                   >
-                    重新下载图片
+                    {job.snapshot.videoApi ? '重新下载视频' : '重新下载图片'}
                   </Button>
                 )}
                 <details className="history-details">
@@ -246,8 +247,13 @@ export function HistoryDrawer({
                   <p>
                     {job.snapshot.imageApi ? 'API 图片' : (job.snapshot.mode ?? '旧记录未记录方式')}{' '}
                     ·{' '}
-                    {job.snapshot.workflow?.name ?? job.snapshot.imageApi?.modelName ?? '生成任务'}{' '}
-                    · {job.snapshot.videoSpec.width} × {job.snapshot.videoSpec.height}
+                    {job.snapshot.workflow?.name ??
+                      job.snapshot.videoApi?.modelName ??
+                      job.snapshot.imageApi?.modelName ??
+                      '生成任务'}{' '}
+                    ·{' '}
+                    {job.snapshot.videoApi?.size ??
+                      `${job.snapshot.videoSpec.width} × ${job.snapshot.videoSpec.height}`}
                   </p>
                   <p>
                     {job.snapshot.plannedSeconds} 秒 · 种子 {job.snapshot.seed} ·{' '}

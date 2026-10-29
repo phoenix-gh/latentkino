@@ -6,6 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { Save, LockKeyhole, UnlockKeyhole } from 'lucide-react';
 import type { ImageGenerationTarget, Project, Settings, Video } from '../../shared/domain';
 import { ImageGenerationFields } from '../settings/ImageGenerationFields';
+import { GenerationSettingsFields } from '../settings/GenerationSettingsFields';
 import { availableModelChoices } from '../../shared/model-selection';
 import { Button, Field, unwrap, type ViewProps } from '../../renderer/ui';
 import type { SchemeOption } from '../prompts/scheme-templates';
@@ -77,7 +78,7 @@ export function ProjectSettings({
       <div className="page-heading">
         <div>
           <h1>项目设置</h1>
-          <p>设置项目的视觉方向、画面比例与默认工作流。</p>
+          <p>设置项目的视觉方向、画面比例与默认生成方案。</p>
         </div>
         <Button primary disabled={view.busy} onClick={() => void save()}>
           <Save size={17} />
@@ -169,23 +170,16 @@ export function ProjectSettings({
           )}
         </section>
         <section className="panel">
-          <h2>视频工作流与文字模型</h2>
+          <h2>视频生成与文字模型</h2>
           <div className="form-grid">
-            <Field label="视频生成工作流">
-              <NativeSelect
-                value={draft.videoWorkflowId ?? ''}
-                onChange={(e) => patch({ videoWorkflowId: e.target.value || undefined })}
-              >
-                <option value="">使用全局默认</option>
-                {settings?.workflows
-                  .filter((w) => w.outputType === 'video')
-                  .map((w) => (
-                    <option key={w.id} value={w.id}>
-                      {w.name} · {w.createdAt.slice(0, 16).replace('T', ' ')}
-                    </option>
-                  ))}
-              </NativeSelect>
-            </Field>
+            {settings && (
+              <GenerationSettingsFields
+                value={draft}
+                settings={settings}
+                inheritLabel="使用全局默认"
+                onChange={(generation) => patch(generation)}
+              />
+            )}
           </div>
           <Field label="默认创作方案">
             <NativeSelect

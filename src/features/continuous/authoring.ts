@@ -16,6 +16,7 @@ import {
   type AssetVersion,
   type Video,
   type Workflow,
+  type VideoGenerationTarget,
 } from '../../shared/domain';
 import type { ProjectService } from '../projects/service';
 import type { SettingsService } from '../settings/service';
@@ -35,6 +36,7 @@ export interface ContinuousAuthoringInput {
   operation: PromptOperation;
   segmentId?: string;
   workflowId?: string;
+  videoGeneration?: VideoGenerationTarget;
   templateOverride?: PromptPairTemplate;
   /** 仅首段 / 续接使用：写中文描述（默认）或按工作流对应的写法适配为最终提示词。 */
   step?: PromptRunStep;
@@ -95,6 +97,26 @@ export class ContinuousAuthoringService {
       input.operation === 'continuous:image'
         ? selectImageGenerationTarget(workspace.project, this.settings.list())
         : undefined;
+    const videoSettings =
+      isVideo || isPlan
+        ? resolveStoredVideoSettings(
+            this.db,
+            workspace.video,
+            workspace.project,
+            input.videoGeneration ?? input.workflowId,
+            mode,
+          )
+        : undefined;
+    const generation = videoSettings?.resolvedTarget;
+    const continuationSettings = isPlan
+      ? resolveStoredVideoSettings(this.db, workspace.video, workspace.project, undefined, 'I2VA')
+      : undefined;
+    // 后续段落固定以首帧续接；未配置默认时，兼容本次显式指定且同时支持 I2VA 的旧工作流。
+    const continuationGeneration = continuationSettings?.resolvedTarget?.modes.includes('I2VA')
+      ? continuationSettings.resolvedTarget
+      : !continuationSettings?.target && generation?.modes.includes('I2VA')
+        ? generation
+        : undefined;
     const workflowId =
       input.operation === 'continuous:image'
         ? imageTarget?.source === 'workflow'
@@ -102,10 +124,13 @@ export class ContinuousAuthoringService {
           : undefined
         : input.operation === 'continuous:idea'
           ? undefined
-          : (input.workflowId ??
-            resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId);
+          : generation?.workflow?.id;
     if (isVideo || isPlan)
-      assert(workflowId, 'WORKFLOW_NOT_CONFIGURED', '请为当前操作选择工作流。');
+      assert(
+        generation && (!mode || generation.modes.includes(mode)),
+        'WORKFLOW_NOT_CONFIGURED',
+        '请为当前操作选择支持此生成方式的视频模型或工作流。',
+      );
     const workflow = workflowId
       ? this.db.require<import('../../shared/domain').Workflow>('workflow', workflowId)
       : undefined;
@@ -139,13 +164,26 @@ export class ContinuousAuthoringService {
           seconds: selectedSegment.plannedSeconds,
         })),
       segment_index: selectedSegment.order + 1,
-      workflow_limits: workflow
+      workflow_limits: generation
         ? {
-            minSeconds: workflow.minSeconds ?? 1,
-            maxSeconds: workflow.maxSeconds,
-            durationOptions: workflow.durationOptions,
+            minSeconds: generation.minSeconds,
+            maxSeconds: generation.maxSeconds,
+            durationOptions: generation.durationOptions,
           }
         : null,
+      ...(isPlan
+        ? {
+            continuation_workflow_limits: continuationGeneration
+              ? {
+                  generationMode: 'I2VA',
+                  generationTarget: continuationGeneration.name,
+                  minSeconds: continuationGeneration.minSeconds,
+                  maxSeconds: continuationGeneration.maxSeconds,
+                  durationOptions: continuationGeneration.durationOptions,
+                }
+              : null,
+          }
+        : {}),
       creative: workspace.video.brief,
       motion_intent: workspace.video.continuous?.motionIntent ?? '',
       shot_description: selectedSegment.description || workspace.video.brief,
@@ -170,6 +208,15 @@ export class ContinuousAuthoringService {
       mode,
       workflow,
       workflowId,
+      generation,
+      continuationGeneration,
+      generationSignature: JSON.stringify({
+        target: videoSettings?.target,
+        model: generation?.model,
+        workflow: generation?.workflow,
+        providerRevision: generation?.provider?.revision,
+        ...(isPlan ? { continuation: continuationGeneration } : {}),
+      }),
       values: { ...values, context_json: JSON.stringify(data) },
       fingerprint: planFingerprint(workspace),
     };
@@ -302,6 +349,7 @@ export class ContinuousAuthoringService {
       fresh.request.operationRevision !== before.request.operationRevision ||
       fresh.s.revision !== before.s.revision ||
       fresh.w.video.revision !== before.w.video.revision ||
+      fresh.generationSignature !== before.generationSignature ||
       (input.operation === 'continuous:plan' && fresh.fingerprint !== before.fingerprint)
     )
       return { applied: false, content: text, reason: '模板或当前内容已变化；原始响应已保留。' };
@@ -326,8 +374,9 @@ export class ContinuousAuthoringService {
     if (input.operation === 'continuous:plan') {
       const plan = parseContinuousPlan(
         text,
-        fresh.workflow!,
+        fresh.generation!,
         fresh.w.video.continuous?.targetSeconds,
+        fresh.continuationGeneration,
       );
       content = plan;
       applyContinuousPlan(this.db, this.projects, fresh.w, plan);

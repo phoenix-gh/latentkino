@@ -16,7 +16,7 @@ test('video settings persist independent overrides, inherit project/global value
         enabled: true,
         serviceId: 'svc',
         outputType: 'video',
-        modes: ['T2VA', 'I2VA'],
+        modes: id === 'video' ? ['T2VA', 'I2VA', 'Reference'] : ['T2VA', 'I2VA'],
         minSeconds: 1,
         maxSeconds: 10,
         durationOptions: [],
@@ -60,12 +60,12 @@ test('video settings persist independent overrides, inherit project/global value
       await page.setViewportSize({ width: 1280, height: 900 });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
       await dialog.screenshot({ path: '.cache/video-settings-generation.png' });
-      await expect(dialog.getByText(/生效工作流：global workflow/)).toBeVisible();
-      await expect(dialog.getByLabel('视频生成工作流', { exact: true })).toHaveAttribute(
+      await expect(dialog.getByText(/生效方案：global workflow/)).toBeVisible();
+      await expect(dialog.getByLabel('视频生成方案', { exact: true })).toHaveAttribute(
         'data-value',
         '',
       );
-      await selectOption(dialog.getByLabel('视频生成工作流', { exact: true }), 'video');
+      await selectOption(dialog.getByLabel('视频生成方案', { exact: true }), 'workflow:video');
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await expect(
         dialog.getByRole('button', { name: '保存视频设置', exact: true }),
@@ -75,9 +75,9 @@ test('video settings persist independent overrides, inherit project/global value
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await expect(dialog.getByLabel('视频生成工作流', { exact: true })).toHaveAttribute(
+      await expect(dialog.getByLabel('视频生成方案', { exact: true })).toHaveAttribute(
         'data-value',
-        'video',
+        'workflow:video',
       );
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       await page.evaluate(async (projectId) => {
@@ -94,10 +94,10 @@ test('video settings persist independent overrides, inherit project/global value
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await expect(dialog.getByText(/生效工作流：video workflow/)).toBeVisible();
-      await selectOption(dialog.getByLabel('视频生成工作流', { exact: true }), '');
+      await expect(dialog.getByText(/生效方案：video workflow/)).toBeVisible();
+      await selectOption(dialog.getByLabel('视频生成方案', { exact: true }), '');
       await dialog.getByRole('button', { name: '保存视频设置', exact: true }).click();
-      await expect(dialog.getByText(/生效工作流：project workflow/)).toBeVisible();
+      await expect(dialog.getByText(/生效方案：project workflow/)).toBeVisible();
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
       await page.evaluate(async (projectId) => {
         const api = window.studio,
@@ -110,17 +110,25 @@ test('video settings persist independent overrides, inherit project/global value
         });
         if (!r.ok) throw Error(r.error.message);
       }, f.project.id);
-      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
-      await page.getByRole('tab', { name: '工作流', exact: true }).click();
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      await page.getByRole('tab', { name: '视频生成', exact: true }).click();
       const global = page.getByRole('region', { name: '全局视频默认设置', exact: true });
-      await selectOption(global.getByLabel('视频生成工作流', { exact: true }), 'global');
-      await global.getByRole('button', { name: '保存全局默认', exact: true }).click();
+      await selectOption(global.getByLabel('默认视频生成方案', { exact: true }), 'workflow:global');
+      await selectOption(
+        global.getByLabel('参考素材生成视频生成方案', { exact: true }),
+        'workflow:video',
+      );
+      await global.getByRole('button', { name: '保存设置', exact: true }).click();
       await expect(page.getByText('全局默认已保存。', { exact: true })).toBeVisible();
+      await expect(global.getByLabel('参考素材生成视频生成方案', { exact: true })).toHaveAttribute(
+        'data-value',
+        'workflow:video',
+      );
       await page.getByRole('button', { name: f.video.title, exact: true }).click();
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });
       await dialog.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await expect(dialog.getByText(/生效工作流：global workflow/)).toBeVisible();
+      await expect(dialog.getByText(/生效方案：global workflow/)).toBeVisible();
       // 模板只有内置默认与自定义（ADR-0003），不再提供另存为创作方案。
       await dialog.getByRole('tab', { name: '提示词模板', exact: true }).click();
       await expect(dialog.getByRole('button', { name: '另存为创作方案', exact: true })).toHaveCount(
@@ -158,7 +166,7 @@ test('saving storyboard brief after video settings keeps its workflow overrides'
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       const settings = page.getByRole('dialog', { name: '视频设置', exact: true });
       await settings.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await selectOption(settings.getByLabel('视频生成工作流', { exact: true }), 'own');
+      await selectOption(settings.getByLabel('视频生成方案', { exact: true }), 'workflow:own');
       await settings.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await settings.getByRole('button', { name: '取消', exact: true }).click();
       await page.getByLabel('创意描述', { exact: true }).fill('后续编辑的创意');

@@ -33,6 +33,7 @@ import {
   type GenerationTaskSummary,
   type Provider,
   type Mode,
+  type VideoGenerationTarget,
 } from '../../shared/domain';
 import type { ImageCreation } from '../assets/image-types';
 import { compileWorkflow } from '../workflows/compiler';
@@ -41,6 +42,12 @@ import { ComfyClient } from './comfy-client';
 import { probeMedia } from '../media/process';
 import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
 import { ImageApiJobRunner } from './image-api-runner';
+import { VideoApiJobRunner } from './video-api-runner';
+import {
+  resolveApiVideoSize,
+  resolveVideoTarget,
+  videoModelTimeoutMs,
+} from '../../shared/video-generation';
 const ACTIVE = [
   'created',
   'waiting_instance',
@@ -58,6 +65,7 @@ export class GenerationService {
   private ticking = false;
   private timer?: ReturnType<typeof setInterval>;
   private imageApi: ImageApiJobRunner;
+  private videoApi: VideoApiJobRunner;
   constructor(
     private db: StudioDb,
     private projects: ProjectService,
@@ -69,11 +77,15 @@ export class GenerationService {
     this.imageApi = new ImageApiJobRunner(db, assets, settings, (job, patch) =>
       this.update(job, patch),
     );
+    this.videoApi = new VideoApiJobRunner(db, assets, settings, (job, patch) =>
+      this.update(job, patch),
+    );
   }
   start() {
     for (const job of this.db.list<Job>('job')) {
       if (job.followUpStoppedAt) continue;
-      if (job.snapshot.imageApi) this.imageApi.recover(job);
+      if (job.snapshot.videoApi) this.videoApi.recover(job);
+      else if (job.snapshot.imageApi) this.imageApi.recover(job);
       else if (job.cancelRequested && ACTIVE.includes(job.status))
         this.update(job, {
           status:
@@ -91,9 +103,13 @@ export class GenerationService {
   stop() {
     clearInterval(this.timer);
     this.imageApi.stop();
+    this.videoApi.stop();
   }
   retryImageDownload(input: { jobId: string }) {
-    const job = this.imageApi.retry(this.db.require<Job>('job', input.jobId));
+    const original = this.db.require<Job>('job', input.jobId);
+    const job = original.snapshot.videoApi
+      ? this.videoApi.retry(original)
+      : this.imageApi.retry(original);
     void this.tick();
     return job;
   }
@@ -132,14 +148,17 @@ export class GenerationService {
           '生成任务',
         videoName: video?.title,
         modelName:
+          job.snapshot.videoApi?.modelName ||
+          job.snapshot.videoApi?.model ||
           job.snapshot.imageApi?.modelName ||
           job.snapshot.imageApi?.model ||
           job.snapshot.workflow?.name ||
           '生成任务',
         serviceName:
           job.snapshot.execution?.serviceName ||
+          job.snapshot.videoApi?.providerName ||
           job.snapshot.imageApi?.providerName ||
-          (job.snapshot.imageApi ? '图片 API' : 'ComfyUI'),
+          (job.snapshot.videoApi ? '视频 API' : job.snapshot.imageApi ? '图片 API' : 'ComfyUI'),
         createdAt: job.createdAt,
         updatedAt: job.updatedAt,
         remotePromptId: job.remotePromptId,
@@ -212,13 +231,16 @@ export class GenerationService {
     mode?: Mode;
     workflowId?: string;
     workflowIds?: Partial<Record<Mode, string>>;
+    videoGeneration?: VideoGenerationTarget;
+    videoGenerations?: Partial<Record<Mode, VideoGenerationTarget>>;
   }): Job[] {
-    const w = this.projects.workspace(input.videoId),
-      continuous = w.video.productionMode === 'continuous';
+    const workspace = this.projects.workspace(input.videoId);
+    const continuous = workspace.video.productionMode === 'continuous';
     assert(
       continuous
-        ? w.video.brief.trim()
-        : w.video.stageStates.plan === 'confirmed' || w.video.stageStates.assets === 'confirmed',
+        ? workspace.video.brief.trim()
+        : workspace.video.stageStates.plan === 'confirmed' ||
+            workspace.video.stageStates.assets === 'confirmed',
       'PLAN_UNCONFIRMED',
       continuous ? '请先填写创意。' : '请先确认生成方案。',
     );
@@ -229,87 +251,101 @@ export class GenerationService {
     if (continuous)
       assert(input.segmentIds.length === 1, 'INVALID_SEGMENTS', '持续镜头每次只生成当前一段。');
     return this.db.transaction(() =>
-      input.segmentIds.map((id) => {
-        const s = w.segments.find((s) => s.id === id);
-        assert(s, 'VIDEO_MISMATCH');
+      input.segmentIds.map((segmentId) => {
+        const segment = workspace.segments.find((candidate) => candidate.id === segmentId);
+        assert(segment, 'VIDEO_MISMATCH');
         if (!continuous) {
-          assertBoardPlanSource(this.db, s);
+          assertBoardPlanSource(this.db, segment);
           assert(
-            s.confirmedRevision === s.revision,
+            segment.confirmedRevision === segment.revision,
             'PLAN_UNCONFIRMED',
             '当前段落有修改，请重新确认方案。',
           );
-          assertStoryboardSource(this.db, s);
+          assertStoryboardSource(this.db, segment);
         } else {
-          assertContinuationSource(this.db, s);
-          if (s.continuationSource)
+          assertContinuationSource(this.db, segment);
+          if (segment.continuationSource)
             assert(
-              s.generationMode === 'I2VA' &&
-                s.references.length === 1 &&
-                s.references[0].assetVersionId === s.continuationSource.assetVersionId &&
-                s.references[0].role === 'first_frame',
+              segment.generationMode === 'I2VA' &&
+                segment.references.length === 1 &&
+                segment.references[0].assetVersionId ===
+                  segment.continuationSource.assetVersionId &&
+                segment.references[0].role === 'first_frame',
               'SOURCE_RESULT_CHANGED',
               '请重新准备接续帧。',
             );
           else
             assert(
-              s.order === 0,
+              segment.order === 0,
               'SOURCE_REQUIRED',
               '请先采用上一段结果，再选择接续帧作为本段起始图。',
             );
         }
-        const mode = s.generationMode ?? (input.workflowIds ? 'T2VA' : input.mode);
+        const mode =
+          segment.generationMode ??
+          (input.workflowIds || input.videoGenerations ? 'T2VA' : input.mode);
         assertMode(mode);
-        if (s.generationMode && input.mode && !input.workflowIds)
+        if (segment.generationMode && input.mode && !input.workflowIds && !input.videoGenerations)
           assert(
-            input.mode === s.generationMode,
+            input.mode === segment.generationMode,
             'MODE_MISMATCH',
             '本次类型与段落类型不同，请先修改段落生成类型并核对提示词。',
           );
         const resolved = resolveStoredVideoSettings(
-            this.db,
-            w.video,
-            w.project,
-            input.workflowIds?.[mode] ?? input.workflowId,
-          ),
-          workflowId = resolved.workflowId,
-          workflow = workflowId ? this.db.require<Workflow>('workflow', workflowId) : undefined;
-        assert(workflow, 'WORKFLOW_NOT_CONFIGURED', '请为当前段落类型选择视频工作流。');
-        assert(
-          workflow.enabled && workflow.outputType === 'video' && workflow.modes.includes(mode),
-          'MODE_MISMATCH',
-          '所选工作流不支持当前段落类型，请选择兼容的工作流。',
+          this.db,
+          workspace.video,
+          workspace.project,
+          input.videoGenerations?.[mode] ??
+            input.videoGeneration ??
+            input.workflowIds?.[mode] ??
+            input.workflowId,
+          mode,
         );
+        const target = resolveVideoTarget(this.settings.list(), resolved.target);
+        assert(target, 'WORKFLOW_NOT_CONFIGURED', '请为当前段落类型选择可用的视频模型或工作流。');
+        const workflow = target.workflow;
+        assert(
+          target.modes.includes(mode),
+          'MODE_MISMATCH',
+          '所选视频模型或工作流不支持当前段落类型，请选择兼容方案。',
+        );
+        if (target.target.source === 'openai') {
+          assert(
+            mode === 'T2VA' || mode === 'I2VA',
+            'MODE_MISMATCH',
+            '此视频接口仅支持文生视频和首帧图生视频。',
+          );
+        }
         const active = this.db
           .list<Job>('job')
-          .find((job) => job.segmentId === id && isJobFollowUpActive(job));
+          .find((job) => job.segmentId === segmentId && isJobFollowUpActive(job));
         assert(!active, 'JOB_ACTIVE', '此段落已有任务，请在历史中查看状态。');
         assert(
-          s.plannedSeconds <= workflow.maxSeconds &&
-            s.plannedSeconds >= (workflow.minSeconds ?? 0) &&
-            s.plannedSeconds > 0,
+          segment.plannedSeconds <= target.maxSeconds &&
+            segment.plannedSeconds >= target.minSeconds &&
+            segment.plannedSeconds > 0,
           'INVALID_DURATION',
-          '段落时长超出工作流限制，请重新规划。',
+          '段落时长超出所选生成方案限制，请重新规划。',
         );
         assert(
-          !workflow.durationOptions.length || workflow.durationOptions.includes(s.plannedSeconds),
+          !target.durationOptions.length || target.durationOptions.includes(segment.plannedSeconds),
           'INVALID_DURATION',
-          '工作流不支持此段落时长，请重新规划。',
+          '所选视频模型或工作流不支持此段落时长，请重新规划。',
         );
-        assertModeInputs(mode, s.references);
-        const references = modeReferences(mode, s.references);
+        assertModeInputs(mode, segment.references);
+        const references = modeReferences(mode, segment.references);
         assert(
-          references.length <= workflow.maxReferences,
+          references.length <= target.maxReferences,
           'REFERENCE_LIMIT',
-          '参考图数量超过工作流限制。',
+          '参考图数量超过所选生成方案限制。',
         );
         for (const ref of references) {
           const version = this.db.get<AssetVersion>('asset_version', ref.assetVersionId)?.data;
           const asset = version ? this.db.get<Asset>('asset', version.assetId)?.data : undefined;
           assert(
-            version?.projectId === w.project.id &&
+            version?.projectId === workspace.project.id &&
               asset &&
-              (!asset.videoId || asset.videoId === w.video.id),
+              (!asset.videoId || asset.videoId === workspace.video.id),
             'PROJECT_MISMATCH',
             '引用素材不属于当前项目或已不可用。',
           );
@@ -319,48 +355,73 @@ export class GenerationService {
             '当前类型需要有效的图片素材。',
           );
         }
-        const prompt = s.prompts[s.prompts.submitLanguage];
+        const prompt = segment.prompts[segment.prompts.submitLanguage];
         assert(prompt.trim(), 'EMPTY_PROMPT');
-        const snapshot = {
+        const snapshot: Job['snapshot'] = {
           mode,
-          workflow: structuredClone(workflow),
-          serviceId: this.settings.generationServiceId(workflow.serviceId, input.serviceId),
-          execution: this.settings.generationTarget(workflow.serviceId, input.serviceId),
-          videoSpec: structuredClone(w.video.spec),
+          videoSpec: structuredClone(workspace.video.spec),
           prompt,
-          prompts: structuredClone(s.prompts),
-          description: s.description,
+          prompts: structuredClone(segment.prompts),
+          description: segment.description,
           references: structuredClone(references),
-          plannedSeconds: s.plannedSeconds,
+          plannedSeconds: segment.plannedSeconds,
           seed: randomInt(0, 2147483647),
-          ...(s.continuationSource
-            ? { continuationSource: structuredClone(s.continuationSource) }
+          ...(segment.continuationSource
+            ? { continuationSource: structuredClone(segment.continuationSource) }
             : continuous
-              ? { firstSource: structuredClone(firstSourceIdentity(w.video, s)) }
+              ? { firstSource: structuredClone(firstSourceIdentity(workspace.video, segment)) }
               : {}),
         };
-        compileWorkflow(
-          workflow,
-          this.parameters(
-            snapshot,
-            references.map((_, i) => `input-${i}.png`),
-          ),
-        );
+        if (workflow) {
+          snapshot.workflow = structuredClone(workflow);
+          snapshot.serviceId = this.settings.generationServiceId(
+            workflow.serviceId,
+            input.serviceId,
+          );
+          snapshot.execution = this.settings.generationTarget(workflow.serviceId, input.serviceId);
+          compileWorkflow(
+            workflow,
+            this.parameters(
+              snapshot,
+              references.map((_, index) => `input-${index}.png`),
+            ),
+          );
+        } else {
+          const provider = target.provider;
+          const model = target.model;
+          assert(provider && model, 'VIDEO_MODEL_UNAVAILABLE', '视频模型不可用，请重新选择。');
+          snapshot.videoApi = {
+            providerId: provider.id,
+            providerName: provider.name,
+            baseUrl: provider.baseUrl,
+            modelId: model.id,
+            model: model.model,
+            modelName: model.name || model.model,
+            size: resolveApiVideoSize(model, workspace.video.spec),
+            timeoutMs: videoModelTimeoutMs(model),
+            protocol: 'openai-videos',
+          };
+          snapshot.execution = {
+            provider: 'openai',
+            serviceName: provider.name,
+            baseUrl: provider.baseUrl,
+          };
+        }
         return this.db.put(
           'job',
           randomUUID(),
           {
-            projectId: w.project.id,
-            videoId: w.video.id,
-            segmentId: id,
+            projectId: workspace.project.id,
+            videoId: workspace.video.id,
+            segmentId,
             status: 'created',
             snapshot,
             correlationId: randomUUID(),
-            sourceRevision: s.revision,
+            sourceRevision: segment.revision,
             resultIds: [],
           },
           0,
-          id,
+          segmentId,
         ).data as Job;
       }),
     );
@@ -702,6 +763,26 @@ export class GenerationService {
       for (const candidate of this.db.list<Job>('job').filter(isJobFollowUpActive)) {
         const currentCandidate = this.db.require<Job>('job', candidate.id);
         if (!isJobFollowUpActive(currentCandidate)) continue;
+        if (candidate.snapshot.videoApi) {
+          // 没有远端编号的未知提交只能人工核对；不能再次付费提交，也不占住提供商队列。
+          if (
+            candidate.status === 'unknown' &&
+            !candidate.remotePromptId &&
+            !candidate.cancelRequested
+          )
+            continue;
+          const apiKey = `video-api:${candidate.snapshot.videoApi.providerId}`;
+          if (this.inFlight.has(apiKey) || busy.has(apiKey)) continue;
+          busy.add(apiKey);
+          const processing = this.videoApi
+            .process(candidate)
+            .catch(() => {
+              console.error('[视频生成] 后台任务处理异常，请查看任务记录。', candidate.id);
+            })
+            .finally(() => this.inFlight.delete(apiKey));
+          this.inFlight.set(apiKey, processing);
+          continue;
+        }
         if (candidate.snapshot.imageApi) {
           // 结果不明的任务只保留待核对；它没有可执行步骤，不能阻塞同提供商的新任务或下载恢复。
           if (!['created', 'downloading'].includes(candidate.status)) continue;
@@ -772,7 +853,10 @@ export class GenerationService {
   private async process(job: Job) {
     const serviceId = job.snapshot.serviceId;
     const workflow = job.snapshot.workflow;
-    assert(serviceId && workflow && !job.snapshot.imageApi, 'INVALID_WORKFLOW');
+    assert(
+      serviceId && workflow && !job.snapshot.imageApi && !job.snapshot.videoApi,
+      'INVALID_WORKFLOW',
+    );
     const service = this.settings.resolveComfy(serviceId),
       client = new ComfyClient(service);
     if (['created', 'waiting_instance', 'waiting_service', 'uploading'].includes(job.status)) {

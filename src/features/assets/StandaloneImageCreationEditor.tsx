@@ -3,7 +3,8 @@ import { ArrowDownToLine, Check, History, ImagePlus, Sparkles } from 'lucide-rea
 import type { Asset, Project } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { assetSummaryFields } from '../../shared/asset-content';
-import { registerUnsavedChanges } from '../../renderer/dialogs';
+import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
+import { toast } from 'sonner';
 import type { AssetEditorState } from './asset-editor-state';
 import {
   Button,
@@ -72,6 +73,7 @@ export function StandaloneImageCreationEditor({
   const alive = useRef(true);
   const submitting = useRef(false);
   const expansionPending = useRef(false);
+  const expansionRequest = useRef<{ id: string; cancelled: boolean } | undefined>(undefined);
   const options = useImageCreationOptions(project, storedDraft, true);
   const visible = records
     .filter((record) => creationIds.includes(record.id) && (!asset || record.assetId === asset.id))
@@ -179,32 +181,49 @@ export function StandaloneImageCreationEditor({
   }
 
   async function expandDescription() {
+    const active = expansionRequest.current;
+    if (active) {
+      if (!(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (expansionRequest.current !== active) return;
+      active.cancelled = true;
+      await unwrap(window.studio.authoring.cancel({ requestId: active.id }));
+      toast.info('已取消编写。');
+      return;
+    }
     if (expansionPending.current || !simpleDescription.trim()) return;
+    const request = { id: crypto.randomUUID(), cancelled: false };
+    expansionRequest.current = request;
     expansionPending.current = true;
     setExpanding(true);
     const submittedBrief = simpleDescription;
     setBrief(submittedBrief);
     try {
       await view.run(async () => {
-        const result = await unwrap(
-          window.studio.authoring.generateImageCreationStage({
-            projectId: project.id,
-            assetType: type,
-            name,
-            stage: 'design',
-            brief: submittedBrief,
-            design: promptWithReferenceLabels(design, referenceImages),
-            prompt: finalPrompt,
-            templateSelections,
-            assetId: asset?.id,
-          }),
-        );
-        if (!alive.current) return;
-        setDesign(result.text);
-        setExpandOpen(false);
+        try {
+          const result = await unwrap(
+            window.studio.authoring.generateImageCreationStage({
+              projectId: project.id,
+              assetType: type,
+              name,
+              stage: 'design',
+              brief: submittedBrief,
+              design: promptWithReferenceLabels(design, referenceImages),
+              prompt: finalPrompt,
+              templateSelections,
+              assetId: asset?.id,
+              requestId: request.id,
+            }),
+          );
+          if (!alive.current) return;
+          setDesign(result.text);
+          setExpandOpen(false);
+        } catch (error) {
+          if (!request.cancelled) throw error;
+        }
       });
     } finally {
       expansionPending.current = false;
+      if (expansionRequest.current === request) expansionRequest.current = undefined;
       if (alive.current) setExpanding(false);
     }
   }
@@ -527,11 +546,12 @@ export function StandaloneImageCreationEditor({
             <Button
               primary
               loading={expanding}
-              disabled={expanding || !simpleDescription.trim()}
+              cancelable={expanding}
+              disabled={!expanding && !simpleDescription.trim()}
               onClick={() => void expandDescription()}
             >
               <Sparkles size={15} />
-              扩写画面描述
+              {expanding ? '取消编写' : '扩写画面描述'}
             </Button>
           </div>
         </Modal>

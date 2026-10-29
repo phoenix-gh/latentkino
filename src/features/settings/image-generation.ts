@@ -11,6 +11,7 @@ import {
   isValidImageSize,
 } from '../../shared/image-generation';
 import { supportsModelCapability } from '../../shared/model-capabilities';
+import { isValidVideoSize, videoModelTimeoutMs } from '../../shared/video-generation';
 
 export function validateImageGenerationTarget(db: StudioDb, input?: ImageGenerationTarget) {
   if (input === undefined) return undefined;
@@ -65,16 +66,64 @@ export function validateImageModelOptions(provider: Pick<Provider, 'models'>) {
         (Array.isArray(model.capabilities) &&
           model.capabilities.length > 0 &&
           model.capabilities.every(
-            (capability) => capability === 'text' || capability === 'image',
+            (capability) =>
+              capability === 'text' || capability === 'image' || capability === 'video',
           )),
       'INVALID_MODEL_CAPABILITIES',
-      '请至少选择一种模型用途：文本模型或图像模型。',
+      '请至少选择一种模型用途：文本、图像或视频模型。',
     );
     assert(
       model.kind === undefined || model.kind === 'text' || model.kind === 'image',
       'INVALID_MODEL_KIND',
       '请选择有效的模型用途。',
     );
+    if (supportsModelCapability(model, 'video')) {
+      const options = model.videoOptions;
+      assert(
+        options === undefined ||
+          (options && typeof options === 'object' && !Array.isArray(options)),
+        'INVALID_VIDEO_OPTIONS',
+        '视频模型参数无效。',
+      );
+      assert(
+        options?.protocol === undefined || options.protocol === 'openai-videos',
+        'INVALID_VIDEO_OPTIONS',
+        '请选择支持的视频接口。',
+      );
+      assert(
+        options?.modes === undefined ||
+          (Array.isArray(options.modes) &&
+            options.modes.length > 0 &&
+            options.modes.every((mode) => mode === 'T2VA' || mode === 'I2VA')),
+        'INVALID_VIDEO_OPTIONS',
+        'Videos 接口当前支持文生视频与首帧图生视频。',
+      );
+      assert(
+        options?.durationOptions === undefined ||
+          (Array.isArray(options.durationOptions) &&
+            options.durationOptions.length > 0 &&
+            options.durationOptions.every(
+              (seconds) => Number.isInteger(seconds) && seconds >= 1 && seconds <= 120,
+            )),
+        'INVALID_VIDEO_OPTIONS',
+        '视频时长应为 1 至 120 秒的整数，使用逗号分隔。',
+      );
+      assert(
+        options?.sizes === undefined ||
+          (Array.isArray(options.sizes) &&
+            options.sizes.length > 0 &&
+            options.sizes.every((size) => typeof size === 'string' && isValidVideoSize(size))),
+        'INVALID_VIDEO_SIZE',
+        '视频尺寸应为宽x高（64 至 8192 像素）。',
+      );
+      const timeoutMs = videoModelTimeoutMs(model);
+      assert(
+        Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 1200000,
+        'INVALID_TIMEOUT',
+        '视频接口请求超时应为 1 至 1200 秒。',
+      );
+      assert(model.model.trim(), 'INVALID_MODEL', '请填写视频模型名称。');
+    }
     if (!supportsModelCapability(model, 'image')) continue;
     assert(model.model.trim(), 'INVALID_MODEL', '请填写图片模型名称。');
     const sizes = model.imageOptions?.sizes;

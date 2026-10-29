@@ -113,7 +113,6 @@ export function ComfyPage({
               settings={settings}
               project={project}
               workspace={workspace}
-              onDirtyChange={setHasUnsavedChanges}
               onNotice={showNotice}
               {...view}
             />

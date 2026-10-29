@@ -52,24 +52,30 @@ export function shotProductionStatus(workspace: Workspace, shotId: string): Prod
 }
 
 /** 时长不符合工作流限制的原因；一个分镜段对应一次生成，超出时需要用户自行拆分。 */
-export function durationIssue(seconds: number, workflow?: Workflow): string | undefined {
+export function durationIssue(
+  seconds: number,
+  workflow?: Pick<Workflow, 'minSeconds' | 'maxSeconds' | 'durationOptions'>,
+): string | undefined {
   if (!workflow) return;
   if (seconds > workflow.maxSeconds)
-    return `超过工作流单次上限 ${workflow.maxSeconds} 秒，请缩短或拆成两段。`;
+    return `超过生成方案单次上限 ${workflow.maxSeconds} 秒，请缩短或拆成两段。`;
   if (workflow.minSeconds && seconds < workflow.minSeconds)
-    return `短于工作流最短 ${workflow.minSeconds} 秒。`;
+    return `短于生成方案最短 ${workflow.minSeconds} 秒。`;
   if (workflow.durationOptions.length && !workflow.durationOptions.includes(seconds))
-    return `工作流只支持 ${workflow.durationOptions.join('、')} 秒。`;
+    return `生成方案只支持 ${workflow.durationOptions.join('、')} 秒。`;
 }
 
 /** 生成前的阻断原因，按用户最先需要处理的顺序返回第一条。 */
-export function generationIssue(segment: Segment, workflow?: Workflow): string | undefined {
+export function generationIssue(
+  segment: Segment,
+  workflow?: Pick<Workflow, 'minSeconds' | 'maxSeconds' | 'durationOptions' | 'maxReferences'>,
+): string | undefined {
   const mode = segment.generationMode ?? 'T2VA';
-  if (!workflow) return '没有支持当前生成方式的视频工作流，请先在 ComfyUI 中添加。';
+  if (!workflow) return '请在视频设置中选择支持当前生成方式的视频模型或工作流。';
   const inputError = modeInputError(mode, segment.references);
   if (inputError) return inputError;
   if (modeReferences(mode, segment.references).length > workflow.maxReferences)
-    return `参考素材超过工作流上限 ${workflow.maxReferences} 张。`;
+    return `参考素材超过生成方案上限 ${workflow.maxReferences} 张。`;
   const duration = durationIssue(segment.plannedSeconds, workflow);
   if (duration) return duration;
   if (!submittedPrompt(segment))

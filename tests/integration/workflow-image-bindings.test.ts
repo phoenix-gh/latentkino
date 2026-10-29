@@ -71,7 +71,7 @@ test('workflow removal clears matching project and workstation image bindings wh
     try {
       const history = jobs.generateAsset({ assetId: asset.id });
 
-      const removed = environment.workflows.remove({
+      environment.workflows.remove({
         workflowId: environment.selected.id,
         revision: environment.selected.revision,
       });
@@ -81,7 +81,7 @@ test('workflow removal clears matching project and workstation image bindings wh
       expect(detached.imageGeneration).toBeUndefined();
       expect(environment.settings.list().imageGenerationDefaults).toBeUndefined();
       expect(fixture.db.require<Job>('job', history.id)).toEqual(history);
-      environment.workflows.restore({ workflowId: removed.id, revision: removed.revision });
+      expect(fixture.db.get('workflow', environment.selected.id)).toBeUndefined();
       expect(
         fixture.db.require<Project>('project', fixture.project.id).imageGeneration,
       ).toBeUndefined();

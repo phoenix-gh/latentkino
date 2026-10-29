@@ -1,0 +1,63 @@
+/* 选择沿用统一 Select 的键盘、焦点和浮层，仅收敛为设置行中的安静入口。 */
+.video-target-picker {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.video-target-picker .studio-select-wrapper {
+  width: 100%;
+}
+
+.video-target-picker .video-target-trigger {
+  height: auto;
+  min-height: 36px;
+  padding: 7px 9px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.video-target-picker .video-target-trigger:hover,
+.video-target-picker .video-target-trigger[data-state='open'] {
+  background: var(--accent);
+}
+
+.video-target-picker[data-inherited] .video-target-trigger {
+  color: var(--muted-foreground);
+}
+
+.video-target-picker[data-invalid] .video-target-trigger {
+  color: var(--warning);
+}
+
+.video-target-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.video-target-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-target-option {
+  display: flex;
+  flex-direction: column;
+  min-width: 200px;
+  gap: 2px;
+}
+
+.video-target-option-detail {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+@media (pointer: coarse) {
+  .video-target-picker .video-target-trigger {
+    min-height: 44px;
+  }
+}

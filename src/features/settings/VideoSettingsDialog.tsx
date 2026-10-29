@@ -3,8 +3,19 @@ import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import type { VideoVisualStyle } from '../../shared/visual-style';
 import { VideoStyleFields } from '../styles/VideoStyleFields';
 import React, { useEffect, useState } from 'react';
-import type { Video, Project, Settings, VideoGenerationSettings } from '../../shared/domain';
-import { resolveVideoGenerationSettings, SETTING_SOURCES } from '../../shared/video-settings';
+import type {
+  Video,
+  Project,
+  Settings,
+  VideoGenerationSettings,
+  VideoGenerationTarget,
+} from '../../shared/domain';
+import {
+  resolveSelectableVideoGenerationTarget,
+  resolveVideoGenerationSettings,
+  SETTING_SOURCES,
+} from '../../shared/video-settings';
+import { videoTargetKey } from '../../shared/video-generation';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Button, Field, unwrap } from '../../renderer/ui';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../../components/ui/dialog';
@@ -14,8 +25,9 @@ import { FieldGroup } from '../../components/ui/field';
 import { SlidersHorizontal, Clapperboard, FileText, X, ArrowUpRight } from 'lucide-react';
 import './video-settings-dialog.css';
 import { GenerationSettingsFields } from './GenerationSettingsFields';
+import { VideoGenerationPicker } from './VideoGenerationPicker';
 import { ExecutionTarget } from '../cloud/ExecutionTarget';
-import type { Mode, Workflow } from '../../shared/domain';
+import type { Mode } from '../../shared/domain';
 export function VideoSettingsDialog({
   video,
   project,
@@ -35,19 +47,22 @@ export function VideoSettingsDialog({
   templateActions?: { label: string; onClick: () => void }[];
   executionSelection?: {
     mode: Mode;
-    workflows: Workflow[];
-    workflowId?: string;
+    /** 仅为本次显式覆盖；未设置时根据视频草稿实时解析继承结果。 */
+    videoGeneration?: VideoGenerationTarget;
     serviceId?: string;
-    onWorkflowChange: (workflowId: string) => void;
+    onGenerationChange: (target: VideoGenerationTarget | undefined) => void;
     onServiceChange: (serviceId: string | undefined) => void;
   };
 }) {
   const [initial, setInitial] = useState<VideoGenerationSettings>({
     videoWorkflowId: video.videoWorkflowId,
+    videoWorkflowIdsByMode: video.videoWorkflowIdsByMode,
+    videoGeneration: video.videoGeneration,
+    videoGenerationByMode: video.videoGenerationByMode,
   });
   const [draft, setDraft] = useState(initial);
   const [revision, setRevision] = useState(video.revision);
-  const [selectedWorkflowId, setSelectedWorkflowId] = useState(executionSelection?.workflowId);
+  const [selectedGeneration, setSelectedGeneration] = useState(executionSelection?.videoGeneration);
   const [selectedServiceId, setSelectedServiceId] = useState(executionSelection?.serviceId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -60,12 +75,21 @@ export function VideoSettingsDialog({
   const [activeSection, setActiveSection] = useState('basic');
   const dirty =
     editingStyle ||
-    selectedWorkflowId !== executionSelection?.workflowId ||
+    videoTargetKey(selectedGeneration) !== videoTargetKey(executionSelection?.videoGeneration) ||
     selectedServiceId !== executionSelection?.serviceId ||
     JSON.stringify(style) !== JSON.stringify(initialStyle) ||
     aspectRatio !== initialRatio ||
     JSON.stringify(draft) !== JSON.stringify(initial);
   const effective = resolveVideoGenerationSettings(draft, project, settings);
+  const selectedTarget = executionSelection
+    ? resolveSelectableVideoGenerationTarget(
+        draft,
+        project,
+        settings,
+        selectedGeneration,
+        executionSelection.mode,
+      )
+    : undefined;
   useEffect(() => {
     onDirtyChange(dirty);
     return () => onDirtyChange(false);
@@ -87,8 +111,12 @@ export function VideoSettingsDialog({
           visualStyle: style,
         }),
       );
-      if (executionSelection && selectedWorkflowId)
-        executionSelection.onWorkflowChange(selectedWorkflowId);
+      // 保存视频默认不应把进入弹窗时的继承结果固化为本次覆盖。
+      if (
+        executionSelection &&
+        videoTargetKey(selectedGeneration) !== videoTargetKey(executionSelection.videoGeneration)
+      )
+        executionSelection.onGenerationChange(selectedGeneration);
       if (executionSelection) executionSelection.onServiceChange(selectedServiceId);
       setInitialStyle(saved.visualStyle ?? { mode: 'inherit' });
       setStyle(saved.visualStyle ?? { mode: 'inherit' });
@@ -176,7 +204,7 @@ export function VideoSettingsDialog({
                   inheritLabel="跟随项目集"
                   workflowHint={
                     <div className="vs-effective">
-                      <span>生效工作流：{effective.workflow?.name ?? '尚未配置'}</span>
+                      <span>生效方案：{effective.resolvedTarget?.name ?? '尚未配置'}</span>
                       {source(SETTING_SOURCES[effective.workflowSource])}
                     </div>
                   }
@@ -184,43 +212,49 @@ export function VideoSettingsDialog({
               </fieldset>
               {executionSelection && (
                 <FieldGroup>
-                  <Field label={`当前分镜工作流（${executionSelection.mode}）`}>
-                    <NativeSelect
-                      aria-label="当前分镜视频工作流"
-                      value={selectedWorkflowId ?? ''}
-                      onChange={(event) => setSelectedWorkflowId(event.target.value)}
-                    >
-                      {!executionSelection.workflows.length && (
-                        <option value="">没有兼容的工作流</option>
-                      )}
-                      {executionSelection.workflows.map((workflow) => (
-                        <option key={workflow.id} value={workflow.id}>
-                          {workflow.name}
-                        </option>
-                      ))}
-                    </NativeSelect>
+                  <Field label={`当前分镜生成方案（${executionSelection.mode}）`}>
+                    <VideoGenerationPicker
+                      settings={settings}
+                      ariaLabel="当前分镜视频方案"
+                      value={selectedTarget?.target ?? selectedGeneration}
+                      mode={executionSelection.mode}
+                      disabled={busy}
+                      onChange={setSelectedGeneration}
+                    />
                   </Field>
-                  <ExecutionTarget
-                    settings={settings}
-                    workflowId={selectedWorkflowId}
-                    serviceId={selectedServiceId}
-                    onServiceChange={setSelectedServiceId}
-                  />
+                  {selectedTarget?.workflow && (
+                    <ExecutionTarget
+                      settings={settings}
+                      workflowId={selectedTarget.workflow.id}
+                      serviceId={selectedServiceId}
+                      onServiceChange={setSelectedServiceId}
+                    />
+                  )}
                 </FieldGroup>
               )}
               <section className="vs-service" aria-label="生成服务">
-                <span className="muted">ComfyUI 服务</span>
+                <span className="muted">
+                  {effective.resolvedTarget?.provider ? '模型提供商' : 'ComfyUI 服务'}
+                </span>
                 <strong>
-                  {settings.services.find(
-                    (s) =>
-                      s.id ===
-                      resolveComfyServiceId(
-                        settings.activeComfyServiceId,
-                        effective.workflow?.serviceId,
-                      ),
-                  )?.name ?? '尚未配置'}
+                  {effective.resolvedTarget?.provider?.name ??
+                    settings.services.find(
+                      (s) =>
+                        s.id ===
+                        resolveComfyServiceId(
+                          settings.activeComfyServiceId,
+                          effective.workflow?.serviceId,
+                        ),
+                    )?.name ??
+                    '尚未配置'}
                 </strong>
-                {source(effective.workflow?.serviceId ? '工作流指定' : '系统默认服务')}
+                {source(
+                  effective.resolvedTarget?.provider
+                    ? '视频模型指定'
+                    : effective.workflow?.serviceId
+                      ? '工作流指定'
+                      : '系统默认服务',
+                )}
               </section>
             </TabsContent>
             <TabsContent value="templates">

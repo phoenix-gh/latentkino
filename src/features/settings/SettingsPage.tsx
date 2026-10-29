@@ -1,6 +1,6 @@
 import { confirmAction } from '../../renderer/dialogs';
 import { useEffect, useRef, useState } from 'react';
-import { BrainCircuit, HardDrive, Image, MessageSquareText, Palette } from 'lucide-react';
+import { BrainCircuit, HardDrive, Image, MessageSquareText, Palette, Video } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import type { Settings } from '../../shared/domain';
 import { NoticeToast } from '../../renderer/NoticeToast';
@@ -11,11 +11,13 @@ import { MediaStorageSettings } from './MediaStorageSettings';
 import { ProviderSettings } from './ProviderSettings';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { ImageGenerationSettings } from './ImageGenerationSettings';
+import { GenerationDefaults } from './GenerationDefaults';
 import './settings.css';
 
 const SETTINGS_CATEGORIES = [
   { key: 'llm', label: 'LLM 提供商', icon: BrainCircuit },
   { key: 'images', label: '图片生成', icon: Image },
+  { key: 'videos', label: '视频生成', icon: Video },
   { key: 'prompts', label: '提示词模板', icon: MessageSquareText },
   { key: 'styles', label: '视频风格', icon: Palette },
   { key: 'storage', label: '存储', icon: HardDrive },
@@ -113,6 +115,17 @@ export function SettingsPage({
               settings={settings}
               onDirtyChange={setHasUnsavedChanges}
               onNotice={showNotice}
+              {...view}
+            />
+          </TabsContent>
+          <TabsContent value="videos" className="settings-panel">
+            <SettingsSectionHeading
+              title="视频生成"
+              description="设置视频模型与工作流的默认使用方式。"
+            />
+            <GenerationDefaults
+              settings={settings}
+              onDirtyChange={setHasUnsavedChanges}
               {...view}
             />
           </TabsContent>

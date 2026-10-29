@@ -1,7 +1,7 @@
 import React from 'react';
 import type { Settings, VideoGenerationSettings } from '../../shared/domain';
-import { NativeSelect } from '../../components/ui/native-select';
 import { Field } from '../../renderer/ui';
+import { VideoGenerationPicker } from './VideoGenerationPicker';
 export function GenerationSettingsFields({
   value,
   onChange,
@@ -15,27 +15,28 @@ export function GenerationSettingsFields({
   inheritLabel?: string;
   workflowHint?: React.ReactNode;
 }) {
-  const workflows = settings.workflows.filter((w) => w.enabled && w.outputType === 'video');
+  const target =
+    value.videoGeneration ??
+    (value.videoWorkflowId
+      ? { source: 'workflow' as const, workflowId: value.videoWorkflowId }
+      : undefined);
   return (
     <>
       <div>
-        <Field label="视频生成工作流">
-          <NativeSelect
-            value={value.videoWorkflowId ?? ''}
-            onChange={(event) =>
-              onChange({ ...value, videoWorkflowId: event.target.value || undefined })
+        <Field label="视频生成方案">
+          <VideoGenerationPicker
+            value={target}
+            onChange={(target) =>
+              onChange({
+                ...value,
+                videoGeneration: target,
+                videoWorkflowId: target?.source === 'workflow' ? target.workflowId : undefined,
+              })
             }
-          >
-            <option value="">{inheritLabel}</option>
-            {value.videoWorkflowId && !workflows.some((w) => w.id === value.videoWorkflowId) && (
-              <option value={value.videoWorkflowId}>原工作流已不可用，请重新选择</option>
-            )}
-            {workflows.map((workflow) => (
-              <option key={workflow.id} value={workflow.id}>
-                {workflow.name}
-              </option>
-            ))}
-          </NativeSelect>
+            settings={settings}
+            inheritLabel={inheritLabel}
+            ariaLabel="视频生成方案"
+          />
         </Field>
         {workflowHint}
       </div>

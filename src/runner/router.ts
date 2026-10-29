@@ -39,6 +39,7 @@ import { assert, type Workflow, type Stage, type Job } from '../shared/domain';
 import { LlmClient } from '../features/authoring/llm-client';
 import { AuthoringService } from '../features/authoring/service';
 import { WorkflowService } from '../features/workflows/service';
+import { deleteWorkflowConfiguration } from '../features/workflows/deletion';
 import { ComfyClient } from '../features/jobs/comfy-client';
 import { GenerationService } from '../features/jobs/service';
 import { HistoryService } from '../features/history/service';
@@ -57,6 +58,14 @@ export function createRouter(
     secrets = new EncryptedSecretStore(db, key),
     settings = new SettingsService(db, mediaRoot, secrets),
     cloud = new CloudService(db, settings, secrets, notify);
+  // 旧版的已移除配置不再作为回收站保留，已有任务仍使用各自的生成快照。
+  db.transaction(() => {
+    for (const workflow of db.list<Workflow>('workflow')) {
+      if (workflow.enabled === false) {
+        deleteWorkflowConfiguration(db, workflow.id, workflow.revision);
+      }
+    }
+  });
   if (!db.get('preference', 'initial-services')) {
     if (!settings.list().services.length)
       settings.saveComfyService({
@@ -158,8 +167,9 @@ export function createRouter(
       save: (input: Parameters<StoryboardService['save']>[0]) => storyboard.save(input),
       imageAsset: (input: Parameters<StoryboardService['imageAsset']>[0]) =>
         storyboard.imageAsset(input),
-      generatePrompt: (input: Parameters<StoryboardService['generatePrompt']>[0]) =>
-        storyboard.generatePrompt(input),
+      generatePrompt: (
+        input: Parameters<StoryboardService['generatePrompt']>[0] & { requestId?: string },
+      ) => llm.withCancellation(input.requestId, () => storyboard.generatePrompt(input)),
       generateImage: (input: Parameters<StoryboardService['generateImage']>[0]) =>
         storyboard.generateImage(input),
       adopt: (input: Parameters<StoryboardService['adopt']>[0]) => storyboard.adopt(input),
@@ -296,8 +306,9 @@ export function createRouter(
         continuous.ensureTailSource(input),
       saveBrief: (input: Parameters<ContinuousService['saveBrief']>[0]) =>
         continuous.saveBrief(input),
-      generate: (input: Parameters<ContinuousAuthoringService['generate']>[0]) =>
-        continuousAuthoring.generate(input),
+      generate: (
+        input: Parameters<ContinuousAuthoringService['generate']>[0] & { requestId?: string },
+      ) => llm.withCancellation(input.requestId, () => continuousAuthoring.generate(input)),
       prepare: (input: Parameters<ContinuousService['prepareContinuation']>[0]) =>
         continuous.prepareContinuation(input),
       adopt: (input: Parameters<ContinuousService['adoptCandidate']>[0]) =>
@@ -388,7 +399,7 @@ export function createRouter(
         assert(
           supportsModelCapability(m, 'text'),
           'IMAGE_MODEL_REQUIRES_GENERATION',
-          '图片模型使用生图接口，请在图片生成中选择后生成。',
+          '此模型请通过对应的图片或视频生成入口测试。',
         );
         await llm.generate(p, m, [{ role: 'user', content: 'Reply OK.' }], {
           stage: '模型连接测试',
@@ -400,7 +411,6 @@ export function createRouter(
     },
     workflows: {
       remove: (input: { workflowId: string; revision: number }) => workflows.remove(input),
-      restore: (input: { workflowId: string; revision: number }) => workflows.restore(input),
       autoBind: (input: Parameters<WorkflowAutoBinder['analyze']>[0]) =>
         new WorkflowAutoBinder(settings, llm, db).analyze(input),
       save: (
@@ -438,6 +448,8 @@ export function createRouter(
             ],
           };
         }
+        // 检查期间可能已在其他窗口删除，迟到响应不能重新创建检查记录。
+        db.require<Workflow>('workflow', workflow.id);
         const report = db.put('workflow_inspection', `inspection:${workflow.id}:${serviceId}`, {
           ...result,
           workflowId: workflow.id,
@@ -449,19 +461,26 @@ export function createRouter(
       },
     },
     authoring: {
+      cancel: (input: { requestId: string }) => llm.cancel(input.requestId),
       generateImageCreationStage: (
-        input: Parameters<AuthoringService['generateImageCreationStage']>[0],
-      ) => authoring.generateImageCreationStage(input),
-      generateAssetStage: (input: Parameters<AuthoringService['generateAssetStage']>[0]) =>
-        authoring.generateAssetStage(input),
+        input: Parameters<AuthoringService['generateImageCreationStage']>[0] & {
+          requestId?: string;
+        },
+      ) => llm.withCancellation(input.requestId, () => authoring.generateImageCreationStage(input)),
+      generateAssetStage: (
+        input: Parameters<AuthoringService['generateAssetStage']>[0] & { requestId?: string },
+      ) => llm.withCancellation(input.requestId, () => authoring.generateAssetStage(input)),
       templateContext: (input: Parameters<AuthoringService['templateContext']>[0]) =>
         authoring.templateContext(input),
       previewTemplate: (input: Parameters<AuthoringService['previewTemplate']>[0]) =>
         authoring.previewTemplate(input),
-      generatePrompts: async (input: Parameters<AuthoringService['generatePrompts']>[0]) => {
-        await storyboardContinuation.ensure(input);
-        return authoring.generatePrompts(input);
-      },
+      generatePrompts: (
+        input: Parameters<AuthoringService['generatePrompts']>[0] & { requestId?: string },
+      ) =>
+        llm.withCancellation(input.requestId, async () => {
+          await storyboardContinuation.ensure(input);
+          return authoring.generatePrompts(input);
+        }),
       save: (input: { videoId: string; stage: Stage; content: unknown }) => authoring.save(input),
       generate: (input: { videoId: string; stage: Stage }) => authoring.generate(input),
       confirm: (input: Parameters<AuthoringService['confirm']>[0]) =>

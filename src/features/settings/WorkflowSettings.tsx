@@ -6,7 +6,6 @@ import type { Project, Settings, Workflow, Workspace } from '../../shared/domain
 import { Button, Empty, unwrap, type ViewProps } from '../../renderer/ui';
 import { WorkflowEditor } from '../workflows/WorkflowEditor';
 import { InspectionDetails } from '../workflows/WorkflowWarning';
-import { GenerationDefaults } from './GenerationDefaults';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { WorkflowTrialDialog } from './WorkflowTrialDialog';
 
@@ -14,7 +13,6 @@ type WorkflowSettingsProps = ViewProps & {
   settings: Settings;
   project?: Project;
   workspace?: Workspace;
-  onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
 };
 
@@ -23,21 +21,16 @@ export function WorkflowSettings({
   settings,
   project,
   workspace,
-  onDirtyChange,
   onNotice,
   ...view
 }: WorkflowSettingsProps) {
   const [editingWorkflow, setEditingWorkflow] = useState<Workflow | null | undefined>();
   const [trialWorkflow, setTrialWorkflow] = useState<Workflow>();
-  const [showRemoved, setShowRemoved] = useState(false);
-
-  const visibleWorkflows = (showRemoved ? (settings.removedWorkflows ?? []) : settings.workflows)
-    .slice()
-    .reverse();
+  const visibleWorkflows = settings.workflows.slice().reverse();
 
   async function removeWorkflow(workflow: Workflow) {
     const confirmed = await confirmAction(
-      `移除工作流“${workflow.name}”？将从生成选择中移除，并清除项目中的默认绑定。历史记录和已有任务保留，可在已移除列表恢复。`,
+      `删除工作流“${workflow.name}”？删除后无法恢复，相关默认绑定将一并清除。`,
     );
     if (!confirmed) return;
     return view.run(async () => {
@@ -45,17 +38,7 @@ export function WorkflowSettings({
         window.studio.workflows.remove({ workflowId: workflow.id, revision: workflow.revision }),
       );
       await view.refresh();
-      onNotice(`已移除 ${workflow.name}，可在“查看已移除工作流”中恢复。`);
-    });
-  }
-
-  function restoreWorkflow(workflow: Workflow) {
-    return view.run(async () => {
-      await unwrap(
-        window.studio.workflows.restore({ workflowId: workflow.id, revision: workflow.revision }),
-      );
-      await view.refresh();
-      onNotice(`已恢复 ${workflow.name}，如需作为项目默认工作流，请重新选择。`);
+      onNotice(`已删除 ${workflow.name}。`);
     });
   }
 
@@ -72,35 +55,19 @@ export function WorkflowSettings({
 
   return (
     <>
-      <SettingsSectionHeading
-        title="工作流"
-        description="配置生成工作流、参数映射与全局视频默认设置。"
-      >
+      <SettingsSectionHeading title="工作流" description="配置生成工作流与参数映射。">
         <Button primary onClick={() => setEditingWorkflow(null)}>
           <Plus size={17} />
           新增工作流
         </Button>
       </SettingsSectionHeading>
-      <GenerationDefaults settings={settings} onDirtyChange={onDirtyChange} {...view} />
       <div className="section-heading">
-        <h3>{showRemoved ? '已移除工作流' : '已配置工作流'}</h3>
-        <label className="check-row">
-          <input
-            type="checkbox"
-            checked={showRemoved}
-            onChange={(event) => setShowRemoved(event.target.checked)}
-          />
-          查看已移除工作流
-        </label>
+        <h3>已配置工作流</h3>
       </div>
       {!visibleWorkflows.length ? (
         <Empty
-          title={showRemoved ? '暂无已移除工作流' : '导入生成工作流'}
-          description={
-            showRemoved
-              ? '移除的工作流可在这里恢复。'
-              : '为图片与视频工作流设置统一参数映射，再绑定到项目。'
-          }
+          title="导入生成工作流"
+          description="为图片与视频工作流设置统一参数映射，再绑定到项目。"
         >
           <Button primary onClick={() => setEditingWorkflow(null)}>
             新增工作流
@@ -117,7 +84,6 @@ export function WorkflowSettings({
               canTrial={!!project}
               onEdit={() => setEditingWorkflow(workflow)}
               onRemove={() => removeWorkflow(workflow)}
-              onRestore={() => restoreWorkflow(workflow)}
               onCheck={() => checkWorkflow(workflow)}
               onTrial={() => setTrialWorkflow(workflow)}
             />
@@ -154,7 +120,6 @@ function WorkflowSettingsCard({
   canTrial,
   onEdit,
   onRemove,
-  onRestore,
   onCheck,
   onTrial,
 }: {
@@ -164,7 +129,6 @@ function WorkflowSettingsCard({
   canTrial: boolean;
   onEdit: () => void;
   onRemove: () => void | Promise<void>;
-  onRestore: () => Promise<void>;
   onCheck: () => Promise<void>;
   onTrial: () => void;
 }) {
@@ -188,24 +152,16 @@ function WorkflowSettingsCard({
           </p>
         </div>
         <div className="row">
-          {workflow.enabled ? (
-            <>
-              <Button small disabled={busy} onClick={onEdit}>
-                编辑
-              </Button>
-              <Button small disabled={busy} onClick={onRemove}>
-                移除
-              </Button>
-            </>
-          ) : (
-            <Button small disabled={busy} onClick={onRestore}>
-              恢复
-            </Button>
-          )}
-          <Button small disabled={busy || !workflow.enabled} onClick={onCheck}>
+          <Button small disabled={busy} onClick={onEdit}>
+            编辑
+          </Button>
+          <Button small disabled={busy} onClick={onRemove}>
+            删除
+          </Button>
+          <Button small disabled={busy} onClick={onCheck}>
             检查节点与模型
           </Button>
-          <Button small disabled={!canTrial || !workflow.enabled} onClick={onTrial}>
+          <Button small disabled={busy || !canTrial} onClick={onTrial}>
             <Play size={14} />
             试运行
           </Button>

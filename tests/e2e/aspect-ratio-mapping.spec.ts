@@ -52,26 +52,39 @@ test('workflow aspect ratio values persist and compile to the configured input',
     );
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toHaveCount(1);
-    await page.getByRole('button', { name: '移除', exact: true }).click();
+    const savedConfiguration = await page.evaluate(() => window.studio.settings.list());
+    expect(savedConfiguration).toMatchObject({
+      ok: true,
+      value: {
+        workflows: [
+          expect.objectContaining({
+            mappings: [
+              expect.objectContaining({
+                aspectRatioValues: [{ ratio: '16:9', value: 'landscape' }],
+              }),
+            ],
+          }),
+        ],
+      },
+    });
+    await expect(page.getByLabel('查看已移除工作流')).toHaveCount(0);
+    await page.getByRole('button', { name: '删除', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '移除', exact: true }).click();
+    await page.getByRole('button', { name: '删除', exact: true }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toHaveCount(0);
-    await page.getByLabel('查看已移除工作流').check();
-    await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toBeVisible();
-    await page.getByRole('button', { name: '恢复', exact: true }).click();
+    await expect(page.getByRole('button', { name: '恢复', exact: true })).toHaveCount(0);
+    await page.reload();
+    await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+    await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toHaveCount(0);
-    await page.getByLabel('查看已移除工作流').uncheck();
-    await expect(page.getByRole('heading', { name: 'ratio test', exact: true })).toBeVisible();
   } finally {
     await closeDesktop(app);
   }
   const saved = openDatabase(join(data, 'studio.sqlite'));
   const workflows = saved.list<any>('workflow');
-  expect(workflows.some((w) => w.mappings[0]?.aspectRatioValues?.[0]?.value === 'landscape')).toBe(
-    true,
-  );
+  expect(workflows).toEqual([]);
   saved.close();
   rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
 });

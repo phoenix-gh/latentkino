@@ -12,7 +12,7 @@ import {
 } from '../../shared/asset-editing';
 import { assetDesignSignature } from '../../shared/asset-template';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
-import { registerUnsavedChanges } from '../../renderer/dialogs';
+import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
 import {
   Button,
   Field,
@@ -68,6 +68,7 @@ export function AssetImageCreationEditor({
   onJob,
   ...view
 }: AssetImageCreationEditorProps) {
+  const expansionRequest = useRef<{ id: string; cancelled: boolean } | undefined>(undefined);
   const editing = useAssetDraft(asset);
   const { draft, setDraft, dirty, ready, saving, error, secondsUntilSave, flush } = editing;
   const draftKey = `image-creation-draft:${project.id}:${asset.id}`;
@@ -139,7 +140,8 @@ export function AssetImageCreationEditor({
     try {
       await action();
     } catch (reason) {
-      toast.error(reason instanceof Error ? reason.message : String(reason));
+      if ((reason instanceof Error ? reason.message : String(reason)) !== '已取消编写。')
+        toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
       locked.current = false;
       if (alive.current) setPending('');
@@ -153,14 +155,16 @@ export function AssetImageCreationEditor({
     });
   }
 
-  async function expandDescription() {
+  async function expandDescription(request: { id: string; cancelled: boolean }) {
     const saved = await flush();
+    if (request.cancelled) return;
     await unwrap(
       window.studio.authoring.generateAssetStage({
         assetId: asset.id,
         videoId,
         draftRevision: saved.revision,
         stage: 'design',
+        requestId: request.id,
       }),
     );
     if (alive.current) {
@@ -168,6 +172,25 @@ export function AssetImageCreationEditor({
       setDescriptionOpen(false);
     }
     await onRefresh();
+  }
+
+  async function toggleExpansion() {
+    const active = expansionRequest.current;
+    if (active) {
+      if (!(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (expansionRequest.current !== active) return;
+      active.cancelled = true;
+      await unwrap(window.studio.authoring.cancel({ requestId: active.id }));
+      toast.info('已取消编写。');
+      return;
+    }
+    const request = { id: crypto.randomUUID(), cancelled: false };
+    expansionRequest.current = request;
+    try {
+      await runAction('expand', () => expandDescription(request));
+    } finally {
+      if (expansionRequest.current === request) expansionRequest.current = undefined;
+    }
   }
 
   async function generateImage() {
@@ -463,10 +486,13 @@ export function AssetImageCreationEditor({
             <Button
               primary
               loading={pending === 'expand'}
-              disabled={busy || !assetSummary(draft).trim() || !draft.name.trim()}
-              onClick={() => runAction('expand', expandDescription)}
+              cancelable={pending === 'expand'}
+              disabled={
+                pending !== 'expand' && (busy || !assetSummary(draft).trim() || !draft.name.trim())
+              }
+              onClick={() => void toggleExpansion()}
             >
-              扩写画面描述
+              {pending === 'expand' ? '取消编写' : '扩写画面描述'}
             </Button>
           </div>
         </Modal>

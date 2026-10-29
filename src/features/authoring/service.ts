@@ -17,8 +17,7 @@ import { assertModeInputs, modeReferences, MODE_REQUIREMENTS } from '../../share
 import { resolveKeyframes } from '../jobs/keyframes';
 import { PromptTemplateService } from '../prompts/service';
 import { resolvePrompt } from '../prompts/prompt-resolver';
-import { assertRunStep, buildRewriteRequest } from '../prompts/adapter-runtime';
-import type { PromptRunStep } from '../../shared/prompt-adapter';
+import { buildRewriteRequest } from '../prompts/adapter-runtime';
 import { selectTemplate } from '../prompts/template-source';
 import { AssetTemplateService } from '../prompts/asset-template-service';
 import {
@@ -52,6 +51,7 @@ import {
   type Workflow,
   type Workspace,
   type MediaFile,
+  type VideoGenerationTarget,
 } from '../../shared/domain';
 import { SHOT_MODES } from '../storyboard/shot-mode';
 import { shotTextForModel } from '../storyboard/shot-text';
@@ -289,23 +289,24 @@ export class AuthoringService {
   }
 
   private stagePromptValues(workspace: Workspace, stage: string) {
-    // 规划分镜和视频段落都需要工作流的单次生成时长限制。
-    const workflowId =
+    // 规划分镜和视频段落都使用生效方案的单次限制，API 模型不需要 ComfyUI 工作流。
+    const generation =
       stage === 'plan' || stage === 'storyboard'
-        ? resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId
+        ? resolveStoredVideoSettings(this.db, workspace.video, workspace.project).resolvedTarget
         : undefined;
-    const workflow = workflowId ? this.db.require<Workflow>('workflow', workflowId) : undefined;
     const values = {
       ...this.context(workspace),
-      workflow_limits: workflow
+      workflow_limits: generation
         ? JSON.stringify({
-            maxSeconds: workflow.maxSeconds,
-            minSeconds: workflow.minSeconds,
-            durationOptions: workflow.durationOptions,
+            maxSeconds: generation.maxSeconds,
+            minSeconds: generation.workflow
+              ? generation.workflow.minSeconds
+              : generation.minSeconds,
+            durationOptions: generation.durationOptions,
           })
         : '',
     };
-    if (workflow)
+    if (generation)
       values.context_json = JSON.stringify({
         ...JSON.parse(values.context_json),
         workflow_limits: JSON.parse(values.workflow_limits),
@@ -323,14 +324,7 @@ export class AuthoringService {
   }) {
     const workspace = this.projects.workspace(input.videoId);
     let values: PromptValues;
-    if (input.operation === 'promptGeneration') {
-      assert(input.segmentId, 'SEGMENT_REQUIRED', '请选择当前段落后查看真实预览。');
-      values = this.segmentPromptContext({
-        videoId: input.videoId,
-        segmentId: input.segmentId,
-        generationMode: input.generationMode,
-      }).values;
-    } else if (input.operation === 'storyboardImage') {
+    if (input.operation === 'storyboardImage') {
       assert(input.shotId, 'SHOT_REQUIRED', '请选择具体分镜后查看真实预览。');
       const storyboard = new StoryboardService(
         this.db,
@@ -603,19 +597,17 @@ export class AuthoringService {
   }
 
   /**
-   * 编写段落提示词，固定两步：
-   * - describe：第一步，只写中文描述，保存到 prompts.description。
-   * - adapt：第二步，按本次视频工作流对应的写法把中文描述改写为最终提示词；
-   *   未指定工作流时使用视频设置中的视频工作流。
+   * 按视频工作流对应的模型写法编写最终提示词。
    */
   async generatePrompts(input: {
     videoId: string;
     segmentId: string;
-    step: PromptRunStep;
+    step: 'adapt';
     workflowId?: string;
+    videoGeneration?: VideoGenerationTarget;
     direct?: boolean;
   }) {
-    assertRunStep(input.step);
+    assert(input.step === 'adapt', 'INVALID_EXECUTION', '请选择适配为最终提示词。');
     const { workspace, selectedSegment, mode, inputs, values } = this.segmentPromptContext(input);
     const request = this.segmentPromptRequest(input, workspace, selectedSegment, mode, values);
     const scriptContent = JSON.stringify(this.latest(workspace.video.id, 'script')?.content);
@@ -630,7 +622,7 @@ export class AuthoringService {
     );
     const { provider, model } = this.model(workspace.project);
     const text = await this.llm.generate(provider, model, messages, {
-      stage: input.step === 'describe' ? '本段中文描述' : 'H3 提示词编写',
+      stage: '视频提示词编写',
       projectId: workspace.project.id,
       projectName: workspace.project.name,
       videoId: workspace.video.id,
@@ -649,6 +641,8 @@ export class AuthoringService {
         latestVideo.spec,
         latestVideo.visualStyle,
         latestVideo.videoWorkflowId,
+        latestVideo.videoGeneration,
+        latestVideo.videoGenerationByMode,
       ]) ===
         JSON.stringify([
           workspace.video.brief,
@@ -657,6 +651,8 @@ export class AuthoringService {
           workspace.video.spec,
           workspace.video.visualStyle,
           workspace.video.videoWorkflowId,
+          workspace.video.videoGeneration,
+          workspace.video.videoGenerationByMode,
         ]) &&
         this.db.require<Project>('project', workspace.project.id).revision ===
           workspace.project.revision &&
@@ -666,11 +662,6 @@ export class AuthoringService {
       'REVISION_CONFLICT',
       '生成过程中内容已修改，结果未覆盖当前编辑。',
     );
-    if (input.step === 'describe')
-      return this.projects.saveSegment({
-        ...selectedSegment,
-        prompts: { ...selectedSegment.prompts, description: text.trim() },
-      });
     const parsed = parseGeneratedPrompts(text);
     return this.projects.saveSegment({
       ...selectedSegment,
@@ -686,20 +677,21 @@ export class AuthoringService {
   }
 
   private segmentPromptRequest(
-    input: { step: PromptRunStep; workflowId?: string; direct?: boolean },
+    input: { workflowId?: string; videoGeneration?: VideoGenerationTarget; direct?: boolean },
     workspace: ReturnType<AuthoringService['segmentPromptContext']>['workspace'],
     selectedSegment: Segment,
     mode: Mode,
     values: PromptValues,
   ) {
-    const videoId = workspace.video.id;
-    if (input.step === 'describe')
-      return resolvePrompt(this.db, { operation: 'promptGeneration', videoId, values });
-    const workflowId =
-      input.workflowId ??
-      resolveStoredVideoSettings(this.db, workspace.video, workspace.project).workflowId;
+    const resolved = resolveStoredVideoSettings(
+      this.db,
+      workspace.video,
+      workspace.project,
+      input.videoGeneration ?? input.workflowId,
+      mode,
+    );
     return buildRewriteRequest(this.db, {
-      workflow: workflowId ? this.db.get<Workflow>('workflow', workflowId)?.data : undefined,
+      workflow: resolved.workflow,
       mode,
       values,
       description: input.direct

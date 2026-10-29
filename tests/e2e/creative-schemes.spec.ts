@@ -16,7 +16,7 @@ test('创作方案可以复制并管理，工具和模型适配只有固定模�
       const templateList = page.getByRole('navigation', { name: '提示词模板列表' });
       await expect(
         templateList.locator('section').first().locator('button span:first-child'),
-      ).toHaveText(['故事脚本', '素材方案', '分镜设计', '分镜图片提示词', '生成方案 · 生成提示词']);
+      ).toHaveText(['故事脚本', '素材方案', '分镜设计', '分镜图片提示词']);
       await expect(
         templateList.getByRole('button', { name: '故事脚本', exact: true }),
       ).toBeVisible();

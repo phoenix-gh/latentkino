@@ -1,4 +1,5 @@
 import { APIError } from 'openai';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
 import type { ResponseCreateParamsNonStreaming } from 'openai/resources/responses/responses';
 import { readLlmText } from '../../shared/llm-protocol';
@@ -13,7 +14,32 @@ export interface LlmMessage {
   content: string | LlmContentPart[];
 }
 export class LlmClient {
+  private readonly cancellation = new AsyncLocalStorage<AbortController>();
+  private readonly activeRequests = new Map<string, AbortController>();
+
   constructor(private logs?: LlmLogger) {}
+
+  async withCancellation<T>(requestId: string | undefined, action: () => Promise<T>): Promise<T> {
+    if (!requestId) return action();
+    assert(!this.activeRequests.has(requestId), 'DUPLICATE_REQUEST', '该请求正在执行。');
+    const controller = new AbortController();
+    this.activeRequests.set(requestId, controller);
+    try {
+      return await this.cancellation.run(controller, async () => {
+        const result = await action();
+        assert(!controller.signal.aborted, 'LLM_CANCELLED', '已取消编写。');
+        return result;
+      });
+    } finally {
+      this.activeRequests.delete(requestId);
+    }
+  }
+
+  cancel(requestId: string) {
+    const controller = this.activeRequests.get(requestId);
+    controller?.abort();
+    return { cancelled: !!controller };
+  }
   async generate(
     provider: Provider,
     model: ModelConfig,
@@ -103,13 +129,17 @@ export class LlmClient {
     let response: Response | undefined;
     let reply: unknown;
     let httpStatus: number | undefined;
+    const cancellationSignal = this.cancellation.getStore()?.signal;
     try {
+      assert(!cancellationSignal?.aborted, 'LLM_CANCELLED', '已取消编写。');
       try {
         const client = createOpenAiClient(provider);
         const timeoutMs = model.timeoutMs || 120000;
         const requestOptions = {
           timeout: timeoutMs,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: cancellationSignal
+            ? AbortSignal.any([AbortSignal.timeout(timeoutMs), cancellationSignal])
+            : AbortSignal.timeout(timeoutMs),
         };
         // 资源方法负责协议与发送；原始响应保留网关的非标准 Content-Type 和日志内容。
         const request = responses
@@ -124,6 +154,7 @@ export class LlmClient {
         response = await request.asResponse();
         httpStatus = response.status;
       } catch (error) {
+        if (cancellationSignal?.aborted) throw new StudioError('LLM_CANCELLED', '已取消编写。');
         if (error instanceof APIError && typeof error.status === 'number') {
           httpStatus = error.status;
           reply = error.error === undefined ? error.message : { error: error.error };
@@ -145,6 +176,7 @@ export class LlmClient {
         );
       }
       const raw = await response.text();
+      assert(!cancellationSignal?.aborted, 'LLM_CANCELLED', '已取消编写。');
       try {
         reply = JSON.parse(raw);
       } catch {
@@ -174,18 +206,21 @@ export class LlmClient {
         }
       return content.trim();
     } catch (error) {
+      const failure = cancellationSignal?.aborted
+        ? new StudioError('LLM_CANCELLED', '已取消编写。')
+        : error;
       if (logId)
         try {
           this.logs!.finish(logId, {
-            status: 'failed',
+            status: cancellationSignal?.aborted ? 'interrupted' : 'failed',
             httpStatus,
             response: scrub(reply),
-            error: scrub(error instanceof Error ? error.message : '请求失败'),
+            error: scrub(failure instanceof Error ? failure.message : '请求失败'),
           });
         } catch {
           // 日志失败时继续向调用方保留原始模型错误。
         }
-      throw error;
+      throw failure;
     }
   }
 }

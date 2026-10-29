@@ -7,7 +7,7 @@ import { openDatabase } from '../../src/storage/database';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { ProjectService } from '../../src/features/projects/service';
-test('editing retains workflow identity, removal detaches project defaults and can be restored without changing snapshots', () => {
+test('editing retains workflow identity and deletion permanently removes configuration without changing snapshots', () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-workflow-life-')),
     db = openDatabase(join(root, 'db.sqlite'));
   try {
@@ -33,6 +33,7 @@ test('editing retains workflow identity, removal detaches project defaults and c
       snapshot: { workflow: structuredClone(original) },
       status: 'queued',
     });
+    db.put('workflow_inspection', 'inspection', { workflowId: original.id }, 0, original.id);
     const edited = service.save({ ...original, name: 'edited' });
     expect(edited.id).toBe(original.id);
     expect(edited.revision).toBe(2);
@@ -45,25 +46,27 @@ test('editing retains workflow identity, removal detaches project defaults and c
     );
     service.remove({ workflowId: edited.id, revision: edited.revision });
     expect(settings.list().workflows).toHaveLength(0);
-    expect(settings.list().removedWorkflows).toHaveLength(1);
+    expect(db.get('workflow', edited.id)).toBeUndefined();
+    expect(db.get('workflow_inspection', 'inspection')).toBeUndefined();
     expect(db.require<any>('project', project.id).videoWorkflowId).toBeUndefined();
     expect(db.require<any>('project', project.id).imageWorkflowId).toBeUndefined();
     expect(db.require<any>('job', 'history').snapshot.workflow).toEqual(original);
     const jobs = new GenerationService(db, projects, {} as any, settings, () => {});
     expect(() =>
       jobs.trial({ projectId: project.id, workflowId: edited.id, parameters: { prompt: 'test' } }),
-    ).toThrow(expect.objectContaining({ code: 'WORKFLOW_DISABLED' }));
+    ).toThrow(expect.objectContaining({ code: 'NOT_FOUND' }));
     db.put('asset', 'asset', { projectId: project.id, prompt: 'test' });
     const detached = db.require<any>('project', project.id);
     db.put('project', project.id, { ...detached, imageWorkflowId: edited.id }, detached.revision);
     expect(() => jobs.generateAsset({ assetId: 'asset' })).toThrow(
-      expect.objectContaining({ code: 'WORKFLOW_NOT_CONFIGURED' }),
+      expect.objectContaining({ code: 'NOT_FOUND' }),
     );
     expect(db.list('job')).toHaveLength(1);
     expect(() => service.save({ ...edited, name: 'resurrect' })).toThrow();
-    const removed = settings.list().removedWorkflows![0];
-    service.restore({ workflowId: removed.id, revision: removed.revision });
-    expect(settings.list().workflows[0].name).toBe('edited');
+    expect(() => service.remove({ workflowId: edited.id, revision: edited.revision })).toThrow(
+      expect.objectContaining({ code: 'NOT_FOUND' }),
+    );
+    expect(settings.list().workflows).toHaveLength(0);
     expect(db.require<any>('project', project.id).videoWorkflowId).toBeUndefined();
   } finally {
     db.close();

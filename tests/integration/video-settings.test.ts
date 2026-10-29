@@ -33,6 +33,17 @@ test('persisted video/project/global defaults drive real prompts and job snapsho
     workflow('project');
     const shared = workflow('video');
     settings.setGenerationDefaults({ videoWorkflowId: 'global' });
+    expect(() =>
+      settings.setGenerationDefaults({ videoWorkflowIdsByMode: { Reference: 'global' } }),
+    ).toThrow(expect.objectContaining({ code: 'MODE_MISMATCH' }));
+    settings.setGenerationDefaults({
+      videoWorkflowId: 'global',
+      videoWorkflowIdsByMode: { T2VA: 'video' },
+    });
+    expect(settings.list().generationDefaults?.videoWorkflowIdsByMode).toEqual({ T2VA: 'video' });
+    expect(resolveStoredVideoSettings(f.db, f.video, f.project, undefined, 'T2VA').workflowId).toBe(
+      'video',
+    );
     expect(resolveStoredVideoSettings(f.db, f.video, f.project)).toMatchObject({
       workflowId: 'global',
     });

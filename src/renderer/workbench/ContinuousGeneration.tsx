@@ -2,7 +2,8 @@ import { ContinuousSource, hasContinuationFrame } from './ContinuousSource';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { SegmentEditor, SegmentCards } from './SegmentEditor';
 import React from 'react';
-import type { Workspace, Settings, Segment } from '../../shared/domain';
+import type { Workspace, Settings, Segment, VideoGenerationTarget } from '../../shared/domain';
+import { resolveVideoTarget } from '../../shared/video-generation';
 import { Button } from '../ui';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
 export function ContinuousGeneration({
@@ -11,9 +12,11 @@ export function ContinuousGeneration({
   draft,
   onChange,
   workflowId,
+  videoGeneration,
   busy,
   onSelect,
   onGeneratePrompt,
+  pendingPromptStep,
   onGenerate,
   onTranslate,
   onAdopt,
@@ -28,9 +31,11 @@ export function ContinuousGeneration({
   draft: Segment;
   onChange: (s: Segment) => void;
   workflowId: string;
+  videoGeneration?: VideoGenerationTarget;
   busy: boolean;
   onSelect: (s: Segment) => void;
   onGeneratePrompt: (step: PromptRunStep) => void;
+  pendingPromptStep?: PromptRunStep;
   onGenerate: (serviceId?: string) => void;
   onTranslate: (from: 'zh' | 'en') => void;
   onAdopt: (id: string) => void;
@@ -48,18 +53,17 @@ export function ContinuousGeneration({
       hasPlan &&
       w.video.continuous?.planSource !== (w.video.continuous?.motionIntent || w.video.brief);
   const mode = draft.generationMode ?? 'T2VA';
-  const workflows =
-    settings?.workflows.filter(
-      (workflow) =>
-        workflow.enabled && workflow.outputType === 'video' && workflow.modes.includes(mode),
-    ) ?? [];
-  const workflow = workflows.find((workflow) => workflow.id === workflowId);
+  const target = resolveVideoTarget(
+    settings ?? { workflows: [] },
+    videoGeneration ?? (workflowId ? { source: 'workflow', workflowId } : undefined),
+  );
+  const generation = target?.modes.includes(mode) ? target : undefined;
   const jobs = w.jobs.filter((job) => job.segmentId === draft.id);
   const active = jobs.some(isJobFollowUpActive);
   const results = w.results.filter((result) => result.segmentId === draft.id);
   const latestResult = results.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-  const promptBlocked = !workflow
-    ? '请在右上角“视频设置”中选择支持本段的视频工作流。'
+  const promptBlocked = !generation
+    ? '请在右上角“视频设置”中选择支持本段的视频模型或工作流。'
     : waiting
       ? '请先采用上一段结果，下一段会自动使用尾帧。'
       : undefined;
@@ -106,6 +110,7 @@ export function ContinuousGeneration({
 
         <SegmentEditor
           workflowId={workflowId}
+          videoGeneration={videoGeneration}
           settings={settings}
           generationLoading={active}
           previewResultId={latestResult?.id}
@@ -164,12 +169,13 @@ export function ContinuousGeneration({
           onPreview={onPreviewResult}
           onReferencePreview={onPreview}
           onPrompt={onGeneratePrompt}
+          pendingPromptStep={pendingPromptStep}
           promptDisabled={!!promptBlocked}
           onTranslate={onTranslate}
           onGenerate={onGenerate}
           generateDisabled={
             active ||
-            !workflow ||
+            !generation ||
             waiting ||
             (!hasPlan && !w.jobs.some((j) => w.segments.some((s) => s.id === j.segmentId))) ||
             !draft.prompts[draft.prompts.submitLanguage].trim()

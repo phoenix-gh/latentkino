@@ -149,7 +149,7 @@ test('invalid or empty capability selection is rejected without replacing saved 
       enabled: true,
       models: [{ id: 'model', name: '模型', model: 'model', timeoutMs: 30000 }],
     });
-    for (const capabilities of [[], ['video'], 'image']) {
+    for (const capabilities of [[], ['audio'], 'image']) {
       expect(() =>
         settings.saveProvider({
           ...provider,
@@ -170,4 +170,92 @@ test('invalid or empty capability selection is rejected without replacing saved 
         ],
       }),
     ).toThrow();
+  }));
+
+test('video capability persists independently and incompatible video defaults are rejected', async () =>
+  withContinuousFixture(async (fixture) => {
+    const settings = new SettingsService(fixture.db, fixture.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const provider = settings.saveProvider({
+      name: '视频服务',
+      baseUrl: 'http://127.0.0.1:1/v1',
+      headers: [],
+      enabled: true,
+      models: [
+        {
+          id: 'video-model',
+          name: '视频模型',
+          model: 'custom-video',
+          capabilities: ['video'] as any,
+          timeoutMs: 30000,
+          videoOptions: {
+            protocol: 'openai-videos',
+            modes: ['T2VA', 'I2VA'],
+            durationOptions: [5, 10],
+            sizes: ['1280x720'],
+            timeoutMs: 90000,
+          },
+        } as ModelConfig,
+      ],
+    });
+    const target = {
+      source: 'openai' as const,
+      modelRef: { providerId: provider.id, modelId: 'video-model' },
+    };
+    settings.setGenerationDefaults({ videoGeneration: target } as any);
+    expect(settings.list().generationDefaults).toMatchObject({ videoGeneration: target });
+    expect(settings.list().providers[0].models[0]).toMatchObject({
+      capabilities: ['video'],
+      timeoutMs: 30000,
+      videoOptions: { timeoutMs: 90000, durationOptions: [5, 10] },
+    });
+    expect(availableModelChoices(settings.list().providers)).toEqual([]);
+    expect(imageModelChoices(settings.list())).toEqual([]);
+    expect(() =>
+      settings.setGenerationDefaults({ videoGenerationByMode: { FL2VA: target } } as any),
+    ).toThrow(expect.objectContaining({ code: 'MODE_MISMATCH' }));
+    expect(settings.list().generationDefaults).toMatchObject({ videoGeneration: target });
+    expect(() =>
+      settings.saveProvider({
+        ...provider,
+        models: [{ ...provider.models[0], videoOptions: { modes: ['FL2VA'] } } as ModelConfig],
+      }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_VIDEO_OPTIONS' }));
+  }));
+
+test('invalid video protocol and parameters do not replace saved model configuration', async () =>
+  withContinuousFixture(async (fixture) => {
+    const settings = new SettingsService(fixture.db, fixture.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const provider = settings.saveProvider({
+      name: '视频服务',
+      baseUrl: 'http://127.0.0.1:1/v1',
+      headers: [],
+      enabled: true,
+      models: [
+        { id: 'video', name: '视频', model: 'video', capabilities: ['video'], timeoutMs: 30000 },
+      ],
+    });
+    for (const videoOptions of [
+      { protocol: '' },
+      { protocol: 'unknown' },
+      { modes: [] },
+      { modes: ['Reference'] },
+      { sizes: ['auto'] },
+      { durationOptions: [0] },
+      { durationOptions: [1.5] },
+      { timeoutMs: 0 },
+    ]) {
+      expect(() =>
+        settings.saveProvider({
+          ...provider,
+          models: [{ ...provider.models[0], videoOptions } as ModelConfig],
+        }),
+      ).toThrow();
+    }
+    expect(settings.list().providers[0].models).toEqual(provider.models);
   }));

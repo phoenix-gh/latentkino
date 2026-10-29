@@ -2,9 +2,9 @@ import { confirmAction } from '../dialogs';
 import { NoticeToast } from '../NoticeToast';
 import { VideoSettingsDialog } from '../../features/settings/VideoSettingsDialog';
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
+import { videoTargetKey } from '../../shared/video-generation';
 import { NativeSelect } from '../../components/ui/native-select';
-import { SegmentEditor, SegmentCards } from './SegmentEditor';
-import type { PromptRunStep } from '../../shared/prompt-adapter';
+import { SegmentCards } from './SegmentEditor';
 import { VideoTemplateDialog } from '../../features/prompts/VideoTemplateDialog';
 import type { PromptOperation } from '../../features/prompts/preset-types';
 import { modeReferences } from '../../shared/generation-modes';
@@ -216,11 +216,24 @@ export function VideoWorkbench({
             if (!s.adoptedResultId) return true;
             const result = fresh.results.find((r) => r.id === s.adoptedResultId),
               job = result && fresh.jobs.find((j) => j.id === result.jobId);
+            const snapshotTarget = job?.snapshot.videoApi
+              ? {
+                  source: 'openai' as const,
+                  modelRef: {
+                    providerId: job.snapshot.videoApi.providerId,
+                    modelId: job.snapshot.videoApi.modelId,
+                  },
+                }
+              : job?.snapshot.workflow
+                ? { source: 'workflow' as const, workflowId: job.snapshot.workflow.id }
+                : undefined;
             return (
               !job ||
               job.snapshot.mode !== (s.generationMode ?? 'T2VA') ||
-              job.snapshot.workflow?.id !== choice.workflowIds[s.generationMode ?? 'T2VA'] ||
-              (settings &&
+              videoTargetKey(snapshotTarget) !==
+                videoTargetKey(choice.videoGenerations[s.generationMode ?? 'T2VA']) ||
+              (job.snapshot.workflow &&
+                settings &&
                 job.snapshot.workflow?.revision !==
                   settings.workflows.find((w) => w.id === job.snapshot.workflow?.id)?.revision) ||
               job.snapshot.plannedSeconds !== s.plannedSeconds ||
@@ -239,7 +252,7 @@ export function VideoWorkbench({
         }),
       );
       setHistory(true);
-    } else setNotice('本次方式和工作流下，全部段落已有有效的采用结果。');
+    } else setNotice('本次方式和生成方案下，全部段落已有有效的采用结果。');
     setGenerationRequest(null);
     await view.refresh();
   }
@@ -286,43 +299,6 @@ export function VideoWorkbench({
   const title = flow.labels[flow.stages.indexOf(stage)] ?? STAGE_LABELS[STAGES.indexOf(stage)],
     status = w.video.stageStates[stage] ?? 'editing',
     currentJob = selected && w.jobs.filter((j) => j.segmentId === selected.id).at(-1);
-  const latestResult = draft ? w.results.filter((r) => r.segmentId === draft.id).at(-1) : undefined;
-  const applyTranslated = (from: 'zh' | 'en') =>
-    view.run(async () => {
-      if (!draft) return;
-      await save();
-      setDraft(
-        await unwrap(
-          window.studio.authoring.translate({ videoId: w.video.id, segmentId: draft.id, from }),
-        ),
-      );
-      await view.refresh();
-    });
-  /** 按执行动作编写段落提示词；替换已有内容前先确认。 */
-  async function writeSegmentPrompt(step: PromptRunStep) {
-    if (!draft) return;
-    const replacesDescription = step === 'describe' && !!draft.prompts.description?.trim();
-    const replacesPrompts = step !== 'describe' && !!(draft.prompts.zh || draft.prompts.en);
-    if (replacesDescription && !(await confirmAction('重新写描述将替换当前段落的中文描述，继续？')))
-      return;
-    if (replacesPrompts && !(await confirmAction('重新编写将替换当前段落的中英文提示词，继续？')))
-      return;
-    await save();
-    const updated = await unwrap(
-      window.studio.authoring.generatePrompts({
-        videoId: w.video.id,
-        segmentId: draft.id,
-        step,
-      }),
-    );
-    setDraft(updated);
-    setNotice(
-      step === 'describe'
-        ? '已写入中文描述，可编辑后点击“适配为最终提示词”。'
-        : '已写入返回的提示词。若本次仅返回英文，中文会保留，可使用翻译按钮更新。',
-    );
-    await view.refresh();
-  }
 
   return (
     <div className="workbench">
@@ -347,17 +323,7 @@ export function VideoWorkbench({
         </div>
         <div className="top-actions">
           {stage !== 'review' && stage !== 'export' && (
-            <Button
-              small
-              onClick={() =>
-                guard(() =>
-                  setTemplateKey(
-                    // 段落提示词的创作模板是 promptGeneration；模型写法在“设置 → 模型适配”中编辑。
-                    stage === 'plan' ? 'promptGeneration' : (stage as PromptOperation),
-                  ),
-                )
-              }
-            >
+            <Button small onClick={() => guard(() => setTemplateKey(stage as PromptOperation))}>
               编辑本环节模板
             </Button>
           )}
@@ -452,61 +418,6 @@ export function VideoWorkbench({
             onPreview={(resultId) => setPreview({ resultId })}
             referenceFile={referenceFile}
           />
-          {draft && stage === 'plan' && (
-            <SegmentEditor
-              workflowId={
-                w.video.videoWorkflowId ??
-                w.project.videoWorkflowId ??
-                settings?.generationDefaults?.videoWorkflowId
-              }
-              settings={settings}
-              previewResultId={latestResult?.id}
-              resultActions={
-                <>
-                  {latestResult && latestResult.id !== draft.adoptedResultId && (
-                    <Button
-                      small
-                      disabled={view.busy}
-                      onClick={() =>
-                        view.run(async () => {
-                          await save();
-                          setDraft(
-                            await unwrap(
-                              window.studio.history.adopt({
-                                videoId: w.video.id,
-                                segmentId: draft.id,
-                                resultId: latestResult.id,
-                              }),
-                            ),
-                          );
-                          await view.refresh();
-                        })
-                      }
-                    >
-                      采用此版本
-                    </Button>
-                  )}
-                  <Button small onClick={() => onStage('export')}>
-                    成片剪辑
-                  </Button>
-                </>
-              }
-              workspace={w}
-              draft={draft}
-              onChange={setDraft}
-              busy={view.busy}
-              onPick={() => setPicker(true)}
-              onPreview={(resultId) => setPreview({ resultId })}
-              promptDisabled={!latest}
-              onPrompt={(step) => view.run(() => writeSegmentPrompt(step))}
-              onTranslate={applyTranslated}
-              generateDisabled={!latest}
-              onGenerate={(serviceId) => {
-                setTaskServiceId(serviceId);
-                setGenerationRequest('current');
-              }}
-            />
-          )}
           {stage === 'review' && selected && (
             <section className="panel review-panel">
               <div className="section-heading">

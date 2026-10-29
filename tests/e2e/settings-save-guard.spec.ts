@@ -36,32 +36,32 @@ test('settings save clears the guard and each pointer or keyboard navigation ask
       const page = await application.firstWindow();
       const confirmations: string[] = [];
 
-      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
-      const navigation = page.getByRole('tablist', { name: 'ComfyUI 分类', exact: true });
-      const workflows = navigation.getByRole('tab', { name: '工作流', exact: true });
-      const storage = navigation.getByRole('tab', { name: '服务连接', exact: true });
-      const images = navigation.getByRole('tab', { name: '服务连接', exact: true });
+      await page.getByRole('button', { name: '设置', exact: true }).click();
+      const navigation = page.getByRole('tablist', { name: '设置分类', exact: true });
+      const workflows = navigation.getByRole('tab', { name: '视频生成', exact: true });
+      const storage = navigation.getByRole('tab', { name: '提示词模板', exact: true });
+      const images = navigation.getByRole('tab', { name: '提示词模板', exact: true });
       await workflows.click();
       const defaults = page.getByRole('region', { name: '全局视频默认设置', exact: true });
-      const profile = defaults.getByLabel('视频生成工作流', { exact: true });
+      const profile = defaults.getByLabel('默认视频生成方案', { exact: true });
       const header = page.locator('.header-right');
-      await selectOption(profile, 'wf-a');
+      await selectOption(profile, 'workflow:wf-a');
       await expect(header.getByText('有未保存修改', { exact: true })).toBeVisible();
 
       await storage.click();
       await cancelConfirmation(page, confirmations);
       await expect(workflows).toHaveAttribute('aria-selected', 'true');
-      await expect(profile).toHaveAttribute('data-value', 'wf-a');
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-a');
       await expect(header.getByText('有未保存修改', { exact: true })).toBeVisible();
       expect(confirmations).toHaveLength(1);
       expect(confirmations[0]).toContain('未保存');
 
-      await defaults.getByRole('button', { name: '保存全局默认', exact: true }).click();
+      await defaults.getByRole('button', { name: '保存设置', exact: true }).click();
       await expect(page.getByText('全局默认已保存。', { exact: true })).toBeVisible();
       await expect(header.getByText('已保存', { exact: true })).toBeVisible();
       expect(confirmations).toHaveLength(1);
       await storage.click();
-      await expect(page.getByRole('heading', { name: 'ComfyUI 服务', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: '提示词模板', exact: true })).toBeVisible();
       expect(confirmations).toHaveLength(1);
       const saved = await page.evaluate(() => window.studio.settings.list());
       expect(saved).toMatchObject({
@@ -70,31 +70,31 @@ test('settings save clears the guard and each pointer or keyboard navigation ask
       });
 
       await workflows.click();
-      await expect(profile).toHaveAttribute('data-value', 'wf-a');
-      await selectOption(profile, 'wf-b');
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-a');
+      await selectOption(profile, 'workflow:wf-b');
       await expect(header.getByText('有未保存修改', { exact: true })).toBeVisible();
       await workflows.focus();
       await page.keyboard.press('ArrowDown');
       await expect(images).toBeFocused();
       await expect(workflows).toHaveAttribute('aria-selected', 'true');
-      await expect(profile).toHaveAttribute('data-value', 'wf-b');
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-b');
       expect(confirmations).toHaveLength(1);
 
       await page.keyboard.press('Enter');
       await cancelConfirmation(page, confirmations);
       await expect(workflows).toHaveAttribute('aria-selected', 'true');
-      await expect(profile).toHaveAttribute('data-value', 'wf-b');
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-b');
       await expect(header.getByText('有未保存修改', { exact: true })).toBeVisible();
       expect(confirmations).toHaveLength(2);
       await page.keyboard.press('Escape');
-      await expect(profile).toHaveAttribute('data-value', 'wf-b');
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-b');
       expect(confirmations).toHaveLength(2);
 
       await images.focus();
       await page.keyboard.press('Space');
       await cancelConfirmation(page, confirmations);
       await expect(workflows).toHaveAttribute('aria-selected', 'true');
-      await expect(profile).toHaveAttribute('data-value', 'wf-b');
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-b');
       expect(confirmations).toHaveLength(3);
       const unchanged = await page.evaluate(() => window.studio.settings.list());
       expect(unchanged).toMatchObject({

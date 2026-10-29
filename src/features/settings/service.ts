@@ -368,7 +368,6 @@ export class SettingsService {
           }),
       ),
       workflows: workflows.filter((workflow) => workflow.enabled),
-      removedWorkflows: workflows.filter((workflow) => !workflow.enabled),
       defaultModelRef: this.db.get<{ value: ModelRef }>('preference', 'default-model')?.data.value,
       mediaRoot:
         this.db.get<{ value: string }>('preference', 'media-root')?.data.value ?? this.mediaRoot,

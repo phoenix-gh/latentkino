@@ -4,13 +4,8 @@ import { detectOutputNodes } from './template-nodes';
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import { adapterOptions } from '../prompts/adapter-templates';
-import {
-  assert,
-  type Workflow,
-  type Project,
-  type ImageGenerationTarget,
-  type ComfyService,
-} from '../../shared/domain';
+import { assert, type Workflow, type ComfyService } from '../../shared/domain';
+import { deleteWorkflowConfiguration } from './deletion';
 export class WorkflowService {
   constructor(private db: StudioDb) {}
   save(
@@ -108,77 +103,18 @@ export class WorkflowService {
     };
     if (input.id) {
       const old = this.db.require<Workflow>('workflow', input.id);
-      assert(old.enabled, 'WORKFLOW_DISABLED', '工作流已移除，请先恢复后编辑。');
+      assert(old.enabled, 'WORKFLOW_DISABLED', '工作流已删除，请重新创建。');
       assert(
         old.revision === input.revision,
         'REVISION_CONFLICT',
         '工作流已更新，请重新打开后编辑。',
       );
     }
-    // Existing jobs retain their own immutable workflow snapshots.
+    // 已有任务使用独立快照，编辑当前工作流不会改写历史请求。
     return this.db.put('workflow', input.id ?? randomUUID(), value, input.id ? input.revision : 0)
       .data as Workflow;
   }
   remove(input: { workflowId: string; revision: number }): Workflow {
-    return this.db.transaction(() => {
-      const workflow = this.db.require<Workflow>('workflow', input.workflowId);
-      assert(
-        workflow.revision === input.revision,
-        'REVISION_CONFLICT',
-        '工作流已更新，请刷新后重试。',
-      );
-      const removed = this.db.put(
-        'workflow',
-        workflow.id,
-        { ...workflow, enabled: false },
-        input.revision,
-      ).data as Workflow;
-      for (const project of this.db.list<Project>('project')) {
-        const usesImageTarget =
-          project.imageGeneration?.source === 'workflow' &&
-          project.imageGeneration.workflowId === workflow.id;
-        if (
-          project.imageWorkflowId === workflow.id ||
-          project.videoWorkflowId === workflow.id ||
-          usesImageTarget
-        ) {
-          this.db.put(
-            'project',
-            project.id,
-            {
-              ...project,
-              imageWorkflowId:
-                project.imageWorkflowId === workflow.id ? undefined : project.imageWorkflowId,
-              videoWorkflowId:
-                project.videoWorkflowId === workflow.id ? undefined : project.videoWorkflowId,
-              imageGeneration: usesImageTarget ? undefined : project.imageGeneration,
-            },
-            project.revision,
-          );
-        }
-      }
-      const imageDefaults = this.db.get<{ value?: ImageGenerationTarget }>(
-        'preference',
-        'image-generation-defaults',
-      );
-      // 清理当前选择即可；已有任务使用自己的快照，恢复工作流也不自动重新绑定项目。
-      if (
-        imageDefaults?.data.value?.source === 'workflow' &&
-        imageDefaults.data.value.workflowId === workflow.id
-      ) {
-        this.db.put(
-          'preference',
-          'image-generation-defaults',
-          { value: undefined },
-          imageDefaults.revision,
-        );
-      }
-      return removed;
-    });
-  }
-  restore(input: { workflowId: string; revision: number }): Workflow {
-    const workflow = this.db.require<Workflow>('workflow', input.workflowId);
-    return this.db.put('workflow', workflow.id, { ...workflow, enabled: true }, input.revision)
-      .data as Workflow;
+    return deleteWorkflowConfiguration(this.db, input.workflowId, input.revision);
   }
 }

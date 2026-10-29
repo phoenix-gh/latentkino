@@ -65,7 +65,7 @@ test('写法跟随工作流：指定优先，其次按 MiniMax H3 节点识别�
   );
 });
 
-test('分镜段落：写描述只要求中文描述，适配按工作流的写法改写并写回最终提示词', async () => {
+test('分镜段落直接适配工作流写法，旧的中间描述入口不可用', async () => {
   const projects = new ProjectService(db);
   const settings = new SettingsService(db, root, { get: () => '', set: () => {} });
   settings.saveProvider({
@@ -94,15 +94,17 @@ test('分镜段落：写描述只要求中文描述，适配按工作流的写�
     return typeof content === 'string' ? content : content[0].text;
   };
 
-  generate.mockResolvedValueOnce('  女孩缓慢推开木门，门缝透出暖光。  ');
-  segment = await author.generatePrompts({
-    videoId: created.id,
-    segmentId: segment.id,
-    step: 'describe',
+  await expect(
+    author.generatePrompts({
+      videoId: created.id,
+      segmentId: segment.id,
+      step: 'describe' as 'adapt',
+    }),
+  ).rejects.toMatchObject({ code: 'INVALID_EXECUTION' });
+  segment = projects.saveSegment({
+    ...segment,
+    prompts: { ...segment.prompts, description: '女孩缓慢推开木门，门缝透出暖光。' },
   });
-  expect(segment.prompts.description).toBe('女孩缓慢推开木门，门缝透出暖光。');
-  expect(segment.prompts.zh).toBe('');
-  expect(systemOf()).toContain(DESCRIPTION_OUTPUT_CONTRACT);
 
   // 没有视频工作流时使用“通用视频”写法。
   generate.mockResolvedValueOnce(JSON.stringify({ zh: '中文最终', en: 'English final' }));

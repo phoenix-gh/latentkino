@@ -65,6 +65,49 @@ test('ordinary MODEL and CLIP graph connections are not model file selections', 
   expect(report.modelCount).toBe(0);
 });
 
+test('a late inspection does not recreate reports after its workflow is deleted', async () =>
+  withContinuousFixture(async (fixture) => {
+    let releaseResponse = () => {};
+    let reportRequested = () => {};
+    const requestReceived = new Promise<void>((resolve) => {
+      reportRequested = resolve;
+    });
+    const server = createServer((_request, response) => {
+      releaseResponse = () =>
+        response.end(JSON.stringify({ SaveVideo: { input: { required: {} } } }));
+      reportRequested();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const application = createRouter(fixture.db, fixture.root, Buffer.alloc(32, 5), () => {});
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('测试服务没有监听本地端口。');
+      const service = application.routes.settings.saveComfyService({
+        name: '延迟检查服务',
+        baseUrl: `http://127.0.0.1:${address.port}`,
+        enabled: true,
+        headers: [],
+      });
+      const workflow = application.routes.workflows.save({
+        name: '检查期间删除',
+        serviceId: service.id,
+        outputType: 'video',
+        template: { '1': { class_type: 'SaveVideo', inputs: {} } },
+        mappings: [],
+      });
+      const inspection = application.routes.workflows.check({ workflowId: workflow.id });
+      await requestReceived;
+      application.routes.workflows.remove({ workflowId: workflow.id, revision: workflow.revision });
+      releaseResponse();
+      await expect(inspection).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(fixture.db.get('workflow', workflow.id)).toBeUndefined();
+      expect(fixture.db.list('workflow_inspection')).toEqual([]);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }));
+
 test('manual inspection reports persist across edits until another manual check, without submission gates', async () =>
   withContinuousFixture(async (f) => {
     let available = false,

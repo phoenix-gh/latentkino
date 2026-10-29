@@ -95,8 +95,9 @@ export const API_METHODS = {
     'testModel',
     'testComfy',
   ],
-  workflows: ['save', 'remove', 'restore', 'check', 'autoBind'],
+  workflows: ['save', 'remove', 'check', 'autoBind'],
   authoring: [
+    'cancel',
     'generateImageCreationStage',
     'generateAssetStage',
     'templateContext',

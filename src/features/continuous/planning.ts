@@ -23,8 +23,9 @@ export function assertPlanEditable(w: Workspace) {
 }
 export function parseContinuousPlan(
   raw: string,
-  workflow: Workflow,
+  workflow: Pick<Workflow, 'minSeconds' | 'maxSeconds' | 'durationOptions'>,
   target?: number,
+  continuationWorkflow?: Pick<Workflow, 'minSeconds' | 'maxSeconds' | 'durationOptions'>,
 ): PlannedPart[] {
   let json: any;
   try {
@@ -42,7 +43,13 @@ export function parseContinuousPlan(
     'INVALID_PLAN',
     '拆分结果需要包含 1–200 个段落。',
   );
-  const parts = json.segments.map((p: any) => {
+  const parts = json.segments.map((p: any, index: number) => {
+    const limits = index === 0 ? workflow : continuationWorkflow;
+    assert(
+      limits,
+      'INVALID_PLAN',
+      '续接段落尚无支持首帧图生的视频模型或工作流，请配置后重新规划；原规划已保留。',
+    );
     assert(
       typeof p?.title === 'string' &&
         p.title.trim() &&
@@ -51,12 +58,12 @@ export function parseContinuousPlan(
         typeof p.seconds === 'number' &&
         Number.isFinite(p.seconds) &&
         p.seconds > 0 &&
-        p.seconds >= (workflow.minSeconds ?? 1) &&
-        p.seconds <= workflow.maxSeconds &&
-        (!workflow.durationOptions.length ||
-          workflow.durationOptions.some((n) => Math.abs(n - p.seconds) < 0.001)),
+        p.seconds >= (limits.minSeconds ?? 1) &&
+        p.seconds <= limits.maxSeconds &&
+        (!limits.durationOptions.length ||
+          limits.durationOptions.some((seconds) => Math.abs(seconds - p.seconds) < 0.001)),
       'INVALID_PLAN',
-      '段落内容为空或时长不符合工作流限制，请调整目标时长或重试。',
+      `第 ${index + 1} 段内容为空或时长不符合${index === 0 ? '首段' : '续接'}生成方案限制，请调整目标时长或重试；原规划已保留。`,
     );
     return { title: p.title.trim(), description: p.description.trim(), seconds: p.seconds };
   });

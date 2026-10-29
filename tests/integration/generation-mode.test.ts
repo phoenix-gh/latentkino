@@ -57,6 +57,16 @@ test('each generation chooses its mode independently of the legacy project mode 
     const first = jobs.enqueue({ videoId: v.id, segmentIds: [s.id], mode: 'T2VA' } as any)[0];
     expect(first.snapshot).toMatchObject({ mode: 'T2VA' });
     db.put('job', first.id, { ...first, status: 'failed' }, first.revision);
+    const mapped = db.put('workflow', 'mapped', { ...workflow, name: 'Mapped' }).data;
+    settings.setGenerationDefaults({
+      videoWorkflowId: workflow.id,
+      videoWorkflowIdsByMode: { T2VA: mapped.id },
+    });
+    const configuredProject = db.require<any>('project', p.id);
+    ps.save({ ...configuredProject, videoWorkflowId: undefined });
+    const mappedJob = jobs.enqueue({ videoId: v.id, segmentIds: [s.id], mode: 'T2VA' } as any)[0];
+    expect(mappedJob.snapshot.workflow).toMatchObject({ id: mapped.id });
+    db.put('job', mappedJob.id, { ...mappedJob, status: 'failed' }, mappedJob.revision);
     expect(() => jobs.enqueue({ videoId: v.id, segmentIds: [s.id], mode: 'I2VA' } as any)).toThrow(
       expect.objectContaining({ code: 'MISSING_INPUT' }),
     );

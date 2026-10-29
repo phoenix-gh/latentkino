@@ -71,7 +71,13 @@ export function boardSegmentSignature(shot: BoardShot, video: Video, mode: ShotM
 /** 自动判断生成方式依赖当前视频工作流是否支持参考生成。 */
 export function boardSupportsReference(db: StudioDb, video: Video) {
   const project = db.require<Project>('project', video.projectId);
-  const workflowId = resolveStoredVideoSettings(db, video, project).workflowId;
+  const workflowId = resolveStoredVideoSettings(
+    db,
+    video,
+    project,
+    undefined,
+    'Reference',
+  ).workflowId;
   const workflow = workflowId ? db.get<Workflow>('workflow', workflowId)?.data : undefined;
   return workflowSupportsReference(workflow);
 }

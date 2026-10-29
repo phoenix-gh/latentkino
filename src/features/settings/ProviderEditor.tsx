@@ -13,6 +13,7 @@ import { Button, Field, Modal, unwrap, type ViewProps } from '../../renderer/ui'
 import { imageModelSizes, imageModelTimeoutMs } from '../../shared/image-generation';
 import { modelCapabilities, supportsModelCapability } from '../../shared/model-capabilities';
 import { NoticeToast } from '../../renderer/NoticeToast';
+import { VideoModelOptionsEditor } from './VideoModelOptionsEditor';
 export function HeaderEditor({
   headers,
   onChange,
@@ -149,7 +150,7 @@ export function ProviderEditor({
       </div>
       <Field
         label="接口类型"
-        hint="用于文字模型；图片模型使用 OpenAI 兼容图片接口，服务地址无需填写接口末尾路径。"
+        hint="用于文字模型；图片和视频分别使用对应的兼容接口，服务地址无需填写接口末尾路径。"
       >
         <NativeSelect
           value={draft.apiType ?? 'chat-completions'}
@@ -314,6 +315,7 @@ function ProviderModelEditor({
   const capabilities = modelCapabilities(model);
   const supportsText = supportsModelCapability(model, 'text');
   const supportsImage = supportsModelCapability(model, 'image');
+  const supportsVideo = supportsModelCapability(model, 'video');
 
   function changeCapability(capability: ModelCapability, enabled: boolean) {
     const nextCapabilities = enabled
@@ -321,7 +323,7 @@ function ProviderModelEditor({
       : capabilities.filter((selected) => selected !== capability);
     if (!nextCapabilities.length) return;
     const changes: Partial<ModelConfig> = { capabilities: nextCapabilities, kind: undefined };
-    // 两种用途独立保留参数；旧图像模型的共享超时在增加文本能力时先迁到图片配置。
+    // 各用途独立保留参数；旧图像模型的共享超时在增加文本能力时先迁到图片配置。
     if (enabled && capability === 'image') {
       changes.imageOptions = {
         ...model.imageOptions,
@@ -331,6 +333,9 @@ function ProviderModelEditor({
     if (enabled && capability === 'text' && supportsImage) {
       changes.imageOptions = { ...model.imageOptions, timeoutMs: imageModelTimeoutMs(model) };
       changes.timeoutMs = Math.min(model.timeoutMs, 300000);
+    }
+    if (enabled && capability === 'video') {
+      changes.videoOptions = { ...model.videoOptions, protocol: 'openai-videos' };
     }
     onChange(changes);
   }
@@ -368,10 +373,20 @@ function ProviderModelEditor({
               />
               <span>图像模型</span>
             </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={supportsVideo}
+                disabled={supportsVideo && capabilities.length === 1}
+                onChange={(event) => changeCapability('video', event.target.checked)}
+              />
+              <span>视频模型</span>
+            </label>
           </div>
         </fieldset>
       </div>
       {supportsImage && <ImageModelOptionsEditor model={model} onChange={onChange} />}
+      {supportsVideo && <VideoModelOptionsEditor model={model} onChange={onChange} />}
       {supportsText && (
         <details>
           <summary>调用参数</summary>

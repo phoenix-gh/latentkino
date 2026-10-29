@@ -24,7 +24,9 @@ test('settings categories show a sidebar and the saved default model, including 
       await page.getByRole('button', { name: '设置', exact: true }).click();
       const navigation = page.getByRole('tablist', { name: '设置分类' });
       await expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
-      await expect(navigation.getByRole('tab')).toHaveCount(5);
+      await expect(navigation.getByRole('tab')).toHaveCount(6);
+      await expect(navigation.getByRole('tab').nth(1)).toHaveAccessibleName('图片生成');
+      await expect(navigation.getByRole('tab').nth(2)).toHaveAccessibleName('视频生成');
       const summary = page.getByRole('region', { name: '工作站默认模型', exact: true });
       await expect(summary).toContainText('创意编写');
       const navigationBounds = await navigation.boundingBox();
@@ -69,39 +71,39 @@ test('settings navigation protects a draft and global-default feedback does not 
     const application = await launchDesktop(fixture.root);
     try {
       const page = await application.firstWindow();
-      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
-      await page.getByRole('tab', { name: '工作流', exact: true }).click();
-      const defaults = page.getByRole('region', { name: '全局视频默认设置', exact: true });
-      const profile = defaults.getByLabel('视频生成工作流', { exact: true });
-      await selectOption(profile, 'wf-a');
       await page.getByRole('button', { name: '设置', exact: true }).click();
+      await page.getByRole('tab', { name: '视频生成', exact: true }).click();
+      const defaults = page.getByRole('region', { name: '全局视频默认设置', exact: true });
+      const profile = defaults.getByLabel('默认视频生成方案', { exact: true });
+      await selectOption(profile, 'workflow:wf-a');
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: '取消', exact: true })
         .click();
-      await expect(page.getByRole('heading', { name: 'ComfyUI', exact: true })).toBeVisible();
-      await expect(profile).toHaveAttribute('data-value', 'wf-a');
-      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '视频生成', exact: true })).toBeVisible();
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-a');
+      await page.getByRole('tab', { name: '图片生成', exact: true }).click();
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: '取消', exact: true })
         .click();
-      await expect(profile).toHaveAttribute('data-value', 'wf-a');
-      await expect(page.getByRole('tab', { name: '工作流', exact: true })).toHaveAttribute(
+      await expect(profile).toHaveAttribute('data-value', 'workflow:wf-a');
+      await expect(page.getByRole('tab', { name: '视频生成', exact: true })).toHaveAttribute(
         'aria-selected',
         'true',
       );
-      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
+      await page.getByRole('tab', { name: '图片生成', exact: true }).click();
       await page
         .getByRole('alertdialog')
         .getByRole('button', { name: '确认', exact: true })
         .click();
-      await expect(page.getByRole('heading', { name: 'ComfyUI 服务', exact: true })).toBeVisible();
-      await page.getByRole('tab', { name: '工作流', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '图片生成', exact: true })).toBeVisible();
+      await page.getByRole('tab', { name: '视频生成', exact: true }).click();
       await expect(profile).toHaveAttribute('data-value', '');
-      await selectOption(profile, 'wf-a');
+      await selectOption(profile, 'workflow:wf-a');
       const originalBounds = await defaults.boundingBox();
-      await defaults.getByRole('button', { name: '保存全局默认', exact: true }).click();
+      await defaults.getByRole('button', { name: '保存设置', exact: true }).click();
       await expect(page.getByText('全局默认已保存。', { exact: true })).toBeVisible();
       await expect(defaults.getByText('全局默认已保存。', { exact: true })).toHaveCount(0);
       expect((await defaults.boundingBox())!.height).toBe(originalBounds!.height);
@@ -110,8 +112,8 @@ test('settings navigation protects a draft and global-default feedback does not 
         ok: true,
         value: { generationDefaults: { videoWorkflowId: 'wf-a' } },
       });
-      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'ComfyUI 服务', exact: true })).toBeVisible();
+      await page.getByRole('tab', { name: '图片生成', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '图片生成', exact: true })).toBeVisible();
     } finally {
       await application.close();
     }

@@ -64,7 +64,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
     <>
       <SettingsSectionHeading
         title="LLM 提供商"
-        description="配置模型的文本与图像能力；此处只选择默认文本模型，生图模型在图片生成中选择。"
+        description="配置模型的文本、图像与视频能力；图片和视频的默认方案在对应生成设置中选择。"
       >
         <Button primary onClick={() => setEditingProvider(null)}>
           <Plus size={16} />
@@ -118,6 +118,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
               {provider.models.map((model) => {
                 const supportsText = supportsModelCapability(model, 'text');
                 const supportsImage = supportsModelCapability(model, 'image');
+                const supportsVideo = supportsModelCapability(model, 'video');
                 const isDefault =
                   supportsText &&
                   settings.defaultModelRef?.providerId === provider.id &&
@@ -129,6 +130,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                         {model.name || model.model}{' '}
                         {supportsText && <Badge variant="secondary">文本模型</Badge>}
                         {supportsImage && <Badge variant="secondary">图像模型</Badge>}
+                        {supportsVideo && <Badge variant="secondary">视频模型</Badge>}
                       </strong>
                       <small>{model.model}</small>
                     </div>

@@ -36,6 +36,7 @@ test('创作方案目录不包含已移除的规划模板', () => {
   });
   for (const scheme of templateCatalog(db).schemes) {
     expect(scheme.operations.map((item) => item.operation)).not.toContain('plan');
+    expect(scheme.operations.map((item) => item.operation)).not.toContain('promptGeneration');
   }
 });
 

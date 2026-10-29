@@ -66,8 +66,21 @@ export interface ImageModelOptions {
   maxReferences?: number;
 }
 export type Mode = 'T2VA' | 'I2VA' | 'FL2VA' | 'L2VA' | 'Reference';
+export type VideoGenerationTarget =
+  { source: 'workflow'; workflowId: Id } | { source: 'openai'; modelRef: ModelRef };
+export interface VideoModelOptions {
+  protocol?: 'openai-videos';
+  modes?: Mode[];
+  sizes?: string[];
+  durationOptions?: number[];
+  timeoutMs?: number;
+}
 export interface VideoGenerationSettings {
+  videoGeneration?: VideoGenerationTarget;
+  videoGenerationByMode?: Partial<Record<Mode, VideoGenerationTarget>>;
+  /** 旧版工作流绑定继续读取，用户主动更换方案后再使用统一目标。 */
   videoWorkflowId?: Id;
+  videoWorkflowIdsByMode?: Partial<Record<Mode, Id>>;
 }
 export interface Project extends Entity, VideoGenerationSettings {
   name: string;
@@ -224,12 +237,13 @@ export interface Provider extends Entity {
   enabled: boolean;
   models: ModelConfig[];
 }
-export type ModelCapability = 'text' | 'image';
+export type ModelCapability = 'text' | 'image' | 'video';
 export interface ModelConfig {
   capabilities?: ModelCapability[];
   /** 旧模型未标记用途时仍按文字模型处理。 */
   kind?: 'text' | 'image';
   imageOptions?: ImageModelOptions;
+  videoOptions?: VideoModelOptions;
   id: Id;
   name: string;
   model: string;
@@ -316,6 +330,17 @@ export type JobStatus =
   | 'interrupted';
 export interface GenerationSnapshot {
   assetContent?: AssetEditableContent;
+  videoApi?: {
+    providerId: Id;
+    providerName: string;
+    baseUrl: string;
+    modelId: Id;
+    model: string;
+    modelName: string;
+    size: string;
+    timeoutMs: number;
+    protocol: 'openai-videos';
+  };
   imageApi?: {
     providerId: Id;
     providerName: string;
@@ -475,7 +500,6 @@ export interface Settings {
   providers: Provider[];
   services: ComfyService[];
   workflows: Workflow[];
-  removedWorkflows?: Workflow[];
   defaultModelRef?: ModelRef;
   mediaRoot: string;
 }

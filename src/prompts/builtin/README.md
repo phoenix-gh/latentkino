@@ -17,7 +17,6 @@ schemes/<方案>/            创作方案：各制作环节的创作模板（gen
   script.md                故事脚本
   storyboard.md            分镜设计
   assets.md                素材方案
-  prompt-generation.md     段落中文描述（分镜制作，两步方式第一步）
   storyboard-image.md      分镜图片提示词
   continuous-*.md          持续镜头各环节
   asset-<类型>-design.md               资产美术设计（角色 / 场景 / 道具）

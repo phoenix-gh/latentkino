@@ -111,9 +111,9 @@ test('project has no generation mode and each storyboard segment generates with 
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
     await page.getByRole('tab', { name: '生成设置', exact: true }).click();
-    await expect(page.getByLabel('当前分镜视频工作流', { exact: true })).toHaveAttribute(
+    await expect(page.getByLabel('当前分镜视频方案', { exact: true })).toHaveAttribute(
       'data-value',
-      text.id,
+      `workflow:${text.id}`,
     );
     await selectOption(page.getByLabel('本次执行位置', { exact: true }), remoteService.id);
     await page.getByRole('button', { name: '保存视频设置', exact: true }).click();
@@ -139,9 +139,9 @@ test('project has no generation mode and each storyboard segment generates with 
     await expect(page.getByText('首帧生视频需要先采用一张分镜图。')).toBeVisible();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
     await page.getByRole('tab', { name: '生成设置', exact: true }).click();
-    await expect(page.getByLabel('当前分镜视频工作流', { exact: true })).toHaveAttribute(
+    await expect(page.getByLabel('当前分镜视频方案', { exact: true })).toHaveAttribute(
       'data-value',
-      image.id,
+      `workflow:${image.id}`,
     );
     await page.getByRole('button', { name: '关闭视频设置', exact: true }).click();
     await expect(page.getByLabel('生成方式已改变，请重新编写或核对最终提示词。')).toBeVisible();

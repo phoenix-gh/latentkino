@@ -26,6 +26,7 @@ export function Button({
   primary = false,
   small = false,
   loading = false,
+  cancelable = false,
   disabled,
   onClick,
   ...props
@@ -33,12 +34,13 @@ export function Button({
   primary?: boolean;
   small?: boolean;
   loading?: boolean;
+  cancelable?: boolean;
 }) {
   const [pending, setPending] = useState(false),
     inFlight = useRef(false),
     waiting = loading || pending;
   const click = async (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (inFlight.current || disabled || loading) return;
+    if (inFlight.current || disabled || (loading && !cancelable)) return;
     inFlight.current = true;
     try {
       const result: unknown = onClick?.(event);
@@ -63,7 +65,7 @@ export function Button({
             : 'outline'
       }
       size={small ? 'sm' : 'default'}
-      disabled={disabled || waiting}
+      disabled={disabled || (waiting && !cancelable)}
       onClick={click}
       aria-busy={waiting || undefined}
       data-loading={waiting ? 'true' : undefined}

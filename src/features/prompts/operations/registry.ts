@@ -31,7 +31,6 @@ export const STORYBOARD_OPERATION_KEYS = [
   'script',
   'storyboard',
   'assets',
-  'promptGeneration',
   'translate',
   'workflowBinding',
   'storyboardImage',
@@ -172,17 +171,6 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
     extraVariables: ['workflow_limits'],
   }),
   assets: storyboardOperation('assets', '素材方案'),
-  promptGeneration: storyboardOperation('promptGeneration', '段落中文描述', {
-    produces: 'videoDescription',
-    extraVariables: [
-      'segment',
-      'shot_description',
-      'segment_seconds',
-      ['reference_assets', '当前引用素材 JSON'],
-      'generation_mode',
-      ['mode_requirements', '当前类型提示词要求'],
-    ],
-  }),
   translate: {
     key: 'translate',
     label: '提示词翻译',

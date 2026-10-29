@@ -23,11 +23,14 @@ import type {
   Segment,
   Settings,
   Stage,
-  Workflow,
+  VideoGenerationTarget,
   Workspace,
 } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
-import { resolveVideoGenerationSettings } from '../../shared/video-settings';
+import {
+  resolveSelectableVideoGenerationTarget,
+  resolveVideoGenerationSettings,
+} from '../../shared/video-settings';
 import { confirmAction } from '../../renderer/dialogs';
 import { Button, Empty, Modal, mediaUrl, unwrap, type ViewProps } from '../../renderer/ui';
 import { ImageViewer } from '../../renderer/ImageViewer';
@@ -182,7 +185,9 @@ function BoardSession({
   const [productionTab, setProductionTab] = useState<ProductionTab>(() =>
     readPreference(PRODUCTION_TAB_KEY) === 'image' ? 'image' : 'video',
   );
-  const [workflowChoices, setWorkflowChoices] = useState<Partial<Record<Mode, string>>>({});
+  const [generationChoices, setGenerationChoices] = useState<
+    Partial<Record<Mode, VideoGenerationTarget>>
+  >({});
   const [serviceId, setServiceId] = useState<string>();
   const [pending, setPending] = useState('');
   const [shotPending, setShotPending] = useState<Record<string, string>>({});
@@ -194,12 +199,14 @@ function BoardSession({
   const [supplementDirty, setSupplementDirty] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [template, setTemplate] = useState<'storyboard' | 'storyboardImage' | 'promptGeneration'>();
+  const [template, setTemplate] = useState<'storyboard' | 'storyboardImage'>();
   const [templateDirty, setTemplateDirty] = useState(false);
   const imageGeneration = useImageGenerationTarget(workspace.project, settings);
   const live = useRef(true);
   const locked = useRef(false);
   const shotLocks = useRef(new Map<string, string>());
+  const promptRequests = useRef(new Map<string, string>());
+  const cancelledPrompts = useRef(new Set<string>());
   const savedShotsRef = useRef<BoardShot[] | null>(null);
   const syncQueue = useRef<Promise<unknown>>(Promise.resolve());
   const selectedIdRef = useRef(selectedId);
@@ -230,12 +237,14 @@ function BoardSession({
     shots.findIndex((shot) => shot.id === selectedId),
   );
   const current = shots[currentIndex];
-  const defaultWorkflow = resolveVideoGenerationSettings(
+  const referenceGeneration = resolveVideoGenerationSettings(
     workspace.video,
     workspace.project,
     settings ?? { workflows: [] },
-  ).workflow;
-  const supportsReference = workflowSupportsReference(defaultWorkflow);
+    undefined,
+    'Reference',
+  ).resolvedTarget;
+  const supportsReference = workflowSupportsReference(referenceGeneration);
   const productionWorkspace = { ...workspace, segments };
   const pendingSegments = pendingGenerationSegments(productionWorkspace);
   const adoptedCount = shots.filter(
@@ -352,7 +361,11 @@ function BoardSession({
     try {
       await task();
     } catch (reason) {
-      if (live.current) toast.error(reason instanceof Error ? reason.message : String(reason));
+      if (
+        live.current &&
+        (reason instanceof Error ? reason.message : String(reason)) !== '已取消编写。'
+      )
+        toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
       locked.current = false;
       if (live.current) setPending('');
@@ -366,7 +379,11 @@ function BoardSession({
     try {
       await task();
     } catch (reason) {
-      if (live.current) toast.error(reason instanceof Error ? reason.message : String(reason));
+      if (
+        live.current &&
+        (reason instanceof Error ? reason.message : String(reason)) !== '已取消编写。'
+      )
+        toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
       shotLocks.current.delete(shotId);
       if (live.current)
@@ -496,33 +513,30 @@ function BoardSession({
     changeCurrent(shotWithReferences(workspace, current, ids));
   }
 
-  /** 视频工作流：按生成方式记住本次选择，默认使用视频设置中的工作流。 */
-  function videoWorkflows(mode: Mode): Workflow[] {
-    return (settings?.workflows ?? []).filter(
-      (item) => item.enabled && item.outputType === 'video' && item.modes.includes(mode),
-    );
-  }
-
-  function workflowFor(mode: Mode) {
-    const compatible = videoWorkflows(mode);
-    return (
-      compatible.find((item) => item.id === workflowChoices[mode]) ??
-      compatible.find((item) => item.id === defaultWorkflow?.id) ??
-      compatible[0]
+  /** 只在尚无配置时预选兼容方案；已有绑定失效时由用户重新选择。 */
+  function generationFor(mode: Mode) {
+    return resolveSelectableVideoGenerationTarget(
+      workspace.video,
+      workspace.project,
+      settings ?? { workflows: [] },
+      generationChoices[mode],
+      mode,
     );
   }
 
   /** 分镜图操作前先保存草稿，服务端按最新分镜段内容校验来源。 */
-  async function shotOperation(name: ShotOperation, versionId?: string) {
+  async function shotOperation(name: ShotOperation, versionId?: string, requestId?: string) {
     if (!current) return;
     const shotId = current.id;
     const saved = await save();
+    if (requestId && cancelledPrompts.current.has(requestId)) return;
     await unwrap<unknown>(
       window.studio.storyboard[name]({
         videoId: workspace.video.id,
         shotId,
         expectedRevision: saved.video.revision,
         versionId: versionId!,
+        requestId,
       }),
     );
     await reload();
@@ -579,23 +593,57 @@ function BoardSession({
 
   /** 根据分镜内容和所选工作流直接编写最终提示词。 */
   function writePrompt(segment: Segment) {
-    return shotAction(segment.planSource?.boardShotId ?? current!.id, 'write-prompt', async () => {
-      if (
-        (segment.prompts.zh || segment.prompts.en) &&
-        !(await confirmAction('重新编写将替换本段的最终提示词，继续？'))
-      )
-        return;
-      await save();
-      await unwrap(
-        window.studio.authoring.generatePrompts({
-          videoId: workspace.video.id,
-          segmentId: segment.id,
-          step: 'adapt',
-          direct: true,
-          workflowId: workflowFor(segment.generationMode ?? 'T2VA')?.id,
-        }),
-      );
-      await reload();
+    const shotId = segment.planSource?.boardShotId ?? current!.id;
+    if (locked.current || shotLocks.current.has(shotId)) return;
+    const requestId = crypto.randomUUID();
+    promptRequests.current.set(shotId, requestId);
+    return shotAction(shotId, 'write-prompt', async () => {
+      try {
+        if (
+          (segment.prompts.zh || segment.prompts.en) &&
+          !(await confirmAction('重新编写将替换本段的最终提示词，继续？'))
+        )
+          return;
+        await save();
+        if (cancelledPrompts.current.has(requestId)) return;
+        await unwrap(
+          window.studio.authoring.generatePrompts({
+            videoId: workspace.video.id,
+            segmentId: segment.id,
+            step: 'adapt',
+            direct: true,
+            videoGeneration: generationFor(segment.generationMode ?? 'T2VA')?.target,
+            requestId,
+          }),
+        );
+        await reload();
+      } finally {
+        promptRequests.current.delete(shotId);
+        cancelledPrompts.current.delete(requestId);
+      }
+    });
+  }
+
+  async function cancelPrompt(shotId: string) {
+    const requestId = promptRequests.current.get(shotId);
+    if (!requestId || !(await confirmAction('确定取消当前提示词编写？'))) return;
+    if (promptRequests.current.get(shotId) !== requestId) return;
+    cancelledPrompts.current.add(requestId);
+    await unwrap(window.studio.authoring.cancel({ requestId }));
+    toast.info('已取消编写。');
+  }
+
+  function writeImagePrompt(shotId: string) {
+    if (locked.current || shotLocks.current.has(shotId)) return;
+    const requestId = crypto.randomUUID();
+    promptRequests.current.set(shotId, requestId);
+    return shotAction(shotId, 'prompt', async () => {
+      try {
+        await shotOperation('generatePrompt', undefined, requestId);
+      } finally {
+        promptRequests.current.delete(shotId);
+        cancelledPrompts.current.delete(requestId);
+      }
     });
   }
 
@@ -614,7 +662,7 @@ function BoardSession({
   }
 
   /** 生成单段：保存、确认本段提示词，再提交任务。 */
-  function generateSegment(segment: Segment, workflow: Workflow) {
+  function generateSegment(segment: Segment, target: VideoGenerationTarget) {
     return shotAction(
       segment.planSource?.boardShotId ?? current!.id,
       'generate-video',
@@ -640,8 +688,8 @@ function BoardSession({
             segmentIds: [segment.id],
             serviceId,
             mode,
-            workflowId: workflow.id,
-            workflowIds: { [mode]: workflow.id },
+            videoGeneration: target,
+            videoGenerations: { [mode]: target },
           }),
         );
         await reload();
@@ -847,7 +895,7 @@ function BoardSession({
               busy={busy}
               structuralBusy={anyShotBusy}
               supportsReference={supportsReference}
-              durationHint={durationIssue(current.seconds, workflowFor(modeOf(current)))}
+              durationHint={durationIssue(current.seconds, generationFor(modeOf(current)))}
               onChange={changeCurrent}
               onMove={(order) => moveShot(current.id, order)}
               onRemove={() => void removeCurrent()}
@@ -878,10 +926,14 @@ function BoardSession({
                   segments={currentSegments}
                   busy={busy}
                   pending={currentPending}
-                  workflowFor={workflowFor}
+                  generationFor={generationFor}
                   serviceId={serviceId}
                   onPromptsChange={changePrompts}
-                  onWritePrompt={(segment) => void writePrompt(segment)}
+                  onWritePrompt={(segment) =>
+                    void (currentPending === 'write-prompt'
+                      ? cancelPrompt(current.id)
+                      : writePrompt(segment))
+                  }
                   onTranslate={(segment, from) => void translatePrompt(segment, from)}
                   onGenerate={(segment, workflow) => void generateSegment(segment, workflow)}
                   onAdopt={(segment, resultId) => void adoptVideo(segment, resultId)}
@@ -908,7 +960,9 @@ function BoardSession({
                   }
                   onChange={changeCurrent}
                   onGeneratePrompt={() =>
-                    void shotAction(current.id, 'prompt', () => shotOperation('generatePrompt'))
+                    void (currentPending === 'prompt'
+                      ? cancelPrompt(current.id)
+                      : writeImagePrompt(current.id))
                   }
                   onGenerateImage={() => void generateOrRecoverImage()}
                   onAdopt={(versionId) => void adoptImage(versionId)}
@@ -998,13 +1052,12 @@ function BoardSession({
             current
               ? {
                   mode: modeOf(current),
-                  workflows: videoWorkflows(modeOf(current)),
-                  workflowId: workflowFor(modeOf(current))?.id,
+                  videoGeneration: generationChoices[modeOf(current)],
                   serviceId,
-                  onWorkflowChange: (workflowId) =>
-                    setWorkflowChoices((choices) => ({
+                  onGenerationChange: (target) =>
+                    setGenerationChoices((choices) => ({
                       ...choices,
-                      [modeOf(current)]: workflowId,
+                      [modeOf(current)]: target,
                     })),
                   onServiceChange: setServiceId,
                 }

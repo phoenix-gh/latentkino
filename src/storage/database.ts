@@ -89,7 +89,7 @@ export function openDatabase(path: string) {
   }
   /**
    * 删除一条没有子记录的记录（如提示词自定义）；记录不存在时返回 false。
-   * 业务数据一律软删除，只有“删除即恢复默认”的设置类记录使用这里。
+   * 适用于提示词自定义、工作流等确认不需要恢复的配置；业务历史由各模块独立保留。
    */
   function remove(kind: string, id: string, expectedRevision?: number): boolean {
     return transaction(() => {

@@ -94,9 +94,10 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
         }
         await expect(button).toHaveAttribute('aria-busy', 'true');
         await expect(button.locator('.button-spinner')).toBeVisible();
-        await expect(button).toBeDisabled();
+        if (button === write) await expect(button).toBeEnabled();
+        else await expect(button).toBeDisabled();
         await expect.poll(() => requests.length).toBe(count);
-        await button.evaluate((el: HTMLButtonElement) => el.click());
+        if (button !== write) await button.evaluate((el: HTMLButtonElement) => el.click());
         expect(requests).toHaveLength(count);
       },
       done = async (button: Locator) => {
@@ -116,18 +117,27 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
     reply(JSON.stringify({ zh: '中文', en: 'English' }));
     await done(write);
     await expect(page.getByLabel('最终提示词 · English')).toHaveText('English');
+    await start(write, 2, true);
+    await write.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
+    await expect(write).toHaveAttribute('aria-busy', 'true');
+    await write.click();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click();
+    await done(write);
+    await expect(page.getByLabel('最终提示词 · English')).toHaveText('English');
+    responses.shift().end('{}');
     const translation = page.getByTitle('以英文为源更新中文', { exact: true });
-    await start(translation, 2);
+    await start(translation, 3);
     reply('翻译完成');
     await done(translation);
     await page.getByRole('tab', { name: /^中文/ }).click();
     await expect(page.getByLabel('最终提示词 · 中文')).toHaveText('翻译完成');
-    await start(write, 3, true);
+    await start(write, 4, true);
     reply('', 500);
     await done(write);
     await expect(page.getByText(/模型服务返回 HTTP 500/)).toBeVisible();
     const plan = page.getByRole('button', { name: '重新规划', exact: true });
-    await start(plan, 4, true);
+    await start(plan, 5, true);
     reply(JSON.stringify([{ title: 'planned', description: 'planned shot', seconds: 5 }]));
     await done(plan);
     await expect(
@@ -135,19 +145,19 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
     ).toBeVisible();
     await page.getByRole('button', { name: '创意与脚本', exact: true }).click();
     const generate = page.getByRole('button', { name: 'LLM 生成', exact: true });
-    await start(generate, 5);
+    await start(generate, 6);
     reply('script');
     await done(generate);
     await page.getByRole('button', { name: '设置', exact: true }).click();
     const connection = page.getByRole('button', { name: '测试连接', exact: true });
-    await start(connection, 6);
+    await start(connection, 7);
     reply('OK');
     await done(connection);
     await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     const binding = page.getByRole('button', { name: 'AI 自动绑定', exact: true });
-    await start(binding, 7);
+    await start(binding, 8);
     reply(JSON.stringify({ bindings: [], warnings: [] }));
     await done(binding);
     await page.getByRole('button', { name: '取消', exact: true }).click();

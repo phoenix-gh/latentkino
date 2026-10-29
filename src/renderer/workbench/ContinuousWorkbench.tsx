@@ -61,6 +61,10 @@ export function ContinuousWorkbench({
 }) {
   const localEditVersion = useRef(0),
     operationVersion = useRef<number | undefined>(undefined);
+  const promptRequest = useRef<{ id: string; cancelled: boolean } | undefined>(undefined);
+  const initialImageRequest = useRef<{ id: string; cancelled: boolean } | undefined>(undefined);
+  const [initialImagePromptPending, setInitialImagePromptPending] = useState(false);
+  const [pendingPromptStep, setPendingPromptStep] = useState<PromptRunStep>();
   const run: ViewProps['run'] = (action) =>
     view.run(async () => {
       const prior = operationVersion.current;
@@ -94,6 +98,8 @@ export function ContinuousWorkbench({
       w.video,
       w.project,
       settings ?? { workflows: [] },
+      undefined,
+      draft?.generationMode ?? video.continuous?.firstMode ?? 'T2VA',
     ),
     workflowId = resolved.workflowId ?? '';
   const imageGeneration = useImageGenerationTarget(w.project, settings);
@@ -220,7 +226,7 @@ export function ContinuousWorkbench({
     }
     setTemplate(op);
   };
-  const generate = async (op: PromptOperation, step?: PromptRunStep) => {
+  const generate = async (op: PromptOperation, step?: PromptRunStep, requestId?: string) => {
     const version = localEditVersion.current;
     if (op === 'continuous:idea' || op === 'continuous:image' || op === 'continuous:plan') {
       if (segmentDirty) await saveSegment();
@@ -230,6 +236,13 @@ export function ContinuousWorkbench({
       setNotice('内容已修改，请先保存后再编写。');
       return;
     }
+    if (
+      requestId &&
+      [promptRequest.current, initialImageRequest.current].some(
+        (request) => request?.id === requestId && request.cancelled,
+      )
+    )
+      return;
     const result = await unwrap(
       window.studio.continuous.generate({
         videoId: w.video.id,
@@ -237,6 +250,7 @@ export function ContinuousWorkbench({
         segmentId: draft?.id,
         workflowId: op === 'continuous:image' ? imageWorkflowId : undefined,
         step,
+        requestId,
       }),
     );
     if (localEditVersion.current !== version || !result.applied) {
@@ -252,6 +266,58 @@ export function ContinuousWorkbench({
     }
     await sync(version);
   };
+  async function handlePrompt(step: PromptRunStep) {
+    const current = promptRequest.current;
+    if (current) {
+      if (pendingPromptStep !== step || !(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (promptRequest.current !== current) return;
+      current.cancelled = true;
+      await unwrap(window.studio.authoring.cancel({ requestId: current.id }));
+      setNotice('已取消编写。');
+      return;
+    }
+    const request = { id: crypto.randomUUID(), cancelled: false };
+    promptRequest.current = request;
+    setPendingPromptStep(step);
+    try {
+      await run(async () => {
+        try {
+          await generate(segmentPromptOperation, step, request.id);
+        } catch (error) {
+          if (!request.cancelled) throw error;
+        }
+      });
+    } finally {
+      if (promptRequest.current === request) promptRequest.current = undefined;
+      setPendingPromptStep(undefined);
+    }
+  }
+  async function handleInitialImagePrompt() {
+    const current = initialImageRequest.current;
+    if (current) {
+      if (!(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (initialImageRequest.current !== current) return;
+      current.cancelled = true;
+      await unwrap(window.studio.authoring.cancel({ requestId: current.id }));
+      setNotice('已取消编写。');
+      return;
+    }
+    const request = { id: crypto.randomUUID(), cancelled: false };
+    initialImageRequest.current = request;
+    setInitialImagePromptPending(true);
+    try {
+      await run(async () => {
+        try {
+          await generate('continuous:image', undefined, request.id);
+        } catch (error) {
+          if (!request.cancelled) throw error;
+        }
+      });
+    } finally {
+      if (initialImageRequest.current === request) initialImageRequest.current = undefined;
+      setInitialImagePromptPending(false);
+    }
+  }
   const latestOutput = w.compositions.filter((c) => (c.purpose ?? 'export') === 'export').at(-1),
     previewOutput = w.compositions.filter((c) => c.purpose === 'preview').at(-1),
     adoptedSeconds = w.segments.reduce(
@@ -365,8 +431,8 @@ export function ContinuousWorkbench({
             })
           }
           planBlocked={
-            !resolved.workflow
-              ? '请在右上角“视频设置”中选择视频工作流。'
+            !resolved.resolvedTarget
+              ? '请在右上角“视频设置”中选择视频模型或工作流。'
               : w.jobs.some((job) => job.segmentId && isJobFollowUpActive(job))
                 ? '有视频生成任务尚未结束，请等待任务结束后重新规划。'
                 : undefined
@@ -437,6 +503,8 @@ export function ContinuousWorkbench({
           }
           onGenerate={() => run(() => generate('continuous:idea'))}
           onPick={() => setPicker(true)}
+          imagePromptPending={initialImagePromptPending}
+          onWriteImagePrompt={() => void handleInitialImagePrompt()}
           onGenerateImage={(action) =>
             run(async () => {
               if (action === 'recover') {
@@ -606,6 +674,7 @@ export function ContinuousWorkbench({
               setDraft(value);
             }}
             workflowId={workflowId}
+            videoGeneration={resolved.target}
             busy={view.busy}
             onSelect={async (s) => {
               if (segmentDirty && !(await confirmAction('放弃当前段落未保存修改？'))) return;
@@ -613,7 +682,8 @@ export function ContinuousWorkbench({
               setActiveId(s.id);
               setDraft(s);
             }}
-            onGeneratePrompt={(step) => run(() => generate(segmentPromptOperation, step))}
+            pendingPromptStep={pendingPromptStep}
+            onGeneratePrompt={(step) => void handlePrompt(step)}
             onGenerate={(serviceId) =>
               run(async () => {
                 const s = await prepareForGeneration();

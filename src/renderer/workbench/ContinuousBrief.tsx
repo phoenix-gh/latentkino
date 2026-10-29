@@ -27,6 +27,8 @@ export function ContinuousBrief({
   onGenerate,
   onPick,
   onGenerateImage,
+  imagePromptPending,
+  onWriteImagePrompt,
   imagePrompt,
   onImagePromptChange,
   onImport,
@@ -47,6 +49,8 @@ export function ContinuousBrief({
   onGenerate: () => void;
   onPick: () => void;
   onGenerateImage: (action: string) => void;
+  imagePromptPending: boolean;
+  onWriteImagePrompt: () => void;
   imagePrompt: string;
   onImagePromptChange: (value: string) => void;
   onImport: () => void;
@@ -315,8 +319,13 @@ export function ContinuousBrief({
               <div className="row">
                 <Button onClick={onPick}>使用已有图片</Button>
                 <Button onClick={onImport}>导入起始图</Button>
-                <Button disabled={busy} onClick={() => onGenerateImage('prompt')}>
-                  编写起始图提示词
+                <Button
+                  disabled={busy && !imagePromptPending}
+                  loading={imagePromptPending}
+                  cancelable
+                  onClick={onWriteImagePrompt}
+                >
+                  {imagePromptPending ? '取消编写' : '编写起始图提示词'}
                 </Button>
               </div>
               {asset && (

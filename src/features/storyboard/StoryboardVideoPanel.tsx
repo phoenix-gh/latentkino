@@ -6,7 +6,15 @@
  */
 import { useState } from 'react';
 import { Check, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
-import type { Mode, PromptPair, Segment, Settings, Workflow, Workspace } from '../../shared/domain';
+import type {
+  Mode,
+  PromptPair,
+  Segment,
+  Settings,
+  VideoGenerationTarget,
+  Workspace,
+} from '../../shared/domain';
+import type { ResolvedVideoTarget } from '../../shared/video-generation';
 import { Button, Status, mediaUrl } from '../../renderer/ui';
 import { Badge } from '../../components/ui/badge';
 import { PromptTextEditor } from './PromptTextEditor';
@@ -31,12 +39,12 @@ type StoryboardVideoPanelProps = {
   segments: Segment[];
   busy: boolean;
   pending: string;
-  workflowFor: (mode: Mode) => Workflow | undefined;
+  generationFor: (mode: Mode) => ResolvedVideoTarget | undefined;
   serviceId?: string;
   onPromptsChange: (segment: Segment, prompts: PromptPair) => void;
   onWritePrompt: (segment: Segment) => void;
   onTranslate: (segment: Segment, from: Language) => void;
-  onGenerate: (segment: Segment, workflow: Workflow) => void;
+  onGenerate: (segment: Segment, target: VideoGenerationTarget) => void;
   onAdopt: (segment: Segment, resultId: string) => void;
   onPartChange: (index: number) => void;
 };
@@ -83,7 +91,7 @@ function SegmentVideo({
   segment,
   busy,
   pending,
-  workflowFor,
+  generationFor,
   serviceId,
   onPromptsChange,
   onWritePrompt,
@@ -102,8 +110,9 @@ function SegmentVideo({
   const activeJob = activeSegmentJob(workspace, segment);
   const latestJob = segmentJobs(workspace, segment).at(-1);
   const status = segmentStatus(workspace, segment);
-  const workflow = workflowFor(mode);
-  const issue = generationIssue(segment, workflow);
+  const generation = generationFor(mode);
+  const workflow = generation?.workflow;
+  const issue = generationIssue(segment, generation);
   const prompts = segment.prompts;
   const modeChanged = !!(prompts.zh || prompts.en) && (segment.promptsForMode ?? mode) !== mode;
   const promptHint = modeChanged
@@ -201,7 +210,7 @@ function SegmentVideo({
           placeholder={
             language === 'zh'
               ? '点击“编写”生成，或直接填写。'
-              : 'Final prompt sent to the video workflow.'
+              : 'Final prompt sent to the video model or workflow.'
           }
           disabled={busy}
           value={prompts[language]}
@@ -212,12 +221,13 @@ function SegmentVideo({
             small
             aria-label="编写最终提示词"
             title={`根据分镜内容生成最终提示词 · 写法：${adapterName(workflowAdapterId(workflow))}`}
-            disabled={busy}
+            disabled={busy && pending !== 'write-prompt'}
             loading={pending === 'write-prompt'}
+            cancelable={pending === 'write-prompt'}
             onClick={() => onWritePrompt(segment)}
           >
             <WandSparkles size={15} />
-            编写
+            {pending === 'write-prompt' ? '取消编写' : '编写'}
           </Button>
           <Button
             small
@@ -244,16 +254,16 @@ function SegmentVideo({
             <WorkflowWarning workflowId={workflow?.id} settings={settings} serviceId={serviceId} />
             <span
               className="board-video-generate-control"
-              title={issue ?? (!workflow ? '请在视频设置中选择兼容的工作流。' : undefined)}
-              tabIndex={issue || !workflow ? 0 : undefined}
-              aria-label={issue ?? (!workflow ? '请在视频设置中选择兼容的工作流。' : undefined)}
+              title={issue ?? (!generation ? '请在视频设置中选择兼容的生成方案。' : undefined)}
+              tabIndex={issue || !generation ? 0 : undefined}
+              aria-label={issue ?? (!generation ? '请在视频设置中选择兼容的生成方案。' : undefined)}
             >
               <Button
                 small
                 primary
-                disabled={busy || !!issue || !!activeJob || !workflow}
+                disabled={busy || !!issue || !!activeJob || !generation}
                 loading={pending === 'generate-video' || !!activeJob}
-                onClick={() => workflow && onGenerate(segment, workflow)}
+                onClick={() => generation && onGenerate(segment, generation.target)}
               >
                 <Play size={15} />
                 {segment.adoptedResultId || results.length ? '重新生成本段' : '生成本段'}

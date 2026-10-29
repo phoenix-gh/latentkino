@@ -29,7 +29,7 @@ type SchemeDialog = 'create' | 'rename';
 
 // 按工作台的创作步骤排列，未列出的新增环节保留在末尾。
 const FLOW_OPERATION_ORDER: Record<ProductionFlow, readonly string[]> = {
-  storyboard: ['script', 'assets', 'storyboard', 'storyboardImage', 'promptGeneration'],
+  storyboard: ['script', 'assets', 'storyboard', 'storyboardImage'],
   continuous: [
     'continuous:idea',
     'continuous:plan',

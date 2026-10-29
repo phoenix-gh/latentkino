@@ -1,6 +1,6 @@
 import { ExecutionTarget } from '../../features/cloud/ExecutionTarget';
 import { WorkflowWarning } from '../../features/workflows/WorkflowWarning';
-import type { Settings } from '../../shared/domain';
+import type { Settings, VideoGenerationTarget } from '../../shared/domain';
 import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -109,6 +109,7 @@ export function SegmentCards({
 }
 export function SegmentEditor({
   workflowId,
+  videoGeneration,
   settings,
   workspace: w,
   draft,
@@ -117,6 +118,7 @@ export function SegmentEditor({
   continuous = false,
   onPick,
   onPrompt,
+  pendingPromptStep,
   promptDisabled = false,
   promptNotice,
   onTranslate,
@@ -131,6 +133,7 @@ export function SegmentEditor({
   resultActions,
 }: {
   workflowId?: string;
+  videoGeneration?: VideoGenerationTarget;
   settings?: Settings;
   workspace: Workspace;
   draft: Segment;
@@ -140,6 +143,7 @@ export function SegmentEditor({
   onPick?: () => void;
   /** 写中文描述或按工作流对应的写法适配为最终提示词。 */
   onPrompt: (step: PromptRunStep) => void;
+  pendingPromptStep?: PromptRunStep;
   promptDisabled?: boolean;
   promptNotice?: React.ReactNode;
   onTranslate: (from: 'zh' | 'en') => void;
@@ -320,13 +324,15 @@ export function SegmentEditor({
               </span>
             )}
             <Button
-              disabled={busy || promptDisabled}
+              disabled={pendingPromptStep !== 'describe' && (busy || promptDisabled)}
+              loading={pendingPromptStep === 'describe'}
+              cancelable={pendingPromptStep === 'describe'}
               aria-describedby={promptNotice ? id + '-notice' : undefined}
               title="先写与模型无关的中文描述，再用右侧“适配为最终提示词”改写"
               onClick={() => onPrompt('describe')}
             >
               <Sparkles size={17} />
-              写中文描述
+              {pendingPromptStep === 'describe' ? '取消编写' : '写中文描述'}
             </Button>
           </div>
         </div>
@@ -343,13 +349,15 @@ export function SegmentEditor({
             <div className="row">
               <Button
                 small
-                disabled={busy || promptDisabled}
+                disabled={pendingPromptStep !== 'adapt' && (busy || promptDisabled)}
+                loading={pendingPromptStep === 'adapt'}
+                cancelable={pendingPromptStep === 'adapt'}
                 className="text-button"
                 title="用所选适配器把中文描述改写为最终提示词；描述为空时使用镜头描述"
                 onClick={() => onPrompt('adapt')}
               >
                 <Wand2 size={15} />
-                适配为最终提示词
+                {pendingPromptStep === 'adapt' ? '取消编写' : '适配为最终提示词'}
               </Button>
               <CopyButton text={draft.prompts.description ?? ''} />
             </div>
@@ -402,12 +410,14 @@ export function SegmentEditor({
             />
           </div>
         ))}
-        <ExecutionTarget
-          settings={settings}
-          workflowId={workflowId}
-          serviceId={taskServiceId}
-          onServiceChange={setTaskServiceId}
-        />
+        {videoGeneration?.source !== 'openai' && (
+          <ExecutionTarget
+            settings={settings}
+            workflowId={workflowId}
+            serviceId={taskServiceId}
+            onServiceChange={setTaskServiceId}
+          />
+        )}
         <div className="submit-language">
           <span>本次提交：{draft.prompts.submitLanguage === 'zh' ? '中文' : '英文'}</span>
           {draft.prompts.syncState === 'outdated' && <small>双语内容需核对</small>}
@@ -429,7 +439,9 @@ export function SegmentEditor({
           <Button
             loading={generationLoading}
             disabled={busy || generateDisabled}
-            onClick={() => onGenerate(taskServiceId)}
+            onClick={() =>
+              onGenerate(videoGeneration?.source === 'openai' ? undefined : taskServiceId)
+            }
           >
             <Play size={17} />
             生成当前段落

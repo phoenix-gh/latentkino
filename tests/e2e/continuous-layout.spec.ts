@@ -114,11 +114,11 @@ test('continuous workbench and template dialog remain usable at desktop and smal
         await page.getByRole('button', { name: '视频设置', exact: true }).click();
         const options = page.getByRole('dialog', { name: '视频设置', exact: true });
         await options.getByRole('tab', { name: '生成设置', exact: true }).click();
-        await expect(options.getByLabel('视频生成工作流', { exact: true })).toHaveAttribute(
+        await expect(options.getByLabel('视频生成方案', { exact: true })).toHaveAttribute(
           'data-value',
           '',
         );
-        await expect(options.getByText(/生效工作流：持续镜头/)).toBeVisible();
+        await expect(options.getByText(/生效方案：持续镜头/)).toBeVisible();
         await options.getByRole('button', { name: '取消', exact: true }).click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
