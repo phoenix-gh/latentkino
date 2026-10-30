@@ -269,6 +269,118 @@ test('failed queue submission rolls back frame creation and scopes references to
   );
 });
 
+test('storyboard image prompt context sends concise assets in reference slot order', async () => {
+  const shots = initial();
+  const character = assets.create({
+    projectId: video.projectId,
+    type: 'character',
+    name: 'Girl',
+    brief: 'Yellow coat',
+    prompt: 'Character image prompt',
+    design: 'Private character design',
+  });
+  const scene = assets.create({
+    projectId: video.projectId,
+    videoId: video.id,
+    type: 'scene',
+    name: 'Forest',
+    description: 'Glowing trees',
+    prompt: 'Scene image prompt',
+    design: 'Private scene design',
+  });
+  const characterVersion = await version(character.id);
+  const sceneVersion = await version(scene.id);
+  const shot = save([
+    { ...shots[0], referenceVersionIds: [sceneVersion.id, characterVersion.id] },
+    shots[1],
+  ]).shots[0];
+  const { values } = service.promptContext(operation(shot));
+  const expectedReferences = [
+    {
+      id: scene.id,
+      name: 'Forest',
+      type: 'scene',
+      description: 'Glowing trees',
+      scope: 'episode',
+    },
+    {
+      id: character.id,
+      name: 'Girl',
+      type: 'character',
+      brief: 'Yellow coat',
+      scope: 'shared',
+    },
+  ];
+  expect(JSON.parse(String(values.assets))).toEqual(expectedReferences);
+  expect(JSON.parse(String(values.reference_assets))).toEqual(expectedReferences);
+  expect(JSON.parse(String(values.context_json)).references).toEqual(expectedReferences);
+});
+
+test('a shot never uses its own storyboard image as a reference', async () => {
+  const shots = initial();
+  const character = assets.create({
+    projectId: video.projectId,
+    type: 'character',
+    name: 'Girl',
+    brief: 'Yellow coat',
+    prompt: '',
+  });
+  const characterVersion = await version(character.id);
+  const ownImage = service.imageAsset({ videoId: video.id, shotId: shots[0].id });
+  const ownVersion = await version(ownImage.id);
+  const shot = board().shots[0];
+  expect(() => save([{ ...shot, referenceVersionIds: [ownVersion.id] }, shots[1]])).toThrow(
+    expect.objectContaining({ code: 'INVALID_REFERENCE' }),
+  );
+  // 旧数据中已误存的自身分镜图不提交，剩余参考图重新编号。
+  db.put(
+    'board_shot',
+    shot.id,
+    {
+      ...shot,
+      description: `@[Girl](${characterVersion.id}) opens the door`,
+      referenceVersionIds: [ownVersion.id, characterVersion.id],
+    },
+    shot.revision,
+  );
+  const { values, references } = service.promptContext(operation(shot));
+  expect(references.map((reference) => reference.id)).toEqual([character.id]);
+  const context = JSON.parse(String(values.context_json));
+  expect(context.shot.description).toBe('Girl（图1） opens the door');
+  expect(String(values.context_json)).not.toContain(ownImage.id);
+});
+
+test('storyboard image prompt context only sends narrative shot fields', async () => {
+  const shots = initial();
+  const character = assets.create({
+    projectId: video.projectId,
+    type: 'character',
+    name: 'Girl',
+    brief: 'Yellow coat',
+    prompt: '',
+  });
+  const characterVersion = await version(character.id);
+  const shot = save([
+    {
+      ...shots[0],
+      description: `@[Girl](${characterVersion.id}) opens the door`,
+      referenceVersionIds: [characterVersion.id],
+      imagePrompt: { zh: '旧图片提示词', en: 'old image prompt' },
+    },
+    shots[1],
+  ]).shots[0];
+  const { values } = service.promptContext(operation(shot));
+  const context = JSON.parse(String(values.context_json));
+  // 重新生成时不应看到旧图片提示词、记录编号或 @ 引用的版本编号。
+  const narrativeFields = ['title', 'description', 'motionIntent', 'seconds', 'assetNames'];
+  expect(Object.keys(context.shot).filter((key) => !narrativeFields.includes(key))).toEqual([]);
+  expect(context.shot.description).toBe('Girl（图1） opens the door');
+  expect(String(values.context_json)).not.toContain('old image prompt');
+  expect(String(values.context_json)).not.toContain(characterVersion.id);
+  expect(String(values.segment)).not.toContain(shot.id);
+  expect(values).not.toHaveProperty('shot');
+});
+
 test('bilingual prompt generation uses current-shot context and cannot overwrite edits made while awaiting the LLM', async () => {
   const shots = initial();
   const request = vi.spyOn(PromptTemplateService.prototype, 'request');

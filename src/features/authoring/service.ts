@@ -30,7 +30,12 @@ import { PROMPT_DEFINITIONS, type PromptKey, type PromptPairTemplate } from '../
 import type { PromptOperation } from '../prompts/preset-types';
 import { outputRequirements } from '../prompts/output-requirements';
 import { renderTemplateTexts, type PromptValues } from '../prompts/template-runtime';
-import { authoringValues, characterInfoJson } from '../prompts/context';
+import {
+  authoringValues,
+  characterInfoJson,
+  promptAssetSummary,
+  promptShot,
+} from '../prompts/context';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
@@ -264,25 +269,36 @@ export class AuthoringService {
       return saved;
     });
   }
-  private context(w: Workspace) {
+  /** assets 默认为工作区全部可用素材；段落提示词只传本段涉及的素材。 */
+  private context(w: Workspace, assets = this.availableAssets(w)) {
     return authoringValues({
       creative: w.video.brief,
       spec: w.video.spec,
       style: resolveVisualStyle(w.video, w.project),
       script: this.latest(w.video.id, 'script')?.content,
       storyboard: this.latest(w.video.id, 'storyboard')?.content,
-      assets: w.assets
-        .filter((a) => !a.deletedAt && a.type !== 'frame')
-        .map((a) => ({
-          id: a.id,
-          name: a.name,
-          type: a.type,
-          ...assetSummaryFields(a.type, assetSummary(a)),
-          scope: a.videoId ? 'episode' : 'shared',
-        })),
+      assets: assets.map(promptAssetSummary),
       projectName: w.project.name,
       videoTitle: w.video.title,
     });
+  }
+  /** 翻译只需原文与语言；脚本、分镜和素材仍可通过各自占位符显式引用。 */
+  private translationValues(w: Workspace, segment: Segment, from: 'zh' | 'en') {
+    const values = {
+      ...this.context(w),
+      source_prompt: segment.prompts[from],
+      source_language: from === 'zh' ? '中文' : '英文',
+      target_language: from === 'zh' ? '英文' : '中文',
+    };
+    values.context_json = JSON.stringify({
+      sourcePrompt: values.source_prompt,
+      sourceLanguage: values.source_language,
+      targetLanguage: values.target_language,
+    });
+    return values;
+  }
+  private availableAssets(w: Workspace) {
+    return w.assets.filter((asset) => !asset.deletedAt && asset.type !== 'frame');
   }
   private model(project: Project) {
     return this.settings.resolveModel(project.defaultModelRef);
@@ -339,19 +355,7 @@ export class AuthoringService {
       assert(input.segmentId, 'SEGMENT_REQUIRED', '请选择具体段落后查看真实预览。');
       const segment = workspace.segments.find((item) => item.id === input.segmentId);
       assert(segment, 'NOT_FOUND');
-      const from = segment.prompts.submitLanguage;
-      values = {
-        ...this.context(workspace),
-        source_prompt: segment.prompts[from],
-        source_language: from === 'zh' ? '中文' : '英文',
-        target_language: from === 'zh' ? '英文' : '中文',
-      };
-      values.context_json = JSON.stringify({
-        ...JSON.parse(String(values.context_json)),
-        sourcePrompt: values.source_prompt,
-        sourceLanguage: values.source_language,
-        targetLanguage: values.target_language,
-      });
+      values = this.translationValues(workspace, segment, segment.prompts.submitLanguage);
     } else {
       assert(PROMPT_DEFINITIONS[input.operation as PromptKey], 'INVALID_TEMPLATE');
       values = this.stagePromptValues(workspace, input.operation);
@@ -506,31 +510,40 @@ export class AuthoringService {
         ...assetSummaryFields(asset.type, assetSummary(asset)),
       };
     });
-    const plan = this.latest(workspace.video.id, 'plan');
     const source = selectedSegment.planSource
       ? this.db.get<StageRevision>('stage', selectedSegment.planSource.stageId)?.data
       : undefined;
     const startSeconds = workspace.segments
       .filter((item) => item.order < selectedSegment.order)
       .reduce((sum, item) => sum + item.plannedSeconds, 0);
-    const sourcePlanShot = boardShot
-      ? {
-          title: boardShot.title,
-          description: shotTextForModel(
-            boardShot.description,
-            boardShot.referenceVersionIds,
-            mode === 'Reference',
-          ),
-          motionIntent: shotTextForModel(
-            boardShot.motionIntent,
-            boardShot.referenceVersionIds,
-            mode === 'Reference',
-          ),
-          seconds: boardShot.seconds,
-        }
+    const sourcePlanItem = boardShot
+      ? boardShot
       : source && Array.isArray(source.content)
         ? source.content[selectedSegment.planSource!.shotIndex]
         : undefined;
+    const sourcePlanShot =
+      sourcePlanItem && typeof sourcePlanItem === 'object'
+        ? promptShot(sourcePlanItem, mode === 'Reference')
+        : undefined;
+    // 素材只取本段提交的图片、分镜引用和分镜点名的素材，避免模型写入未出场的角色或场景。
+    const segmentVersionIds = new Set([
+      ...inputs.map((ref) => ref.assetVersionId),
+      ...(boardShot?.referenceVersionIds ?? []),
+    ]);
+    const segmentAssetIds = new Set(
+      workspace.assetVersions
+        .filter((version) => segmentVersionIds.has(version.id))
+        .map((version) => version.assetId),
+    );
+    const namedAssets = new Set(boardShot?.assetNames ?? []);
+    const segmentAssets = this.availableAssets(workspace).filter(
+      (asset) => segmentAssetIds.has(asset.id) || namedAssets.has(asset.name),
+    );
+    const neighborSummary = (item: Segment | undefined) =>
+      item
+        ? { title: item.title, description: item.description, seconds: item.plannedSeconds }
+        : null;
+    const segmentIndex = workspace.segments.indexOf(selectedSegment);
     const segment = {
       id: selectedSegment.id,
       order: selectedSegment.order,
@@ -549,7 +562,7 @@ export class AuthoringService {
     };
     // brief、target_seconds 沿用视频级含义（全片创意与目标时长）；当前段用 shot_description、segment_seconds。
     const values = {
-      ...this.context(workspace),
+      ...this.context(workspace, segmentAssets),
       video_brief: workspace.video.brief,
       video_target_seconds: workspace.video.spec.targetSeconds,
       segment: JSON.stringify(segment),
@@ -577,20 +590,11 @@ export class AuthoringService {
         firstFrame: mode === 'I2VA' || mode === 'FL2VA' ? (references[first] ?? null) : null,
         lastFrame: mode === 'L2VA' || mode === 'FL2VA' ? (references[last] ?? null) : null,
       },
-      plan: plan?.content,
       segment,
-      segments: workspace.segments.map((item) => ({
-        id: item.id,
-        order: item.order,
-        title: item.title,
-        description: item.description,
-        seconds: item.plannedSeconds,
-      })),
-      sourceRevisions: {
-        script: this.latest(workspace.video.id, 'script')?.id,
-        storyboard: this.latest(workspace.video.id, 'storyboard')?.id,
-        plan: plan?.id,
-        sourcePlan: source?.id,
+      // 前后段只作衔接参考，完整计划与内部版本编号不交给模型。
+      neighbors: {
+        previous: neighborSummary(workspace.segments[segmentIndex - 1]),
+        next: neighborSummary(workspace.segments[segmentIndex + 1]),
       },
     });
     return { workspace, selectedSegment, mode, inputs, values };
@@ -951,18 +955,7 @@ export class AuthoringService {
       s = w.segments.find((s) => s.id === input.segmentId);
     assert(s, 'NOT_FOUND');
     const { provider, model } = this.model(w.project);
-    const values = {
-      ...this.context(w),
-      source_prompt: s.prompts[input.from],
-      source_language: input.from === 'zh' ? '中文' : '英文',
-      target_language: input.from === 'zh' ? '英文' : '中文',
-    };
-    values.context_json = JSON.stringify({
-      ...JSON.parse(values.context_json),
-      sourcePrompt: values.source_prompt,
-      sourceLanguage: values.source_language,
-      targetLanguage: values.target_language,
-    });
+    const values = this.translationValues(w, s, input.from);
     const request = resolvePrompt(this.db, { operation: 'translate', videoId: w.video.id, values });
     const text = await this.llm.generate(provider, model, request.messages, {
       stage: '提示词翻译',

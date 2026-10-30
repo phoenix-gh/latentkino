@@ -17,6 +17,6 @@ test('character JSON placeholder is available in asset templates and renders a v
     JSON.parse(
       characterInfoJson({ name: 'Girl', type: 'character', brief: '', description: '旧值' }),
     ),
-  ).toEqual({ name: 'Girl', type: 'character', brief: '' });
+  ).toEqual({ name: 'Girl', type: 'character', brief: '', design: '' });
   expect(characterInfoJson({ name: 'Forest', type: 'scene', description: '树林' })).toBe('null');
 });

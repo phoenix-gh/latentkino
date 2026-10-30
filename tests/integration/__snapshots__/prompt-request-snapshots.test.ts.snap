@@ -150,12 +150,13 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+        "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{
   "name": "小夏",
   "type": "character",
-  "brief": "穿黄色雨衣的女孩"
+  "brief": "穿黄色雨衣的女孩",
+  "design": "柔和圆润的轮廓，温暖材质，清楚且稳定的辨识特征。"
 }",
         "format": "JSON",
         "key": "character_json",
@@ -333,12 +334,13 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+        "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{
   "name": "小夏",
   "type": "character",
-  "brief": "穿黄色雨衣的女孩"
+  "brief": "穿黄色雨衣的女孩",
+  "design": "柔和圆润的轮廓，温暖材质，清楚且稳定的辨识特征。"
 }",
         "format": "JSON",
         "key": "character_json",
@@ -516,7 +518,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+        "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "null",
         "format": "JSON",
@@ -695,7 +697,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+        "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "null",
         "format": "JSON",
@@ -874,7 +876,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+        "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "null",
         "format": "JSON",
@@ -1053,7 +1055,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+        "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "null",
         "format": "JSON",
@@ -1286,7 +1288,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。",
+        "description": "可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "[
   {
@@ -1306,7 +1308,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+        "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}]}",
         "format": "JSON",
@@ -3279,7 +3281,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。",
+        "description": "可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "[
   {
@@ -3299,7 +3301,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+        "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}]}",
         "format": "JSON",
@@ -3533,7 +3535,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。",
+        "description": "可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "[
   {
@@ -3553,7 +3555,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+        "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}]}",
         "format": "JSON",
@@ -3800,7 +3802,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。",
+        "description": "可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "[
   {
@@ -3820,7 +3822,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+        "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}]}",
         "format": "JSON",
@@ -4056,7 +4058,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。",
+        "description": "可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "[
   {
@@ -4076,9 +4078,9 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+        "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
         "exampleUnavailableReason": undefined,
-        "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}],"sourcePrompt":"女孩推开木门，森林中传来鸟鸣。","sourceLanguage":"中文","targetLanguage":"英文"}",
+        "exampleValue": "{"sourcePrompt":"女孩推开木门，森林中传来鸟鸣。","sourceLanguage":"中文","targetLanguage":"英文"}",
         "format": "JSON",
         "key": "context_json",
         "label": "完整任务上下文",
@@ -4203,7 +4205,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       {
         "availability": "unavailable",
         "currentValue": undefined,
-        "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+        "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
         "exampleUnavailableReason": undefined,
         "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}]}",
         "format": "JSON",
@@ -4619,7 +4621,7 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
     {
       "availability": "unavailable",
       "currentValue": undefined,
-      "description": "包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。",
+      "description": "包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。",
       "exampleUnavailableReason": undefined,
       "exampleValue": "{"creative":"一个女孩推开木门，发现门后是一片发光的森林。","spec":{"aspectRatio":"16:9","width":1920,"height":1080,"fps":24,"targetSeconds":25},"style":"温暖的电影光线","script":"女孩发现木门，推开门并走进森林。","storyboard":[{"title":"推开木门","description":"女孩轻轻推开木门","seconds":5}],"assets":[{"name":"小夏","type":"character","brief":"黄色雨衣的女孩"}]}",
       "format": "JSON",
@@ -4637,12 +4639,13 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
     {
       "availability": "unavailable",
       "currentValue": undefined,
-      "description": "当前资产为角色时提供角色设定；场景和道具为 JSON null。",
+      "description": "当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。",
       "exampleUnavailableReason": undefined,
       "exampleValue": "{
   "name": "小夏",
   "type": "character",
-  "brief": "黄色雨衣的女孩"
+  "brief": "黄色雨衣的女孩",
+  "design": "短发，明黄色雨衣，圆润柔和的轮廓。"
 }",
       "format": "JSON",
       "key": "character_json",
@@ -5047,7 +5050,7 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
     {
       "availability": "unavailable",
       "currentValue": undefined,
-      "description": "当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。",
+      "description": "可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。",
       "exampleUnavailableReason": undefined,
       "exampleValue": "[
   {

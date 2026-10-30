@@ -125,6 +125,7 @@ export function buildPromptExampleValues(
             type: 'character',
             name: String(values.asset_name),
             brief: String(values.asset_description),
+            design: String(values.asset_design),
           })
         : 'null';
     values.context_json = JSON.stringify({
@@ -143,7 +144,6 @@ export function buildPromptExampleValues(
   }
   if (operation === 'translate') {
     values.context_json = JSON.stringify({
-      ...JSON.parse(String(values.context_json)),
       sourcePrompt: values.source_prompt,
       sourceLanguage: values.source_language,
       targetLanguage: values.target_language,
@@ -212,8 +212,8 @@ export function buildPromptExampleValues(
         firstFrame: JSON.parse(String(values.first_frame)),
         lastFrame: JSON.parse(String(values.last_frame)),
       },
-      plan: [{ title: '推开木门', description: values.shot_description, seconds: 5 }],
       segment,
+      neighbors: { previous: null, next: null },
     });
   }
   if (operation.startsWith('adapter:'))

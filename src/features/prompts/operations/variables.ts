@@ -32,7 +32,7 @@ export const VARIABLES = {
   context_json: {
     label: '完整任务上下文',
     description:
-      '包含当前视频创意、规格、画风、已有脚本、分镜和项目素材；特定操作另带当前资产或分镜数据。',
+      '包含当前视频创意、规格、画风、已有脚本、分镜（仅标题、描述、运动、时长与素材名）和项目素材；分镜图片只含当前镜头与参考素材，翻译只含原文与语言。',
     source: '当前视频和所属项目的实际资料',
     shortLabel: '完整任务上下文 JSON',
     format: 'json',
@@ -52,14 +52,15 @@ export const VARIABLES = {
       adapter: {
         label: '当前段落上下文',
         description:
-          '包含项目素材、脚本、分镜以及当前段与 input_manifest，仅供理解，不重新设计本段。',
+          '包含脚本、分镜、本段涉及的素材、当前段、前后段摘要与 input_manifest，仅供理解，不重新设计本段。',
         source: '当前视频、当前段及实际输入图片',
       },
     },
   },
   character_json: {
     label: '当前角色信息',
-    description: '当前资产为角色时提供角色设定；场景和道具为 JSON null。',
+    description:
+      '当前资产为角色时提供名称、简述与美术设定（不含图片提示词）；场景和道具为 JSON null。',
     source: '当前正在编辑的资产',
     shortLabel: '角色信息 JSON（当前角色）',
     format: 'json',
@@ -269,7 +270,8 @@ export const VARIABLES = {
   },
   assets: {
     label: '项目素材资料',
-    description: '当前项目与视频可用的资产资料，用于保持身份、场景与道具一致。',
+    description:
+      '可用资产的名称、类型与简述，用于保持身份、场景与道具一致；段落提示词只含本段引用或分镜点名的素材。',
     source: '当前视频工作区中的素材',
     shortLabel: '项目素材 JSON',
     format: 'json',

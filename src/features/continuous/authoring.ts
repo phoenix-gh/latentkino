@@ -255,19 +255,21 @@ export class ContinuousAuthoringService {
     });
   }
   /**
-   * 适配改写沿用 H3 变量语义：target_seconds、brief 指当前段；全片信息放入 video_* 变量。
+   * 适配改写与分镜制作共用同一套写法模板，变量语义保持一致：brief 指待改写描述，
+   * target_seconds 与 video_target_seconds 均指全片目标；当前段时长使用 segment_seconds。
    * 持续镜头的引用是 AssetRef，原样提供，图片内容另由 attachVisionInputs 附加。
    */
   private rewriteValues(context: ReturnType<ContinuousAuthoringService['contextData']>) {
     const { workspace, selectedSegment, mode, values } = context;
     const video = workspace.video;
+    const videoTargetSeconds = video.continuous?.targetSeconds ?? video.spec.targetSeconds;
     return {
       ...values,
       project_name: workspace.project.name,
       video_title: video.title,
       video_brief: video.brief,
-      video_target_seconds: video.continuous?.targetSeconds ?? video.spec.targetSeconds,
-      target_seconds: selectedSegment.plannedSeconds,
+      video_target_seconds: videoTargetSeconds,
+      target_seconds: videoTargetSeconds,
       segment_seconds_fixed: selectedSegment.plannedSeconds.toFixed(2),
       width: video.spec.width,
       height: video.spec.height,

@@ -114,7 +114,21 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
     expect(data.video_brief).toBe('whole video brief');
     expect(data.script).toBe('script dialogue to preserve');
     expect(data.storyboard[1].description).toBe('second segment');
-    expect(data.plan).toEqual(plan);
+    // 完整计划、全部段落和内部版本编号不交给模型，只保留前后段摘要。
+    expect(data.plan).toBeUndefined();
+    expect(data.segments).toBeUndefined();
+    expect(data.sourceRevisions).toBeUndefined();
+    expect(data.neighbors).toEqual({
+      previous: { title: segments[0].title, description: 'first segment', seconds: 3 },
+      next: null,
+    });
+    // 分镜只保留叙事字段，不带分镜记录的编号、版本和图片状态。
+    expect(data.storyboard[1]).toEqual({
+      title: 'B',
+      description: 'second segment',
+      motionIntent: expect.any(String),
+      seconds: 3,
+    });
     expect(data.segment).toMatchObject({
       id: target.id,
       order: 1,

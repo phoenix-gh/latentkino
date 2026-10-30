@@ -19,11 +19,10 @@ import type { AssetService } from '../assets/service';
 import type { SettingsService } from '../settings/service';
 import type { LlmClient } from '../authoring/llm-client';
 import { resolvePrompt } from '../prompts/prompt-resolver';
-import { authoringValues } from '../prompts/context';
+import { authoringValues, promptAssetSummary, promptShot } from '../prompts/context';
 import type { BoardShot, StoryboardSource, StoryboardState, VideoAsset } from './types';
 import { linkLegacySegments, syncBoardSegments } from './plan-source';
 import { SHOT_MODES } from './shot-mode';
-import { shotTextForModel } from './shot-text';
 
 const fields = z.object({
   id: z.uuid(),
@@ -335,6 +334,11 @@ export class StoryboardService {
           raw.imageAssetId === old?.imageAssetId && raw.adoptedVersionId === old?.adoptedVersionId,
           'IMAGE_OPERATION_REQUIRED',
         );
+        assert(
+          !value.referenceVersionIds.some((id) => this.isOwnImageVersion(old, id)),
+          'INVALID_REFERENCE',
+          '分镜图不能作为本镜头自己的参考素材。',
+        );
         // 其他分镜段未改变时保留其版本，避免打断正在进行的单段操作。
         if (old && JSON.stringify(fields.parse(old)) === JSON.stringify({ ...value, order }))
           continue;
@@ -362,8 +366,18 @@ export class StoryboardService {
     accessSync(path, constants.R_OK);
     assert(statSync(path).isFile() && statSync(path).size > 0, 'INVALID_MEDIA');
   }
+  /** 分镜图的任何版本（含历史生成图、接用的尾帧）都属于镜头自身，不能再作为它的参考素材。 */
+  private isOwnImageVersion(shot: BoardShot | undefined, versionId: string): boolean {
+    if (!shot?.imageAssetId) return false;
+    const version = this.db.get<AssetVersion>('asset_version', versionId)?.data;
+    return version?.assetId === shot.imageAssetId;
+  }
+  /** 实际提交的参考版本；旧数据中误存的自身分镜图在这里排除，图片编号按剩余顺序计算。 */
+  private submittedReferenceIds(shot: BoardShot): string[] {
+    return shot.referenceVersionIds.filter((id) => !this.isOwnImageVersion(shot, id));
+  }
   private references(shot: BoardShot, video: Video): AssetRef[] {
-    return shot.referenceVersionIds.map((id, slot) => {
+    return this.submittedReferenceIds(shot).map((id, slot) => {
       const version = this.db.require<AssetVersion>('asset_version', id),
         asset = this.db.require<VideoAsset>('asset', version.assetId);
       assert(
@@ -449,16 +463,19 @@ export class StoryboardService {
     const shot = this.shot(video.id, input.shotId);
     const workspace = this.projects.workspace(video.id);
     assert(shot.description.trim(), 'EMPTY_DESCRIPTION');
-    const references = this.references(shot, video).map((ref) => {
-      const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
-      return { ...ref, asset: this.db.require<VideoAsset>('asset', version.assetId) };
-    });
+    const references = this.references(shot, video)
+      .sort((first, second) => first.slot - second.slot)
+      .map((ref) => {
+        const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
+        const asset = this.db.require<VideoAsset>('asset', version.assetId);
+        return promptAssetSummary(asset);
+      });
     // 分镜图按参考素材顺序提交，文字中的引用转为“素材名（图n）”与图片对应。
-    const modelShot = {
-      ...shot,
-      description: shotTextForModel(shot.description, shot.referenceVersionIds, true),
-      motionIntent: shotTextForModel(shot.motionIntent, shot.referenceVersionIds, true),
-    };
+    // 只交叙事字段：旧图片提示词、采用状态和记录编号会误导重新生成。
+    const modelShot = promptShot(
+      { ...shot, referenceVersionIds: this.submittedReferenceIds(shot) },
+      true,
+    );
     const values = {
       ...authoringValues({
         creative: video.brief,
@@ -468,7 +485,6 @@ export class StoryboardService {
         projectName: workspace.project.name,
         videoTitle: video.title,
       }),
-      shot: JSON.stringify(modelShot),
       segment: JSON.stringify(modelShot),
       shot_description: modelShot.description,
       reference_assets: JSON.stringify(references),

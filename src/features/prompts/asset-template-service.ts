@@ -8,6 +8,7 @@ import { parseCustomTemplatePath } from './creative-scheme-store';
 import type { StudioDb } from '../../storage/database';
 import { assert, type Asset, type Project, type Video } from '../../shared/domain';
 import { assetSummary } from '../../shared/asset-content';
+import { characterInfoJson } from './context';
 import { resolveVisualStyle } from '../../shared/visual-style';
 import {
   ASSET_TEMPLATE_STAGES,
@@ -223,7 +224,12 @@ export class AssetTemplateService {
       asset_design: context.asset.design,
       asset_prompt: context.asset.prompt,
       context_json: JSON.stringify(context, null, 2),
-      character_json: JSON.stringify(assetType === 'character' ? context.asset : null, null, 2),
+      character_json: characterInfoJson({
+        type: assetType,
+        name: context.asset.name,
+        brief: summary,
+        design: context.asset.design,
+      }),
       output_requirements: assetStageOutputRequirements(input.stage),
     };
   }
