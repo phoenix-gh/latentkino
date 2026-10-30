@@ -1,23 +1,53 @@
-import { confirmAction } from '../../renderer/dialogs';
+import { useEffect, useRef, useState } from 'react';
+import { Clapperboard, FolderPen, Info, LockKeyhole, Palette, Save } from 'lucide-react';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
-import React, { useState, useEffect } from 'react';
-import { Save, LockKeyhole, UnlockKeyhole } from 'lucide-react';
-import type { ImageGenerationTarget, Project, Settings, Video } from '../../shared/domain';
-import { ImageGenerationFields } from '../settings/ImageGenerationFields';
-import { GenerationSettingsFields } from '../settings/GenerationSettingsFields';
-import { availableModelChoices } from '../../shared/model-selection';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
+import { confirmAction } from '../../renderer/dialogs';
+import { NoticeToast } from '../../renderer/NoticeToast';
 import { Button, Field, unwrap, type ViewProps } from '../../renderer/ui';
+import type { ImageGenerationTarget, Project, Settings, Video } from '../../shared/domain';
+import { availableModelChoices } from '../../shared/model-selection';
+import { resolveVideoGenerationSettings, SETTING_SOURCES } from '../../shared/video-settings';
+import { ImageGenerationFields } from '../settings/ImageGenerationFields';
+import { ImageGenerationHint } from '../settings/ImageGenerationHint';
+import { GenerationSettingsFields } from '../settings/GenerationSettingsFields';
+import { AspectRatioSelector } from '../settings/AspectRatioSelector';
 import type { SchemeOption } from '../prompts/scheme-templates';
+import './project-settings.css';
+
+const PROJECT_CATEGORIES = [
+  { value: 'info', label: '基本信息', icon: FolderPen },
+  { value: 'appearance', label: '画面与风格', icon: Palette },
+  { value: 'generation', label: '生成方案', icon: Clapperboard },
+];
+
+type ProjectSettingsProps = ViewProps & {
+  project: Project;
+  settings?: Settings;
+  videos: Video[];
+  setGuard?: (guard: ((next: () => void) => void) | null) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+};
+
+/** 三个分类共用项目草稿；这里只编辑项目默认值，不覆盖单个视频的显式生成配置。 */
 export function ProjectSettings({
   project,
   settings,
   videos,
+  setGuard,
+  onDirtyChange,
   ...view
-}: ViewProps & { project: Project; settings?: Settings; videos: Video[] }) {
+}: ProjectSettingsProps) {
   const [draft, setDraft] = useState(project);
+  const [selectedCategory, setSelectedCategory] = useState('info');
   const [schemes, setSchemes] = useState<SchemeOption[]>([]);
+  const [notice, setNotice] = useState('');
+  const navigationCallbacks = useRef({ setGuard, onDirtyChange });
+  navigationCallbacks.current = { setGuard, onDirtyChange };
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(project);
   const imageTarget =
     draft.imageGeneration ??
     (draft.imageWorkflowId
@@ -31,25 +61,49 @@ export function ProjectSettings({
         provider.id === draft.defaultModelRef?.providerId &&
         model.id === draft.defaultModelRef?.modelId,
     );
+  const effectiveVideo = settings ? resolveVideoGenerationSettings({}, draft, settings) : undefined;
 
   useEffect(() => setDraft(project), [project.id, project.revision]);
   useEffect(() => {
     let live = true;
-    void unwrap(window.studio.promptTemplates.schemes()).then((rows) => {
-      if (live) setSchemes(rows);
-    });
+    void unwrap(window.studio.promptTemplates.schemes())
+      .then((rows) => {
+        if (live) setSchemes(rows);
+      })
+      .catch((error) => {
+        if (live) setNotice(error instanceof Error ? error.message : String(error));
+      });
     return () => {
       live = false;
     };
   }, []);
+  useEffect(() => {
+    // 分类切换保留同一草稿；只有离开整个项目设置才确认是否放弃。
+    navigationCallbacks.current.onDirtyChange?.(dirty || view.busy);
+    navigationCallbacks.current.setGuard?.(
+      dirty || view.busy
+        ? async (next) => {
+            if (view.busy) return;
+            if (await confirmAction('项目设置有未保存修改，放弃并离开？')) next();
+          }
+        : null,
+    );
+  }, [dirty, view.busy]);
+  useEffect(() => {
+    return () => {
+      navigationCallbacks.current.setGuard?.(null);
+      navigationCallbacks.current.onDirtyChange?.(false);
+    };
+  }, []);
 
   function patch(value: Partial<Project>) {
-    setDraft({ ...draft, ...value });
+    setNotice('');
+    setDraft((current) => ({ ...current, ...value }));
   }
 
   function changeImageGeneration(target: ImageGenerationTarget | undefined) {
     if (!target) {
-      // 显式选择继承时同时清理旧绑定，避免旧项目继续覆盖工作站默认。
+      // 同时清除旧绑定，避免选择继承后旧项目仍覆盖工作站默认。
       patch({ imageGeneration: undefined, imageWorkflowId: undefined });
       return;
     }
@@ -58,13 +112,35 @@ export function ProjectSettings({
       ...(target.source === 'workflow' ? { imageWorkflowId: target.workflowId } : {}),
     });
   }
-  const save = () =>
-    view.run(async () => {
-      if (
+
+  function changeAspectRatio(aspectRatio: string) {
+    const [ratioWidth, ratioHeight] = aspectRatio.split(':').map(Number);
+    const width = ratioWidth >= ratioHeight ? 1920 : 1080;
+    patch({
+      defaultSpec: {
+        ...draft.defaultSpec,
+        aspectRatio,
+        width,
+        height: Math.round((width * ratioHeight) / ratioWidth),
+      },
+    });
+  }
+
+  function changeTextModel(selection: string) {
+    const [providerId, modelId] = selection.split('/');
+    patch({ defaultModelRef: providerId ? { providerId, modelId } : undefined });
+  }
+
+  function save() {
+    return view.run(async () => {
+      setNotice('');
+      const synchronizesExistingVideos =
         draft.ratioLocked &&
         (!project.ratioLocked ||
           draft.defaultSpec.aspectRatio !== project.defaultSpec.aspectRatio) &&
-        videos.length &&
+        videos.length > 0;
+      if (
+        synchronizesExistingVideos &&
         !(await confirmAction(
           `这会将本项目 ${videos.length} 个视频统一为 ${draft.defaultSpec.aspectRatio}，并标记受影响的制作内容需要更新。旧结果会保留。继续吗？`,
         ))
@@ -72,161 +148,234 @@ export function ProjectSettings({
         return;
       await unwrap(window.studio.projects.save(draft));
       await view.refresh();
+      setNotice('项目设置已保存。');
     });
+  }
+
   return (
-    <>
-      <div className="page-heading">
+    <section className="project-settings-page" aria-label="项目设置">
+      <NoticeToast message={notice} />
+      <header className="ps-heading">
         <div>
           <h1>项目设置</h1>
-          <p>设置项目的视觉方向、画面比例与默认生成方案。</p>
+          <p>管理项目默认值，视频可单独调整。</p>
         </div>
-        <Button primary disabled={view.busy} onClick={() => void save()}>
-          <Save size={17} />
-          保存修改
-        </Button>
+        <span className="ps-project-name" title={project.name}>
+          {project.name}
+        </span>
+      </header>
+      <div className="ps-frame">
+        <Tabs
+          orientation="vertical"
+          value={selectedCategory}
+          onValueChange={setSelectedCategory}
+          className="ps-tabs"
+        >
+          <TabsList className="ps-navigation" aria-label="项目设置分类">
+            {PROJECT_CATEGORIES.map(({ value, label, icon: Icon }) => (
+              <TabsTrigger key={value} value={value} disabled={view.busy}>
+                <Icon aria-hidden="true" />
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <div className="ps-content">
+            <TabsContent value="info">
+              <div className="ps-section-heading">
+                <h2>基本信息</h2>
+                <p>用名称和描述说明这个项目。</p>
+              </div>
+              <fieldset className="ps-fields" disabled={view.busy}>
+                <Field label="项目名称">
+                  <Input
+                    value={draft.name}
+                    onChange={(event) => patch({ name: event.target.value })}
+                  />
+                </Field>
+                <Field label="项目描述">
+                  <Textarea
+                    rows={4}
+                    value={draft.description}
+                    onChange={(event) => patch({ description: event.target.value })}
+                    placeholder="描述主题、内容方向或创作目标…"
+                  />
+                </Field>
+              </fieldset>
+            </TabsContent>
+            <TabsContent value="appearance">
+              <div className="ps-section-heading">
+                <h2>画面与风格</h2>
+                <p>统一项目的画幅、帧率与视觉方向。</p>
+              </div>
+              <fieldset className="ps-fields" disabled={view.busy}>
+                <AspectRatioSelector
+                  label="项目默认比例"
+                  value={draft.defaultSpec.aspectRatio}
+                  originalRatio={project.defaultSpec.aspectRatio}
+                  disabled={view.busy}
+                  onChange={changeAspectRatio}
+                />
+                <div className="ps-spec-row">
+                  <Field label="默认帧率">
+                    <Input
+                      type="number"
+                      min={1}
+                      max={120}
+                      title="每秒帧数（fps）"
+                      value={draft.defaultSpec.fps}
+                      onChange={(event) =>
+                        patch({
+                          defaultSpec: { ...draft.defaultSpec, fps: Number(event.target.value) },
+                        })
+                      }
+                    />
+                  </Field>
+                </div>
+                <label className="ps-ratio-lock">
+                  <span>
+                    <LockKeyhole size={15} aria-hidden="true" />
+                    锁定整个项目的画幅比例
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={draft.ratioLocked}
+                    onChange={(event) => patch({ ratioLocked: event.target.checked })}
+                  />
+                </label>
+                <p className="ps-note">锁定后统一所有视频的画幅；未锁定时，视频可单独调整。</p>
+                <div className="ps-style">
+                  <div className="ps-field-info">
+                    <Field label="默认视觉风格">
+                      <Textarea
+                        rows={4}
+                        value={draft.style}
+                        onChange={(event) => patch({ style: event.target.value })}
+                        placeholder="例如：自然光、温暖色调、写实材质、克制的镜头运动…"
+                      />
+                    </Field>
+                    <span
+                      className="ps-info"
+                      tabIndex={0}
+                      role="img"
+                      title="视频未单独指定风格时沿用这里的描述。新风格用于后续提示词生成，已有提示词与生成结果保持原样。"
+                      aria-label="风格继承说明"
+                    >
+                      <Info size={14} aria-hidden="true" />
+                    </span>
+                  </div>
+                </div>
+              </fieldset>
+            </TabsContent>
+            <TabsContent value="generation">
+              <div className="ps-section-heading">
+                <h2>生成方案</h2>
+                <p>未单独指定时沿用工作站配置。</p>
+              </div>
+              <fieldset className="ps-fields ps-generation" disabled={view.busy}>
+                <section className="ps-generation-group" aria-label="文字创作默认设置">
+                  <h3>文字创作</h3>
+                  <div className="ps-fields">
+                    <Field label="项目默认 LLM">
+                      <NativeSelect
+                        value={
+                          draft.defaultModelRef
+                            ? `${draft.defaultModelRef.providerId}/${draft.defaultModelRef.modelId}`
+                            : ''
+                        }
+                        onChange={(event) => changeTextModel(event.target.value)}
+                      >
+                        <option value="">使用工作站默认模型</option>
+                        {!selectedTextModelAvailable && draft.defaultModelRef && (
+                          <option
+                            value={`${draft.defaultModelRef.providerId}/${draft.defaultModelRef.modelId}`}
+                          >
+                            原文字模型已不可用，请重新选择
+                          </option>
+                        )}
+                        {textModels.map(({ provider, model }) => (
+                          <option
+                            key={`${provider.id}/${model.id}`}
+                            value={`${provider.id}/${model.id}`}
+                          >
+                            {provider.name} / {model.name || model.model}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                    <Field label="默认创作方案">
+                      <NativeSelect
+                        aria-label="默认创作方案"
+                        value={draft.creativeSchemeId ?? ''}
+                        onChange={(event) =>
+                          patch({ creativeSchemeId: event.target.value || undefined })
+                        }
+                      >
+                        <option value="">未设置（新建视频使用内置“通用”）</option>
+                        {schemes.map((scheme) => (
+                          <option key={scheme.id} value={scheme.id}>
+                            {scheme.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </Field>
+                  </div>
+                </section>
+                <section className="ps-generation-group" aria-label="项目图片生成设置">
+                  <div className="ps-group-heading">
+                    <h3>图片生成</h3>
+                    {settings && <ImageGenerationHint project={draft} settings={settings} />}
+                  </div>
+                  {settings ? (
+                    <ImageGenerationFields
+                      value={imageTarget}
+                      settings={settings}
+                      onChange={changeImageGeneration}
+                      emptyLabel="继承工作站"
+                    />
+                  ) : (
+                    <p className="ps-note">正在读取生成配置…</p>
+                  )}
+                </section>
+                <section className="ps-generation-group" aria-label="项目视频生成设置">
+                  <h3>视频生成</h3>
+                  {settings ? (
+                    <GenerationSettingsFields
+                      value={draft}
+                      settings={settings}
+                      inheritLabel="使用全局默认"
+                      onChange={patch}
+                      workflowHint={
+                        <p className="ps-effective">
+                          生效方案：{effectiveVideo?.resolvedTarget?.name ?? '尚未配置'}
+                          <span>
+                            {effectiveVideo && SETTING_SOURCES[effectiveVideo.workflowSource]}
+                          </span>
+                        </p>
+                      }
+                    />
+                  ) : (
+                    <p className="ps-note">正在读取生成配置…</p>
+                  )}
+                </section>
+              </fieldset>
+            </TabsContent>
+          </div>
+        </Tabs>
+        <footer className="ps-footer">
+          <span className="ps-save-status" aria-live="polite">
+            {dirty ? '有未保存的修改' : '设置已保存'}
+          </span>
+          <Button
+            primary
+            disabled={view.busy || !dirty || !draft.name.trim()}
+            loading={view.busy}
+            onClick={save}
+          >
+            <Save size={15} aria-hidden="true" />
+            保存修改
+          </Button>
+        </footer>
       </div>
-      <div className="settings-form">
-        <section className="panel">
-          <h2>基本设定</h2>
-          <div className="form-grid">
-            <Field label="项目名称">
-              <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
-            </Field>
-          </div>
-          <Field label="项目描述">
-            <Textarea
-              rows={2}
-              value={draft.description}
-              onChange={(e) => patch({ description: e.target.value })}
-            />
-          </Field>
-          <Field label="默认视觉风格">
-            <Textarea
-              rows={3}
-              value={draft.style}
-              onChange={(e) => patch({ style: e.target.value })}
-              placeholder="例如：电影感、自然光、温暖色调、写实质感"
-            />
-          </Field>
-        </section>
-        <section className="panel">
-          <h2>画面与比例</h2>
-          <div className="form-grid">
-            <Field label="项目默认比例">
-              <NativeSelect
-                value={draft.defaultSpec.aspectRatio}
-                onChange={(e) => {
-                  const ratio = e.target.value;
-                  const [w, h] = ratio.split(':').map(Number);
-                  patch({
-                    defaultSpec: {
-                      ...draft.defaultSpec,
-                      aspectRatio: ratio,
-                      width: w >= h ? 1920 : 1080,
-                      height: w >= h ? Math.round((1920 * h) / w) : Math.round((1080 * h) / w),
-                    },
-                  });
-                }}
-              >
-                {['16:9', '9:16', '1:1', '4:3', '3:4'].map((r) => (
-                  <option key={r}>{r}</option>
-                ))}
-              </NativeSelect>
-            </Field>
-            <Field label="默认帧率">
-              <Input
-                type="number"
-                min={1}
-                max={120}
-                value={draft.defaultSpec.fps}
-                onChange={(e) =>
-                  patch({ defaultSpec: { ...draft.defaultSpec, fps: Number(e.target.value) } })
-                }
-              />
-            </Field>
-          </div>
-          <label className="check-row">
-            <input
-              type="checkbox"
-              checked={draft.ratioLocked}
-              onChange={(e) => patch({ ratioLocked: e.target.checked })}
-            />
-            {draft.ratioLocked ? <LockKeyhole size={17} /> : <UnlockKeyhole size={17} />}
-            锁定整个项目的画幅比例
-          </label>
-          <p className="muted">未锁定时，每个视频可自行调整；同一视频的所有段落使用同一比例。</p>
-        </section>
-        <section className="panel">
-          <h2>图片生成</h2>
-          {settings && (
-            <fieldset className="settings-default-fields" disabled={view.busy}>
-              <ImageGenerationFields
-                value={imageTarget}
-                settings={settings}
-                onChange={changeImageGeneration}
-                emptyLabel="继承工作站"
-              />
-            </fieldset>
-          )}
-        </section>
-        <section className="panel">
-          <h2>视频生成与文字模型</h2>
-          <div className="form-grid">
-            {settings && (
-              <GenerationSettingsFields
-                value={draft}
-                settings={settings}
-                inheritLabel="使用全局默认"
-                onChange={(generation) => patch(generation)}
-              />
-            )}
-          </div>
-          <Field label="默认创作方案">
-            <NativeSelect
-              aria-label="默认创作方案"
-              value={draft.creativeSchemeId ?? ''}
-              onChange={(event) => patch({ creativeSchemeId: event.target.value || undefined })}
-            >
-              <option value="">未设置（新建视频使用内置“通用”）</option>
-              {schemes.map((scheme) => (
-                <option key={scheme.id} value={scheme.id}>
-                  {scheme.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <Field label="项目默认 LLM">
-            <NativeSelect
-              value={
-                draft.defaultModelRef
-                  ? `${draft.defaultModelRef.providerId}/${draft.defaultModelRef.modelId}`
-                  : ''
-              }
-              onChange={(e) => {
-                const [providerId, modelId] = e.target.value.split('/');
-                patch({ defaultModelRef: providerId ? { providerId, modelId } : undefined });
-              }}
-            >
-              <option value="">使用工作站默认模型</option>
-              {!selectedTextModelAvailable && draft.defaultModelRef && (
-                <option
-                  value={`${draft.defaultModelRef.providerId}/${draft.defaultModelRef.modelId}`}
-                >
-                  原文字模型已不可用，请重新选择
-                </option>
-              )}
-              {textModels.map(({ provider, model }) => (
-                <option key={provider.id + '/' + model.id} value={provider.id + '/' + model.id}>
-                  {provider.name} / {model.name || model.model}
-                </option>
-              ))}
-            </NativeSelect>
-          </Field>
-          <p className="muted">
-            工作流在「ComfyUI」中添加，模型在「设置」中添加。修改这里的默认配置不会覆盖生成历史。
-          </p>
-        </section>
-      </div>
-    </>
+    </section>
   );
 }

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
 
-test('nested style editor keeps its settings section while navigation is disabled', async () =>
+test('nested style editor preserves its parent draft while closing and saving are disabled', async () =>
   withContinuousFixture(async (fixture) => {
     const application = await launchDesktop(fixture.root);
     try {
@@ -14,16 +14,21 @@ test('nested style editor keeps its settings section while navigation is disable
         exact: true,
         includeHidden: true,
       });
+      await selectOption(settings.getByLabel('选择风格', { exact: true }), 'custom');
+      await settings.getByLabel('当前视频风格描述', { exact: true }).fill('父窗口中的风格草稿');
       await settings.getByRole('button', { name: '新增风格', exact: true }).click();
       const editor = page.getByRole('dialog', { name: '新增风格预设', exact: true });
       await expect(editor.getByLabel('风格名称', { exact: true })).toBeFocused();
-      // 子编辑器模态打开时父窗口从辅助树隐藏，但分区和草稿仍需保持挂载。
+      // 子编辑器模态打开时父窗口从辅助树隐藏，草稿仍需保持挂载且不能关闭或保存。
       await expect(
-        settings.getByRole('tab', { name: '基础设置', exact: true, includeHidden: true }),
-      ).toHaveAttribute('aria-selected', 'true');
-      await expect(
-        settings.getByRole('tab', { name: '生成设置', exact: true, includeHidden: true }),
+        settings.getByRole('button', { name: '关闭视频设置', exact: true, includeHidden: true }),
       ).toBeDisabled();
+      await expect(
+        settings.getByRole('button', { name: '保存视频设置', exact: true, includeHidden: true }),
+      ).toBeDisabled();
+      await expect(settings.getByLabel('当前视频风格描述', { exact: true })).toHaveValue(
+        '父窗口中的风格草稿',
+      );
       await editor.getByLabel('风格名称', { exact: true }).fill('嵌套风格草稿');
       await page.keyboard.press('Escape');
       const confirmation = page.getByRole('alertdialog');
@@ -36,7 +41,15 @@ test('nested style editor keeps its settings section while navigation is disable
       await confirmation.getByRole('button', { name: '确认', exact: true }).click();
       await expect(editor).toHaveCount(0);
       await expect(settings.getByRole('button', { name: '新增风格', exact: true })).toBeFocused();
-      await expect(settings.getByRole('tab', { name: '生成设置', exact: true })).toBeEnabled();
+      await expect(
+        settings.getByRole('button', { name: '关闭视频设置', exact: true }),
+      ).toBeEnabled();
+      await expect(
+        settings.getByRole('button', { name: '保存视频设置', exact: true }),
+      ).toBeEnabled();
+      await expect(settings.getByLabel('当前视频风格描述', { exact: true })).toHaveValue(
+        '父窗口中的风格草稿',
+      );
     } finally {
       await application.close();
     }
@@ -100,6 +113,8 @@ test('manage reusable styles and apply an editable copy without changing other v
         .click();
       await expect(card).toHaveCount(0);
       await page.getByRole('button', { name: f.video.title, exact: true }).click();
+      // 切换视频需要异步加载；等工作台出现后再重载，避免恢复成上一页的设置会话。
+      await expect(page.getByRole('button', { name: '视频设置', exact: true })).toBeVisible();
       await page.reload();
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       dialog = page.getByRole('dialog', { name: '视频设置', exact: true });

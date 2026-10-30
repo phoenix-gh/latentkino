@@ -1,5 +1,4 @@
 import { closeDesktop } from './helpers/desktop';
-import { selectOption } from './helpers/select';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,8 +39,8 @@ test('project has no generation mode and each storyboard segment generates with 
       maxReferences: 4,
       durationOptions: [],
     }).data;
-  const text = create('文字工作流', 'T2VA'),
-    image = create('首帧工作流', 'I2VA');
+  const text = create('文字工作流', 'T2VA');
+  create('首帧工作流', 'I2VA');
   db.put('project', p.id, { ...p, mode: 'Reference', videoWorkflowId: text.id }, p.revision);
   db.put(
     'video',
@@ -110,13 +109,10 @@ test('project has no generation mode and each storyboard segment generates with 
     // 旧版直接规划的段落自动挂接为分镜段，在“分镜与生成”中逐段生成。
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
-    await page.getByRole('tab', { name: '生成设置', exact: true }).click();
-    await expect(page.getByLabel('当前分镜视频方案', { exact: true })).toHaveAttribute(
-      'data-value',
-      `workflow:${text.id}`,
-    );
-    await selectOption(page.getByLabel('本次执行位置', { exact: true }), remoteService.id);
-    await page.getByRole('button', { name: '保存视频设置', exact: true }).click();
+    const videoSettings = page.getByRole('dialog', { name: '视频设置', exact: true });
+    await expect(videoSettings.getByRole('tab')).toHaveCount(0);
+    await expect(videoSettings.getByLabel('当前分镜视频方案', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('本次执行位置', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '关闭视频设置', exact: true }).click();
     await page.getByRole('tab', { name: /^中文/ }).click();
     await expect(page.getByRole('button', { name: '设为提交' })).toHaveCount(0);
@@ -131,18 +127,14 @@ test('project has no generation mode and each storyboard segment generates with 
           ? r.value.jobs.map((job) => [job.segmentId, job.snapshot.serviceId, job.snapshot.prompt])
           : [];
       })
-      .toEqual([[segment.id, remoteService.id, '开门']]);
+      .toEqual([[segment.id, service.id, '开门']]);
 
     // 第二段仍是首帧生视频但没有分镜图：方式与提示词的问题都直接显示，不能生成。
     await page.getByRole('button', { name: '编辑分镜 2：另一段未核对', exact: true }).click();
     await expect(page.getByRole('radio', { name: '首帧生视频', exact: true })).toBeChecked();
     await expect(page.getByText('首帧生视频需要先采用一张分镜图。')).toBeVisible();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
-    await page.getByRole('tab', { name: '生成设置', exact: true }).click();
-    await expect(page.getByLabel('当前分镜视频方案', { exact: true })).toHaveAttribute(
-      'data-value',
-      `workflow:${image.id}`,
-    );
+    await expect(videoSettings.getByLabel('当前分镜视频方案', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '关闭视频设置', exact: true }).click();
     await expect(page.getByLabel('生成方式已改变，请重新编写或核对最终提示词。')).toBeVisible();
     await expect(page.getByLabel('当前生成类型需要选择图片素材。')).toBeVisible();
@@ -151,6 +143,7 @@ test('project has no generation mode and each storyboard segment generates with 
     // 批量生成同样按段校验，存在问题时不能提交。
     await page.getByRole('button', { name: /^生成 \d+ 个待生成段$/ }).click();
     const batchDialog = page.getByRole('dialog', { name: '本次视频生成', exact: true });
+    await expect(batchDialog.getByLabel('本次执行位置', { exact: true })).toHaveCount(0);
     await expect(batchDialog.getByRole('button', { name: '确认生成', exact: true })).toBeDisabled();
     await batchDialog.getByRole('button', { name: '取消', exact: true }).click();
 

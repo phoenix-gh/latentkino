@@ -218,6 +218,10 @@ test('global API image defaults preserve legacy workflows, allow project overrid
       expect(requests).toHaveLength(0);
 
       await page.getByRole('button', { name: '项目设置', exact: true }).click();
+      await page
+        .getByRole('region', { name: '项目设置', exact: true })
+        .getByRole('tab', { name: '生成方案', exact: true })
+        .click();
       const projectSource = page.getByLabel('图片生成方式', { exact: true });
       await expect(projectSource).toHaveAttribute('data-value', 'workflow');
       await expect(page.getByLabel('图片工作流', { exact: true })).toHaveAttribute(

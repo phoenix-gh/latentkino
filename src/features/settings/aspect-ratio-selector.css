@@ -1,0 +1,60 @@
+.vs-ratio-section {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.vs-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.vs-field-heading > span + span {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.vs-ratios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.vs-ratios .vs-ratio {
+  flex: 1 1 48px;
+  max-width: 82px;
+  height: 64px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 6px;
+  box-shadow: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.vs-ratios .vs-ratio[aria-pressed='true'] {
+  border-color: var(--foreground);
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.vs-ratio-preview {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 24px;
+}
+
+.vs-ratio-preview > span {
+  border: 1px solid currentColor;
+  border-radius: 2px;
+}

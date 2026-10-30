@@ -40,7 +40,6 @@ import {
   useImageGenerationTarget,
 } from '../settings/ImageGenerationHint';
 import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
-import { VideoTemplateDialog } from '../prompts/VideoTemplateDialog';
 import { GenerationDialog, type GenerationChoice } from '../jobs/GenerationDialog';
 import { HistoryDrawer } from '../history/HistoryDrawer';
 import { EpisodeAssetsWorkbench } from './EpisodeAssetsWorkbench';
@@ -185,10 +184,6 @@ function BoardSession({
   const [productionTab, setProductionTab] = useState<ProductionTab>(() =>
     readPreference(PRODUCTION_TAB_KEY) === 'image' ? 'image' : 'video',
   );
-  const [generationChoices, setGenerationChoices] = useState<
-    Partial<Record<Mode, VideoGenerationTarget>>
-  >({});
-  const [serviceId, setServiceId] = useState<string>();
   const [pending, setPending] = useState('');
   const [shotPending, setShotPending] = useState<Record<string, string>>({});
   const [zoomFileId, setZoomFileId] = useState<string>();
@@ -199,8 +194,6 @@ function BoardSession({
   const [supplementDirty, setSupplementDirty] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [template, setTemplate] = useState<'storyboard' | 'storyboardImage'>();
-  const [templateDirty, setTemplateDirty] = useState(false);
   const imageGeneration = useImageGenerationTarget(workspace.project, settings);
   const live = useRef(true);
   const locked = useRef(false);
@@ -228,7 +221,7 @@ function BoardSession({
       JSON.stringify(segment.prompts) !== JSON.stringify(workspace.segments[index].prompts),
   );
   const dirty = boardDirty || promptDirty;
-  const anyDirty = dirty || supplementDirty || settingsDirty || templateDirty;
+  const anyDirty = dirty || supplementDirty || settingsDirty;
   const globalBusy = !!pending;
   const anyShotBusy = Object.keys(shotPending).length > 0;
   const currentPending = shotPending[selectedId] ?? '';
@@ -519,7 +512,7 @@ function BoardSession({
       workspace.video,
       workspace.project,
       settings ?? { workflows: [] },
-      generationChoices[mode],
+      undefined,
       mode,
     );
   }
@@ -686,7 +679,6 @@ function BoardSession({
           window.studio.jobs.enqueue({
             videoId: workspace.video.id,
             segmentIds: [segment.id],
-            serviceId,
             mode,
             videoGeneration: target,
             videoGenerations: { [mode]: target },
@@ -927,7 +919,6 @@ function BoardSession({
                   busy={busy}
                   pending={currentPending}
                   generationFor={generationFor}
-                  serviceId={serviceId}
                   onPromptsChange={changePrompts}
                   onWritePrompt={(segment) =>
                     void (currentPending === 'write-prompt'
@@ -997,7 +988,6 @@ function BoardSession({
           workspace={{ ...workspace, segments: pendingSegments }}
           settings={settings}
           scope="batch"
-          initialServiceId={serviceId}
           busy={busy}
           onClose={() => setBatchOpen(false)}
           onSubmit={(choice) => void generateBatch(choice)}
@@ -1048,21 +1038,6 @@ function BoardSession({
           video={workspace.video}
           project={workspace.project}
           settings={settings}
-          executionSelection={
-            current
-              ? {
-                  mode: modeOf(current),
-                  videoGeneration: generationChoices[modeOf(current)],
-                  serviceId,
-                  onGenerationChange: (target) =>
-                    setGenerationChoices((choices) => ({
-                      ...choices,
-                      [modeOf(current)]: target,
-                    })),
-                  onServiceChange: setServiceId,
-                }
-              : undefined
-          }
           onDirtyChange={setSettingsDirty}
           onSaved={async () => {
             await refresh();
@@ -1071,30 +1046,6 @@ function BoardSession({
           onClose={() => {
             setSettingsOpen(false);
             setSettingsDirty(false);
-          }}
-          templateActions={(['storyboard', 'storyboardImage'] as const).map((operation) => ({
-            label: {
-              storyboard: '编辑分镜规划模板',
-              storyboardImage: '编辑分镜图片模板',
-            }[operation],
-            onClick: () => {
-              setSettingsOpen(false);
-              setTemplate(operation);
-            },
-          }))}
-        />
-      )}
-      {template && (
-        <VideoTemplateDialog
-          videoId={workspace.video.id}
-          operation={template}
-          shotId={current?.id}
-          segmentId={currentSegments[0]?.id}
-          onDirtyChange={setTemplateDirty}
-          onClose={() => {
-            setTemplate(undefined);
-            setTemplateDirty(false);
-            void action('refresh', reload);
           }}
         />
       )}

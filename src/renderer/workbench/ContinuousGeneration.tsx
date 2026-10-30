@@ -36,7 +36,7 @@ export function ContinuousGeneration({
   onSelect: (s: Segment) => void;
   onGeneratePrompt: (step: PromptRunStep) => void;
   pendingPromptStep?: PromptRunStep;
-  onGenerate: (serviceId?: string) => void;
+  onGenerate: () => void;
   onTranslate: (from: 'zh' | 'en') => void;
   onAdopt: (id: string) => void;
   onPreview: (id: string) => void;
@@ -110,7 +110,6 @@ export function ContinuousGeneration({
 
         <SegmentEditor
           workflowId={workflowId}
-          videoGeneration={videoGeneration}
           settings={settings}
           generationLoading={active}
           previewResultId={latestResult?.id}

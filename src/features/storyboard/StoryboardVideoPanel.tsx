@@ -40,7 +40,6 @@ type StoryboardVideoPanelProps = {
   busy: boolean;
   pending: string;
   generationFor: (mode: Mode) => ResolvedVideoTarget | undefined;
-  serviceId?: string;
   onPromptsChange: (segment: Segment, prompts: PromptPair) => void;
   onWritePrompt: (segment: Segment) => void;
   onTranslate: (segment: Segment, from: Language) => void;
@@ -92,7 +91,6 @@ function SegmentVideo({
   busy,
   pending,
   generationFor,
-  serviceId,
   onPromptsChange,
   onWritePrompt,
   onTranslate,
@@ -251,7 +249,7 @@ function SegmentVideo({
                 <Info size={16} />
               </span>
             )}
-            <WorkflowWarning workflowId={workflow?.id} settings={settings} serviceId={serviceId} />
+            <WorkflowWarning workflowId={workflow?.id} settings={settings} />
             <span
               className="board-video-generate-control"
               title={issue ?? (!generation ? '请在视频设置中选择兼容的生成方案。' : undefined)}

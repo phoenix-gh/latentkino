@@ -68,7 +68,17 @@ test('workspace pages expand at large resolutions without horizontal page overfl
         .locator('.project-nav')
         .getByRole('button', { name: '项目设置', exact: true })
         .click();
-      await fills('.settings-form');
+      expect((await size('.project-settings-page')).width).toBe(1040);
+      const projectSettingsMargins = await page
+        .locator('.project-settings-page')
+        .evaluate((element) => {
+          const style = getComputedStyle(element);
+          return { left: parseFloat(style.marginLeft), right: parseFloat(style.marginRight) };
+        });
+      expect(projectSettingsMargins.left).toBeGreaterThan(0);
+      expect(projectSettingsMargins.left).toBeCloseTo(projectSettingsMargins.right, 1);
+      await fills('.ps-frame', '.project-settings-page');
+      await fills('.ps-content [role=tabpanel][data-state=active]', '.ps-content');
       await page.getByRole('button', { name: '设置', exact: true }).click();
       // 设置采用居中的限宽侧栏布局，面板应铺满右侧内容栏，而不是整个工作台。
       expect((await size('.settings-page')).width).toBe(1500);

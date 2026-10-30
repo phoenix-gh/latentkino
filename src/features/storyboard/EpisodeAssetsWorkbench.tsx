@@ -45,7 +45,6 @@ import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { NativeSelect } from '../../components/ui/native-select';
 import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
-import { VideoTemplateDialog } from '../prompts/VideoTemplateDialog';
 import './episode-assets.css';
 import './episode-assets-polish.css';
 import { ImageViewer } from '../../renderer/ImageViewer';
@@ -139,8 +138,6 @@ function EpisodeAssetsSession({
   }>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
-  const [template, setTemplate] = useState<'assets'>();
-  const [templateDirty, setTemplateDirty] = useState(false);
   const reportEditorState = useCallback((state: AssetEditorState) => {
     editorState.current = state;
     setEditorDirty(state.dirty);
@@ -159,7 +156,7 @@ function EpisodeAssetsSession({
   const shared = assets.filter((asset) => !asset.videoId);
   const episode = assets.filter((asset) => isEpisodeAsset(asset, workspace.video.id));
   const rowsDirty = JSON.stringify(rows) !== baseRows;
-  const dirty = rowsDirty || settingsDirty || templateDirty || editorDirty;
+  const dirty = rowsDirty || settingsDirty || editorDirty;
   const busy = externalBusy || !!pending || editorPending;
   const selected = assets.find((asset) => asset.id === selectedId);
   useEffect(() => {
@@ -276,7 +273,7 @@ function EpisodeAssetsSession({
         return;
       }
       if (!(await prepareEditorAction())) return;
-      if (!rowsDirty && !settingsDirty && !templateDirty) next();
+      if (!rowsDirty && !settingsDirty) next();
       else if (await confirmAction('素材有未保存修改，放弃修改并离开？')) next();
     });
     const unregisterUnsavedChanges = registerUnsavedChanges(() => dirty || lock.current);
@@ -285,7 +282,7 @@ function EpisodeAssetsSession({
       setGuard(null);
       unregisterUnsavedChanges();
     };
-  }, [dirty, rowsDirty, settingsDirty, templateDirty, onDirtyChange, setGuard]);
+  }, [dirty, rowsDirty, settingsDirty, onDirtyChange, setGuard]);
   async function action(key: string, fn: () => Promise<void>) {
     if (lock.current || externalBusy) return;
     lock.current = true;
@@ -428,7 +425,7 @@ function EpisodeAssetsSession({
   const navigate = async (stage: Stage) => {
     if (busy || !(await prepareEditorAction())) return;
     if (
-      !(rowsDirty || settingsDirty || templateDirty) ||
+      !(rowsDirty || settingsDirty) ||
       (await confirmAction('素材有未保存修改，放弃修改并离开？'))
     )
       onStage(stage);
@@ -521,7 +518,7 @@ function EpisodeAssetsSession({
             <ArrowLeft size={16} />
             故事脚本
           </Button>
-          <Button disabled={busy} onClick={() => setSettingsOpen(true)}>
+          <Button disabled={busy || !settings} onClick={() => setSettingsOpen(true)}>
             <Settings2 size={16} />
             视频设置
           </Button>
@@ -867,51 +864,16 @@ function EpisodeAssetsSession({
           </div>
         </Modal>
       )}
-      {settingsOpen &&
-        (settings ? (
-          <VideoSettingsDialog
-            video={workspace.video}
-            project={workspace.project}
-            settings={settings}
-            onDirtyChange={setSettingsDirty}
-            onSaved={refresh}
-            onClose={() => {
-              setSettingsOpen(false);
-              setSettingsDirty(false);
-            }}
-            templateActions={[
-              {
-                label: '素材提取模板',
-                onClick: () => {
-                  setSettingsOpen(false);
-                  setTemplate('assets');
-                },
-              },
-            ]}
-          />
-        ) : (
-          <Modal title="素材模板设置" onClose={() => setSettingsOpen(false)}>
-            <div className="ea-actions">
-              <Button
-                onClick={() => {
-                  setSettingsOpen(false);
-                  setTemplate('assets');
-                }}
-              >
-                素材提取模板
-              </Button>
-            </div>
-          </Modal>
-        ))}
-      {template && (
-        <VideoTemplateDialog
-          videoId={workspace.video.id}
-          operation={template}
-          assetId={selected?.id}
-          onDirtyChange={setTemplateDirty}
+      {settingsOpen && settings && (
+        <VideoSettingsDialog
+          video={workspace.video}
+          project={workspace.project}
+          settings={settings}
+          onDirtyChange={setSettingsDirty}
+          onSaved={refresh}
           onClose={() => {
-            setTemplate(undefined);
-            setTemplateDirty(false);
+            setSettingsOpen(false);
+            setSettingsDirty(false);
           }}
         />
       )}

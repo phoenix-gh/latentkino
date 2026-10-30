@@ -1,11 +1,10 @@
-import { ExecutionTarget } from '../../features/cloud/ExecutionTarget';
 import { WorkflowWarning } from '../../features/workflows/WorkflowWarning';
-import type { Settings, VideoGenerationTarget } from '../../shared/domain';
+import type { Settings } from '../../shared/domain';
 import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
-import React, { useId, useState } from 'react';
+import React, { useId } from 'react';
 import {
   Play,
   Sparkles,
@@ -109,7 +108,6 @@ export function SegmentCards({
 }
 export function SegmentEditor({
   workflowId,
-  videoGeneration,
   settings,
   workspace: w,
   draft,
@@ -133,7 +131,6 @@ export function SegmentEditor({
   resultActions,
 }: {
   workflowId?: string;
-  videoGeneration?: VideoGenerationTarget;
   settings?: Settings;
   workspace: Workspace;
   draft: Segment;
@@ -147,7 +144,7 @@ export function SegmentEditor({
   promptDisabled?: boolean;
   promptNotice?: React.ReactNode;
   onTranslate: (from: 'zh' | 'en') => void;
-  onGenerate: (serviceId?: string) => void;
+  onGenerate: () => void;
   generateDisabled?: boolean;
   onPreview: (id: string) => void;
   tools?: React.ReactNode;
@@ -157,7 +154,6 @@ export function SegmentEditor({
   previewResultId?: string;
   resultActions?: React.ReactNode;
 }) {
-  const [taskServiceId, setTaskServiceId] = useState<string>();
   const id = useId(),
     warningId = id + '-warnings',
     mode = draft.generationMode ?? 'T2VA',
@@ -410,14 +406,6 @@ export function SegmentEditor({
             />
           </div>
         ))}
-        {videoGeneration?.source !== 'openai' && (
-          <ExecutionTarget
-            settings={settings}
-            workflowId={workflowId}
-            serviceId={taskServiceId}
-            onServiceChange={setTaskServiceId}
-          />
-        )}
         <div className="submit-language">
           <span>本次提交：{draft.prompts.submitLanguage === 'zh' ? '中文' : '英文'}</span>
           {draft.prompts.syncState === 'outdated' && <small>双语内容需核对</small>}
@@ -435,13 +423,11 @@ export function SegmentEditor({
               </button>
             ))}
           </div>
-          <WorkflowWarning workflowId={workflowId} settings={settings} serviceId={taskServiceId} />
+          <WorkflowWarning workflowId={workflowId} settings={settings} />
           <Button
             loading={generationLoading}
             disabled={busy || generateDisabled}
-            onClick={() =>
-              onGenerate(videoGeneration?.source === 'openai' ? undefined : taskServiceId)
-            }
+            onClick={() => onGenerate()}
           >
             <Play size={17} />
             生成当前段落

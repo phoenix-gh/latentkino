@@ -227,7 +227,6 @@ export class GenerationService {
   enqueue(input: {
     videoId: string;
     segmentIds: string[];
-    serviceId?: string;
     mode?: Mode;
     workflowId?: string;
     workflowIds?: Partial<Record<Mode, string>>;
@@ -374,11 +373,8 @@ export class GenerationService {
         };
         if (workflow) {
           snapshot.workflow = structuredClone(workflow);
-          snapshot.serviceId = this.settings.generationServiceId(
-            workflow.serviceId,
-            input.serviceId,
-          );
-          snapshot.execution = this.settings.generationTarget(workflow.serviceId, input.serviceId);
+          snapshot.serviceId = this.settings.generationServiceId(workflow.serviceId);
+          snapshot.execution = this.settings.generationTarget(workflow.serviceId);
           compileWorkflow(
             workflow,
             this.parameters(

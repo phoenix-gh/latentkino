@@ -1,0 +1,83 @@
+.video-style-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.video-style-fields-selection {
+  position: relative;
+  min-width: 0;
+}
+
+.video-style-fields .field {
+  margin: 0;
+  gap: 8px;
+}
+
+.video-style-fields-selection [data-slot='field-label'] {
+  padding-right: 24px;
+}
+
+.video-style-fields [data-slot='select-trigger'],
+.video-style-fields input {
+  min-height: 36px;
+}
+
+.video-style-fields-help {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--muted-foreground);
+  cursor: help;
+}
+
+.video-style-fields-help:hover,
+.video-style-fields-help:focus-visible {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+.video-style-fields-help:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.video-style-fields-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.video-style-fields-custom {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.video-style-fields-custom textarea {
+  min-height: 104px;
+  resize: vertical;
+}
+
+.video-style-fields-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.video-style-fields-actions .button {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 4px;
+}

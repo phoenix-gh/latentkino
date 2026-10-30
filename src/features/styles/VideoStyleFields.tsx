@@ -1,10 +1,19 @@
 import React, { useEffect, useState } from 'react';
+import { Info } from 'lucide-react';
 import type { StylePreset, VideoVisualStyle } from '../../shared/visual-style';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
 import { Button, Field, unwrap } from '../../renderer/ui';
 import { StylePresetEditor } from './StylePresetEditor';
+import './video-style-fields.css';
+
+const STYLE_USAGE_HELP =
+  '风格用于后续脚本、素材、分镜和视频提示词生成。已有提示词保持原样，需要重新生成才会应用新风格。';
+
+type PresetEditorState = {
+  initial?: { name: string; prompt: string };
+};
 
 export function VideoStyleFields({
   value,
@@ -23,120 +32,190 @@ export function VideoStyleFields({
   onEditingChange: (editing: boolean) => void;
   onPresetsChanged: () => Promise<void>;
 }) {
-  const [list, setList] = useState(presets),
-    [editor, setEditor] = useState<{ initial?: { name: string; prompt: string } }>(),
-    [error, setError] = useState('');
+  const [availablePresets, setAvailablePresets] = useState(presets);
+  const [presetEditor, setPresetEditor] = useState<PresetEditorState>();
+  const [error, setError] = useState('');
+
+  const editingPreset = Boolean(presetEditor);
+  // 应用预设仍保存独立副本；内容相同时直接显示预设，微调后归入自定义，避免重复选项。
+  const matchingPreset =
+    value.mode === 'custom'
+      ? availablePresets.find(
+          (preset) =>
+            preset.id === value.presetId &&
+            preset.name === value.name &&
+            preset.prompt === value.prompt,
+        )
+      : undefined;
+  const selectedStyle =
+    value.mode === 'custom'
+      ? matchingPreset
+        ? `preset:${matchingPreset.id}`
+        : 'custom'
+      : value.mode;
+  const inheritedStyleSummary = projectStyle.trim() ? '已沿用项目风格。' : '项目尚未设置风格。';
+  const styleHelp = [
+    STYLE_USAGE_HELP,
+    value.mode === 'custom' ? '这里的微调仅用于当前视频，不会改动全局预设。' : '',
+    value.mode === 'inherit' && projectStyle.trim() ? `当前项目风格：${projectStyle}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+
   useEffect(() => {
     let live = true;
     unwrap(window.studio.styles.list())
       .then((items) => {
-        if (live) setList(items);
+        if (live) setAvailablePresets(items);
       })
-      .catch((e) => {
-        if (live) setError(String(e));
+      .catch((loadError) => {
+        if (live) setError(String(loadError));
       });
     return () => {
       live = false;
     };
   }, []);
+
   useEffect(() => {
-    onEditingChange(!!editor);
+    // 子编辑器打开时锁定父设置窗口，避免分区切换或关闭丢失预设草稿。
+    onEditingChange(editingPreset);
     return () => onEditingChange(false);
-  }, [!!editor, onEditingChange]);
-  const apply = (p: StylePreset) =>
+  }, [editingPreset, onEditingChange]);
+
+  function applyPreset(preset: StylePreset) {
+    // 视频保存预设内容的快照，后续微调不会反向修改全局预设。
     onChange({
       mode: 'custom',
-      name: p.name,
-      prompt: p.prompt,
-      presetId: p.id,
-      presetRevision: p.revision,
+      name: preset.name,
+      prompt: preset.prompt,
+      presetId: preset.id,
+      presetRevision: preset.revision,
     });
+  }
+
+  function changeSelectedStyle(event: React.ChangeEvent<HTMLSelectElement>) {
+    const selectedKey = event.target.value;
+    if (selectedKey === 'inherit' || selectedKey === 'none') {
+      onChange({ mode: selectedKey });
+      return;
+    }
+    if (selectedKey === 'custom') {
+      onChange({ mode: 'custom', name: '自定义风格', prompt: projectStyle });
+      return;
+    }
+    const selectedPreset = availablePresets.find((preset) => `preset:${preset.id}` === selectedKey);
+    if (selectedPreset) applyPreset(selectedPreset);
+  }
+
+  function changeStyleName(event: React.ChangeEvent<HTMLInputElement>) {
+    if (value.mode === 'custom') onChange({ ...value, name: event.target.value });
+  }
+
+  function changeStylePrompt(event: React.ChangeEvent<HTMLTextAreaElement>) {
+    if (value.mode === 'custom') onChange({ ...value, prompt: event.target.value });
+  }
+
+  function createPreset() {
+    setPresetEditor({});
+  }
+
+  function saveCurrentStyleAsPreset() {
+    if (value.mode !== 'custom') return;
+    setPresetEditor({ initial: { name: value.name, prompt: value.prompt } });
+  }
+
+  function closePresetEditor() {
+    setPresetEditor(undefined);
+  }
+
+  async function handlePresetSaved(preset: StylePreset) {
+    setAvailablePresets((previous) => [...previous, preset]);
+    applyPreset(preset);
+    setPresetEditor(undefined);
+    await onPresetsChanged();
+  }
+
   return (
-    <section aria-label="当前视频风格" style={{ margin: '20px 0' }}>
-      <h3>视觉风格</h3>
-      <Field label="选择风格">
-        <NativeSelect
-          value={value.mode === 'custom' ? 'current' : value.mode}
-          disabled={disabled}
-          onChange={(e) => {
-            const key = e.target.value;
-            if (key === 'inherit' || key === 'none') onChange({ mode: key });
-            else if (key === 'custom')
-              onChange({ mode: 'custom', name: '自定义风格', prompt: projectStyle });
-            else {
-              const preset = list.find((p) => `preset:${p.id}` === key);
-              if (preset) apply(preset);
-            }
-          }}
+    <section className="video-style-fields" aria-label="当前视频风格">
+      <div className="video-style-fields-selection">
+        <Field label="视觉风格">
+          <NativeSelect
+            aria-label="选择风格"
+            value={selectedStyle}
+            disabled={disabled}
+            onChange={changeSelectedStyle}
+          >
+            <option value="inherit">沿用项目风格</option>
+            <option value="none">不指定风格</option>
+            {availablePresets.map((preset) => (
+              <option key={preset.id} value={`preset:${preset.id}`}>
+                {preset.name}
+              </option>
+            ))}
+            <option value="custom">自定义当前视频风格…</option>
+          </NativeSelect>
+        </Field>
+        <span
+          className="video-style-fields-help"
+          role="img"
+          tabIndex={0}
+          title={styleHelp}
+          aria-label={styleHelp}
         >
-          <option value="inherit">沿用项目风格</option>
-          <option value="none">不指定风格</option>
-          {value.mode === 'custom' && (
-            <option value="current">当前视频：{value.name || '自定义风格'}</option>
-          )}
-          {list.map((p) => (
-            <option key={p.id} value={`preset:${p.id}`}>
-              {p.name}
-            </option>
-          ))}
-          <option value="custom">自定义当前视频风格…</option>
-        </NativeSelect>
-      </Field>
+          <Info size={14} aria-hidden="true" />
+        </span>
+      </div>
       {value.mode === 'custom' ? (
-        <>
+        <div className="video-style-fields-custom">
           <Field label="当前视频风格名称">
             <Input
               disabled={disabled}
               maxLength={100}
               value={value.name}
-              onChange={(e) => onChange({ ...value, name: e.target.value })}
+              onChange={changeStyleName}
             />
           </Field>
           <Field label="当前视频风格描述">
             <Textarea
               disabled={disabled}
-              rows={5}
+              rows={4}
               maxLength={12000}
               value={value.prompt}
-              onChange={(e) => onChange({ ...value, prompt: e.target.value })}
+              onChange={changeStylePrompt}
+              placeholder="描述光线、色彩、材质和镜头气质…"
             />
           </Field>
-          <p className="muted">这里的微调仅用于当前视频，不会改动全局预设。</p>
-        </>
+        </div>
       ) : (
-        <p className="muted" style={{ whiteSpace: 'pre-wrap' }}>
-          {value.mode === 'inherit'
-            ? projectStyle || '项目尚未设置风格，将不附加风格描述。'
-            : '生成提示词时不附加风格描述。'}
+        <p className="video-style-fields-note">
+          {value.mode === 'inherit' ? inheritedStyleSummary : '生成时不附加风格描述。'}
         </p>
       )}
-      <div className="row">
-        <Button disabled={disabled} onClick={() => setEditor({})}>
+      <div className="video-style-fields-actions">
+        <Button small className="text-button" disabled={disabled} onClick={createPreset}>
           新增风格
         </Button>
         {value.mode === 'custom' && (
           <Button
+            small
+            className="text-button"
             disabled={disabled || !value.name.trim() || !value.prompt.trim()}
-            onClick={() => setEditor({ initial: { name: value.name, prompt: value.prompt } })}
+            onClick={saveCurrentStyleAsPreset}
           >
             另存为风格预设
           </Button>
         )}
       </div>
-      <p className="muted">
-        保存后用于后续脚本、素材、分镜和视频提示词生成。已有提示词保持原样，需要重新生成才能应用新风格。
-      </p>
-      {error && <p className="inline-error">{error}</p>}
-      {editor && (
+      {error && (
+        <p className="inline-error" role="alert">
+          {error}
+        </p>
+      )}
+      {presetEditor && (
         <StylePresetEditor
-          {...editor}
-          onClose={() => setEditor(undefined)}
-          onSaved={async (p) => {
-            setList((previous) => [...previous, p]);
-            apply(p);
-            setEditor(undefined);
-            await onPresetsChanged();
-          }}
+          {...presetEditor}
+          onClose={closePresetEditor}
+          onSaved={handlePresetSaved}
         />
       )}
     </section>

@@ -452,7 +452,17 @@ export default function App() {
         )}
         {page === 'project-settings' &&
           (project ? (
-            <ProjectSettings project={project} settings={settings} videos={videos} {...props} />
+            <ProjectSettings
+              key={project.id}
+              project={project}
+              settings={settings}
+              videos={videos}
+              setGuard={(handler) => {
+                guard.current = handler;
+              }}
+              onDirtyChange={setHasUnsaved}
+              {...props}
+            />
           ) : (
             <Empty title="先创建一个项目">
               <Button primary onClick={() => add('project')}>

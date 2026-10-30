@@ -104,6 +104,10 @@ test('创作方案可以复制并管理，工具和模型适配只有固定模�
       await page.screenshot({ path: '.cache/creative-schemes-narrow.png' });
       await page.setViewportSize({ width: 1500, height: 950 });
       await page.getByRole('button', { name: '项目设置', exact: true }).click();
+      await page
+        .getByRole('region', { name: '项目设置', exact: true })
+        .getByRole('tab', { name: '生成方案', exact: true })
+        .click();
       await selectOption(page.getByLabel('默认创作方案'), createdId);
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect
@@ -119,6 +123,10 @@ test('创作方案可以复制并管理，工具和模型适配只有固定模�
       await page.getByRole('alertdialog').getByRole('button', { name: '确认' }).click();
       await expect(page.getByText(/此方案正在被项目或视频使用/)).toBeVisible();
       await page.getByRole('button', { name: '项目设置', exact: true }).click();
+      await page
+        .getByRole('region', { name: '项目设置', exact: true })
+        .getByRole('tab', { name: '生成方案', exact: true })
+        .click();
       await selectOption(page.getByLabel('默认创作方案'), '');
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect

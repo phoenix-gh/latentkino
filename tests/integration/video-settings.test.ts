@@ -128,3 +128,31 @@ test('video settings save ratio with overrides and reject locked project changes
       revision: current.revision,
     });
   }));
+
+test('appearance-only saves preserve existing generation bindings even when their targets were removed', async () =>
+  withContinuousFixture(async (fixture) => {
+    const legacyBindings = {
+      videoWorkflowId: 'removed-default',
+      videoWorkflowIdsByMode: { I2VA: 'removed-image' },
+      videoGeneration: { source: 'workflow' as const, workflowId: 'removed-default' },
+      videoGenerationByMode: {
+        T2VA: { source: 'workflow' as const, workflowId: 'removed-text' },
+      },
+    };
+    const video = fixture.db.put('video', fixture.video.id, {
+      ...fixture.video,
+      ...legacyBindings,
+    }).data;
+    const styled = fixture.projects.saveGenerationSettings({
+      videoId: video.id,
+      expectedRevision: video.revision,
+      visualStyle: { mode: 'none' },
+    });
+    expect(styled).toMatchObject({ ...legacyBindings, visualStyle: { mode: 'none' } });
+    const resized = fixture.projects.saveGenerationSettings({
+      videoId: styled.id,
+      expectedRevision: styled.revision,
+      aspectRatio: '9:16',
+    });
+    expect(resized).toMatchObject({ ...legacyBindings, spec: { aspectRatio: '9:16' } });
+  }));

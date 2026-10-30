@@ -158,8 +158,17 @@ export class ProjectService {
       'REVISION_CONFLICT',
       '视频设置已更新，请重新打开。',
     );
+    const hasGenerationInput = [
+      'videoWorkflowId',
+      'videoWorkflowIdsByMode',
+      'videoGeneration',
+      'videoGenerationByMode',
+    ].some((field) => Object.hasOwn(input, field));
+    const appearanceOnly =
+      !hasGenerationInput && (input.aspectRatio !== undefined || input.visualStyle !== undefined);
     const value = {
-      ...validateGenerationSettings(this.db, input),
+      // 画幅与风格独立保存，不能清空或重新校验已隐藏的旧生成绑定。
+      ...(appearanceOnly ? {} : validateGenerationSettings(this.db, input)),
       visualStyle:
         input.visualStyle === undefined
           ? old.visualStyle

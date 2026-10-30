@@ -1,10 +1,9 @@
-import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { ContinuousService } from '../../src/features/continuous/service';
 import { FrameService } from '../../src/features/media/frame-service';
 import { launchDesktop } from './helpers/desktop';
-test('continuous workbench and template dialog remain usable at desktop and smaller window sizes', async () =>
+test('continuous workbench and video settings remain usable at desktop and smaller window sizes', async () =>
   withContinuousFixture(async (f) => {
     test.setTimeout(90000);
     const service = f.db.put('comfy_service', 'layout-service', {
@@ -69,15 +68,19 @@ test('continuous workbench and template dialog remain usable at desktop and smal
       await expect(page.getByRole('heading', { name: '创意开发', exact: true })).toBeVisible();
       await page.screenshot({ path: 'docs/verification/screenshots/creative-development.png' });
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
-      await selectOption(page.getByLabel('画幅比例'), '9:16');
-      await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
-      await expect(page.getByRole('button', { name: '编辑拆分模板', exact: true })).toBeVisible();
+      await page
+        .getByRole('dialog', { name: '视频设置', exact: true })
+        .getByRole('button', { name: '9:16', exact: true })
+        .click();
+      await expect(page.getByRole('tab', { name: '提示词模板', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '编辑拆分模板', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: '保存视频设置', exact: true }).click();
       await page
         .getByRole('dialog', { name: '视频设置', exact: true })
         .getByRole('button', { name: '取消', exact: true })
         .click();
       await page.getByRole('button', { name: '确认并进入生成', exact: true }).click();
+      await expect(page.getByLabel('本次执行位置', { exact: true })).toHaveCount(0);
       const spec = await page.evaluate(async (id) => {
         const r = await window.studio.videos.get({ videoId: id });
         if (!r.ok) throw Error(r.error.message);
@@ -113,12 +116,8 @@ test('continuous workbench and template dialog remain usable at desktop and smal
         await page.locator('.main-workspace').evaluate((el) => (el.scrollTop = 0));
         await page.getByRole('button', { name: '视频设置', exact: true }).click();
         const options = page.getByRole('dialog', { name: '视频设置', exact: true });
-        await options.getByRole('tab', { name: '生成设置', exact: true }).click();
-        await expect(options.getByLabel('视频生成方案', { exact: true })).toHaveAttribute(
-          'data-value',
-          '',
-        );
-        await expect(options.getByText(/生效方案：持续镜头/)).toBeVisible();
+        await expect(options.getByLabel('视频生成方案', { exact: true })).toHaveCount(0);
+        await expect(options.getByLabel('选择风格', { exact: true })).toBeVisible();
         await options.getByRole('button', { name: '取消', exact: true }).click();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
           true,
@@ -137,10 +136,11 @@ test('continuous workbench and template dialog remain usable at desktop and smal
           .getByRole('dialog', { name: '视频设置', exact: true })
           .getByRole('button', { name: '编辑拆分模板', exact: true }),
       ).toHaveCount(0);
-      await page.getByRole('tab', { name: '提示词模板', exact: true }).click();
-      await page.getByRole('button', { name: '编辑本环节模板', exact: true }).click();
-      await expect(page.getByLabel('系统提示词模板')).toBeVisible();
-      await page.screenshot({ path: 'docs/verification/screenshots/continuous-template-1280.png' });
+      await expect(page.getByRole('tab', { name: '提示词模板', exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: '编辑本环节模板', exact: true })).toHaveCount(
+        0,
+      );
+      await page.screenshot({ path: 'docs/verification/screenshots/continuous-settings-1280.png' });
     } finally {
       await app.close();
     }

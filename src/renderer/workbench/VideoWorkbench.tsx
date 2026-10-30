@@ -65,7 +65,6 @@ export function VideoWorkbench({
     [settingsDirty, setSettingsDirty] = useState(false);
   const [templateKey, setTemplateKey] = useState<PromptOperation>(),
     [templateDirty, setTemplateDirty] = useState(false);
-  const [taskServiceId, setTaskServiceId] = useState<string>();
   const [generationRequest, setGenerationRequest] = useState<'current' | 'batch' | null>(null);
   const latest = w.stages.filter((r) => r.stage === stage).at(-1),
     selected = w.segments.find((s) => s.id === activeId) ?? w.segments[0],
@@ -524,7 +523,6 @@ export function VideoWorkbench({
           workspace={{ ...w, segments: w.segments.map((s) => (s.id === draft?.id ? draft : s)) }}
           segmentId={draft?.id}
           settings={settings}
-          initialServiceId={generationRequest === 'current' ? taskServiceId : undefined}
           scope={generationRequest}
           busy={view.busy}
           onClose={() => setGenerationRequest(null)}

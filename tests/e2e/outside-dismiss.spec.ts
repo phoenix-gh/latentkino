@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test';
 import { resolve } from 'node:path';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
-import { selectOption } from './helpers/select';
 
 test('outside clicks dismiss only the topmost preview or history drawer', async () =>
   withContinuousFixture(async (fixture) => {
@@ -43,14 +42,17 @@ test('clicking outside video settings keeps the existing unsaved changes confirm
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       const settings = page.getByRole('dialog', { name: '视频设置', exact: true });
-      await selectOption(settings.getByLabel('画幅比例'), '9:16');
+      await settings.getByRole('button', { name: '9:16', exact: true }).click();
       await page.mouse.click(5, 5);
       const confirmation = page.getByRole('alertdialog');
       await expect(confirmation).toContainText('视频设置有未保存修改');
       await page.mouse.click(5, 5);
       await expect(confirmation).toHaveCount(0);
       await expect(settings).toBeVisible();
-      await expect(settings.getByLabel('画幅比例')).toHaveAttribute('data-value', '9:16');
+      await expect(settings.getByRole('button', { name: '9:16', exact: true })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     } finally {
       await app.close();
     }

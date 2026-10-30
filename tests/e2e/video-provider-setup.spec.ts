@@ -112,6 +112,10 @@ test('provider video setup preserves independent parameters and exposes video-on
         },
       });
       await page.getByRole('button', { name: '项目设置', exact: true }).click();
+      await page
+        .getByRole('region', { name: '项目设置', exact: true })
+        .getByRole('tab', { name: '生成方案', exact: true })
+        .click();
       const textOptions = await readSelectOptions(page.getByLabel('项目默认 LLM', { exact: true }));
       expect(textOptions.some((option) => option.label.includes('准备生成视频的模型'))).toBe(false);
       expect(textOptions.some((option) => option.label.includes('保留文本模型'))).toBe(true);

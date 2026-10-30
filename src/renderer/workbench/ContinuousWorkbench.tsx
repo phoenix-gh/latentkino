@@ -14,7 +14,6 @@ import { ContinuousBrief } from './ContinuousBrief';
 import { ContinuousGeneration } from './ContinuousGeneration';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
 import { ContinuationDialog } from './ContinuationDialog';
-import { VideoTemplateDialog } from '../../features/prompts/VideoTemplateDialog';
 import type { PromptOperation } from '../../features/prompts/preset-types';
 import { AssetPicker } from '../../features/assets/AssetLibrary';
 import { PreviewModal, HistoryDrawer } from '../../features/history/HistoryDrawer';
@@ -79,18 +78,16 @@ export function ContinuousWorkbench({
     [imagePrompt, setImagePrompt] = useState(
       w.assets.find((a) => a.id === w.video.continuous?.initialAssetId)?.prompt ?? '',
     );
-  const [video, setVideo] = useState(w.video),
-    [activeId, setActiveId] = useState(initialSegment(w)?.id),
-    [draft, setDraft] = useState(initialSegment(w)),
-    [template, setTemplate] = useState<PromptOperation>(),
-    [templateDirty, setTemplateDirty] = useState(false),
-    [picker, setPicker] = useState(false),
-    [history, setHistory] = useState(false),
-    [preview, setPreview] = useState<{ fileId?: string; resultId?: string }>(),
-    [continuation, setContinuation] = useState<string>(),
-    [notice, setNotice] = useState(''),
-    [videoSettings, setVideoSettings] = useState(false),
-    [settingsDirty, setSettingsDirty] = useState(false);
+  const [video, setVideo] = useState(w.video);
+  const [activeId, setActiveId] = useState(initialSegment(w)?.id);
+  const [draft, setDraft] = useState(initialSegment(w));
+  const [picker, setPicker] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [preview, setPreview] = useState<{ fileId?: string; resultId?: string }>();
+  const [continuation, setContinuation] = useState<string>();
+  const [notice, setNotice] = useState('');
+  const [videoSettings, setVideoSettings] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
   // 首段与续接是不同的创作环节；提示词写法跟随视频工作流。
   const segmentPromptOperation: PromptOperation =
     draft && draft.order > 0 ? 'continuous:continue' : 'continuous:first';
@@ -112,13 +109,7 @@ export function ContinuousWorkbench({
       JSON.stringify({ b: video.brief, s: video.spec, c: video.continuous }) !==
       JSON.stringify({ b: w.video.brief, s: w.video.spec, c: w.video.continuous }),
     segmentDirty = !!draft && !!selected && JSON.stringify(draft) !== JSON.stringify(selected),
-    dirty =
-      videoDirty ||
-      segmentDirty ||
-      templateDirty ||
-      continuationDirty ||
-      imageDirty ||
-      settingsDirty;
+    dirty = videoDirty || segmentDirty || continuationDirty || imageDirty || settingsDirty;
   useEffect(() => {
     if (selected) writeEditingPreference(`continuous-selected-segment:${w.video.id}`, selected.id);
   }, [selected?.id, w.video.id]);
@@ -135,8 +126,6 @@ export function ContinuousWorkbench({
     onDirtyChange(dirty);
     setGuard(async (next) => {
       if (!dirty || (await confirmAction('有未保存修改，放弃并离开？'))) {
-        setTemplate(undefined);
-        setTemplateDirty(false);
         next();
       }
     });
@@ -218,13 +207,6 @@ export function ContinuousWorkbench({
     );
     if (localEditVersion.current !== version) throw Error('准备尾帧期间有新编辑，已保留，请重试。');
     return prepared;
-  };
-  const editTemplate = (op: PromptOperation) => {
-    if (videoDirty || segmentDirty) {
-      setNotice('请先保存当前内容，再编辑模板或另存创作方案。');
-      return;
-    }
-    setTemplate(op);
   };
   const generate = async (op: PromptOperation, step?: PromptRunStep, requestId?: string) => {
     const version = localEditVersion.current;
@@ -684,12 +666,11 @@ export function ContinuousWorkbench({
             }}
             pendingPromptStep={pendingPromptStep}
             onGeneratePrompt={(step) => void handlePrompt(step)}
-            onGenerate={(serviceId) =>
+            onGenerate={() =>
               run(async () => {
                 const s = await prepareForGeneration();
                 await unwrap(
                   window.studio.jobs.enqueue({
-                    serviceId,
                     videoId: w.video.id,
                     segmentIds: [s.id],
                     mode: s.generationMode ?? 'T2VA',
@@ -745,29 +726,6 @@ export function ContinuousWorkbench({
       )}
       {videoSettings && settings && (
         <VideoSettingsDialog
-          templateActions={
-            stage === 'brief'
-              ? (['continuous:idea', 'continuous:plan', 'continuous:image'] as const).map(
-                  (op, i) => ({
-                    label: ['编辑创意展开模板', '编辑拆分模板', '编辑起始画面模板'][i],
-                    onClick: () => {
-                      setVideoSettings(false);
-                      editTemplate(op);
-                    },
-                  }),
-                )
-              : stage === 'plan' && draft
-                ? [
-                    {
-                      label: '编辑本环节模板',
-                      onClick: () => {
-                        setVideoSettings(false);
-                        editTemplate(draft.order > 0 ? 'continuous:continue' : 'continuous:first');
-                      },
-                    },
-                  ]
-                : []
-          }
           video={w.video}
           project={w.project}
           settings={settings}
@@ -782,30 +740,6 @@ export function ContinuousWorkbench({
             }));
           }}
           onClose={() => setVideoSettings(false)}
-        />
-      )}
-      {template && (
-        <VideoTemplateDialog
-          videoId={w.video.id}
-          operation={template}
-          segmentId={draft?.id}
-          workflowId={
-            template === 'continuous:image'
-              ? imageWorkflowId
-              : template === 'continuous:idea'
-                ? undefined
-                : workflowId || undefined
-          }
-          generationMode={draft?.generationMode}
-          onDirtyChange={(value) => {
-            if (value) localEditVersion.current++;
-            setTemplateDirty(value);
-          }}
-          onSaved={() => void view.refresh()}
-          onClose={() => {
-            setTemplate(undefined);
-            setTemplateDirty(false);
-          }}
         />
       )}
       {picker && (

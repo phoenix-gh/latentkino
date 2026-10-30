@@ -67,9 +67,8 @@ test('continuous generation uses the configured provider video model without Com
       await expect(page.getByRole('button', { name: '生成当前段落', exact: true })).toBeEnabled();
       await page.getByRole('button', { name: '视频设置', exact: true }).click();
       const settings = page.getByRole('dialog', { name: '视频设置', exact: true });
-      await settings.getByRole('tab', { name: '生成设置', exact: true }).click();
-      await expect(settings.getByText('生效方案：测试视频模型', { exact: true })).toBeVisible();
-      await expect(settings.getByText('模型提供商', { exact: true })).toBeVisible();
+      await expect(settings.getByRole('tab')).toHaveCount(0);
+      await expect(settings.getByLabel('视频生成方案', { exact: true })).toHaveCount(0);
       await settings.getByRole('button', { name: '取消', exact: true }).click();
       await page.getByRole('button', { name: '生成当前段落', exact: true }).click();
       await expect

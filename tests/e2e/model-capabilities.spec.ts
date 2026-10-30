@@ -98,6 +98,10 @@ test('model uses are multi-select and ordinary model selection only exposes text
       await selectOption(images, JSON.stringify([provider.id, 'writer']));
       await page.getByRole('button', { name: '保存图片生成默认', exact: true }).click();
       await page.getByRole('button', { name: '项目设置', exact: true }).click();
+      await page
+        .getByRole('region', { name: '项目设置', exact: true })
+        .getByRole('tab', { name: '生成方案', exact: true })
+        .click();
       const textModels = page.getByLabel('项目默认 LLM', { exact: true });
       const textModelOptions = await readSelectOptions(textModels);
       expect(textModelOptions).toHaveLength(2);

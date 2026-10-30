@@ -1,4 +1,3 @@
-import { ExecutionTarget } from '../cloud/ExecutionTarget';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { WorkflowWarning } from '../workflows/WorkflowWarning';
 import { resolveSelectableVideoGenerationTarget } from '../../shared/video-settings';
@@ -10,7 +9,6 @@ import { GENERATION_MODES, modeInputError, modeReferences } from '../../shared/g
 import { Button, Field, Modal } from '../../renderer/ui';
 
 export interface GenerationChoice {
-  serviceId?: string;
   mode: Mode;
   workflowId?: string;
   workflowIds: Partial<Record<Mode, string>>;
@@ -23,7 +21,6 @@ export function GenerationDialog({
   settings,
   scope,
   segmentId,
-  initialServiceId,
   busy,
   onClose,
   onSubmit,
@@ -32,12 +29,10 @@ export function GenerationDialog({
   settings?: Settings;
   scope: 'current' | 'batch';
   segmentId?: string;
-  initialServiceId?: string;
   busy: boolean;
   onClose: () => void;
   onSubmit: (choice: GenerationChoice) => void;
 }) {
-  const [taskServiceId, setTaskServiceId] = useState(initialServiceId);
   const [choices, setChoices] = useState<Partial<Record<Mode, VideoGenerationTarget>>>({});
 
   const segments =
@@ -56,7 +51,6 @@ export function GenerationDialog({
     );
   }
 
-  const hasWorkflow = modes.some((mode) => !!selectedTarget(mode)?.workflow);
   const errors = segments.flatMap((segment) => {
     const mode = segment.generationMode ?? 'T2VA';
     const inputError = modeInputError(mode, segment.references);
@@ -78,7 +72,6 @@ export function GenerationDialog({
     const first = selectedTarget(modes[0]);
     if (!first) return;
     onSubmit({
-      serviceId: hasWorkflow ? taskServiceId : undefined,
       mode: modes[0],
       workflowId: first.workflow?.id,
       workflowIds: Object.fromEntries(
@@ -137,7 +130,6 @@ export function GenerationDialog({
                         resolveComfyServiceId(
                           settings.activeComfyServiceId,
                           selected.workflow?.serviceId,
-                          taskServiceId,
                         ),
                     )?.name ??
                     '尚未配置可用服务'}
@@ -152,15 +144,6 @@ export function GenerationDialog({
           {error}
         </p>
       ))}
-      {hasWorkflow && (
-        <ExecutionTarget
-          settings={settings}
-          workflowId={modes.length === 1 ? selectedTarget(modes[0])?.workflow?.id : undefined}
-          inheritLabel={modes.length > 1 ? '按各工作流指定或系统默认服务执行' : undefined}
-          serviceId={taskServiceId}
-          onServiceChange={setTaskServiceId}
-        />
-      )}
       <div className="modal-actions">
         <Button disabled={busy} onClick={onClose}>
           取消
@@ -170,7 +153,6 @@ export function GenerationDialog({
             key={mode}
             workflowId={selectedTarget(mode)?.workflow?.id}
             settings={settings}
-            serviceId={taskServiceId}
           />
         ))}
         <Button
