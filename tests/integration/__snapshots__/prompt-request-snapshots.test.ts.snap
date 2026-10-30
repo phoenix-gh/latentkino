@@ -7071,6 +7071,21 @@ exports[`环节定义数据 > 默认模板与输出约定 > templateCatalog 1`] 
         },
       ],
     },
+    {
+      "description": "按即梦 Seedance 全能参考的写法：@图 编号对应参考图，宫格故事板只参考镜头设计，逐镜写时间、画面和音效。",
+      "id": "builtin:adapter:seedance-omni",
+      "name": "即梦 Seedance 全能参考",
+      "templates": [
+        {
+          "label": "Reference",
+          "path": "adapters/seedance-omni/Reference.md",
+        },
+        {
+          "label": "T2VA、I2VA",
+          "path": "adapters/seedance-omni/rewrite.md",
+        },
+      ],
+    },
   ],
   "schemes": [
     {
@@ -7171,6 +7186,81 @@ exports[`环节定义数据 > 默认模板与输出约定 > templateCatalog 1`] 
           "label": "分镜设计",
           "operation": "storyboard",
           "path": "schemes/ad/storyboard.md",
+        },
+      ],
+    },
+    {
+      "assets": [
+        {
+          "label": "角色设定",
+          "path": "schemes/anime-series/asset-character-design.md",
+        },
+        {
+          "label": "角色全身",
+          "path": "schemes/anime-series/asset-character-image-prompt-full-body.md",
+        },
+        {
+          "label": "群体角色设定图",
+          "path": "schemes/anime-series/asset-character-image-prompt-group.md",
+        },
+        {
+          "label": "角色表情",
+          "path": "schemes/anime-series/asset-character-image-prompt-portrait.md",
+        },
+        {
+          "label": "角色设定图",
+          "path": "schemes/anime-series/asset-character-image-prompt.md",
+        },
+        {
+          "label": "道具设定",
+          "path": "schemes/anime-series/asset-prop-design.md",
+        },
+        {
+          "label": "道具设定图",
+          "path": "schemes/anime-series/asset-prop-image-prompt.md",
+        },
+        {
+          "label": "场景设定",
+          "path": "schemes/anime-series/asset-scene-design.md",
+        },
+        {
+          "label": "场景设定图",
+          "path": "schemes/anime-series/asset-scene-image-prompt.md",
+        },
+      ],
+      "description": "固定原创角色的无台词动作喜剧：每集一个地点、一个完整小故事，笑点来自角色的招牌能力；用宫格故事板加角色设定图参考生视频。方法参考开源项目 ai-anime-series 的“故事板直出”。",
+      "id": "builtin:scheme:anime-series",
+      "name": "动画单元剧",
+      "operations": [
+        {
+          "family": "storyboard",
+          "label": "素材方案",
+          "operation": "assets",
+          "path": "schemes/anime-series/assets.md",
+        },
+        {
+          "family": "storyboard",
+          "label": "故事脚本",
+          "operation": "script",
+          "path": "schemes/anime-series/script.md",
+        },
+        {
+          "family": "storyboard",
+          "label": "宫格故事板提示词",
+          "operation": "storyboardGrid",
+          "path": "schemes/anime-series/storyboard-grid.md",
+        },
+        {
+          "family": "storyboard",
+          "label": "分镜图片提示词",
+          "operation": "storyboardImage",
+          "path": "schemes/anime-series/storyboard-image.md",
+        },
+        {
+          "family": "storyboard",
+          "label": "分镜设计",
+          "operation": "storyboard",
+          "path": "schemes/anime-series/storyboard.md",
         },
       ],
     },

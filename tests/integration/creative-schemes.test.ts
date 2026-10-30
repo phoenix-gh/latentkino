@@ -14,6 +14,7 @@ import { CreativeSchemeService } from '../../src/features/prompts/creative-schem
 import {
   schemeOptions,
   schemeTemplatePath,
+  schemeAssetTemplates,
   templateCatalog,
   videoSchemeId,
   videoTemplatePath,
@@ -179,4 +180,31 @@ test('方案创建后新增的环节在自定义方案中回退到通用内置�
   expect(schemeTemplatePath(created.id, 'storyboardGrid', db)).toBe(
     'schemes/general/storyboard-grid.md',
   );
+});
+
+test('动画单元剧方案使用自己的分镜、宫格与资产模板，持续镜头回退到通用模板', () => {
+  const schemeId = 'builtin:scheme:anime-series';
+  expect(schemeOptions(db).map((scheme) => scheme.id)).toContain(schemeId);
+  for (const [operation, file] of [
+    ['script', 'script'],
+    ['storyboard', 'storyboard'],
+    ['assets', 'assets'],
+    ['storyboardImage', 'storyboard-image'],
+    ['storyboardGrid', 'storyboard-grid'],
+  ])
+    expect(schemeTemplatePath(schemeId, operation, db)).toBe(`schemes/anime-series/${file}.md`);
+  expect(schemeTemplatePath(schemeId, 'continuous:plan', db)).toBe(
+    'schemes/general/continuous-plan.md',
+  );
+  const assetTemplates = schemeAssetTemplates(schemeId, db);
+  expect(assetTemplates.map((item) => item.templateId)).toContain(
+    'builtin-anime:asset:character:imagePrompt:group',
+  );
+  for (const assetType of ['character', 'scene', 'prop'])
+    for (const stage of ['design', 'imagePrompt'])
+      expect(
+        assetTemplates.some(
+          (item) => item.assetType === assetType && item.stage === stage && item.base,
+        ),
+      ).toBe(true);
 });
