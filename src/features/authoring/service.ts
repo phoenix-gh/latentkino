@@ -60,6 +60,7 @@ import {
 } from '../../shared/domain';
 import { SHOT_MODES } from '../storyboard/shot-mode';
 import { shotTextForModel } from '../storyboard/shot-text';
+import { parseStoryboardPanels } from '../storyboard/panels';
 const shots = z
   .array(
     z.object({
@@ -494,6 +495,9 @@ export class AuthoringService {
         'MISSING_INPUT',
         '当前类型需要图片素材，请重新选择有效图片。',
       );
+      // 宫格故事板只提供镜头设计，不带分镜段文字，避免被当作需要出现在画面中的素材。
+      if (ref.role === 'storyboard')
+        return { ...ref, number: index + 1, inputRole: 'storyboard', name: '故事板' };
       return {
         ...ref,
         number: index + 1,
@@ -564,6 +568,11 @@ export class AuthoringService {
       sourcePlanShot,
       references,
     };
+    const storyboardGrid = this.storyboardGrid(references, sourcePlanShot, boardShot?.seconds);
+    // 禁止拼接故事板由系统保证，不依赖每个写法模板自己写。
+    const modeRequirements = storyboardGrid
+      ? `${MODE_REQUIREMENTS[mode]}\n图${storyboardGrid.number} 是宫格故事板，仅参考其镜头设计、动作节奏、景别和运镜，禁止直接拼接或复制故事板画面。`
+      : MODE_REQUIREMENTS[mode];
     // brief、target_seconds 沿用视频级含义（全片创意与目标时长）；当前段用 shot_description、segment_seconds。
     const values = {
       ...this.context(workspace, segmentAssets),
@@ -574,8 +583,9 @@ export class AuthoringService {
       segment_seconds: selectedSegment.plannedSeconds,
       reference_assets: JSON.stringify(references),
       generation_mode: mode,
-      mode_requirements: MODE_REQUIREMENTS[mode],
+      mode_requirements: modeRequirements,
       h3_format: H3_FORMATS[mode],
+      storyboard_grid: JSON.stringify(storyboardGrid),
       segment_seconds_fixed: selectedSegment.plannedSeconds.toFixed(2),
       first_frame: JSON.stringify(mode === 'I2VA' || mode === 'FL2VA' ? references[first] : null),
       last_frame: JSON.stringify(mode === 'L2VA' || mode === 'FL2VA' ? references[last] : null),
@@ -587,7 +597,7 @@ export class AuthoringService {
       video_brief: workspace.video.brief,
       scope: 'current_segment_only',
       generation_mode: mode,
-      mode_requirements: MODE_REQUIREMENTS[mode],
+      mode_requirements: modeRequirements,
       input_manifest: {
         imageCount: references.length,
         images: references,
@@ -602,6 +612,27 @@ export class AuthoringService {
       },
     });
     return { workspace, selectedSegment, mode, inputs, values };
+  }
+
+  /**
+   * 提交了宫格故事板时给出它的图片编号与格；时间线在采用后被改得无法解析时只保留编号，
+   * 视频请求不因此中断，分镜图已按签名标记为需复核。
+   */
+  private storyboardGrid(
+    references: readonly { number: number; inputRole: string }[],
+    shot: { motionIntent?: string } | undefined,
+    seconds: number | undefined,
+  ) {
+    const storyboard = references.find((reference) => reference.inputRole === 'storyboard');
+    if (!storyboard) return null;
+    const parsed = parseStoryboardPanels(shot?.motionIntent ?? '', seconds ?? 0);
+    if (!parsed.ok) return { number: storyboard.number };
+    return {
+      number: storyboard.number,
+      rows: parsed.rows,
+      cols: parsed.cols,
+      panels: parsed.panels.map(({ sfx: _sfx, ...panel }) => panel),
+    };
   }
 
   /**

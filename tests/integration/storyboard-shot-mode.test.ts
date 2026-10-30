@@ -1,4 +1,4 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { resolve } from 'node:path';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { AuthoringService } from '../../src/features/authoring/service';
@@ -7,6 +7,9 @@ import { WorkflowService } from '../../src/features/workflows/service';
 import { StoryboardService } from '../../src/features/storyboard/service';
 import type { Mode } from '../../src/shared/domain';
 import { shotModeIssue } from '../../src/features/storyboard/shot-mode';
+import { generationIssue } from '../../src/features/storyboard/board-production';
+import { saveAdapterTemplate } from '../helpers/prompt-overrides';
+import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
 
@@ -134,4 +137,135 @@ test('a manually chosen mode without its required input blocks segment planning'
         .shots.map((shot, index) => (index === 1 ? { ...shot, generationMode: 'T2VA' } : shot)),
     });
     expect(f.projects.workspace(video.id).segments[0].generationMode).toBe('Reference');
+  }));
+
+const GRID_TIMELINE = '00-02s：林夏拆开信封\n02-05s：林夏抬头看向窗外';
+
+/** 第一个分镜段改为宫格：合法时间线、宫格提示词，并采用一张宫格图。 */
+async function adoptGrid(f: Fixture, context: Awaited<ReturnType<typeof setup>>) {
+  const { video, board, revision } = context;
+  const [shot, second] = board.get({ videoId: video.id }).shots;
+  board.save({
+    videoId: video.id,
+    expectedRevision: revision(),
+    shots: [
+      {
+        ...shot,
+        motionIntent: GRID_TIMELINE,
+        imageKind: 'grid',
+        gridPrompt: { zh: '宫格', en: 'grid' },
+      },
+      second,
+    ],
+  });
+  const gridAsset = board.imageAsset({ videoId: video.id, shotId: shot.id, kind: 'grid' });
+  const gridVersion = await f.assets.addVersion(
+    gridAsset.id,
+    resolve('tests/fixtures/visuals/forest.png'),
+  );
+  board.adopt({
+    videoId: video.id,
+    shotId: shot.id,
+    versionId: gridVersion.id,
+    expectedRevision: revision(),
+  });
+  return { shotId: shot.id, gridAsset, gridVersion };
+}
+
+test('an adopted grid submits references first and the storyboard last', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    const { gridVersion } = await adoptGrid(f, context);
+    const [first] = f.projects.workspace(context.video.id).segments;
+    expect(first.generationMode).toBe('Reference');
+    expect(first.references).toEqual([
+      { assetVersionId: context.characterVersion.id, role: 'character', slot: 0 },
+      { assetVersionId: gridVersion.id, role: 'storyboard', slot: 1 },
+    ]);
+  }));
+
+test('the rewrite prompt numbers the storyboard and forbids stitching it', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    await adoptGrid(f, context);
+    saveAdapterTemplate(f.db, {
+      adapterId: BUILTIN_ADAPTER_IDS.genericVideo,
+      mode: 'Reference',
+      systemPrompt: 'guide',
+      taskPrompt: '{{reference_assets}}\n---\n{{storyboard_grid}}\n---\n{{mode_requirements}}',
+    });
+    const generate = vi.fn(async (..._args: any[]) => JSON.stringify({ zh: '中', en: 'en' }));
+    const settings = new SettingsService(f.db, f.assets.media.root, {
+      get: () => '',
+      set: () => {},
+    });
+    settings.saveProvider({
+      name: 'mock',
+      baseUrl: 'http://localhost/v1',
+      headers: [],
+      enabled: true,
+      models: [{ id: 'm', name: 'm', model: 'mock', timeoutMs: 1000 }],
+    });
+    const author = new AuthoringService(f.db, f.projects, settings, { generate } as any);
+    const [first] = f.projects.workspace(context.video.id).segments;
+    await author.generatePrompts({
+      videoId: context.video.id,
+      segmentId: first.id,
+      step: 'adapt',
+      direct: true,
+    });
+    const messages = generate.mock.calls[0][2];
+    const task = messages
+      .filter((message: any) => message.role === 'user')
+      .flatMap((message: any) =>
+        Array.isArray(message.content)
+          ? message.content
+              .filter((part: any) => part.type === 'text')
+              .map((part: any) => part.text)
+          : [message.content],
+      )
+      .join('\n');
+    const [references, grid, requirements] = task.split('\n---\n');
+    const storyboard = JSON.parse(references).at(-1);
+    expect(storyboard).toMatchObject({ number: 2, inputRole: 'storyboard', name: '故事板' });
+    expect(JSON.parse(grid)).toMatchObject({ number: 2, rows: 1, cols: 2 });
+    expect(JSON.parse(grid).panels).toHaveLength(2);
+    expect(requirements).toContain(
+      '图2 是宫格故事板，仅参考其镜头设计、动作节奏、景别和运镜，禁止直接拼接或复制故事板画面。',
+    );
+  }));
+
+test('changing the adopted grid marks the adopted video for review', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    const { shotId, gridAsset } = await adoptGrid(f, context);
+    const [first] = f.projects.workspace(context.video.id).segments;
+    f.db.put('segment', first.id, { ...first, adoptedResultId: 'result-1' }, first.revision);
+    const another = await f.assets.addVersion(
+      gridAsset.id,
+      resolve('tests/fixtures/visuals/forest.png'),
+    );
+    context.board.adopt({
+      videoId: context.video.id,
+      shotId,
+      versionId: another.id,
+      expectedRevision: context.revision(),
+    });
+    expect(f.projects.workspace(context.video.id).segments[0].continuityState).toBe('needs_review');
+  }));
+
+test('the storyboard counts toward the reference limit', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    await adoptGrid(f, context);
+    const [first] = f.projects.workspace(context.video.id).segments;
+    const segment = { ...first, prompts: { ...first.prompts, en: 'prompt' } };
+    expect(
+      generationIssue(segment, {
+        minSeconds: 1,
+        maxSeconds: 10,
+        durationOptions: [],
+        maxReferences: 1,
+      }),
+    ).toBe('参考素材超过生成方案上限 1 张。');
   }));

@@ -18,11 +18,21 @@ export const SHOT_MODE_LABELS: Record<ShotMode, string> = {
 type ShotModeSource = {
   generationMode?: ShotMode;
   adoptedVersionId?: string;
+  adoptedImageKind?: 'frame' | 'grid';
   referenceVersionIds: string[];
 };
 
-/** 采用了分镜图优先作为首帧；否则有参考素材且工作流支持时按参考生成；都没有则文生。 */
+/** 采用的分镜图是宫格故事板：只能随参考素材一起提交，不能作为首帧。 */
+export function adoptsGrid(shot: ShotModeSource): boolean {
+  return !!shot.adoptedVersionId && shot.adoptedImageKind === 'grid';
+}
+
+/**
+ * 采用宫格时按参考生成（不支持时由 shotModeIssue 提示）；采用起始帧时作为首帧；
+ * 否则有参考素材且工作流支持时按参考生成；都没有则文生。
+ */
 export function autoShotMode(shot: ShotModeSource, supportsReference: boolean): ShotMode {
+  if (adoptsGrid(shot)) return 'Reference';
   if (shot.adoptedVersionId) return 'I2VA';
   if (shot.referenceVersionIds.length && supportsReference) return 'Reference';
   return 'T2VA';
@@ -33,7 +43,16 @@ export function resolveShotMode(shot: ShotModeSource, supportsReference: boolean
 }
 
 /** 手动指定的方式缺少必需素材时返回原因，规划视频段落前必须解决。 */
-export function shotModeIssue(mode: ShotMode, shot: ShotModeSource): string | undefined {
+export function shotModeIssue(
+  mode: ShotMode,
+  shot: ShotModeSource,
+  supportsReference = true,
+): string | undefined {
+  if (adoptsGrid(shot)) {
+    if (mode === 'I2VA') return '宫格故事板不能作为首帧，请改为参考生视频。';
+    if (mode === 'Reference' && !supportsReference) return '宫格故事板需要支持参考生视频的模型。';
+    return;
+  }
   if (mode === 'I2VA' && !shot.adoptedVersionId) return '首帧生视频需要先采用一张分镜图。';
   if (mode === 'Reference' && !shot.referenceVersionIds.length)
     return '参考生视频需要至少一个参考素材。';

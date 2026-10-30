@@ -22,7 +22,13 @@ import {
 } from '../../shared/domain';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
 import type { BoardShot } from './types';
-import { resolveShotMode, SHOT_MODES, workflowSupportsReference, type ShotMode } from './shot-mode';
+import {
+  adoptsGrid,
+  resolveShotMode,
+  SHOT_MODES,
+  workflowSupportsReference,
+  type ShotMode,
+} from './shot-mode';
 import { shotTextForModel } from './shot-text';
 
 export const BOARD_SIGNATURE_VERSION = 2;
@@ -61,6 +67,8 @@ export function boardSegmentSignature(shot: BoardShot, video: Video, mode: ShotM
         seconds: shot.seconds,
         references: shot.referenceVersionIds,
         image: mode === 'I2VA' ? shot.adoptedVersionId : undefined,
+        // 未采用宫格时为 undefined，序列化时省略，已有段落的签名保持不变。
+        storyboard: mode === 'Reference' && adoptsGrid(shot) ? shot.adoptedVersionId : undefined,
         mode,
         spec: video.spec,
       }),
@@ -98,17 +106,23 @@ function segmentMatchesShot(
   return source.boardSignature === boardPlanSignature(shot, video);
 }
 
-/** 分镜段在视频段落中的引用：首帧生视频时分镜图排第一，其余参考素材随后保留。 */
+/**
+ * 分镜段在视频段落中的引用：首帧生视频时起始帧排第一，其余参考素材随后保留；
+ * 参考生视频采用宫格时，宫格故事板排在所有参考素材之后，文字中的“图n”编号因此不变。
+ */
 function boardSegmentReferences(db: StudioDb, shot: BoardShot, mode: ShotMode): AssetRef[] {
   const references = shot.referenceVersionIds.flatMap((versionId) => {
     const version = db.get<AssetVersion>('asset_version', versionId)?.data;
     const asset = version ? db.get<Asset>('asset', version.assetId)?.data : undefined;
     return version ? [{ assetVersionId: versionId, role: asset?.type ?? 'character' }] : [];
   });
+  const grid = adoptsGrid(shot);
   const ordered =
-    mode === 'I2VA' && shot.adoptedVersionId
+    mode === 'I2VA' && shot.adoptedVersionId && !grid
       ? [{ assetVersionId: shot.adoptedVersionId, role: 'first_frame' }, ...references]
-      : references;
+      : mode === 'Reference' && grid
+        ? [...references, { assetVersionId: shot.adoptedVersionId!, role: 'storyboard' }]
+        : references;
   return ordered.map((reference, slot) => ({ ...reference, slot }));
 }
 
