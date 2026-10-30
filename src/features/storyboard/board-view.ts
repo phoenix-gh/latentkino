@@ -2,7 +2,7 @@
 import type { Asset, AssetVersion, Workspace } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { MentionChoice } from '../assets/reference-description';
-import type { BoardShot } from './types';
+import type { BoardImageKind, BoardShot } from './types';
 import { unlinkShotMention } from './shot-text';
 
 export type BoardReference = {
@@ -88,8 +88,15 @@ export function shotWithReferences(
   };
 }
 
-export function shotImageVersions(workspace: Workspace, shot: BoardShot) {
-  return workspace.assetVersions.filter((version) => version.assetId === shot.imageAssetId);
+/** 起始帧与宫格的版本分属两个 frame 资产，按类型取各自的版本。 */
+export function shotImageVersions(
+  workspace: Workspace,
+  shot: BoardShot,
+  kind: BoardImageKind = shot.imageKind ?? 'frame',
+) {
+  const assetId = kind === 'grid' ? shot.gridAssetId : shot.imageAssetId;
+  if (!assetId) return [];
+  return workspace.assetVersions.filter((version) => version.assetId === assetId);
 }
 
 /** 镜头缩略图：优先已采用的分镜图，其次最近一次生成。 */
@@ -101,10 +108,8 @@ export function shotThumbnail(workspace: Workspace, shot: BoardShot) {
 }
 
 export function shotImageJobActive(workspace: Workspace, shot: BoardShot) {
-  return (
-    !!shot.imageAssetId &&
-    workspace.jobs.some((job) => job.assetId === shot.imageAssetId && isJobFollowUpActive(job))
-  );
+  const assetIds = [shot.imageAssetId, shot.gridAssetId].filter(Boolean);
+  return workspace.jobs.some((job) => assetIds.includes(job.assetId) && isJobFollowUpActive(job));
 }
 
 export function shotImageStatus(workspace: Workspace, shot: BoardShot) {

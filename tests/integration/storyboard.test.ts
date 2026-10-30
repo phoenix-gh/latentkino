@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { openDatabase, type StudioDb } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { AssetService } from '../../src/features/assets/service';
@@ -12,8 +12,9 @@ import {
   storyboardSignature,
 } from '../../src/features/storyboard/service';
 import { PromptTemplateService } from '../../src/features/prompts/service';
+import { AuthoringService } from '../../src/features/authoring/service';
 import type { BoardShot } from '../../src/features/storyboard/types';
-import { shotImageJobActive } from '../../src/features/storyboard/board-view';
+import { shotImageJobActive, shotImageVersions } from '../../src/features/storyboard/board-view';
 import type { Asset, Job, Video, Segment } from '../../src/shared/domain';
 
 let root: string,
@@ -787,3 +788,132 @@ test.each(['save', 'adopt', 'clear', 'prompt', 'replan', 'remove'] as const)(
     expect(db.require<Segment>('segment', unaffected.id).revision).toBe(kept.revision);
   },
 );
+
+const GRID_TIMELINE = '00-02s：女孩走到门前\n音效：脚步声\n02-05s：女孩推开门\n衔接：门内是森林';
+
+/** 把第一个分镜段设为宫格模式：两格时间线与宫格提示词。 */
+function gridShot(extra: Partial<BoardShot> = {}) {
+  const shots = initial();
+  return save([
+    {
+      ...shots[0],
+      motionIntent: GRID_TIMELINE,
+      seconds: 5,
+      imageKind: 'grid',
+      gridPrompt: { zh: '黑白宫格', en: 'sketch grid' },
+      ...extra,
+    },
+    shots[1],
+  ]).shots[0];
+}
+
+test('grid image kind uses its own asset and prompt', () => {
+  const shot = gridShot();
+  service.generateImage(operation(shot));
+  const saved = board().shots[0];
+  const request = jobs.generateAsset.mock.calls.at(-1)![0];
+  expect(saved.gridAssetId).toBeTruthy();
+  expect(saved.gridAssetId).not.toBe(saved.imageAssetId);
+  expect(request.assetId).toBe(saved.gridAssetId);
+  expect(request.parameters.boardImageKind).toBe('grid');
+  expect(db.require<Asset>('asset', saved.gridAssetId!).prompt).toBe('sketch grid');
+});
+
+test('grid prompt context exposes panels and layout', async () => {
+  const girl = assets.create({
+    projectId: video.projectId,
+    type: 'character',
+    name: 'Girl',
+    brief: 'Yellow coat',
+    prompt: '',
+  });
+  const girlVersion = await version(girl.id);
+  const shot = gridShot({
+    motionIntent: `00-02s：@[Girl](${girlVersion.id}) 走到门前\n02-05s：推门`,
+    referenceVersionIds: [girlVersion.id],
+  });
+  const { values } = service.promptContext({ ...operation(shot), kind: 'grid' });
+  expect(values.panel_count).toBe(2);
+  expect(values.grid_rows).toBe(1);
+  expect(values.grid_cols).toBe(2);
+  const grid = JSON.parse(String(values.storyboard_grid));
+  expect(grid.panels[0]).toEqual({
+    index: 1,
+    startSeconds: 0,
+    endSeconds: 2,
+    description: 'Girl（图1） 走到门前',
+  });
+  expect(JSON.parse(String(values.context_json)).grid).toEqual(grid);
+});
+
+test('grid generation rejects an unparsable timeline', () => {
+  const shot = gridShot({ motionIntent: '随便写写' });
+  expect(() => service.generateImage(operation(shot))).toThrow(
+    expect.objectContaining({ code: 'INVALID_PANELS' }),
+  );
+});
+
+test('adopting a grid version sets adopted kind and survives frame prompt edits', async () => {
+  const shot = gridShot();
+  const gridAsset = service.imageAsset({ ...operation(shot), kind: 'grid' });
+  const gridVersion = await version(gridAsset.id);
+  service.adopt({ ...operation(shot), versionId: gridVersion.id });
+  expect(board().shots[0]).toMatchObject({
+    adoptedVersionId: gridVersion.id,
+    adoptedImageKind: 'grid',
+    imageKind: 'grid',
+    imageNeedsReview: false,
+  });
+  save([{ ...board().shots[0], imagePrompt: { zh: '改起始帧', en: 'frame' } }, board().shots[1]]);
+  expect(board().shots[0].imageNeedsReview).toBe(false);
+  save([{ ...board().shots[0], gridPrompt: { zh: '改宫格', en: 'grid 2' } }, board().shots[1]]);
+  expect(board().shots[0].imageNeedsReview).toBe(true);
+});
+
+test('frame image asset stays separate while the shot is in grid mode', () => {
+  const shot = gridShot();
+  const frame = service.imageAsset({ ...operation(shot), kind: 'frame' });
+  const grid = service.imageAsset({ ...operation(shot), kind: 'grid' });
+  expect(board().shots[0]).toMatchObject({ imageAssetId: frame.id, gridAssetId: grid.id });
+  expect(frame.id).not.toBe(grid.id);
+});
+
+test('frame signature is unchanged for shots without a grid', () => {
+  const [shot] = initial();
+  const expected = createHash('sha256')
+    .update(
+      JSON.stringify({
+        description: shot.description,
+        motionIntent: shot.motionIntent,
+        seconds: shot.seconds,
+        imagePrompt: shot.imagePrompt,
+        references: shot.referenceVersionIds,
+        assetNames: shot.assetNames ?? [],
+        spec: video.spec,
+      }),
+    )
+    .digest('hex');
+  expect(storyboardSignature(shot, video)).toBe(expected);
+});
+
+test('template preview renders the grid template with the shot layout', () => {
+  const shot = gridShot();
+  const author = new AuthoringService(db, projects, {} as any, llm as any);
+  const preview = author.previewTemplate({
+    videoId: video.id,
+    operation: 'storyboardGrid',
+    shotId: shot.id,
+  });
+  expect((preview.currentValues as Record<string, unknown>).panel_count).toBe(2);
+  expect(preview.messages[1].content).toContain('排版：1 行 × 2 列，共 2 格');
+});
+
+test('image versions are listed per kind', async () => {
+  const shot = gridShot();
+  const frame = await version(service.imageAsset({ ...operation(shot), kind: 'frame' }).id);
+  const grid = await version(service.imageAsset({ ...operation(shot), kind: 'grid' }).id);
+  const workspace = projects.workspace(video.id);
+  const saved = board().shots[0];
+  expect(shotImageVersions(workspace, saved).map((item) => item.id)).toEqual([grid.id]);
+  expect(shotImageVersions(workspace, saved, 'frame').map((item) => item.id)).toEqual([frame.id]);
+});

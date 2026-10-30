@@ -19,10 +19,18 @@ import type { AssetService } from '../assets/service';
 import type { SettingsService } from '../settings/service';
 import type { LlmClient } from '../authoring/llm-client';
 import { resolvePrompt } from '../prompts/prompt-resolver';
+import type { PromptValues } from '../prompts/template-runtime';
 import { authoringValues, promptAssetSummary, promptShot } from '../prompts/context';
-import type { BoardShot, StoryboardSource, StoryboardState, VideoAsset } from './types';
+import type {
+  BoardImageKind,
+  BoardShot,
+  StoryboardSource,
+  StoryboardState,
+  VideoAsset,
+} from './types';
 import { linkLegacySegments, syncBoardSegments } from './plan-source';
 import { SHOT_MODES } from './shot-mode';
+import { gridLayout, parseStoryboardPanels, type StoryboardPanel } from './panels';
 
 const fields = z.object({
   id: z.uuid(),
@@ -35,6 +43,8 @@ const fields = z.object({
   referenceVersionIds: z.array(z.string()),
   assetNames: z.array(z.string()).optional(),
   imagePrompt: z.object({ zh: z.string(), en: z.string() }),
+  imageKind: z.enum(['frame', 'grid']).optional(),
+  gridPrompt: z.object({ zh: z.string(), en: z.string() }).optional(),
   generationMode: z.enum(SHOT_MODES).optional(),
   active: z.boolean(),
 });
@@ -48,27 +58,49 @@ type ImageJobs = {
   }): Job;
 };
 
-/** Titles and ordering do not change the visual source identity. */
-export function storyboardSignature(shot: BoardShot, video: Video): string {
+const EMPTY_PROMPT = { zh: '', en: '' };
+
+/** 分镜段当前类型对应的图片提示词。 */
+function kindPrompt(shot: BoardShot, kind: BoardImageKind) {
+  return kind === 'grid' ? (shot.gridPrompt ?? EMPTY_PROMPT) : shot.imagePrompt;
+}
+
+/**
+ * 分镜图来源签名：标题和顺序不改变画面。起始帧沿用原有字段，保证已采用的图不因升级失效；
+ * 宫格换用宫格提示词并标明类型，编辑另一种类型的提示词不会让已采用的图需要复核。
+ */
+export function storyboardSignature(
+  shot: BoardShot,
+  video: Video,
+  kind: BoardImageKind = shot.imageKind ?? 'frame',
+): string {
+  const source = {
+    description: shot.description,
+    motionIntent: shot.motionIntent,
+    seconds: shot.seconds,
+    imagePrompt: kindPrompt(shot, kind),
+    references: shot.referenceVersionIds,
+    assetNames: shot.assetNames ?? [],
+    spec: video.spec,
+  };
   return createHash('sha256')
-    .update(
-      JSON.stringify({
-        description: shot.description,
-        motionIntent: shot.motionIntent,
-        seconds: shot.seconds,
-        imagePrompt: shot.imagePrompt,
-        references: shot.referenceVersionIds,
-        assetNames: shot.assetNames ?? [],
-        spec: video.spec,
-      }),
-    )
+    .update(JSON.stringify(kind === 'grid' ? { ...source, kind } : source))
     .digest('hex');
 }
 
 export function storyboardImageNeedsReview(shot: BoardShot, video: Video): boolean {
   return (
-    !!shot.adoptedVersionId && shot.adoptedSourceSignature !== storyboardSignature(shot, video)
+    !!shot.adoptedVersionId &&
+    shot.adoptedSourceSignature !==
+      storyboardSignature(shot, video, shot.adoptedImageKind ?? 'frame')
   );
+}
+
+/** 宫格必须能从时间线解析出格，否则拒绝编写提示词与生成。 */
+function gridPanels(shot: BoardShot, motionIntent: string): StoryboardPanel[] {
+  const parsed = parseStoryboardPanels(motionIntent, shot.seconds);
+  assert(parsed.ok, 'INVALID_PANELS', parsed.ok ? '' : parsed.reason);
+  return parsed.panels;
 }
 
 export class StoryboardService {
@@ -331,7 +363,10 @@ export class StoryboardService {
         if (old) assert(old.videoId === video.id, 'VIDEO_MISMATCH');
         // Image ownership and adoption are only changed by dedicated operations.
         assert(
-          raw.imageAssetId === old?.imageAssetId && raw.adoptedVersionId === old?.adoptedVersionId,
+          raw.imageAssetId === old?.imageAssetId &&
+            raw.gridAssetId === old?.gridAssetId &&
+            raw.adoptedVersionId === old?.adoptedVersionId &&
+            raw.adoptedImageKind === old?.adoptedImageKind,
           'IMAGE_OPERATION_REQUIRED',
         );
         assert(
@@ -368,9 +403,9 @@ export class StoryboardService {
   }
   /** 分镜图的任何版本（含历史生成图、接用的尾帧）都属于镜头自身，不能再作为它的参考素材。 */
   private isOwnImageVersion(shot: BoardShot | undefined, versionId: string): boolean {
-    if (!shot?.imageAssetId) return false;
+    if (!shot) return false;
     const version = this.db.get<AssetVersion>('asset_version', versionId)?.data;
-    return version?.assetId === shot.imageAssetId;
+    return !!version && [shot.imageAssetId, shot.gridAssetId].includes(version.assetId);
   }
   /** 实际提交的参考版本；旧数据中误存的自身分镜图在这里排除，图片编号按剩余顺序计算。 */
   private submittedReferenceIds(shot: BoardShot): string[] {
@@ -389,13 +424,20 @@ export class StoryboardService {
       return { assetVersionId: id, role: asset.type, slot };
     });
   }
-  imageAsset(input: { videoId: string; shotId: string; expectedRevision?: number }): VideoAsset {
+  /** 起始帧与宫格各用一个 frame 资产；未指定类型时按分镜段当前选择。 */
+  imageAsset(input: {
+    videoId: string;
+    shotId: string;
+    expectedRevision?: number;
+    kind?: BoardImageKind;
+  }): VideoAsset {
     return this.db.transaction(() => {
       const video = this.video(input.videoId, input.expectedRevision),
         shot = this.shot(video.id, input.shotId);
-      const old = shot.imageAssetId
-        ? this.db.require<VideoAsset>('asset', shot.imageAssetId)
-        : undefined;
+      const kind = input.kind ?? shot.imageKind ?? 'frame';
+      const assetId = kind === 'grid' ? shot.gridAssetId : shot.imageAssetId;
+      const prompt = kindPrompt(shot, kind);
+      const old = assetId ? this.db.require<VideoAsset>('asset', assetId) : undefined;
       if (old)
         assert(
           old.projectId === video.projectId && old.videoId === video.id && old.type === 'frame',
@@ -405,9 +447,9 @@ export class StoryboardService {
         projectId: video.projectId,
         videoId: video.id,
         type: 'frame' as const,
-        name: shot.title,
+        name: kind === 'grid' ? `${shot.title} · 宫格` : shot.title,
         description: shot.description,
-        prompt: shot.imagePrompt.en.trim() || shot.imagePrompt.zh.trim(),
+        prompt: prompt.en.trim() || prompt.zh.trim(),
       };
       const asset = this.db.put(
         'asset',
@@ -417,7 +459,8 @@ export class StoryboardService {
         video.projectId,
       ).data;
       if (!old) {
-        this.db.put('board_shot', shot.id, { ...shot, imageAssetId: asset.id }, shot.revision);
+        const link = kind === 'grid' ? { gridAssetId: asset.id } : { imageAssetId: asset.id };
+        this.db.put('board_shot', shot.id, { ...shot, ...link }, shot.revision);
         this.touch(video);
       }
       return asset;
@@ -427,26 +470,30 @@ export class StoryboardService {
     return this.db.transaction(() => {
       const video = this.video(input.videoId, input.expectedRevision),
         shot = this.shot(video.id, input.shotId);
+      const kind = shot.imageKind ?? 'frame';
+      const prompt = kindPrompt(shot, kind);
       assert(shot.description.trim(), 'EMPTY_DESCRIPTION');
-      assert(shot.imagePrompt.zh.trim() || shot.imagePrompt.en.trim(), 'EMPTY_PROMPT');
+      assert(prompt.zh.trim() || prompt.en.trim(), 'EMPTY_PROMPT');
+      if (kind === 'grid') gridPanels(shot, shot.motionIntent);
       assert(
         !this.missingNames(shot, video).length,
         'MISSING_INPUT',
         '分镜引用的素材图片尚未就绪，请补充或明确移除缺失引用。',
       );
       const references = this.references(shot, video),
-        asset = this.imageAsset(input);
+        asset = this.imageAsset({ ...input, kind });
+      const signature = storyboardSignature(shot, video, kind);
       const job = this.jobs.generateAsset({
         assetId: asset.id,
         references,
         videoId: video.id,
-        parameters: { boardSignature: storyboardSignature(shot, video), boardShotId: shot.id },
+        parameters: { boardSignature: signature, boardShotId: shot.id, boardImageKind: kind },
       });
       const storyboardSource: StoryboardSource = {
         videoId: video.id,
         shotId: shot.id,
-        signature: storyboardSignature(shot, video),
-        imagePrompt: structuredClone(shot.imagePrompt),
+        signature,
+        imagePrompt: structuredClone(prompt),
         referenceVersionIds: [...shot.referenceVersionIds],
         videoSpec: structuredClone(video.spec),
       };
@@ -458,9 +505,15 @@ export class StoryboardService {
       ).data;
     });
   }
-  promptContext(input: Pick<ShotInput, 'videoId' | 'shotId'> & { expectedRevision?: number }) {
+  promptContext(
+    input: Pick<ShotInput, 'videoId' | 'shotId'> & {
+      expectedRevision?: number;
+      kind?: BoardImageKind;
+    },
+  ) {
     const video = this.video(input.videoId, input.expectedRevision);
     const shot = this.shot(video.id, input.shotId);
+    const kind = input.kind ?? shot.imageKind ?? 'frame';
     const workspace = this.projects.workspace(video.id);
     assert(shot.description.trim(), 'EMPTY_DESCRIPTION');
     const references = this.references(shot, video)
@@ -476,7 +529,7 @@ export class StoryboardService {
       { ...shot, referenceVersionIds: this.submittedReferenceIds(shot) },
       true,
     );
-    const values = {
+    const values: PromptValues = {
       ...authoringValues({
         creative: video.brief,
         spec: video.spec,
@@ -489,19 +542,32 @@ export class StoryboardService {
       shot_description: modelShot.description,
       reference_assets: JSON.stringify(references),
     };
-    values.context_json = JSON.stringify({
+    const context = {
       shot: modelShot,
       references,
       spec: video.spec,
       style: resolveVisualStyle(workspace.video, workspace.project),
-    });
-    return { video, shot, workspace, references, values };
+    };
+    if (kind !== 'grid') {
+      values.context_json = JSON.stringify(context);
+      return { video, shot, workspace, references, values, kind };
+    }
+    // 每格取自已转成“素材名（图n）”的时间线，与参考图顺序一致；音效不画进素描。
+    const panels = gridPanels(shot, modelShot.motionIntent ?? '');
+    const layout = gridLayout(panels.length);
+    const grid = { ...layout, panels: panels.map(({ sfx: _sfx, ...panel }) => panel) };
+    values.context_json = JSON.stringify({ ...context, grid });
+    values.storyboard_grid = JSON.stringify(grid);
+    values.grid_rows = layout.rows;
+    values.grid_cols = layout.cols;
+    values.panel_count = panels.length;
+    return { video, shot, workspace, references, values, kind };
   }
 
   async generatePrompt(input: ShotInput): Promise<StoryboardState> {
-    const { video, shot, workspace, values } = this.promptContext(input);
+    const { video, shot, workspace, values, kind } = this.promptContext(input);
     const request = resolvePrompt(this.db, {
-      operation: 'storyboardImage',
+      operation: kind === 'grid' ? 'storyboardGrid' : 'storyboardImage',
       videoId: video.id,
       values,
     });
@@ -537,7 +603,8 @@ export class StoryboardService {
         'REVISION_CONFLICT',
       );
       assert(this.shot(video.id, shot.id).revision === shot.revision, 'REVISION_CONFLICT');
-      this.db.put('board_shot', shot.id, { ...shot, imagePrompt: parsed }, shot.revision);
+      const patch = kind === 'grid' ? { gridPrompt: parsed } : { imagePrompt: parsed };
+      this.db.put('board_shot', shot.id, { ...shot, ...patch }, shot.revision);
       this.snapshot(video.id);
       this.touch(latestVideo);
       return this.get(input);
@@ -564,7 +631,8 @@ export class StoryboardService {
       segmentId: current.id,
       sourceResultId: previous.adoptedResultId,
     });
-    const asset = this.imageAsset({ videoId: video.id, shotId: shot.id });
+    // 尾帧只能作为起始帧，即使当前选择的是宫格。
+    const asset = this.imageAsset({ videoId: video.id, shotId: shot.id, kind: 'frame' });
     const version = await this.assets.addVersion(
       asset.id,
       this.assets.media.resolve(tail.version.fileId),
@@ -583,7 +651,12 @@ export class StoryboardService {
       this.db.put(
         'board_shot',
         shot.id,
-        { ...shot, adoptedVersionId: undefined, adoptedSourceSignature: undefined },
+        {
+          ...shot,
+          adoptedVersionId: undefined,
+          adoptedSourceSignature: undefined,
+          adoptedImageKind: undefined,
+        },
         shot.revision,
       );
       this.snapshot(video.id);
@@ -596,27 +669,28 @@ export class StoryboardService {
       const video = this.video(input.videoId, input.expectedRevision),
         shot = this.shot(video.id, input.shotId),
         version = this.db.require<AssetVersion>('asset_version', input.versionId);
-      assert(
-        shot.imageAssetId &&
-          version.assetId === shot.imageAssetId &&
-          version.projectId === video.projectId,
-        'INVALID_IMAGE_VERSION',
-      );
+      // 版本属于哪个 frame 资产，就是哪种分镜图。
+      const kind: BoardImageKind | undefined =
+        shot.gridAssetId && version.assetId === shot.gridAssetId
+          ? 'grid'
+          : shot.imageAssetId && version.assetId === shot.imageAssetId
+            ? 'frame'
+            : undefined;
+      assert(kind && version.projectId === video.projectId, 'INVALID_IMAGE_VERSION');
       this.image(version.fileId);
+      const signature = storyboardSignature(shot, video, kind);
       if (version.sourceJobId) {
         const job = this.db.require<Job>('job', version.sourceJobId),
           source = (job.snapshot as Job['snapshot'] & { storyboardSource?: StoryboardSource })
             .storyboardSource;
         assert(
-          job.status === 'succeeded' &&
-            job.assetId === shot.imageAssetId &&
-            job.videoId === video.id,
+          job.status === 'succeeded' && job.assetId === version.assetId && job.videoId === video.id,
           'IMAGE_JOB_NOT_SUCCEEDED',
         );
         assert(
           source?.shotId === shot.id &&
             source.videoId === video.id &&
-            source.signature === storyboardSignature(shot, video) &&
+            source.signature === signature &&
             job.snapshot.parameters?.boardSignature === source.signature,
           'STALE_IMAGE_SOURCE',
           '镜头内容已变化，请重新生成图片。',
@@ -627,8 +701,11 @@ export class StoryboardService {
         shot.id,
         {
           ...shot,
+          // 起始帧沿用缺省值，旧分镜段采用起始帧时记录保持原样。
+          imageKind: kind === 'grid' || shot.imageKind ? kind : undefined,
+          adoptedImageKind: kind === 'grid' ? kind : undefined,
           adoptedVersionId: version.id,
-          adoptedSourceSignature: storyboardSignature(shot, video),
+          adoptedSourceSignature: signature,
         },
         shot.revision,
       );

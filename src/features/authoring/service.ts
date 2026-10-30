@@ -340,7 +340,7 @@ export class AuthoringService {
   }) {
     const workspace = this.projects.workspace(input.videoId);
     let values: PromptValues;
-    if (input.operation === 'storyboardImage') {
+    if (input.operation === 'storyboardImage' || input.operation === 'storyboardGrid') {
       assert(input.shotId, 'SHOT_REQUIRED', '请选择具体分镜后查看真实预览。');
       const storyboard = new StoryboardService(
         this.db,
@@ -350,7 +350,11 @@ export class AuthoringService {
         this.llm,
         {} as any,
       );
-      values = storyboard.promptContext({ videoId: input.videoId, shotId: input.shotId }).values;
+      values = storyboard.promptContext({
+        videoId: input.videoId,
+        shotId: input.shotId,
+        kind: input.operation === 'storyboardGrid' ? 'grid' : 'frame',
+      }).values;
     } else if (input.operation === 'translate') {
       assert(input.segmentId, 'SEGMENT_REQUIRED', '请选择具体段落后查看真实预览。');
       const segment = workspace.segments.find((item) => item.id === input.segmentId);

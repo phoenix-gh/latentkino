@@ -170,7 +170,10 @@ test('方案创建后新增的环节在自定义方案中回退到通用内置�
     sourceSchemeId: 'builtin:scheme:general',
   });
   // 模拟新增宫格环节之前创建的方案：记录里没有这个环节。
-  const record = db.require<{ operations: Record<string, string> }>('creative_scheme', created.id);
+  const record = db.require<{ operations: Record<string, string>; revision: number }>(
+    'creative_scheme',
+    created.id,
+  );
   const { storyboardGrid: _removed, ...operations } = record.operations;
   db.put('creative_scheme', created.id, { ...record, operations }, record.revision);
   expect(schemeTemplatePath(created.id, 'storyboardGrid', db)).toBe(
