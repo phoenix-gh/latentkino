@@ -6,6 +6,7 @@ const STRUCTURED_OUTPUT_OPERATIONS = new Set([
   'assets',
   'storyboard',
   'storyboardImage',
+  'storyboardGrid',
   'workflowBinding',
   'continuous:plan',
   'continuous:image',

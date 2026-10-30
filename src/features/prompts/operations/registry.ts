@@ -34,6 +34,7 @@ export const STORYBOARD_OPERATION_KEYS = [
   'translate',
   'workflowBinding',
   'storyboardImage',
+  'storyboardGrid',
 ] as const;
 
 export const CONTINUOUS_OPERATION_KEYS = [
@@ -101,6 +102,7 @@ const SEGMENT_REWRITE_VARIABLES: readonly VariableSpec[] = [
   'mode_requirements',
   'h3_format',
   'source_description',
+  'storyboard_grid',
 ];
 
 /** 持续镜头各环节共用一份变量清单，具体环节未用到的变量为空值。 */
@@ -166,6 +168,10 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
   script: storyboardOperation('script', '故事脚本'),
   storyboardImage: storyboardOperation('storyboardImage', '分镜图片提示词', {
     produces: 'imageDescription',
+  }),
+  storyboardGrid: storyboardOperation('storyboardGrid', '宫格故事板提示词', {
+    produces: 'imageDescription',
+    extraVariables: ['storyboard_grid', 'grid_rows', 'grid_cols', 'panel_count'],
   }),
   storyboard: storyboardOperation('storyboard', '分镜设计', {
     extraVariables: ['workflow_limits'],

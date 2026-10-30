@@ -74,6 +74,17 @@ describe('内置文件内容', () => {
     }
   });
 
+  test('通用与广告方案提供宫格故事板模板，并使用格数与行列占位符', () => {
+    for (const directory of ['schemes/general', 'schemes/ad']) {
+      const file = BUILTIN_FILES.find((item) => item.path === `${directory}/storyboard-grid.md`);
+      expect(file?.meta.operation).toBe('storyboardGrid');
+      const text = `${file?.template?.systemPrompt}\n${file?.template?.taskPrompt}`;
+      for (const placeholder of ['storyboard_grid', 'grid_rows', 'grid_cols', 'panel_count'])
+        expect(text).toContain(`{{${placeholder}}}`);
+    }
+    expect(operationVariableKeys(ADAPTER_REWRITE_OPERATION_KEY)).toContain('storyboard_grid');
+  });
+
   test('每个方案目录都有 _scheme.md', () => {
     const schemeDirectories = new Set(
       BUILTIN_FILES.filter((file) => file.path.startsWith('schemes/')).map((file) =>

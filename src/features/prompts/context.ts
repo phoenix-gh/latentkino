@@ -156,5 +156,16 @@ export function exampleValues() {
     output_type: 'video',
     binding_sources:
       'generationMode, prompt, aspectRatio, width, height, durationSeconds, fps, seed, negativePrompt, firstFrame, lastFrame, referenceImages',
+    storyboard_grid: JSON.stringify({
+      rows: 1,
+      cols: 2,
+      panels: [
+        { index: 1, startSeconds: 0, endSeconds: 2, description: '女孩站在木门前，手搭门把' },
+        { index: 2, startSeconds: 2, endSeconds: 5, description: '女孩推开木门，门缝透出光' },
+      ],
+    }),
+    grid_rows: 1,
+    grid_cols: 2,
+    panel_count: 2,
   };
 }

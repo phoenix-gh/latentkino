@@ -286,6 +286,7 @@ export class ContinuousAuthoringService {
         generationMode: mode,
       }),
       last_frame: 'null',
+      storyboard_grid: 'null',
       mode_requirements: mode ? MODE_REQUIREMENTS[mode] : '',
       h3_format: mode ? H3_FORMATS[mode] : '',
     };

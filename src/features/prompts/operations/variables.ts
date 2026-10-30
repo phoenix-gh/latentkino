@@ -404,6 +404,33 @@ export const VARIABLES = {
     shortLabel: '支持的统一参数名称',
     format: 'text',
   },
+  storyboard_grid: {
+    label: '宫格故事板',
+    description:
+      '当前分镜段按时间线解析出的格：rows、cols 与 panels（序号、起止秒、画面）；视频请求中另带故事板的图片编号 number，没有宫格时为 JSON null。',
+    source: '当前分镜段的动作说明时间线',
+    shortLabel: '宫格故事板 JSON',
+    format: 'json',
+    contextual: true,
+  },
+  grid_rows: {
+    label: '宫格行数',
+    description: '宫格故事板的行数，按格数固定排版。',
+    source: '当前分镜段的格数',
+    format: 'number',
+  },
+  grid_cols: {
+    label: '宫格列数',
+    description: '宫格故事板的列数，按格数固定排版。',
+    source: '当前分镜段的格数',
+    format: 'number',
+  },
+  panel_count: {
+    label: '宫格格数',
+    description: '时间线中“00-02s：画面”的行数，每行一格。',
+    source: '当前分镜段的动作说明时间线',
+    format: 'number',
+  },
   source_description: {
     label: '待改写的中文描述',
     description:

@@ -15,6 +15,9 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
   storyboardImage:
     BILINGUAL_JSON +
     '仅为当前镜头的静态起始画面编写图片提示词，使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不要将整段动作过程画成多格，不改变素材身份。',
+  storyboardGrid:
+    BILINGUAL_JSON +
+    '为当前分镜段编写一张宫格故事板的图片提示词：按给定行列与格数排版，每格对应 storyboard_grid 中的一格并在左上角标序号；黑白铅笔素描、背景简洁、除序号外不写文字；依据参考图顺序保持角色、场景与道具身份。',
   storyboard:
     '只返回 JSON 数组，每项包含 title、description、motionIntent、seconds、assetNames。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为秒数，合计接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
   assets:
