@@ -18,12 +18,14 @@ import {
   shotWithReferences,
 } from './board-view';
 import {
+  adoptsGrid,
   autoShotMode,
   SHOT_MODE_LABELS,
   SHOT_MODES,
   shotModeIssue,
   type ShotMode,
 } from './shot-mode';
+import { parseStoryboardPanels } from './panels';
 
 type ShotContentPanelProps = {
   workspace: Workspace;
@@ -180,11 +182,14 @@ export function ShotContentPanel({
           </div>
         </div>
         <div className="board-text-field">
-          <span className="board-text-label">动作、运镜与声音</span>
+          <div className="board-text-label-row">
+            <span className="board-text-label">动作、运镜与声音</span>
+            <PanelBadge shot={shot} />
+          </div>
           <div className="board-text-editor">
             <ReferenceDescriptionEditor
               label="动作、运镜与声音"
-              placeholder="按时间写动作和运镜，例如“0–2 秒：……；切至 2–4 秒：……”，以及对白、字幕和音效"
+              placeholder="每个镜头一行，例如“00-02s：……”，可在下一行写“音效：……”，最后一行写“衔接：……”"
               emptyHint="先选择参考素材，再输入 @ 引用"
               menuLabel="选择引用素材"
               value={shot.motionIntent}
@@ -316,11 +321,33 @@ function ReferenceStrip({
   );
 }
 
+/** 时间线能否排成宫格：固定位置的徽标，失败原因放在悬浮说明里，不改变编辑区布局。 */
+function PanelBadge({ shot }: { shot: BoardShot }) {
+  const parsed = parseStoryboardPanels(shot.motionIntent, shot.seconds);
+  const text = parsed.ok
+    ? `${parsed.panels.length} 格 · ${parsed.rows}×${parsed.cols}`
+    : '无法排成宫格';
+  const title = parsed.ok
+    ? '宫格故事板按时间线每行一格排版'
+    : `${parsed.reason}宫格故事板需要按“00-02s：画面”逐行书写。`;
+  return (
+    <span
+      className={`board-panel-badge${parsed.ok ? '' : ' is-warning'}`}
+      data-testid="board-panel-badge"
+      title={title}
+    >
+      {text}
+    </span>
+  );
+}
+
 const MODE_EXPLANATIONS: Record<ShotMode, (shot: BoardShot) => string> = {
   T2VA: () => '只根据文字生成视频，不提交图片。',
   I2VA: () => '以采用的分镜图作为视频首帧；参考素材保留在段落中，之后可切换使用。',
   Reference: (shot) =>
-    `按顺序提交 ${shot.referenceVersionIds.length} 张参考素材（图1…图${shot.referenceVersionIds.length}），保持外观一致。`,
+    adoptsGrid(shot)
+      ? '以宫格故事板和参考素材生成，故事板仅参考镜头设计。'
+      : `按顺序提交 ${shot.referenceVersionIds.length} 张参考素材（图1…图${shot.referenceVersionIds.length}），保持外观一致。`,
 };
 
 /** 生成方式：默认自动判断，也可手动指定；缺少必需素材的方式不可选。 */
@@ -337,10 +364,15 @@ function ShotModePicker({
 }) {
   const autoMode = autoShotMode(shot, supportsReference);
   const mode = shot.generationMode ?? autoMode;
-  const issue = shotModeIssue(mode, shot);
+  const issue = shotModeIssue(mode, shot, supportsReference);
+  const grid = adoptsGrid(shot);
   const unavailable: Partial<Record<ShotMode, string>> = {
-    I2VA: shot.adoptedVersionId ? undefined : '需要先在右侧采用一张分镜图',
-    Reference: shot.referenceVersionIds.length ? undefined : '需要先选择参考素材',
+    I2VA: grid
+      ? '宫格故事板不能作为首帧'
+      : shot.adoptedVersionId
+        ? undefined
+        : '需要先在右侧采用一张分镜图',
+    Reference: shot.referenceVersionIds.length || grid ? undefined : '需要先选择参考素材',
   };
   const referenceIgnored =
     !shot.generationMode && autoMode === 'T2VA' && shot.referenceVersionIds.length > 0;

@@ -243,8 +243,11 @@ function BoardSession({
   const adoptedCount = shots.filter(
     (shot) => shotProductionStatus(productionWorkspace, shot.id) === '已采用',
   ).length;
+  // 起始帧与宫格的任务挂在各自的资产上，只显示当前类型的进度。
+  const currentImageAssetId =
+    current?.imageKind === 'grid' ? current.gridAssetId : current?.imageAssetId;
   const imageJobs = workspace.jobs.filter(
-    (job) => !!current?.imageAssetId && job.assetId === current.imageAssetId,
+    (job) => !!currentImageAssetId && job.assetId === currentImageAssetId,
   );
   const activeImageJob = imageJobs.find((job) => isJobFollowUpActive(job));
   const latestImageJob = imageJobs.at(-1);

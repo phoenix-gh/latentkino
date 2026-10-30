@@ -1,18 +1,26 @@
 /**
- * 分镜图（可选）：为分镜段生成或导入一张起始画面。
+ * 分镜图（可选）：为分镜段生成或导入一张起始帧或宫格故事板。
  *
- * 采用后视频默认改为首帧生视频；不需要分镜图的分镜段可以直接跳过。
- * 图片提示词只服务于分镜图，与分镜段内容分开编辑。
+ * 起始帧采用后作为视频首帧；宫格故事板采用后随参考素材一起提交，只参考镜头设计。
+ * 两种类型的提示词与版本分开保存，不需要分镜图的分镜段可以直接跳过。
  */
 import { useState } from 'react';
 import { Check, Film, ImagePlus, Sparkles, Upload, WandSparkles, ZoomIn } from 'lucide-react';
 import type { Job, Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import { PromptTextEditor } from './PromptTextEditor';
-import type { BoardShot } from './types';
+import type { BoardImageKind, BoardShot } from './types';
 import { shotImageVersions } from './board-view';
+import { parseStoryboardPanels } from './panels';
 
 type PromptLanguage = 'zh' | 'en';
+
+const KIND_LABELS: Record<BoardImageKind, string> = { frame: '起始帧', grid: '宫格故事板' };
+
+const KIND_PURPOSES: Record<BoardImageKind, string> = {
+  frame: '采用后作为视频首帧，生成方式自动改为首帧生视频。不需要可直接跳过。',
+  grid: '按时间线每格画一张黑白素描，采用后与参考素材一起参考生视频，只参考镜头设计。',
+};
 
 type StoryboardImagePanelProps = {
   workspace: Workspace;
@@ -56,23 +64,59 @@ export function StoryboardImagePanel({
 }: StoryboardImagePanelProps) {
   const [previewVersionId, setPreviewVersionId] = useState('');
   const [language, setLanguage] = useState<PromptLanguage>('zh');
+  const kind = shot.imageKind ?? 'frame';
+  const adoptedKind = shot.adoptedImageKind ?? 'frame';
+  const prompt = kind === 'grid' ? (shot.gridPrompt ?? { zh: '', en: '' }) : shot.imagePrompt;
+  const promptName = kind === 'grid' ? '宫格提示词' : '图片提示词';
   const versions = shotImageVersions(workspace, shot);
   const version =
     versions.find((item) => item.id === previewVersionId) ??
     versions.find((item) => item.id === shot.adoptedVersionId) ??
     versions.at(-1);
-  const hasPrompt = !!(shot.imagePrompt.zh.trim() || shot.imagePrompt.en.trim());
+  const hasPrompt = !!(prompt.zh.trim() || prompt.en.trim());
   const versionAdopted = shot.adoptedVersionId === version?.id && !shot.imageNeedsReview;
+  const panels =
+    kind === 'grid' ? parseStoryboardPanels(shot.motionIntent, shot.seconds) : undefined;
+  const panelIssue = panels && !panels.ok ? panels.reason : undefined;
   const generateDisabled =
     busy ||
     (!recoverableJob &&
-      (!generationAvailable || !!activeJob || !shot.description.trim() || !hasPrompt));
+      (!generationAvailable ||
+        !!activeJob ||
+        !shot.description.trim() ||
+        !hasPrompt ||
+        !!panelIssue));
+
+  function changePrompt(value: string) {
+    const next = { ...prompt, [language]: value };
+    onChange(kind === 'grid' ? { gridPrompt: next } : { imagePrompt: next });
+  }
+
+  function changeKind(next: BoardImageKind) {
+    setPreviewVersionId('');
+    onChange({ imageKind: next });
+  }
 
   return (
     <div className="board-image-content">
-      <p className="board-block-purpose">
-        采用后作为视频首帧，生成方式自动改为首帧生视频。不需要可直接跳过。
-      </p>
+      <div className="board-image-kind" role="tablist" aria-label="分镜图类型">
+        {(['frame', 'grid'] as const).map((item) => (
+          <button
+            type="button"
+            role="tab"
+            key={item}
+            aria-selected={kind === item}
+            disabled={busy}
+            onClick={() => changeKind(item)}
+          >
+            {KIND_LABELS[item]}
+          </button>
+        ))}
+        {shot.adoptedVersionId && adoptedKind !== kind && (
+          <span className="board-image-kind-adopted">当前采用：{KIND_LABELS[adoptedKind]}</span>
+        )}
+      </div>
+      <p className="board-block-purpose">{KIND_PURPOSES[kind]}</p>
 
       <button
         type="button"
@@ -93,8 +137,14 @@ export function StoryboardImagePanel({
         ) : (
           <div>
             <ImagePlus size={30} />
-            <strong>{activeJob ? '正在生成分镜图…' : '本镜头的起始画面'}</strong>
-            <p>{latestJob?.error || '编写图片提示词后生成，或导入已有图片。'}</p>
+            <strong>
+              {activeJob
+                ? '正在生成分镜图…'
+                : kind === 'grid'
+                  ? '本段的宫格故事板'
+                  : '本镜头的起始画面'}
+            </strong>
+            <p>{latestJob?.error || `编写${promptName}后生成，或导入已有图片。`}</p>
           </div>
         )}
       </button>
@@ -139,7 +189,7 @@ export function StoryboardImagePanel({
           <Upload size={15} />
           导入图片
         </Button>
-        {onUseTailFrame && (
+        {onUseTailFrame && kind === 'frame' && (
           <Button
             small
             disabled={busy}
@@ -154,8 +204,8 @@ export function StoryboardImagePanel({
       </div>
 
       <div className="board-image-prompt">
-        <div className="board-image-prompt-tabs" role="tablist" aria-label="图片提示词语言">
-          <span>图片提示词</span>
+        <div className="board-image-prompt-tabs" role="tablist" aria-label={`${promptName}语言`}>
+          <span>{promptName}</span>
           {(['zh', 'en'] as const).map((item) => (
             <button
               type="button"
@@ -169,21 +219,19 @@ export function StoryboardImagePanel({
           ))}
         </div>
         <PromptTextEditor
-          key={language}
-          aria-label={language === 'zh' ? '中文图片提示词' : 'English 图片提示词'}
+          key={`${kind}-${language}`}
+          aria-label={language === 'zh' ? `中文${promptName}` : `English ${promptName}`}
           placeholder="可根据镜头内容和参考素材自动编写，也可直接填写。"
           disabled={busy}
-          value={shot.imagePrompt[language]}
-          onChange={(value) =>
-            onChange({ imagePrompt: { ...shot.imagePrompt, [language]: value } })
-          }
+          value={prompt[language]}
+          onChange={changePrompt}
         />
         <div className="board-image-prompt-toolbar">
           <Button
             small
-            aria-label="编写图片提示词"
-            title="根据镜头内容和参考素材编写图片提示词"
-            disabled={pending !== 'prompt' && (busy || !shot.description.trim())}
+            aria-label={`编写${promptName}`}
+            title={panelIssue ?? `根据镜头内容和参考素材编写${promptName}`}
+            disabled={pending !== 'prompt' && (busy || !shot.description.trim() || !!panelIssue)}
             loading={pending === 'prompt'}
             cancelable={pending === 'prompt'}
             onClick={onGeneratePrompt}
@@ -197,13 +245,14 @@ export function StoryboardImagePanel({
               primary
               small
               disabled={generateDisabled}
+              title={panelIssue}
               loading={
                 pending === 'image' || pending === 'retry-image' || (!!activeJob && !recoverableJob)
               }
               onClick={onGenerateImage}
             >
               <Sparkles size={15} />
-              {recoverableJob ? '重新下载图片' : '生成分镜图'}
+              {recoverableJob ? '重新下载图片' : kind === 'grid' ? '生成宫格故事板' : '生成分镜图'}
             </Button>
           </div>
         </div>

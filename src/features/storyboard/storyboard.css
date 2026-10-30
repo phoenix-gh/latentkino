@@ -357,6 +357,55 @@
   font-weight: 600;
 }
 
+/* 标签与格数徽标同一行，徽标内容变化不影响编辑区位置。 */
+.board-text-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-panel-badge {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.board-panel-badge.is-warning {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+/* 分镜图类型切换：与提示词语言切换同一套样式。 */
+.board-image-kind {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.board-image-kind button {
+  padding: 2px 10px;
+  border-radius: 10px;
+  color: var(--muted-foreground);
+}
+
+.board-image-kind button[aria-selected='true'] {
+  color: var(--foreground);
+  background: var(--accent);
+}
+
+.board-image-kind-adopted {
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
 .board-text-editor {
   display: flex;
   min-height: 110px;
