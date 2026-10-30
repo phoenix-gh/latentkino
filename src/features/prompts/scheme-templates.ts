@@ -77,11 +77,9 @@ export function schemeTemplatePath(
     return file.path;
   }
   const custom = schemeId && db?.get<CreativeScheme>(CREATIVE_SCHEME_KIND, schemeId)?.data;
-  if (custom) {
-    const path = custom.operations[operation];
-    assert(path, 'TEMPLATE_NOT_FOUND', `方案中缺少环节 ${operation} 的模板。`);
-    return customTemplatePath(custom.id, path);
-  }
+  // 方案创建之后才新增的环节（如宫格故事板）不在自定义方案记录中，回退到通用方案的内置模板。
+  const customPath = custom ? custom.operations[operation] : undefined;
+  if (custom && customPath) return customTemplatePath(custom.id, customPath);
   const file =
     operationFile(schemeDirectory(schemeId), operation) ??
     operationFile(schemeDirectory(GENERAL_SCHEME_ID), operation);

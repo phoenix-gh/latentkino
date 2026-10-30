@@ -13,6 +13,7 @@ import { PromptOverrideService, effectiveTemplate } from '../../src/features/pro
 import { CreativeSchemeService } from '../../src/features/prompts/creative-scheme-service';
 import {
   schemeOptions,
+  schemeTemplatePath,
   templateCatalog,
   videoSchemeId,
   videoTemplatePath,
@@ -161,4 +162,18 @@ test('用户方案可以更名和删除，内置方案不允许删除', () => {
   expect(() =>
     schemes.remove({ schemeId: 'builtin:scheme:general', expectedRevision: 0 }),
   ).toThrow();
+});
+
+test('方案创建后新增的环节在自定义方案中回退到通用内置模板', () => {
+  const created = new CreativeSchemeService(db).create({
+    name: '旧方案',
+    sourceSchemeId: 'builtin:scheme:general',
+  });
+  // 模拟新增宫格环节之前创建的方案：记录里没有这个环节。
+  const record = db.require<{ operations: Record<string, string> }>('creative_scheme', created.id);
+  const { storyboardGrid: _removed, ...operations } = record.operations;
+  db.put('creative_scheme', created.id, { ...record, operations }, record.revision);
+  expect(schemeTemplatePath(created.id, 'storyboardGrid', db)).toBe(
+    'schemes/general/storyboard-grid.md',
+  );
 });
