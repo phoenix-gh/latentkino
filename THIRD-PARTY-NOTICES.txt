@@ -24,7 +24,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-ai-anime-series（动画单元剧创作方案与即梦 Seedance 全能参考写法中沿用的提示词句式，来自其 scripts/make_prompts.py）
+ai-anime-series（动画单元剧创作方案中沿用的提示词句式，来自其 scripts/make_prompts.py）
 https://github.com/10291124jcjc-dotcom/ai-anime-series
 
 MIT License

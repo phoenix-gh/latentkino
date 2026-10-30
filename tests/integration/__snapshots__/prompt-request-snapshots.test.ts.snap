@@ -7071,21 +7071,6 @@ exports[`环节定义数据 > 默认模板与输出约定 > templateCatalog 1`] 
         },
       ],
     },
-    {
-      "description": "按即梦 Seedance 全能参考的写法：@图 编号对应参考图，宫格故事板只参考镜头设计，逐镜写时间、画面和音效。",
-      "id": "builtin:adapter:seedance-omni",
-      "name": "即梦 Seedance 全能参考",
-      "templates": [
-        {
-          "label": "Reference",
-          "path": "adapters/seedance-omni/Reference.md",
-        },
-        {
-          "label": "T2VA、I2VA",
-          "path": "adapters/seedance-omni/rewrite.md",
-        },
-      ],
-    },
   ],
   "schemes": [
     {

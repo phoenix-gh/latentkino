@@ -96,11 +96,3 @@ describe('内置文件内容', () => {
     }
   });
 });
-
-test('即梦 Seedance 写法的参考生视频模板固定禁止拼接故事板', () => {
-  const file = BUILTIN_FILES.find((item) => item.path === 'adapters/seedance-omni/Reference.md');
-  expect(file?.template?.systemPrompt).toContain(
-    '仅参考其镜头设计、动作节奏、景别和运镜，禁止直接拼接故事板图片。',
-  );
-  expect(file?.template?.taskPrompt).toContain('{{storyboard_grid}}');
-});
