@@ -10,6 +10,8 @@ import { assert, type Asset, type Project, type Video } from '../../shared/domai
 import { assetSummary } from '../../shared/asset-content';
 import { characterInfoJson } from './context';
 import { resolveVisualStyle } from '../../shared/visual-style';
+import { imageSizePromptText } from '../../shared/image-generation';
+import { GENERAL_SCHEME_ID } from './scheme-catalog';
 import {
   ASSET_TEMPLATE_STAGES,
   ASSET_TEMPLATE_TYPES,
@@ -20,6 +22,13 @@ import {
 import { ASSET_TEMPLATE_VARIABLES, assetStageOutputRequirements } from './asset-template-catalog';
 import { renderTemplateTexts, type PromptValues } from './template-runtime';
 import { effectiveTemplate, validateTemplate } from './overrides';
+import {
+  assertCompositionSelection,
+  listCompositions,
+  resolveComposition,
+  schemeDefaultComposition,
+  type CompositionOption,
+} from '../assets/compositions';
 import {
   schemeAssetTemplates,
   schemeOptions,
@@ -39,8 +48,33 @@ type AssetTemplateContextInput = {
       'name' | 'type' | 'brief' | 'description' | 'design' | 'prompt' | 'templateSelections'
     >
   >;
+  /** 本次出图选择的尺寸（如 1536x1024、auto），只用于图片提示词环节的 {{image_size}}。 */
+  imageSize?: string;
 };
-const allowedVariables = ASSET_TEMPLATE_VARIABLES.map(([key]) => key);
+/** 素材实际使用的创作方案；source 说明它来自视频、项目默认方案，还是未设置时回退到“通用”。 */
+export type AssetSchemeInfo = {
+  id: string;
+  name: string;
+  source: 'video' | 'project' | 'fallback';
+};
+
+/** 只在图片提示词环节出现、可能为空的占位符。 */
+const OPTIONAL_IMAGE_VARIABLES = ['composition', 'image_size', 'video_aspect_ratio'] as const;
+const allowedVariables = [
+  ...ASSET_TEMPLATE_VARIABLES.map(([key]) => key),
+  ...OPTIONAL_IMAGE_VARIABLES,
+];
+
+/** 值为空且独占一行的可选占位符整行删除，不留下空行（构图选择“无”同理，ADR-0005）。 */
+function removeEmptyOptionalLines(text: string, values: PromptValues) {
+  let result = text;
+  for (const key of OPTIONAL_IMAGE_VARIABLES) {
+    if (values[key]) continue;
+    const line = new RegExp(`^[ \\t]*\\{\\{\\s*${key}\\s*\\}\\}[ \\t]*(?:\\n|$)`, 'gm');
+    result = result.replace(line, '');
+  }
+  return result;
+}
 
 /** 全部方案中的内置资产模板，用于校验选择；不同方案的同一变体编号不同。 */
 function knownAssetTemplates(db: StudioDb) {
@@ -78,6 +112,26 @@ export class AssetTemplateService {
     return project.creativeSchemeId;
   }
 
+  /**
+   * 素材实际使用的方案及来源，供界面说明：本集素材跟随视频方案；
+   * 共享素材跟随项目的默认创作方案，项目未设置（或方案已删除）时回退到“通用”。
+   */
+  private schemeInfo(project: Project, asset?: Pick<Asset, 'videoId'>): AssetSchemeInfo {
+    const schemes = schemeOptions(this.db);
+    const named = (id: string, source: AssetSchemeInfo['source']) => ({
+      id,
+      name: schemes.find((scheme) => scheme.id === id)?.name ?? id,
+      source,
+    });
+    if (asset?.videoId) return named(videoSchemeId(this.db, asset.videoId), 'video');
+    if (
+      project.creativeSchemeId &&
+      schemes.some((scheme) => scheme.id === project.creativeSchemeId)
+    )
+      return named(project.creativeSchemeId, 'project');
+    return named(GENERAL_SCHEME_ID, 'fallback');
+  }
+
   /** 可选的展示方式：资产所属方案中该类型与环节的内置模板，基础模板排在最前。 */
   options(input: {
     projectId: string;
@@ -96,6 +150,42 @@ export class AssetTemplateService {
   }
 
   /**
+   * 构图下拉框的内容：该类型的全部构图、素材所属方案的默认构图，
+   * 以及当前图片提示词模板是否引用了 {{composition}}（没有引用时选择不影响结果）。
+   */
+  compositionChoices(input: {
+    projectId: string;
+    assetId?: string;
+    videoId?: string;
+    assetType: AssetTemplateAssetType;
+  }): {
+    options: CompositionOption[];
+    defaultId?: string;
+    templateUsesComposition: boolean;
+    scheme: AssetSchemeInfo;
+  } {
+    this.assertCategory(input.assetType, 'imagePrompt');
+    const project = this.db.require<Project>('project', input.projectId);
+    const asset = input.assetId ? this.db.get<Asset>('asset', input.assetId)?.data : undefined;
+    const schemeId = this.schemeId(project, asset ?? { videoId: input.videoId });
+    const scheme = this.schemeInfo(project, asset ?? { videoId: input.videoId });
+    const options = listCompositions(this.db, input.assetType);
+    const defaultId = schemeDefaultComposition(this.db, schemeId, input.assetType);
+    const template = schemeAssetTemplates(schemeId, this.db).find(
+      (option) =>
+        option.assetType === input.assetType && option.stage === 'imagePrompt' && option.base,
+    );
+    const pair = template ? effectiveTemplate(this.db, template.path).pair : undefined;
+    return {
+      options,
+      defaultId: options.some((option) => option.id === defaultId) ? defaultId : undefined,
+      templateUsesComposition:
+        !!pair && /\{\{\s*composition\s*\}\}/.test(`${pair.systemPrompt}\n${pair.taskPrompt}`),
+      scheme,
+    };
+  }
+
+  /**
    * 选择只能是内置模板编号（旧版本编号按模板编号识别）；与原值相同的选择原样保留。
    */
   validateSelections(
@@ -106,9 +196,13 @@ export class AssetTemplateService {
     if (!selections) return;
     assert(assetType !== 'frame', 'ASSET_TEMPLATE_MISMATCH', '镜头画面不使用资产模板。');
     assert(typeof selections === 'object' && !Array.isArray(selections), 'INVALID_TEMPLATE');
+    assertCompositionSelection(this.db, assetType, selections.composition, previous?.composition);
     const known = knownAssetTemplates(this.db);
     for (const stage of Object.keys(selections)) {
+      if (stage === 'composition') continue;
       assert(ASSET_TEMPLATE_STAGES.includes(stage as AssetTemplateStage), 'INVALID_ASSET_STAGE');
+      // 图片提示词不再有展示方式变体，旧记录中的选择直接忽略（ADR-0005）。
+      if (stage === 'imagePrompt') continue;
       const templateId = selections[stage as AssetTemplateStage];
       if (templateId === undefined || previous?.[stage as AssetTemplateStage] === templateId)
         continue;
@@ -150,7 +244,9 @@ export class AssetTemplateService {
       stage: input.stage,
     });
     assert(options.length, 'TEMPLATE_NOT_FOUND', '内置资产模板缺失。');
-    const selectedId = selectionTemplateId(selections?.[input.stage]);
+    // 图片提示词只有一份模板，构图另行选择；旧的展示方式选择不再读取（ADR-0005）。
+    const selectedId =
+      input.stage === 'imagePrompt' ? undefined : selectionTemplateId(selections?.[input.stage]);
     // 选择的变体按编号的最后一段匹配，换了方案的资产仍使用新方案中的同名变体。
     const variant = selectedId?.split(':').slice(4).join(':');
     const chosen =
@@ -160,13 +256,21 @@ export class AssetTemplateService {
         : undefined);
     const option = chosen ?? options.find((item) => item.base) ?? options[0];
     const effective = effectiveTemplate(this.db, option.path);
-    return { option, pair: effective.pair, customized: effective.customized, chosen: !!chosen };
+    return {
+      option,
+      pair: effective.pair,
+      customized: effective.customized,
+      chosen: !!chosen,
+      selections,
+      schemeId: this.schemeId(project, asset ?? undefined),
+    };
   }
 
   private values(
     input: AssetTemplateContextInput,
     example = false,
     imageGeneration = false,
+    composition = '',
   ): PromptValues {
     assert(example || input.projectId, 'PROJECT_REQUIRED', '请选择当前项目。');
     const project = input.projectId
@@ -193,12 +297,17 @@ export class AssetTemplateService {
         }
       : { ...savedAsset, ...input.assetOverrides, type: assetType };
     const summary = assetSummary(asset);
-    const video =
-      imageGeneration && savedAsset?.videoId
-        ? this.db.require<Video>('video', savedAsset.videoId)
-        : undefined;
+    const ownerVideo = savedAsset?.videoId
+      ? this.db.require<Video>('video', savedAsset.videoId)
+      : undefined;
     // 本集生图继续使用视频风格；美术设定与模板预览仍使用项目的统一美术方向。
-    const visualStyle = video ? resolveVisualStyle(video, project) : project.style;
+    const visualStyle =
+      imageGeneration && ownerVideo ? resolveVisualStyle(ownerVideo, project) : project.style;
+    // 尺寸只影响图片提示词，美术设定不随画幅分叉。
+    const imagePromptStage = input.stage === 'imagePrompt';
+    const imageSize =
+      imagePromptStage && input.imageSize ? imageSizePromptText(input.imageSize) : '';
+    const videoAspectRatio = imagePromptStage ? (ownerVideo?.spec.aspectRatio ?? '') : '';
     const context = {
       project: {
         name: project.name,
@@ -231,6 +340,9 @@ export class AssetTemplateService {
         design: context.asset.design,
       }),
       output_requirements: assetStageOutputRequirements(input.stage),
+      composition,
+      image_size: imageSize,
+      video_aspect_ratio: videoAspectRatio,
     };
   }
 
@@ -248,12 +360,27 @@ export class AssetTemplateService {
     const resolved = this.resolve(input);
     const pair = input.templateOverride ?? resolved.pair;
     validateTemplate(resolved.option.path, pair, this.db);
-    const values = this.values(input, false, input.purpose === 'image-generation');
+    const composition =
+      input.stage === 'imagePrompt'
+        ? resolveComposition(this.db, {
+            assetType: resolved.option.assetType,
+            selection: resolved.selections?.composition,
+            schemeId: resolved.schemeId,
+          })
+        : { text: '' };
+    const values = this.values(
+      input,
+      false,
+      input.purpose === 'image-generation',
+      composition.text,
+    );
     // 图片模型直接执行图像要求，不接收文字编写阶段的输出格式指令。
     if (input.purpose === 'image-generation') values.output_requirements = '';
-    const [system, task] = renderTemplateTexts([pair.systemPrompt, pair.taskPrompt], values, {
-      allowedVariables,
-    });
+    const texts = [pair.systemPrompt, pair.taskPrompt].map((text) =>
+      removeEmptyOptionalLines(text, values),
+    );
+    // 构图文字作为占位符的值只替换一次，其中的 {{...}} 原样保留。
+    const [system, task] = renderTemplateTexts(texts, values, { allowedVariables });
     return {
       values,
       /** 本次使用的内置模板编号；写回资产选择时只记录用户明确选择过的变体。 */

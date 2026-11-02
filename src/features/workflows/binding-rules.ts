@@ -36,7 +36,12 @@ export const BINDING_SOURCE_INFO: BindingSourceInfo[] = [
   { source: 'height', label: '高度', hint: '像素', group: 'spec' },
   { source: 'durationSeconds', label: '时长', hint: '秒；帧数输入选“秒 → 帧数”', group: 'spec' },
   { source: 'fps', label: '帧率', hint: '视频帧率', group: 'spec' },
-  { source: 'seed', label: '随机种子', hint: '每次提交随机生成', group: 'spec' },
+  {
+    source: 'seed',
+    label: '随机种子',
+    hint: '每次提交随机生成；不绑定时自动填入工作流里的 seed / noise_seed',
+    group: 'spec',
+  },
   { source: 'firstFrame', label: '首帧图片', hint: '首帧类生成方式使用', group: 'image' },
   { source: 'lastFrame', label: '尾帧图片', hint: '尾帧类生成方式使用', group: 'image' },
   {

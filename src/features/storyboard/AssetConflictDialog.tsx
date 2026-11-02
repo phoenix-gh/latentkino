@@ -5,7 +5,8 @@ import { Check, ImagePlus, Replace, ShieldCheck } from 'lucide-react';
 import type { Asset, AssetVersion } from '../../shared/domain';
 import {
   extractionCandidates,
-  type ExtractedAsset,
+  isSharedPick,
+  type ExtractionRow,
   type AssetResolution,
   type AssetConflictAction,
 } from '../../shared/asset-extraction';
@@ -31,7 +32,7 @@ export function AssetConflictDialog({
   onClose,
   onConfirm,
 }: {
-  rows: ExtractedAsset[];
+  rows: ExtractionRow[];
   assets: Asset[];
   versions: AssetVersion[];
   videoId: string;
@@ -41,11 +42,12 @@ export function AssetConflictDialog({
   onConfirm: (choices: AssetResolution[]) => void;
 }) {
   const conflicts = rows
-    .map((row, rowIndex) => ({
-      row,
-      rowIndex,
-      candidates: extractionCandidates(row, assets, videoId),
-    }))
+    .flatMap((row, rowIndex) =>
+      // 选用的共享素材直接关联，不参与同名处理；行号保持原清单中的位置。
+      isSharedPick(row)
+        ? []
+        : [{ row, rowIndex, candidates: extractionCandidates(row, assets, videoId) }],
+    )
     .filter((c) => c.candidates.length);
   const [targets, setTargets] = useState<Record<number, string>>(() =>
     Object.fromEntries(

@@ -1,0 +1,88 @@
+/* 构图下拉框与管理按钮连成一组，放在图片创作标题栏的“模板”按钮左侧。 */
+.composition-picker {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+}
+.composition-picker .studio-select-wrapper {
+  min-width: 0;
+}
+.composition-picker-select {
+  width: 200px;
+  max-width: 40cqi;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.composition-picker-manage {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+/* 管理窗口：左侧列表固定宽度，右侧编辑区随窗口伸缩；窄窗口上下排列。 */
+.composition-manager {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 18px;
+  min-height: 320px;
+}
+.composition-manager-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-height: 60dvh;
+  overflow-y: auto;
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+}
+.composition-manager-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.composition-manager-group {
+  margin: 10px 0 2px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.composition-manager-item {
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.composition-manager-item:hover {
+  background: var(--accent);
+}
+.composition-manager-item[aria-pressed='true'] {
+  background: var(--secondary);
+  font-weight: 600;
+}
+.composition-manager-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+@media (max-width: 640px) {
+  .composition-manager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .composition-manager-list {
+    max-height: 30dvh;
+    padding-right: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}

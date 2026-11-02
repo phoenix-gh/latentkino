@@ -40,7 +40,11 @@ export function normalizeStoredAssetContent<T>(kind: string, input: T): T {
       return {
         ...input,
         content: stage.content.map((row) =>
-          row && typeof row === 'object' && ['character', 'scene', 'prop'].includes(row.type)
+          // 选用共享素材的条目只记录引用，不补 brief 或 description。
+          row &&
+          typeof row === 'object' &&
+          !row.sharedAssetId &&
+          ['character', 'scene', 'prop'].includes(row.type)
             ? normalizeAssetContent(row)
             : row,
         ),

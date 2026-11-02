@@ -89,6 +89,11 @@ const encode = (value: unknown) =>
     : typeof value === 'string'
       ? value
       : JSON.stringify(value, null, 2);
+/** 写进提示词的目标时长：固定秒数写成“40 秒”，自动时说明由剧情决定。 */
+export function targetDurationText(targetSeconds: VideoSpec['targetSeconds']): string {
+  return targetSeconds === 'auto' ? '不限，按剧情需要决定' : `${targetSeconds} 秒`;
+}
+
 export function authoringValues(input: {
   creative: string;
   spec: VideoSpec;
@@ -110,7 +115,9 @@ export function authoringValues(input: {
     width: spec.width,
     height: spec.height,
     fps: spec.fps,
-    target_seconds: spec.targetSeconds,
+    // 自动时长时 target_seconds 为空，提示词用 target_duration 说明“按剧情需要决定”。
+    target_seconds: spec.targetSeconds === 'auto' ? '' : spec.targetSeconds,
+    target_duration: targetDurationText(spec.targetSeconds),
     video_spec: encode(spec),
     script: encode(script),
     storyboard: encode(storyboard),

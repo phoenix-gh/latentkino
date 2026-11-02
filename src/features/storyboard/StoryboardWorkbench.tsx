@@ -111,6 +111,8 @@ function mergeShotDrafts(fresh: BoardShot[], base: BoardShot[], local: BoardShot
     'referenceVersionIds',
     'assetNames',
     'imagePrompt',
+    'imageKind',
+    'gridPrompt',
     'generationMode',
     'active',
   ] as const;
@@ -507,6 +509,17 @@ function BoardSession({
       ? current.referenceVersionIds.filter((id) => id !== versionId)
       : [...current.referenceVersionIds, versionId];
     changeCurrent(shotWithReferences(workspace, current, ids));
+  }
+
+  /** 截取的画面保存为素材后加入当前分镜段参考图；同一帧再次截取时不重复加入。 */
+  async function addCapturedFrame(versionId: string) {
+    const shotId = current?.id;
+    await refresh();
+    const latest = draftRef.current.find((shot) => shot.id === shotId);
+    if (!latest || latest.referenceVersionIds.includes(versionId)) return;
+    changeCurrent(
+      shotWithReferences(workspace, latest, [...latest.referenceVersionIds, versionId]),
+    );
   }
 
   /** 只在尚无配置时预选兼容方案；已有绑定失效时由用户重新选择。 */
@@ -980,8 +993,10 @@ function BoardSession({
       {referencePickerOpen && current && (
         <ShotReferencePicker
           workspace={workspace}
+          shots={shots}
           shot={current}
           onToggle={toggleReference}
+          onCaptured={addCapturedFrame}
           onSupplement={() => void openSupplement()}
           onClose={() => setReferencePickerOpen(false)}
         />

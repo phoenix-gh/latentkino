@@ -12,7 +12,9 @@ import { AssetConflictDialog } from './AssetConflictDialog';
 import {
   extractedAssetKey,
   extractionCandidates,
+  isSharedPick,
   type AssetResolution,
+  type SharedAssetPick,
 } from '../../shared/asset-extraction';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
@@ -65,6 +67,8 @@ type Suggestion = {
   templateSelections?: Asset['templateSelections'];
   promptFormat?: Asset['promptFormat'];
 };
+/** 清单条目：新写设定的素材，或选用共享库中已有的素材。 */
+type ListRow = Suggestion | SharedAssetPick;
 type Props = Pick<ViewProps, 'refresh'> &
   Partial<Pick<ViewProps, 'busy' | 'run'>> & {
     workspace: Workspace;
@@ -74,19 +78,23 @@ type Props = Pick<ViewProps, 'refresh'> &
     setGuard: (fn: ((next: () => void) => void) | null) => void;
   };
 const TYPES: Record<AssetType, string> = { character: '角色', scene: '场景', prop: '道具' };
-function suggestions(content: unknown): Suggestion[] {
+function suggestions(content: unknown): ListRow[] {
   if (!Array.isArray(content)) return [];
   return content
     .filter(
-      (a): a is Suggestion =>
+      (a): a is ListRow =>
         !!a && typeof a === 'object' && typeof a.name === 'string' && a.type in TYPES,
     )
-    .map((a) => ({
-      name: a.name,
-      type: a.type,
-      ...assetSummaryFields(a.type, assetSummary(a)),
-      prompt: typeof a.prompt === 'string' ? a.prompt : '',
-    }));
+    .map((a) =>
+      isSharedPick(a)
+        ? { sharedAssetId: a.sharedAssetId, name: a.name, type: a.type }
+        : {
+            name: a.name,
+            type: a.type,
+            ...assetSummaryFields(a.type, assetSummary(a)),
+            prompt: typeof a.prompt === 'string' ? a.prompt : '',
+          },
+    );
 }
 
 // 切换视频时重建会话，避免清单及迟到的请求响应串到其他视频。
@@ -132,7 +140,7 @@ function EpisodeAssetsSession({
   });
   const [confirmation, setConfirmation] = useState<{
     stageId: string;
-    rows: Suggestion[];
+    rows: ListRow[];
     assets: Asset[];
     versions: AssetVersion[];
   }>();
@@ -236,6 +244,7 @@ function EpisodeAssetsSession({
       (a) =>
         !isEpisodeAsset(a, workspace.video.id) &&
         relevant.has(`${a.type}:${a.name}`) &&
+        !episode.some((e) => extractedAssetKey(e) === extractedAssetKey(a)) &&
         !episode.some(
           (e) =>
             e.sourceAssetVersionId &&
@@ -385,7 +394,10 @@ function EpisodeAssetsSession({
       stage = fresh.stages.filter((s) => s.stage === 'assets').at(-1)!;
     const proposed = suggestions(stage.content);
     if (
-      proposed.some((row) => extractionCandidates(row, fresh.assets, workspace.video.id).length)
+      proposed.some(
+        (row) =>
+          !isSharedPick(row) && extractionCandidates(row, fresh.assets, workspace.video.id).length,
+      )
     ) {
       setConfirmation({
         stageId: stage.id,
@@ -430,69 +442,94 @@ function EpisodeAssetsSession({
     )
       onStage(stage);
   };
+  // 选用条目的缩略图取所选素材当前采用的图片，没有采用时取最新一张。
+  function sharedPickImage(row: SharedAssetPick) {
+    const shared = assets.find((asset) => asset.id === row.sharedAssetId);
+    return shared ? (adopted(shared) ?? versionsFor(shared).at(-1)) : undefined;
+  }
   const extractionFields = (
     <>
       <div className="ea-suggestions">
-        {rows.map((row, index) => (
-          <article className="ea-suggestion" key={index}>
-            <div className="ea-suggestion-title">
-              <NativeSelect
-                aria-label={`条目 ${index + 1} 类型`}
-                disabled={busy}
-                value={row.type}
-                onChange={(e) =>
-                  setRows((current) =>
-                    current.map((r, i) =>
-                      i === index ? changeAssetType(r, e.target.value as AssetType) : r,
-                    ),
-                  )
-                }
-              >
-                {Object.entries(TYPES).map(([key, label]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </NativeSelect>
-              <Input
-                aria-label={`条目 ${index + 1} 名称`}
-                placeholder="素材名称"
-                disabled={busy}
-                value={row.name}
-                onChange={(e) =>
-                  setRows((current) =>
-                    current.map((r, i) => (i === index ? { ...r, name: e.target.value } : r)),
-                  )
-                }
-              />
-              <Button
-                small
-                disabled={busy}
-                aria-label={`移除条目 ${index + 1}`}
-                onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
-              >
-                <Trash2 size={15} />
-              </Button>
-            </div>
-            <Field label="外观与用途">
-              <Textarea
-                rows={3}
-                disabled={busy}
-                value={assetSummary(row)}
-                onChange={(e) =>
-                  setRows((current) =>
-                    current.map((r, i) =>
-                      i === index ? { ...r, ...assetSummaryFields(r.type, e.target.value) } : r,
-                    ),
-                  )
-                }
-              />
-            </Field>
-          </article>
-        ))}
+        {rows.map((row, index) =>
+          isSharedPick(row) ? (
+            <SharedPickRow
+              key={index}
+              index={index}
+              row={row}
+              shared={assets.find((asset) => asset.id === row.sharedAssetId)}
+              videoId={workspace.video.id}
+              image={sharedPickImage(row)}
+              linked={episode.some((asset) => extractedAssetKey(asset) === extractedAssetKey(row))}
+              busy={busy}
+              onRemove={() => setRows((current) => current.filter((_, i) => i !== index))}
+            />
+          ) : (
+            <article className="ea-suggestion" key={index}>
+              <div className="ea-suggestion-title">
+                <NativeSelect
+                  aria-label={`条目 ${index + 1} 类型`}
+                  disabled={busy}
+                  value={row.type}
+                  onChange={(e) =>
+                    setRows((current) =>
+                      current.map((r, i) =>
+                        i === index && !isSharedPick(r)
+                          ? changeAssetType(r, e.target.value as AssetType)
+                          : r,
+                      ),
+                    )
+                  }
+                >
+                  {Object.entries(TYPES).map(([key, label]) => (
+                    <option key={key} value={key}>
+                      {label}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <Input
+                  aria-label={`条目 ${index + 1} 名称`}
+                  placeholder="素材名称"
+                  disabled={busy}
+                  value={row.name}
+                  onChange={(e) =>
+                    setRows((current) =>
+                      current.map((r, i) => (i === index ? { ...r, name: e.target.value } : r)),
+                    )
+                  }
+                />
+                <Button
+                  small
+                  disabled={busy}
+                  aria-label={`移除条目 ${index + 1}`}
+                  onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
+                >
+                  <Trash2 size={15} />
+                </Button>
+              </div>
+              <Field label="外观与用途">
+                <Textarea
+                  rows={3}
+                  disabled={busy}
+                  value={assetSummary(row)}
+                  onChange={(e) =>
+                    setRows((current) =>
+                      current.map((r, i) =>
+                        i === index && !isSharedPick(r)
+                          ? { ...r, ...assetSummaryFields(r.type, e.target.value) }
+                          : r,
+                      ),
+                    )
+                  }
+                />
+              </Field>
+            </article>
+          ),
+        )}
       </div>
       <div className="ea-confirm">
-        <span className="muted">确认时核对同名资产；新资产创建为本集素材。</span>
+        <span className="muted">
+          共享素材确认后关联，本集已有的原样沿用，新素材创建为本集素材。
+        </span>
         <Button
           primary
           disabled={busy || !rows.length}
@@ -878,5 +915,60 @@ function EpisodeAssetsSession({
         />
       )}
     </div>
+  );
+}
+
+/**
+ * 清单中选用的已有素材：只显示名称和图片，内容到本集素材里编辑。
+ * 共享素材确认后关联到本集；本集已有素材原样沿用，重新提取时不会被改名重写。
+ */
+function SharedPickRow({
+  index,
+  row,
+  shared,
+  videoId,
+  image,
+  linked,
+  busy,
+  onRemove,
+}: {
+  index: number;
+  row: SharedAssetPick;
+  shared?: Asset;
+  videoId: string;
+  image?: AssetVersion;
+  linked: boolean;
+  busy: boolean;
+  onRemove: () => void;
+}) {
+  const fromEpisode = !!shared && isEpisodeAsset(shared, videoId);
+  const label = fromEpisode ? `本集${TYPES[row.type]}` : `共享${TYPES[row.type]}`;
+  const status = !shared
+    ? '素材已删除，请移除'
+    : fromEpisode
+      ? '沿用，不改名'
+      : linked
+        ? '已关联本集'
+        : '确认后关联';
+  const Icon = row.type === 'character' ? UserRound : row.type === 'scene' ? Mountain : Package;
+  return (
+    <article
+      className="ea-suggestion ea-suggestion-shared"
+      aria-label={fromEpisode ? `沿用本集素材 ${row.name}` : `选用共享素材 ${row.name}`}
+      title={shared ? assetSummary(shared) : undefined}
+    >
+      <div className="ea-suggestion-shared-image">
+        {image ? <MediaImage fileId={image.fileId} alt={row.name} /> : <Icon aria-hidden="true" />}
+      </div>
+      <div className="ea-suggestion-shared-text">
+        <strong>{row.name}</strong>
+        <span className="muted">
+          {label} · {status}
+        </span>
+      </div>
+      <Button small disabled={busy} aria-label={`移除条目 ${index + 1}`} onClick={onRemove}>
+        <Trash2 size={15} />
+      </Button>
+    </article>
   );
 }

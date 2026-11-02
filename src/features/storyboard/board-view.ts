@@ -30,7 +30,51 @@ export function referenceAsset(workspace: Workspace, versionId: string): Asset |
   );
   if (episodeAsset) return episodeAsset;
   const version = workspace.assetVersions.find((item) => item.id === versionId);
-  return assets.find((asset) => asset.id === version?.assetId);
+  return [...assets, ...capturedFrames(workspace)].find((asset) => asset.id === version?.assetId);
+}
+
+/**
+ * 用户从分镜段视频里手动截取的画面：本集的 frame 素材，版本记录了截取位置。
+ * 分镜图、宫格和接用的尾帧没有截取位置，不在其中。
+ */
+export function capturedFrames(workspace: Workspace): Asset[] {
+  const capturedAssetIds = new Set(
+    workspace.assetVersions
+      .filter((version) => version.sourceFramePoint)
+      .map((version) => version.assetId),
+  );
+  return workspace.assets.filter(
+    (asset) =>
+      asset.type === 'frame' &&
+      asset.videoId === workspace.video.id &&
+      !asset.deletedAt &&
+      capturedAssetIds.has(asset.id),
+  );
+}
+
+export type FrameCaptureSource = { shot: BoardShot; resultId: string; fileId: string };
+
+/**
+ * 可截取画面的来源：除当前段外、已采用视频的分镜段，按分镜顺序排列。
+ * 默认选当前段之前最近的一段，常见用途是接住上一段的结尾；没有时选第一个来源。
+ */
+export function frameCaptureSources(
+  workspace: Workspace,
+  shots: BoardShot[],
+  currentShotId: string,
+): { options: FrameCaptureSource[]; defaultShotId?: string } {
+  const ordered = [...shots].sort((first, second) => first.order - second.order);
+  const options = ordered.flatMap((shot) => {
+    if (shot.id === currentShotId) return [];
+    const segment = workspace.segments.find(
+      (item) => item.planSource?.boardShotId === shot.id && item.adoptedResultId,
+    );
+    const result = workspace.results.find((item) => item.id === segment?.adoptedResultId);
+    return result ? [{ shot, resultId: result.id, fileId: result.fileId }] : [];
+  });
+  const currentOrder = ordered.find((shot) => shot.id === currentShotId)?.order ?? 0;
+  const previous = options.filter((option) => option.shot.order < currentOrder).at(-1);
+  return { options, defaultShotId: (previous ?? options[0])?.shot.id };
 }
 
 export function boardReferences(workspace: Workspace, shot: BoardShot): BoardReference[] {
@@ -77,9 +121,11 @@ export function shotWithReferences(
   const removed = shot.referenceVersionIds.filter((id) => !referenceVersionIds.includes(id));
   const description = removed.reduce(unlinkShotMention, shot.description);
   const motionIntent = removed.reduce(unlinkShotMention, shot.motionIntent);
+  // 截取的画面只是参考图，不是剧本里的角色、场景或道具，不写进规划素材名称。
   const selectedNames = referenceVersionIds
-    .map((id) => referenceAsset(workspace, id)?.name)
-    .filter((name): name is string => !!name);
+    .map((id) => referenceAsset(workspace, id))
+    .filter((asset) => asset && asset.type !== 'frame')
+    .map((asset) => asset!.name);
   return {
     referenceVersionIds,
     description,

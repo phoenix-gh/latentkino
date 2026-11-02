@@ -31,6 +31,8 @@ import type { AssetService } from './service';
 import type { SettingsService } from '../settings/service';
 import type { GenerationService } from '../jobs/service';
 import { OpenAiImageClient, type ImageApiItem } from '../jobs/openai-image-client';
+import { imageLogContext } from '../jobs/image-log-context';
+import type { LlmLogger } from '../logs/console';
 import { probeMedia } from '../media/process';
 import type { ImageCreation, ImageCreationInput } from './image-types';
 
@@ -43,6 +45,7 @@ export class ImageCreationService {
     private settings: SettingsService,
     private jobs: GenerationService,
     private notify: (event: unknown) => void,
+    private logs?: LlmLogger,
   ) {
     for (const record of db.list<ImageCreation>('image_creation')) {
       if (record.followUpStoppedAt) continue;
@@ -253,7 +256,7 @@ export class ImageCreationService {
     let received = false;
     try {
       const provider = this.settings.resolveProvider(record.providerId!);
-      const client = new OpenAiImageClient(provider);
+      const client = new OpenAiImageClient(provider, this.logs);
       const items = await client.generate({
         model: record.model!,
         prompt: record.finalPrompt ?? record.prompt,
@@ -263,6 +266,7 @@ export class ImageCreationService {
           .resolve(record.projectId, record.referenceImageIds ?? [])
           .map(({ file }) => ({ path: this.assets.media.resolve(file.id), mime: file.mime })),
         signal: controller.signal,
+        logContext: imageLogContext(this.db, record),
       });
       received = true;
       await mkdir(this.assets.media.root, { recursive: true });

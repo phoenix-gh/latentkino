@@ -26,6 +26,7 @@ import { promptWithReferenceLabels } from './reference-description';
 import { ImageDescriptionComposer } from './ImageDescriptionComposer';
 import { ImageTemplateTools } from './ImageTemplateTools';
 import { useImageCreationOptions } from './useImageCreationOptions';
+import { discardNewCreationContent, newCreationDraftKey } from './new-creation-draft';
 import './images.css';
 
 type StandaloneImageCreationEditorProps = ViewProps & {
@@ -43,7 +44,9 @@ export function StandaloneImageCreationEditor({
   onStateChange,
   ...view
 }: StandaloneImageCreationEditorProps) {
-  const draftKey = `image-creation-draft:${project.id}:${asset?.id ?? 'new'}`;
+  const draftKey = asset
+    ? `image-creation-draft:${project.id}:${asset.id}`
+    : newCreationDraftKey(project.id);
   const [storedDraft] = useState<ImageCreationDraft>(() => {
     try {
       return JSON.parse(localStorage.getItem(draftKey) ?? '{}');
@@ -72,6 +75,8 @@ export function StandaloneImageCreationEditor({
   const [pending, setPending] = useState(false);
   const alive = useRef(true);
   const submitting = useRef(false);
+  // 新建创作存入素材后即完成，不再写回本机草稿，下次创作从空白开始。
+  const draftFinished = useRef(false);
   const expansionPending = useRef(false);
   const expansionRequest = useRef<{ id: string; cancelled: boolean } | undefined>(undefined);
   const options = useImageCreationOptions(project, storedDraft, true);
@@ -95,6 +100,7 @@ export function StandaloneImageCreationEditor({
   useEffect(() => registerUnsavedChanges(() => submitting.current || expansionPending.current), []);
 
   useEffect(() => {
+    if (draftFinished.current) return;
     try {
       localStorage.setItem(
         draftKey,
@@ -246,6 +252,7 @@ export function StandaloneImageCreationEditor({
             prompt: finalPrompt,
             templateSelections,
             assetId: asset?.id,
+            imageSize: options.size,
           }),
         );
         if (alive.current) {
@@ -286,10 +293,16 @@ export function StandaloneImageCreationEditor({
     }
   }
 
+  function finishNewDraft() {
+    draftFinished.current = true;
+    discardNewCreationContent(project.id);
+  }
+
   async function save() {
     await view.run(async () => {
       if (!current || !fileId) return;
       await unwrap(window.studio.images.save({ creationId: current.id, fileId }));
+      if (!asset) finishNewDraft();
       const rows = await unwrap(window.studio.images.list({ projectId: project.id }));
       if (alive.current) setRecords(rows);
       await view.refresh();

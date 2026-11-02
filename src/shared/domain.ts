@@ -44,7 +44,8 @@ export interface VideoSpec {
   width: number;
   height: number;
   fps: number;
-  targetSeconds: number;
+  /** 目标时长（秒）；'auto' 表示不固定，由剧本按剧情需要决定。 */
+  targetSeconds: number | 'auto';
 }
 export const DEFAULT_SPEC: VideoSpec = {
   aspectRatio: '16:9',

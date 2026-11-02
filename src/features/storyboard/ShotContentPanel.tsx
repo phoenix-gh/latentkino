@@ -26,6 +26,7 @@ import {
   type ShotMode,
 } from './shot-mode';
 import { parseStoryboardPanels } from './panels';
+import { ShotTimelineEditor } from './ShotTimelineEditor';
 
 type ShotContentPanelProps = {
   workspace: Workspace;
@@ -186,18 +187,13 @@ export function ShotContentPanel({
             <span className="board-text-label">动作、运镜与声音</span>
             <PanelBadge shot={shot} />
           </div>
-          <div className="board-text-editor">
-            <ReferenceDescriptionEditor
-              label="动作、运镜与声音"
-              placeholder="每个镜头一行，例如“00-02s：……”，可在下一行写“音效：……”，最后一行写“衔接：……”"
-              emptyHint="先选择参考素材，再输入 @ 引用"
-              menuLabel="选择引用素材"
-              value={shot.motionIntent}
-              onChange={(motionIntent) => onChange({ motionIntent })}
-              choices={mentionChoices}
-              disabled={busy}
-            />
-          </div>
+          <ShotTimelineEditor
+            value={shot.motionIntent}
+            seconds={shot.seconds}
+            choices={mentionChoices}
+            disabled={busy}
+            onChange={onChange}
+          />
         </div>
       </BoardBlock>
 

@@ -7,6 +7,8 @@ import type {
 } from 'openai/resources/images';
 import { assert, StudioError, type Provider } from '../../shared/domain';
 import { createOpenAiClient } from '../settings/openai-client';
+import type { LlmLogger } from '../logs/console';
+import type { LlmLogContext } from '../../shared/llm-log';
 
 const MAX_IMAGE_BYTES = 64_000_000;
 const MAX_BASE64_LENGTH = 90_000_000;
@@ -24,6 +26,13 @@ interface ImageApiInput {
   timeoutMs?: number;
   references?: { path: string; mime: string }[];
   signal?: AbortSignal;
+  /** 写入控制台日志的业务上下文（环节、项目、素材等）。 */
+  logContext?: LlmLogContext;
+}
+
+/** 单次请求中只有底层调用知道的信息，用于写日志。 */
+interface ImageRequestTrace {
+  httpStatus?: number;
 }
 
 function imageServiceErrorDetails(error: APIError, provider: Provider) {
@@ -96,9 +105,59 @@ function imageServiceErrorDetails(error: APIError, provider: Provider) {
 
 /** 只处理图片协议与字节下载；任务状态、结果保存和下载恢复由调用方负责。 */
 export class OpenAiImageClient {
-  constructor(private provider: Provider) {}
+  constructor(
+    private provider: Provider,
+    private logs?: LlmLogger,
+  ) {}
 
+  /**
+   * 生图请求与文字请求写同一份控制台日志：请求里放可读的提示词、尺寸和参考图文件名，
+   * 返回只记图片数量与格式；图片 base64 和凭据都不进入日志。
+   */
   async generate(input: ImageApiInput): Promise<ImageApiItem[]> {
+    const references = input.references ?? [];
+    const endpoint =
+      this.provider.baseUrl.replace(/\/+$/, '') +
+      (references.length ? '/images/edits' : '/images/generations');
+    const logId = this.logs?.start({
+      provider: this.provider.name,
+      model: input.model,
+      endpoint,
+      context: input.logContext ?? {},
+      request: {
+        model: input.model,
+        input: input.prompt,
+        n: 1,
+        size: input.size ?? 'auto',
+        references: references.map((reference) => basename(reference.path)),
+      },
+    });
+    const trace: ImageRequestTrace = {};
+    try {
+      const items = await this.request(input, trace);
+      if (logId) {
+        this.logs?.finish(logId, {
+          status: 'succeeded',
+          response: {
+            images: items.length,
+            formats: items.map((item) => (item.b64_json ? 'b64_json' : 'url')),
+          },
+        });
+      }
+      return items;
+    } catch (error) {
+      if (logId) {
+        this.logs?.finish(logId, {
+          status: input.signal?.aborted ? 'interrupted' : 'failed',
+          httpStatus: trace.httpStatus,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+      throw error;
+    }
+  }
+
+  private async request(input: ImageApiInput, trace: ImageRequestTrace): Promise<ImageApiItem[]> {
     const timeoutMs = input.timeoutMs ?? 600000;
     const signal = input.signal
       ? AbortSignal.any([input.signal, AbortSignal.timeout(timeoutMs)])
@@ -139,6 +198,7 @@ export class OpenAiImageClient {
       }
     } catch (error) {
       if (error instanceof OpenAI.APIError && error.status !== undefined) {
+        trace.httpStatus = error.status;
         const details = imageServiceErrorDetails(error, this.provider);
         const guidance = details.safetyRejected
           ? '图片服务的安全审核拒绝了本次请求，请检查提示词或参考图。'

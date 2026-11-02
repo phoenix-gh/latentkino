@@ -3,6 +3,7 @@ import { Textarea } from '../../components/ui/textarea';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { Button, Modal, unwrap, Field } from '../../renderer/ui';
 import { TemplateFields } from './TemplateFields';
+import { isImagePromptOperation } from '../../shared/asset-template';
 import { OutputRequirementsHelp } from './OutputRequirementsHelp';
 import { outputRequirements, requiresStructuredOutput } from './output-requirements';
 import type { PromptPairTemplate } from './catalog';
@@ -163,6 +164,7 @@ export function VideoTemplateDialog({
             <OutputRequirementsHelp requirements={outputRequirements(operation)} />
           )}
           <TemplateFields
+            single={isImagePromptOperation(operation)}
             value={pair}
             onChange={(p) => {
               setPair(p);

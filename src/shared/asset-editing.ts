@@ -24,6 +24,7 @@ export function assetEditableContent(asset: AssetEditableContent): AssetEditable
       ? {
           design: asset.templateSelections.design,
           imagePrompt: asset.templateSelections.imagePrompt,
+          composition: asset.templateSelections.composition,
         }
       : undefined,
   };

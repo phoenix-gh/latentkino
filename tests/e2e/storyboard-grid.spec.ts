@@ -50,6 +50,26 @@ test('storyboard segments show their grid layout and switch the storyboard image
     await expect(page.getByLabel('中文宫格提示词', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '生成宫格故事板', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '使用上一段尾帧', exact: true })).toHaveCount(0);
+    // 编写提示词前会先保存草稿，切换到宫格的选择不能在合并后台状态时被丢掉。
+    await page.getByRole('button', { name: '编写宫格提示词', exact: true }).click();
+    await expect(page.getByRole('tab', { name: '宫格故事板', exact: true })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.getByLabel('中文宫格提示词', { exact: true })).toBeVisible();
+    await expect
+      .poll(() => {
+        const check = openDatabase(join(data, 'studio.sqlite'));
+        try {
+          return check
+            .list<{ title: string; imageKind?: string }>('board_shot', video.id)
+            .find((shot) => shot.title === 'First')?.imageKind;
+        } finally {
+          check.close();
+        }
+      })
+      .toBe('grid');
+    await page.getByRole('tab', { name: '宫格故事板', exact: true }).click();
     await page.getByRole('tab', { name: '起始帧', exact: true }).click();
     await expect(page.getByLabel('中文图片提示词', { exact: true })).toBeVisible();
   } finally {

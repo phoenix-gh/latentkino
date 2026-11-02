@@ -1,0 +1,86 @@
+import { describe, expect, it } from 'vitest';
+import type { Workspace } from '../../src/shared/domain';
+import type { BoardShot } from '../../src/features/storyboard/types';
+import {
+  boardReferences,
+  capturedFrames,
+  frameCaptureSources,
+  shotWithReferences,
+} from '../../src/features/storyboard/board-view';
+
+const framePoint = { index: 12, ptsUs: 500_000, endUs: 541_666 };
+
+function workspace(): Workspace {
+  return {
+    video: { id: 'video-1' },
+    assets: [
+      { id: 'character', type: 'character', name: '栗栗', videoId: 'video-1' },
+      { id: 'shot-image', type: 'frame', name: '分镜图', videoId: 'video-1' },
+      { id: 'captured', type: 'frame', name: '第二段 · 0.50 秒', videoId: 'video-1' },
+      { id: 'other-video', type: 'frame', name: '别集画面', videoId: 'video-2' },
+    ],
+    assetVersions: [
+      { id: 'character-v1', assetId: 'character' },
+      { id: 'shot-image-v1', assetId: 'shot-image' },
+      { id: 'captured-v1', assetId: 'captured', sourceFramePoint: framePoint },
+      { id: 'other-video-v1', assetId: 'other-video', sourceFramePoint: framePoint },
+    ],
+    segments: [
+      { id: 'segment-1', planSource: { boardShotId: 'shot-1' }, adoptedResultId: 'result-1' },
+      { id: 'segment-2', planSource: { boardShotId: 'shot-2' }, adoptedResultId: 'result-2' },
+      { id: 'segment-3', planSource: { boardShotId: 'shot-3' } },
+    ],
+    results: [
+      { id: 'result-1', fileId: 'file-1', segmentId: 'segment-1' },
+      { id: 'result-2', fileId: 'file-2', segmentId: 'segment-2' },
+    ],
+  } as unknown as Workspace;
+}
+
+function shot(id: string, order: number, title: string): BoardShot {
+  return {
+    id,
+    order,
+    title,
+    description: '',
+    motionIntent: '',
+    referenceVersionIds: [],
+  } as unknown as BoardShot;
+}
+
+const shots = [
+  shot('shot-1', 0, '第一段'),
+  shot('shot-2', 1, '第二段'),
+  shot('shot-3', 2, '第三段'),
+];
+
+describe('分镜截取画面', () => {
+  it('只把本集手动截取的画面当作截取帧，分镜图和别集画面不算', () => {
+    expect(capturedFrames(workspace()).map((asset) => asset.id)).toEqual(['captured']);
+  });
+
+  it('截取帧作为引用时能显示素材名，但不写进规划素材名称', () => {
+    const current = { ...shots[2], referenceVersionIds: ['character-v1'] };
+    const references = boardReferences(workspace(), {
+      ...current,
+      referenceVersionIds: ['captured-v1'],
+    });
+    expect(references[0].asset?.name).toBe('第二段 · 0.50 秒');
+
+    const changed = shotWithReferences(workspace(), current, ['character-v1', 'captured-v1']);
+    expect(changed.assetNames).toEqual(['栗栗']);
+  });
+
+  it('可截取的来源是其他已采用视频的分镜段，默认选当前段的上一段', () => {
+    const sources = frameCaptureSources(workspace(), shots, 'shot-3');
+    expect(sources.options.map((option) => option.shot.id)).toEqual(['shot-1', 'shot-2']);
+    expect(sources.options[1]).toMatchObject({ resultId: 'result-2', fileId: 'file-2' });
+    expect(sources.defaultShotId).toBe('shot-2');
+  });
+
+  it('第一段没有上一段时默认选第一个可用来源', () => {
+    const sources = frameCaptureSources(workspace(), shots, 'shot-1');
+    expect(sources.options.map((option) => option.shot.id)).toEqual(['shot-2']);
+    expect(sources.defaultShotId).toBe('shot-2');
+  });
+});

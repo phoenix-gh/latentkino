@@ -52,6 +52,20 @@ export function imageSizeRatio(size: string): string {
   return ratio === '7:3' ? '21:9' : ratio;
 }
 
+/**
+ * 写进图片提示词的尺寸说明：比例、朝向与像素尺寸，如“3:2 横幅 · 1536 × 1024”。
+ * 朝向直接告诉模型怎么排版，界面上的“宽屏”“电影感”等叫法不进入提示词。
+ */
+export function imageSizePromptText(size: string): string {
+  if (size === 'auto') return '由模型决定';
+  const dimensions = /^(\d+)x(\d+)$/.exec(size);
+  if (!dimensions) return size;
+  const width = Number(dimensions[1]);
+  const height = Number(dimensions[2]);
+  const orientation = width > height ? '横幅' : width < height ? '竖幅' : '方图';
+  return `${imageSizeRatio(size)} ${orientation} · ${width} × ${height}`;
+}
+
 /** 新配置独立设置图片超时；旧图片模型继续沿用已有超时，不影响已创建任务快照。 */
 export function imageModelTimeoutMs(model: ModelConfig): number {
   return model.imageOptions?.timeoutMs ?? model.timeoutMs;

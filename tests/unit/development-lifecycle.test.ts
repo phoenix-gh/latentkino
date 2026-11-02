@@ -315,3 +315,78 @@ describe('development close IPC', () => {
     await expect(closed).resolves.toBe(true);
   });
 });
+
+describe('development runner-only updates', () => {
+  function lastMessage(application: ApplicationProcess) {
+    return application.send.mock.calls.at(-1)?.[0] as { action: string; requestId: string };
+  }
+
+  function answerRunnerReload(application: ApplicationProcess, ok = true) {
+    application.emit('message', {
+      type: 'mk-studio:development',
+      action: 'runner-reloaded',
+      requestId: lastMessage(application).requestId,
+      ok,
+      ...(ok ? {} : { message: '任务进程启动超时。' }),
+    });
+  }
+
+  it('replaces only the background runner when just its bundle changed', async () => {
+    const fixture = createFixture();
+    await fixture.lifecycle.start();
+    const application = fixture.applications[0];
+    fixture.runtimes[0].callbacks.onBuildStart('runner');
+    fixture.runtimes[0].callbacks.onBuildComplete('runner', { changed: true });
+    await vi.waitFor(() => expect(application.send).toHaveBeenCalledOnce());
+    expect(lastMessage(application).action).toBe('reload-runner');
+    answerRunnerReload(application);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fixture.applications).toHaveLength(1);
+    expect(application.send).toHaveBeenCalledOnce();
+    expect(fixture.lifecycle.getStatus().lastError).toBeNull();
+  });
+
+  it('ignores a rebuild whose bundle content did not change', async () => {
+    const fixture = createFixture();
+    await fixture.lifecycle.start();
+    fixture.runtimes[0].callbacks.onBuildStart('runner');
+    fixture.runtimes[0].callbacks.onBuildComplete('runner', { changed: false });
+    fixture.runtimes[0].callbacks.onBuildStart('main');
+    fixture.runtimes[0].callbacks.onBuildComplete('main', { changed: false });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fixture.applications[0].send).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a confirmed restart when the main bundle also changed', async () => {
+    const fixture = createFixture();
+    await fixture.lifecycle.start();
+    const application = fixture.applications[0];
+    fixture.runtimes[0].callbacks.onBuildStart('runner');
+    fixture.runtimes[0].callbacks.onBuildStart('main');
+    fixture.runtimes[0].callbacks.onBuildComplete('runner', { changed: true });
+    fixture.runtimes[0].callbacks.onBuildComplete('main', { changed: true });
+    await vi.waitFor(() => expect(application.send).toHaveBeenCalledOnce());
+    expect(lastMessage(application).action).toBe('close');
+    application.answerClose(false);
+  });
+
+  it('keeps the application and reports the reason when the replacement fails', async () => {
+    const fixture = createFixture();
+    await fixture.lifecycle.start();
+    const application = fixture.applications[0];
+    fixture.runtimes[0].callbacks.onBuildStart('runner');
+    fixture.runtimes[0].callbacks.onBuildComplete('runner', { changed: true });
+    await vi.waitFor(() => expect(application.send).toHaveBeenCalledOnce());
+    answerRunnerReload(application, false);
+    await vi.waitFor(() =>
+      expect(fixture.lifecycle.getStatus().lastError).toContain('任务进程启动超时'),
+    );
+    expect(fixture.applications).toHaveLength(1);
+    // 修好代码后的下一次构建会再次替换。
+    fixture.runtimes[0].callbacks.onBuildStart('runner');
+    fixture.runtimes[0].callbacks.onBuildComplete('runner', { changed: true });
+    await vi.waitFor(() => expect(application.send).toHaveBeenCalledTimes(2));
+    expect(lastMessage(application).action).toBe('reload-runner');
+    answerRunnerReload(application);
+  });
+});

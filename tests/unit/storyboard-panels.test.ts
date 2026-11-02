@@ -44,3 +44,8 @@ test('rejects timelines that cannot become a grid', () => {
   expect(failure('01-03s：一', 3)).toContain('第 1 格应从 0 秒开始');
   expect(failure('00-02s：一\n02-04s：二', 5)).toContain('时间线到 4 秒结束，分镜段时长为 5 秒');
 });
+
+test('剪辑保留是段落级的行，不并入最后一格的画面', () => {
+  const result = parseStoryboardPanels('00-02s：推门\n02-04s：走进去\n剪辑保留：00.5-04s', 4);
+  expect(result.ok && result.panels.at(-1)!.description).toBe('走进去');
+});

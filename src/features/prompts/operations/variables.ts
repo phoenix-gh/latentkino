@@ -108,10 +108,19 @@ export const VARIABLES = {
   },
   target_seconds: {
     label: '全片目标时长（秒）',
-    description: '整条视频的目标总时长；当前段时长请使用 segment_seconds。',
+    description:
+      '整条视频的目标总时长（数字）；时长设为自动时为空，此时用 target_duration。当前段时长请使用 segment_seconds。',
     source: '视频规格或持续镜头设置',
     shortLabel: '目标时长（秒）',
     format: 'number',
+  },
+  target_duration: {
+    label: '全片目标时长',
+    description:
+      '整条视频目标时长的文字说明：固定时写成“40 秒”，时长设为自动时写成“不限，按剧情需要决定”。',
+    source: '视频规格',
+    shortLabel: '目标时长',
+    format: 'text',
   },
   video_target_seconds: {
     label: '全片目标时长（秒）',
@@ -133,6 +142,26 @@ export const VARIABLES = {
     source: '当前段落',
     shortLabel: '当前时长（两位小数）',
     format: 'fixedDecimal',
+  },
+  composition: {
+    label: '构图',
+    description:
+      '素材所选构图的文字，原样填入，不展开其中的占位符；选择“无”时为空，独占一行时整行删除。',
+    source: '素材的构图选择（内置构图或我的构图）',
+    format: 'text',
+  },
+  image_size: {
+    label: '出图尺寸',
+    description:
+      '本次出图选择的比例、朝向与像素尺寸，如“3:2 横幅 · 1536 × 1024”；由模型决定时写“由模型决定”，未选择时为空，独占一行时整行删除。',
+    source: '图片创作中选择的图片尺寸',
+    format: 'text',
+  },
+  video_aspect_ratio: {
+    label: '视频画幅',
+    description: '素材所属视频的画幅，如 16:9；项目级素材为空，独占一行时整行删除。',
+    source: '素材所属视频的规格',
+    format: 'text',
   },
   asset_design: {
     label: '美术设定',

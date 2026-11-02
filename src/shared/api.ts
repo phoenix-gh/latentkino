@@ -11,7 +11,8 @@ export type StudioApi = Facade<Routes> & {
   desktop: DesktopApi;
 };
 export const API_METHODS = {
-  assetTemplates: ['options', 'history'],
+  assetTemplates: ['options', 'history', 'compositionChoices'],
+  assetCompositions: ['list', 'save', 'usage', 'remove'],
   promptFragments: ['list', 'save', 'remove'],
   styles: ['list', 'save', 'remove'],
   images: ['list', 'create', 'save', 'upload', 'uploadReferences', 'retryDownload'],

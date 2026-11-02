@@ -19,9 +19,9 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
     BILINGUAL_JSON +
     '为当前分镜段编写一张宫格故事板的图片提示词：按给定行列与格数排版，每格对应 storyboard_grid 中的一格并在左上角标序号；黑白铅笔素描、背景简洁、除序号外不写文字；依据参考图顺序保持角色、场景与道具身份。',
   storyboard:
-    '只返回 JSON 数组，每项包含 title、description、motionIntent、seconds、assetNames。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为秒数，合计接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
+    '只返回 JSON 数组，每项包含 title、description、motionIntent、seconds、assetNames。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为本段生成时长（秒）；各段合计按模板要求，模板没有另行规定时接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
   assets:
-    '只返回 JSON 数组，每项包含 name、type(character/scene/prop)、prompt。角色（character）使用 brief 描述外貌与用途，不输出 description；场景和道具使用 description，不输出 brief。直接从故事脚本提取需要保持一致的角色、场景和关键道具；无需已有分镜。结合提供的素材建议复用，但不要改写共享设定。prompt 为生成参考图的中文提示词。',
+    '只返回 JSON 数组。直接从故事脚本提取需要保持一致的角色、场景和关键道具；无需已有分镜。提供的素材中 scope 为 shared 的是共享库素材，scope 为 episode 的是本集已有素材，本集用到的写成 {"sharedAssetId": 其 id, "name": 原名称, "type": 原类型}，不改名、不改写其设定，同一事物已有素材时不另起新名重写。其余新素材每项包含 name、type(character/scene/prop)、prompt，名称不与已有素材重复；角色（character）使用 brief 描述外貌与用途，不输出 description；场景和道具使用 description，不输出 brief。prompt 为生成参考图的中文提示词。',
   translate: '只返回翻译后的提示词正文。',
   workflowBinding:
     '只返回 JSON 对象：bindings 为绑定数组，warnings 为中文提示数组。每项绑定包含 source、nodeId、input，可附带 required、transform、referenceIndex、multiplier、offset、reason。',

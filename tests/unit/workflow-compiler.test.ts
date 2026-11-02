@@ -73,3 +73,27 @@ test('aspect ratio and the submitted prompt bind to explicitly selected inputs',
   });
   expect(template['1'].inputs.aspect_ratio).toBe('1:1');
 });
+test('unbound seed inputs receive the job seed so ComfyUI does not reuse cached results', () => {
+  const template = {
+    '1': { class_type: 'KSampler', inputs: { seed: 924834312445018, steps: 20 } },
+    '2': { class_type: 'RandomNoise', inputs: { noise_seed: 261662374822964 } },
+    '3': { class_type: 'KSampler', inputs: { seed: ['9', 0] } },
+  };
+  const output = compileWorkflow({ template, mappings: [] }, { seed: 12345 });
+  expect(output['1'].inputs.seed).toBe(12345);
+  expect(output['1'].inputs.steps).toBe(20);
+  expect(output['2'].inputs.noise_seed).toBe(12345);
+  expect(output['3'].inputs.seed).toEqual(['9', 0]);
+});
+test('a manual seed binding takes precedence over automatic seed filling', () => {
+  const template = {
+    '1': { class_type: 'KSampler', inputs: { seed: 1 } },
+    '2': { class_type: 'KSampler', inputs: { seed: 2 } },
+  };
+  const output = compileWorkflow(
+    { template, mappings: [{ source: 'seed', nodeId: '1', input: 'seed' }] },
+    { seed: 99 },
+  );
+  expect(output['1'].inputs.seed).toBe(99);
+  expect(output['2'].inputs.seed).toBe(2);
+});

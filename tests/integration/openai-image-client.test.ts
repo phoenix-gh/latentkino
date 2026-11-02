@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { OpenAiImageClient } from '../../src/features/jobs/openai-image-client';
 import type { Provider } from '../../src/shared/domain';
+import { ConsoleLlmLogger } from '../../src/features/logs/console';
+import type { LlmLogEntry } from '../../src/shared/llm-log';
 
 const png =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
@@ -421,4 +423,66 @@ test('image requests do not follow a redirect or submit to its destination', asy
       expect(redirectedRequests).toBe(0);
     },
   );
+});
+
+/** 记录日志事件的内存记录器，结构与控制台输出用的 ConsoleLlmLogger 相同。 */
+function memoryLogger() {
+  const entries: LlmLogEntry[] = [];
+  return { entries, logger: new ConsoleLlmLogger((entry) => entries.push(entry)) };
+}
+
+test('图片请求写出开始与结束两条日志，提示词可读，日志中不含图片 base64', async () => {
+  const { entries, logger } = memoryLogger();
+  await withImageServer(
+    async (_request, response) => {
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ data: [{ b64_json: png }] }));
+    },
+    async (baseUrl) => {
+      const client = new OpenAiImageClient(provider(`${baseUrl}/v1`), logger);
+      await client.generate({
+        model: 'image-model',
+        prompt: '角色参考图，纯白背景',
+        size: '1024x1536',
+        references: [{ path: resolve('tests/fixtures/visuals/door.png'), mime: 'image/png' }],
+        logContext: { stage: '图片生成 · 栗栗', projectName: '测试项目' },
+      });
+    },
+  );
+  expect(entries.map((entry) => entry.status)).toEqual(['pending', 'succeeded']);
+  const finished = entries[1];
+  expect(finished.model).toBe('image-model');
+  expect(finished.provider).toBe('图片服务');
+  expect(finished.endpoint).toMatch(/\/v1\/images\/edits$/);
+  expect(finished.context).toEqual({ stage: '图片生成 · 栗栗', projectName: '测试项目' });
+  expect(finished.request).toMatchObject({
+    model: 'image-model',
+    input: '角色参考图，纯白背景',
+    size: '1024x1536',
+    references: ['door.png'],
+  });
+  expect(finished.response).toEqual({ images: 1, formats: ['b64_json'] });
+  expect(JSON.stringify(entries)).not.toContain(png);
+  expect(JSON.stringify(entries)).not.toContain('private-image-key');
+});
+
+test('图片服务拒绝请求时日志记为失败并带上 HTTP 状态', async () => {
+  const { entries, logger } = memoryLogger();
+  await withImageServer(
+    (_request, response) => {
+      response.statusCode = 400;
+      response.setHeader('Content-Type', 'application/json');
+      response.end(JSON.stringify({ error: { message: '尺寸不支持' } }));
+    },
+    async (baseUrl) => {
+      const client = new OpenAiImageClient(provider(`${baseUrl}/v1`), logger);
+      await expect(
+        client.generate({ model: 'image-model', prompt: '清晨街道', size: '1024x1024' }),
+      ).rejects.toMatchObject({ code: 'IMAGE_REJECTED' });
+    },
+  );
+  expect(entries.map((entry) => entry.status)).toEqual(['pending', 'failed']);
+  expect(entries[1].endpoint).toMatch(/\/v1\/images\/generations$/);
+  expect(entries[1].httpStatus).toBe(400);
+  expect(entries[1].error).toContain('尺寸不支持');
 });

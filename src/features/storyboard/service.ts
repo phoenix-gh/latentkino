@@ -1,4 +1,5 @@
 import { isEpisodeAsset } from '../../shared/asset-scope';
+import { linkShotMentions, plainShotText } from './shot-text';
 import { resolveVisualStyle } from '../../shared/visual-style';
 import { createHash, randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
@@ -18,6 +19,7 @@ import type { ProjectService } from '../projects/service';
 import type { AssetService } from '../assets/service';
 import type { SettingsService } from '../settings/service';
 import type { LlmClient } from '../authoring/llm-client';
+import { attachVisionInputs } from '../authoring/vision-inputs';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import type { PromptValues } from '../prompts/template-runtime';
 import { authoringValues, promptAssetSummary, promptShot } from '../prompts/context';
@@ -165,6 +167,19 @@ export class StoryboardService {
       return;
     }
   }
+  /** 规划结果中可写成引用的素材：名称对应的本集素材已在参考列表中，取列表里它的那一版。 */
+  private mentionLinks(video: Video, names: string[], refs: string[]) {
+    return names.flatMap((name) => {
+      const asset = this.namedAsset(video, name);
+      const versionId =
+        asset &&
+        refs.find((id) => {
+          const version = this.db.get<AssetVersion>('asset_version', id)?.data;
+          return version?.assetId === asset.id || id === asset.sourceAssetVersionId;
+        });
+      return versionId ? [{ name, versionId }] : [];
+    });
+  }
   private missingNames(shot: BoardShot, video: Video): string[] {
     return (shot.assetNames ?? []).filter((name) => {
       const assets = this.db
@@ -230,8 +245,12 @@ export class StoryboardService {
             imagePrompt: { zh: '', en: '' },
             active: true,
           };
+          // 已保存的描述带有 @ 引用标签，按还原后的原文与规划结果比较。
           const candidates = existing.filter(
-            (s) => s.active && s.title === shot.title && s.description === shot.description,
+            (s) =>
+              s.active &&
+              s.title === shot.title &&
+              plainShotText(s.description) === shot.description,
           );
           const duplicates = latest.content.filter(
             (r) => r && r.title === shot.title && r.description === shot.description,
@@ -273,6 +292,9 @@ export class StoryboardService {
               const version = this.namedVersion(video, name);
               if (version && !refs.includes(version)) refs.push(version);
             }
+          const links = this.mentionLinks(video, assetNames ?? [], refs);
+          shot.description = linkShotMentions(shot.description, links);
+          shot.motionIntent = linkShotMentions(shot.motionIntent, links);
           this.db.put(
             'board_shot',
             id,
@@ -571,8 +593,16 @@ export class StoryboardService {
       videoId: video.id,
       values,
     });
+    // 参考图按“图n”的顺序附给文字模型，让它依据真实外形编写，与文字中的引用一一对应。
+    const referenceFiles = this.submittedReferenceIds(shot).map(
+      (id) => this.db.require<AssetVersion>('asset_version', id).fileId,
+    );
+    // 没有参考图时不经过异步附图，请求与原来完全一致。
+    const messages = referenceFiles.length
+      ? await attachVisionInputs(request.messages, referenceFiles, this.db, this.assets.media)
+      : request.messages;
     const { provider, model } = this.settings.resolveModel(workspace.project.defaultModelRef);
-    const text = await this.llm.generate(provider, model, request.messages, {
+    const text = await this.llm.generate(provider, model, messages, {
       stage: request.template.label,
       projectId: workspace.project.id,
       videoId: video.id,

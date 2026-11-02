@@ -122,3 +122,52 @@ describe('managed development control', () => {
     expect(fixture.transport.listenerCount('message')).toBe(0);
   });
 });
+
+describe('managed runner reload', () => {
+  it('replaces the background runner without requesting a window close', async () => {
+    const transport = Object.assign(new EventEmitter(), {
+      connected: true,
+      send: vi.fn(),
+    });
+    const requestClose = vi.fn();
+    const reloadRunner = vi.fn().mockResolvedValue(undefined);
+    createDevelopmentControl({ enabled: true, transport, requestClose, reloadRunner });
+    transport.emit('message', {
+      type: 'mk-studio:development',
+      action: 'reload-runner',
+      requestId: 'runner-1',
+    });
+    await vi.waitFor(() =>
+      expect(transport.send).toHaveBeenCalledWith({
+        type: 'mk-studio:development',
+        action: 'runner-reloaded',
+        requestId: 'runner-1',
+        ok: true,
+      }),
+    );
+    expect(requestClose).not.toHaveBeenCalled();
+  });
+
+  it('reports a failed runner reload with its reason', async () => {
+    const transport = Object.assign(new EventEmitter(), {
+      connected: true,
+      send: vi.fn(),
+    });
+    const reloadRunner = vi.fn().mockRejectedValue(new Error('任务进程启动超时。'));
+    createDevelopmentControl({ enabled: true, transport, requestClose: vi.fn(), reloadRunner });
+    transport.emit('message', {
+      type: 'mk-studio:development',
+      action: 'reload-runner',
+      requestId: 'runner-2',
+    });
+    await vi.waitFor(() =>
+      expect(transport.send).toHaveBeenCalledWith({
+        type: 'mk-studio:development',
+        action: 'runner-reloaded',
+        requestId: 'runner-2',
+        ok: false,
+        message: '任务进程启动超时。',
+      }),
+    );
+  });
+});

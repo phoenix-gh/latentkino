@@ -13,11 +13,13 @@ import { randomBytes } from 'node:crypto';
 import squirrelStartup from 'electron-squirrel-startup';
 import { Readable } from 'node:stream';
 import { createRunnerHost } from './main/runner-host';
+import { createReplaceableRunner } from './main/replaceable-runner';
 import { isAllowedMethod } from './shared/api';
 import { DesktopFiles } from './main/desktop-files';
 import { createDesktopDialogs } from './main/desktop-dialogs';
 import { createDevelopmentControl } from './main/development-control';
 import { createWorkspaceReadiness } from './main/workspace-readiness';
+import { attachContextMenu } from './main/context-menu';
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
@@ -28,7 +30,7 @@ if (process.env.MK_STUDIO_DATA) app.setPath('userData', process.env.MK_STUDIO_DA
 const single = !squirrelStartup && app.requestSingleInstanceLock();
 if (!single) app.quit();
 let window: BrowserWindow | undefined;
-let host: ReturnType<typeof createRunnerHost> | undefined;
+let host: ReturnType<typeof createReplaceableRunner> | undefined;
 let desktopDialogs: ReturnType<typeof createDesktopDialogs> | undefined;
 let startupFailed = false;
 let desktopFailure: { title: string; message: string } | null = null;
@@ -50,6 +52,11 @@ const developmentControl = createDevelopmentControl({
     if (window && !window.isDestroyed()) window.close();
     else app.quit();
     return true;
+  },
+  reloadRunner: async () => {
+    await startup;
+    if (!host) throw new Error('后台任务进程尚未启动。');
+    await host.replace();
   },
 });
 const workspaceReadiness = createWorkspaceReadiness({
@@ -194,16 +201,19 @@ const startup = app
       key = randomBytes(32).toString('hex');
       writeFileSync(vault, safeStorage.encryptString(key));
     }
-    host = createRunnerHost(
-      {
-        dbPath: join(root, 'studio.sqlite'),
-        mediaRoot: join(app.getPath('videos'), 'MK Video Studio'),
-        toolsDir: app.isPackaged
-          ? join(process.resourcesPath, 'media-tools')
-          : join(app.getAppPath(), 'resources', 'media-tools'),
-        key,
-      },
-      (event) => window?.webContents.send('studio:event', event),
+    // 开发时只改后台任务代码，会在原窗口里替换这个进程（见 replaceable-runner）。
+    host = createReplaceableRunner(() =>
+      createRunnerHost(
+        {
+          dbPath: join(root, 'studio.sqlite'),
+          mediaRoot: join(app.getPath('videos'), 'MK Video Studio'),
+          toolsDir: app.isPackaged
+            ? join(process.resourcesPath, 'media-tools')
+            : join(app.getAppPath(), 'resources', 'media-tools'),
+          key,
+        },
+        (event) => window?.webContents.send('studio:event', event),
+      ),
     );
     await host.ready;
     protocol.handle('studio-media', async (request) => {
@@ -310,6 +320,7 @@ const startup = app
       }
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    attachContextMenu(window);
     ipcMain.handle('studio:request', async (event, method: unknown, input: any) => {
       if (
         event.sender !== window?.webContents ||
@@ -422,10 +433,8 @@ app.on('before-quit', (event) => {
     return;
   }
   quitting = true;
-  void Promise.race([host.request('_shutdown'), new Promise((r) => setTimeout(r, 1500))])
+  void host
+    .shutdown()
     .catch(() => {})
-    .finally(() => {
-      host?.close();
-      app.quit();
-    });
+    .finally(() => app.quit());
 });

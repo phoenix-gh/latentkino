@@ -2,7 +2,8 @@
  * 宫格故事板的格：从分镜段的动作说明（motionIntent）按约定格式解析，见 ADR-0004。
  *
  * 约定：以“00-02s：画面”开头的行为一格；紧随的“音效：”行归入该格音效，
- * “衔接：”行是与下一段的衔接说明、不属于任何一格，其他续行并入该格画面。
+ * “衔接：”行是与下一段的衔接说明、“剪辑保留：”行是整段的剪辑范围，都不属于任何一格，
+ * 其他续行并入该格画面。
  * 界面徽标、宫格提示词与视频请求共用这里的结果，保证格数与时长只有一种算法。
  */
 
@@ -24,6 +25,8 @@ const TOLERANCE = 0.01;
 const TIMED_LINE = /^(\d+(?:\.\d+)?)\s*[-–~]\s*(\d+(?:\.\d+)?)\s*s\s*[：:]\s*(.*)$/;
 const SFX_LINE = /^音效\s*[：:]\s*(.*)$/;
 const TRANSITION_LINE = /^衔接\s*[：:]\s*(.*)$/;
+/** 剪辑保留范围是整段的剪辑说明，不属于任何一格。 */
+const KEEP_LINE = /^剪辑保留\s*[：:]/;
 
 /** 常见格数使用固定排版，其余取接近正方形的行列。 */
 const FIXED_LAYOUTS: Record<number, { rows: number; cols: number }> = {
@@ -62,6 +65,7 @@ export function parseStoryboardPanels(motionIntent: string, seconds: number): Pa
       });
       continue;
     }
+    if (KEEP_LINE.test(line)) continue;
     const transition = TRANSITION_LINE.exec(line);
     if (transition) {
       transitions.push(transition[1].trim());

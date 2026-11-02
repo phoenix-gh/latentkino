@@ -10,6 +10,11 @@ import { toast } from 'sonner';
 import '../storyboard/episode-assets.css';
 import './shared-assets.css';
 import { ImageCreationEditor } from './ImageCreationEditor';
+import {
+  discardNewCreationContent,
+  hasCreationContent,
+  readNewCreationDraft,
+} from './new-creation-draft';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -89,6 +94,21 @@ export function AssetLibrary({
     if (state.dirty && !(await confirmAction('有未保存修改，放弃修改并离开？'))) return;
     next();
   }
+  /** 有未存入素材的新建草稿时先询问；关闭弹窗视为继续，避免误丢未存入的生成结果。 */
+  function openNewCreation() {
+    navigateEditor(async () => {
+      if (hasCreationContent(readNewCreationDraft(project.id))) {
+        const startOver = await confirmAction(
+          '上次的图片创作还没有存入素材。新建会丢弃这份草稿，其中未存入的生成结果将无法再从这里找回。',
+          { title: '未完成的创作', confirmLabel: '新建', cancelLabel: '继续上次的创作' },
+        );
+        if (startOver) discardNewCreationContent(project.id);
+      }
+      setSelectedId('');
+      setCreation(true);
+      setCreationKey((key) => key + 1);
+    });
+  }
   function selectAsset(assetId: string) {
     if (assetId === selectedId) return;
     navigateEditor(() => {
@@ -105,6 +125,8 @@ export function AssetLibrary({
   const [preview, setPreview] = useState<AssetVersion>();
   const [historyAsset, setHistoryAsset] = useState<Asset>();
   const [creation, setCreation] = useState<Asset | true | undefined>();
+  // 每次点击“创作图片”都重新挂载编辑器，按询问结果读取草稿或从空白开始。
+  const [creationKey, setCreationKey] = useState(0);
   const [uploadType, setUploadType] = useState<Asset['type']>('character');
   const upload = () =>
     view.run(async () => {
@@ -137,15 +159,7 @@ export function AssetLibrary({
         <Upload size={16} />
         上传素材
       </Button>
-      <Button
-        primary
-        onClick={() =>
-          navigateEditor(() => {
-            setSelectedId('');
-            setCreation(true);
-          })
-        }
-      >
+      <Button primary onClick={openNewCreation}>
         <Sparkles size={16} />
         创作图片
       </Button>
@@ -320,6 +334,7 @@ export function AssetLibrary({
         )}
         {creation && (
           <ImageCreationEditor
+            key={creationKey}
             project={project}
             asset={creation === true ? undefined : creation}
             {...view}

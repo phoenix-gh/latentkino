@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { builtinModules } from 'node:module';
 import { mkdir } from 'node:fs/promises';
@@ -70,6 +71,8 @@ export function createDevelopmentRuntime({
     throw new Error('开发调试端口必须是 1 至 65535 的整数。');
   const buildDirectory = join(projectRoot, '.vite', 'build');
   const watchers = [];
+  /** 各构建目标上一次产物的摘要，用来判断重新构建后内容是否真的变了。 */
+  const bundleDigests = new Map();
   let server = null;
   let initialized = false;
   let initializationPromise = null;
@@ -89,6 +92,7 @@ export function createDevelopmentRuntime({
     let initialResolve;
     let initialReject;
     let failed = false;
+    let changed = true;
     const firstBuild = new Promise((resolve, reject) => {
       initialResolve = resolve;
       initialReject = reject;
@@ -97,6 +101,7 @@ export function createDevelopmentRuntime({
       name: `mk-studio-development-${name}`,
       buildStart() {
         failed = false;
+        changed = true;
         if (!closed) onBuildStart(name);
       },
       buildEnd(error) {
@@ -105,9 +110,17 @@ export function createDevelopmentRuntime({
         if (!closed) onBuildError(name, error);
         initialReject(error);
       },
+      writeBundle(_options, bundle) {
+        // 只比较代码本身；sourcemap 不影响运行，改注释等不改变产物时就不必重启。
+        const chunk = bundle[`${name}.cjs`];
+        if (!chunk || chunk.type !== 'chunk') return;
+        const digest = createHash('sha256').update(chunk.code).digest('hex');
+        changed = bundleDigests.get(name) !== digest;
+        bundleDigests.set(name, digest);
+      },
       closeBundle() {
         if (failed) return;
-        if (!closed) onBuildComplete(name);
+        if (!closed) onBuildComplete(name, { changed });
         initialResolve();
       },
     };

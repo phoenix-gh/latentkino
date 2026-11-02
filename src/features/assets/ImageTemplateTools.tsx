@@ -3,10 +3,11 @@ import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Asset, Project } from '../../shared/domain';
 import type { AssetTemplateStage } from '../../shared/asset-template';
-import { ASSET_TEMPLATE_STAGE_LABELS, ASSET_TEMPLATE_STAGES } from '../../shared/asset-template';
+import { ASSET_TEMPLATE_STAGE_LABELS } from '../../shared/asset-template';
 import { Button, Field, Modal, unwrap } from '../../renderer/ui';
 import { NativeSelect } from '../../components/ui/native-select';
 import type { AssetTemplateOption } from '../prompts/scheme-templates';
+import { CompositionPicker } from './CompositionPicker';
 
 type ImageTemplateToolsProps = {
   project: Project;
@@ -17,8 +18,11 @@ type ImageTemplateToolsProps = {
   disabled?: boolean;
 };
 
+/** 弹窗中可选择的模板环节；图片提示词只有一份模板，构图在标题栏单独选择（ADR-0005）。 */
+const SELECTABLE_STAGES: AssetTemplateStage[] = ['design'];
+
 /**
- * 图片创作的模板选择：只选择内置的展示方式（如角色全身、头像），默认跟随创作方案。
+ * 图片创作标题栏的构图下拉框与“模板”按钮。
  * 模板文字在“设置 → 提示词模板”中修改（ADR-0003）；切换选择不改写已输入的描述。
  */
 export function ImageTemplateTools({
@@ -38,7 +42,7 @@ export function ImageTemplateTools({
     if (!open || assetType === 'frame') return;
     let live = true;
     void Promise.all(
-      ASSET_TEMPLATE_STAGES.map((stage) =>
+      SELECTABLE_STAGES.map((stage) =>
         unwrap(
           window.studio.assetTemplates.options({
             projectId: project.id,
@@ -85,13 +89,23 @@ export function ImageTemplateTools({
 
   return (
     <>
+      {assetType !== 'frame' && (
+        <CompositionPicker
+          project={project}
+          assetType={assetType}
+          asset={asset}
+          selection={selections?.composition}
+          onChange={(composition) => onChange({ ...selections, composition })}
+          disabled={disabled}
+        />
+      )}
       <Button small disabled={disabled} aria-label="模板工具" onClick={() => setOpen(true)}>
         <Settings2 size={16} />
         模板
       </Button>
       {open && (
         <Modal title="图片创作模板" onClose={() => setOpen(false)}>
-          {ASSET_TEMPLATE_STAGES.map(renderSelection)}
+          {SELECTABLE_STAGES.map(renderSelection)}
           <p className="muted">模板文字可在“设置 → 提示词模板”中修改，修改后对所有素材生效。</p>
           <div className="modal-actions">
             <Button onClick={() => setOpen(false)}>完成</Button>

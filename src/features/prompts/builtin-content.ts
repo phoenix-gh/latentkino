@@ -4,6 +4,7 @@
  * 这些文件是只读默认值，用户修改保存在数据库中覆盖它们（见 overrides 与 ADR-0003）。
  */
 import { assert } from '../../shared/domain';
+import { isImagePromptOperation } from '../../shared/asset-template';
 import { BUILTIN_PROMPT_FILES } from '../../prompts/builtin/files.generated';
 import type { PromptPairTemplate } from './operations/types';
 
@@ -15,10 +16,15 @@ export interface BuiltinFile {
   meta: BuiltinMeta;
   /** 只有元信息文件（_scheme.md、_adapter.md）没有模板正文。 */
   template?: PromptPairTemplate;
+  /** 构图文件（compositions/ 下）的正文是一段纯文字，不分两节（ADR-0005）。 */
+  text?: string;
 }
+
+const COMPOSITION_DIRECTORY = 'compositions/';
 
 const SYSTEM_HEADING = '## 系统提示词';
 const TASK_HEADING = '## 任务提示词';
+const IMAGE_HEADING = '## 图片提示词';
 
 /** 只支持 key: value 与 key: [a, b] 两种写法，避免引入完整 YAML 解析。 */
 function parseMeta(path: string, block: string): BuiltinMeta {
@@ -52,8 +58,40 @@ export function parseBuiltinFile(path: string, raw: string): BuiltinFile {
   assert(metaEnd > 0, 'INVALID_BUILTIN', `${path}：元信息块缺少结尾的 ---。`);
   const meta = parseMeta(path, text.slice(4, metaEnd));
   const body = text.slice(metaEnd + 5);
+  if (path.startsWith(COMPOSITION_DIRECTORY)) {
+    assert(body.trim(), 'INVALID_BUILTIN', `${path}：构图文件需要正文。`);
+    return { path, meta, text: body.trim() };
+  }
   if (!body.trim()) return { path, meta };
   const lines = body.split('\n');
+  const imagePrompt = isImagePromptOperation(String(meta.operation ?? ''));
+  const imageLine = lines.findIndex((line) => line.trimEnd() === IMAGE_HEADING);
+  if (imagePrompt) {
+    // 图片提示词不经过文字模型，整段直接发给图片模型，所以只有一节；内部仍按一对模板保存。
+    assert(
+      imageLine >= 0 &&
+        !lines.some((line) => [SYSTEM_HEADING, TASK_HEADING].includes(line.trimEnd())),
+      'INVALID_BUILTIN',
+      `${path}：图片提示词模板的正文只有“${IMAGE_HEADING}”一节。`,
+    );
+    assert(
+      !lines.slice(0, imageLine).some((line) => line.trim()),
+      'INVALID_BUILTIN',
+      `${path}：“${IMAGE_HEADING}”之前不能有其他内容。`,
+    );
+    return {
+      path,
+      meta,
+      template: {
+        systemPrompt: lines
+          .slice(imageLine + 1)
+          .join('\n')
+          .trim(),
+        taskPrompt: '',
+      },
+    };
+  }
+  assert(imageLine < 0, 'INVALID_BUILTIN', `${path}：只有图片提示词模板使用“${IMAGE_HEADING}”。`);
   const systemLine = lines.findIndex((line) => line.trimEnd() === SYSTEM_HEADING);
   const taskLine = lines.findIndex((line) => line.trimEnd() === TASK_HEADING);
   assert(

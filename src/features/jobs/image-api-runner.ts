@@ -16,6 +16,8 @@ import type { AssetService } from '../assets/service';
 import type { SettingsService } from '../settings/service';
 import { probeMedia } from '../media/process';
 import { OpenAiImageClient, type ImageApiItem } from './openai-image-client';
+import { imageLogContext } from './image-log-context';
+import type { LlmLogger } from '../logs/console';
 
 interface ImageReceipt {
   path: string;
@@ -31,6 +33,7 @@ export class ImageApiJobRunner {
     private assets: AssetService,
     private settings: SettingsService,
     private update: (job: Job, patch: Partial<Job>) => Job,
+    private logs?: LlmLogger,
   ) {}
 
   recover(job: Job) {
@@ -118,13 +121,14 @@ export class ImageApiJobRunner {
           references.push({ path: this.assets.media.resolve(file.id), mime: file.mime });
         }
         job = this.update(job, { status: 'submitting', error: undefined });
-        items = await new OpenAiImageClient(provider).generate({
+        items = await new OpenAiImageClient(provider, this.logs).generate({
           model: target.model,
           prompt: job.snapshot.prompt,
           size: target.size,
           timeoutMs: target.timeoutMs,
           references,
           signal: controller.signal,
+          logContext: imageLogContext(this.db, job),
         });
         resultReceived = true;
         if (this.disposed) return;

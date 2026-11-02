@@ -4,7 +4,7 @@ import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
 import { assertBoardPlanSource, boardShotForSegment } from '../storyboard/plan-source';
 import { extractedAssetsSchema, applyExtractedAssets } from '../assets/extraction';
-import type { AssetResolution } from '../../shared/asset-extraction';
+import { resolveSharedPicks, type AssetResolution } from '../../shared/asset-extraction';
 import { AssetService } from '../assets/service';
 import { AssetDraftService } from '../assets/draft-service';
 import { StoryboardService } from '../storyboard/service';
@@ -93,11 +93,17 @@ const imageCreationStageSchema = z
       .object({
         design: z.string().min(1).optional(),
         imagePrompt: z.string().min(1).optional(),
+        composition: z.string().min(1).optional(),
       })
       .strict()
       .optional(),
     assetId: z.string().min(1).optional(),
     draftRevision: z.number().int().nonnegative().optional(),
+    // 本次出图选择的尺寸，只填入图片提示词的 {{image_size}}。
+    imageSize: z
+      .string()
+      .regex(/^(auto|\d{2,5}x\d{2,5})$/)
+      .optional(),
   })
   .strict();
 export class AuthoringService {
@@ -455,6 +461,14 @@ export class AuthoringService {
         /* Preserve malformed text for manual correction. */
       }
     }
+    // 素材清单里本集要用的共享素材统一记为“选用”，模型漏挑而剧本提到的也补上。
+    if (input.stage === 'assets')
+      content = resolveSharedPicks(
+        content,
+        this.db.list<Asset>('asset', w.project.id),
+        w.video.id,
+        String(this.latest(w.video.id, 'script')?.content ?? ''),
+      );
     const saved = this.save({ ...input, content });
     return saved;
   }
@@ -577,7 +591,8 @@ export class AuthoringService {
     const values = {
       ...this.context(workspace, segmentAssets),
       video_brief: workspace.video.brief,
-      video_target_seconds: workspace.video.spec.targetSeconds,
+      video_target_seconds:
+        workspace.video.spec.targetSeconds === 'auto' ? '' : workspace.video.spec.targetSeconds,
       segment: JSON.stringify(segment),
       shot_description: selectedSegment.description,
       segment_seconds: selectedSegment.plannedSeconds,
@@ -765,6 +780,7 @@ export class AuthoringService {
     templateSelections?: Asset['templateSelections'];
     assetId?: string;
     draftRevision?: number;
+    imageSize?: string;
   }): Promise<{ text: string; promptFormat?: 'complete' }> {
     const parsed = imageCreationStageSchema.safeParse(input);
     assert(parsed.success, 'INVALID_ASSET', '图片创作的类型或输入内容格式无效。');
@@ -821,6 +837,7 @@ export class AuthoringService {
       assetType: requestInput.assetType,
       stage: requestInput.stage,
       purpose: requestInput.stage === 'imagePrompt' ? 'image-generation' : 'text-generation',
+      imageSize: requestInput.imageSize,
       assetOverrides: {
         name: requestInput.name,
         type: requestInput.assetType,

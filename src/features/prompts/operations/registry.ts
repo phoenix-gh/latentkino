@@ -75,6 +75,7 @@ const STORYBOARD_COMMON_VARIABLES: readonly VariableSpec[] = [
   'height',
   'fps',
   'target_seconds',
+  'target_duration',
   'video_spec',
   'script',
   'storyboard',
@@ -143,6 +144,13 @@ const ASSET_VARIABLES: readonly VariableSpec[] = [
   ['context_json', '当前资产完整上下文'],
   ['character_json', '当前角色信息'],
   ['output_requirements', '当前环节输出要求'],
+];
+/** 构图和尺寸只用于图片提示词环节，美术设定不随构图和画幅分叉（ADR-0005）。 */
+const ASSET_IMAGE_PROMPT_VARIABLES: readonly VariableSpec[] = [
+  ...ASSET_VARIABLES,
+  ['composition', '所选构图'],
+  ['image_size', '本次出图尺寸'],
+  ['video_aspect_ratio', '所属视频画幅'],
 ];
 
 function storyboardOperation(
@@ -251,7 +259,9 @@ const ASSET_OPERATIONS = Object.fromEntries(
           label: `${ASSET_TEMPLATE_TYPE_LABELS[assetType]} · ${ASSET_TEMPLATE_STAGE_LABELS[stage]}`,
           family: 'asset',
           produces: stage === 'design' ? 'text' : 'imageDescription',
-          variables: variableList(ASSET_VARIABLES),
+          variables: variableList(
+            stage === 'imagePrompt' ? ASSET_IMAGE_PROMPT_VARIABLES : ASSET_VARIABLES,
+          ),
           outputContract: ASSET_STAGE_OUTPUT_CONTRACTS[stage],
         },
       ];

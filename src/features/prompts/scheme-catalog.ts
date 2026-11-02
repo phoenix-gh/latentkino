@@ -11,6 +11,7 @@ import {
 } from './builtin-content';
 import { getOperation } from './operations';
 import type { PromptBundle } from './preset-types';
+import { ASSET_TEMPLATE_TYPES, type AssetTemplateAssetType } from '../../shared/asset-template';
 
 export interface BuiltinScheme {
   id: string;
@@ -19,6 +20,17 @@ export interface BuiltinScheme {
   /** 方案目录，相对 src/prompts/builtin，如 schemes/general。 */
   directory: string;
   bundle: PromptBundle;
+  /** 各素材类型的默认构图编号，来自 _scheme.md 的 characterComposition 等元信息（ADR-0005）。 */
+  defaultCompositions: Partial<Record<AssetTemplateAssetType, string>>;
+}
+
+function defaultCompositions(meta: Record<string, string | string[]>) {
+  const defaults: Partial<Record<AssetTemplateAssetType, string>> = {};
+  for (const assetType of ASSET_TEMPLATE_TYPES) {
+    const value = meta[`${assetType}Composition`];
+    if (typeof value === 'string' && value) defaults[assetType] = value;
+  }
+  return defaults;
 }
 
 export const GENERAL_SCHEME_ID = 'builtin:scheme:general';
@@ -43,6 +55,7 @@ function loadBuiltinSchemes(): BuiltinScheme[] {
       description: metaText(definition, 'description'),
       directory,
       bundle: { schemaVersion: 1, operations },
+      defaultCompositions: defaultCompositions(definition.meta),
     };
   });
 }

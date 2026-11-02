@@ -220,7 +220,7 @@ test('自定义只影响对应方案的模板', () => {
   expect(request(general.id).messages[0].content).not.toBe('广告自定义');
 });
 
-test('资产模板按方案取用，资产只能选择内置展示方式；旧版本选择按模板编号继续使用', () => {
+test('资产模板按方案取用，图片提示词只有一份模板，旧的展示方式选择被忽略', () => {
   const project = projects.create({ name: 'P' });
   const ad = projects.createVideo({
     projectId: project.id,
@@ -244,20 +244,20 @@ test('资产模板按方案取用，资产只能选择内置展示方式；旧�
   expect(resolve(shared.id, 'design').path).toBe('schemes/general/asset-prop-design.md');
   expect(resolve(episode.id, 'design').path).toBe('schemes/ad/asset-character-design.md');
 
+  // 图片提示词每个方案只有一份模板，构图另行选择；旧的展示方式选择直接忽略（ADR-0005）。
   const options = templates.options({
     projectId: project.id,
     assetId: episode.id,
     assetType: 'character',
     stage: 'imagePrompt',
   });
-  expect(options[0].base).toBe(true);
-  const portrait = options.find((option) => option.templateId.endsWith(':portrait'))!;
-  expect(portrait.path).toBe('schemes/ad/asset-character-image-prompt-portrait.md');
-
-  // 选择通用方案的变体编号，在广告方案中按同名变体使用；旧记录中的版本编号同样适用。
+  expect(options.map((option) => option.path)).toEqual([
+    'schemes/ad/asset-character-image-prompt.md',
+  ]);
   for (const selection of [
     'builtin:asset:character:imagePrompt:portrait',
     'builtin:asset:character:imagePrompt:portrait:v3',
+    'f0d4e2c8-custom-version',
   ]) {
     const current = db.require<typeof episode>('asset', episode.id);
     db.put(
@@ -266,22 +266,13 @@ test('资产模板按方案取用，资产只能选择内置展示方式；旧�
       { ...current, templateSelections: { imagePrompt: selection } },
       current.revision,
     );
-    expect(resolve(episode.id, 'imagePrompt').path).toBe(portrait.path);
+    expect(resolve(episode.id, 'imagePrompt').path).toBe(options[0].path);
   }
-  // 自定义资产模板等无法识别的旧选择回到默认。
-  const current = db.require<typeof episode>('asset', episode.id);
-  db.put(
-    'asset',
-    episode.id,
-    { ...current, templateSelections: { imagePrompt: 'f0d4e2c8-custom-version' } },
-    current.revision,
-  );
-  expect(resolve(episode.id, 'imagePrompt').base).toBe(true);
 
   expect(() =>
-    templates.validateSelections('character', { imagePrompt: 'builtin:asset:prop:design' }),
+    templates.validateSelections('character', { design: 'builtin:asset:prop:design' }),
   ).toThrow(expect.objectContaining({ code: 'ASSET_TEMPLATE_MISMATCH' }));
   expect(() =>
-    templates.validateSelections('character', { imagePrompt: portrait.templateId }),
+    templates.validateSelections('character', { imagePrompt: 'builtin:asset:prop:design' }),
   ).not.toThrow();
 });

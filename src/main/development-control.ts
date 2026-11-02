@@ -1,8 +1,10 @@
 type DevelopmentMessage = {
   type: 'mk-studio:development';
-  action: 'close-result' | 'restart' | 'ready' | 'failed';
+  action: 'close-result' | 'runner-reloaded' | 'restart' | 'ready' | 'failed';
   requestId?: string;
   accepted?: boolean;
+  /** runner-reloaded：新的后台任务进程是否已就绪。 */
+  ok?: boolean;
   userDataPath?: string;
   dbPath?: string;
   message?: string;
@@ -15,15 +17,20 @@ type DevelopmentTransport = {
   send?: (message: DevelopmentMessage, callback?: (error: Error | null) => void) => unknown;
 };
 
-/** 仅受管开发进程接受父进程的正常关闭请求，不把终止信号当作丢弃草稿的许可。 */
+/**
+ * 仅受管开发进程接受父进程的正常关闭请求，不把终止信号当作丢弃草稿的许可。
+ * 只改了后台任务代码时，父进程改发 reload-runner，在原窗口里替换后台任务进程，不关闭窗口。
+ */
 export function createDevelopmentControl({
   enabled,
   transport,
   requestClose,
+  reloadRunner,
 }: {
   enabled: boolean;
   transport: DevelopmentTransport;
   requestClose: () => Promise<boolean>;
+  reloadRunner?: () => Promise<void>;
 }) {
   const active = enabled && typeof transport.send === 'function';
   const handledRequests = new Set<string>();
@@ -43,13 +50,17 @@ export function createDevelopmentControl({
     const request = message as Record<string, unknown>;
     if (
       request.type !== 'mk-studio:development' ||
-      request.action !== 'close' ||
+      (request.action !== 'close' && request.action !== 'reload-runner') ||
       typeof request.requestId !== 'string' ||
       !request.requestId ||
       handledRequests.has(request.requestId)
     )
       return;
     handledRequests.add(request.requestId);
+    if (request.action === 'reload-runner') {
+      await answerRunnerReload(request.requestId);
+      return;
+    }
     let accepted = false;
     try {
       accepted = await requestClose();
@@ -62,6 +73,22 @@ export function createDevelopmentControl({
       requestId: request.requestId,
       accepted,
     });
+  }
+
+  async function answerRunnerReload(requestId: string) {
+    try {
+      if (!reloadRunner) throw new Error('当前应用不支持替换后台任务进程。');
+      await reloadRunner();
+      send({ type: 'mk-studio:development', action: 'runner-reloaded', requestId, ok: true });
+    } catch (error) {
+      send({
+        type: 'mk-studio:development',
+        action: 'runner-reloaded',
+        requestId,
+        ok: false,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
 
   if (active) transport.on('message', receive);

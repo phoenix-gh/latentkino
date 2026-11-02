@@ -333,7 +333,8 @@ export function VideoWorkbench({
             <Save size={17} />
             保存修改
           </Button>
-          {stage !== 'export' && stage !== 'review' && stage !== 'plan' && (
+          {/* 创意与脚本页的生成按钮在创意描述框右下角。 */}
+          {stage !== 'export' && stage !== 'review' && stage !== 'plan' && stage !== 'script' && (
             <Button disabled={view.busy} onClick={() => view.run(generate)}>
               <Sparkles size={17} />
               LLM 生成
@@ -381,7 +382,9 @@ export function VideoWorkbench({
         </span>
         <span>
           <Clock3 size={17} />
-          目标 {w.video.spec.targetSeconds} 秒
+          {w.video.spec.targetSeconds === 'auto'
+            ? '目标时长自动'
+            : `目标 ${w.video.spec.targetSeconds} 秒`}
         </span>
         <span>
           <Clock3 size={17} />
@@ -459,6 +462,8 @@ export function VideoWorkbench({
             video={videoDraft}
             onVideoChange={setVideoDraft}
             ratioLocked={w.project.ratioLocked}
+            onGenerate={stage === 'script' ? () => view.run(generate) : undefined}
+            generateDisabled={view.busy}
           />
           {stage === 'assets' && (
             <AssetLibrary project={w.project} workspace={w} embedded {...view} />

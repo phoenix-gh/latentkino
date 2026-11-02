@@ -15,6 +15,8 @@ import {
   type CreativeScheme,
 } from './creative-scheme-store';
 import type { PromptPairTemplate } from './operations';
+import { ASSET_TEMPLATE_TYPES, type AssetTemplateAssetType } from '../../shared/asset-template';
+import { schemeDefaultComposition } from '../assets/compositions';
 
 /** 新方案固定复制来源当前的全部模板，后续各方案独立修改。 */
 export class CreativeSchemeService {
@@ -64,6 +66,11 @@ export class CreativeSchemeService {
       defaults[original] = structuredClone(effectiveTemplate(this.db, option.path).pair);
       return { ...option, path: original };
     });
+    const compositions: Partial<Record<AssetTemplateAssetType, string>> = {};
+    for (const assetType of ASSET_TEMPLATE_TYPES) {
+      const composition = schemeDefaultComposition(this.db, source.id, assetType);
+      if (composition) compositions[assetType] = composition;
+    }
     const id = `custom:scheme:${randomUUID()}`;
     return this.db.put(CREATIVE_SCHEME_KIND, id, {
       name,
@@ -71,6 +78,7 @@ export class CreativeSchemeService {
       operations,
       assets,
       defaults,
+      compositions,
     }).data as CreativeScheme;
   }
 

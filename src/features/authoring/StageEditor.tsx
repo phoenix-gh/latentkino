@@ -8,13 +8,14 @@ import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Button, Field } from '../../renderer/ui';
 import type { Stage, Video } from '../../shared/domain';
 import {
   COMMON_VIDEO_ASPECT_RATIOS,
   videoSpecWithAspectRatio,
 } from '../../shared/video-aspect-ratio';
+import './creative-composer.css';
 export function StageEditor({
   stage,
   text,
@@ -22,6 +23,8 @@ export function StageEditor({
   video,
   onVideoChange,
   ratioLocked = false,
+  onGenerate,
+  generateDisabled = false,
 }: {
   stage: Stage;
   text: string;
@@ -29,7 +32,11 @@ export function StageEditor({
   video: Video;
   onVideoChange: (video: Video) => void;
   ratioLocked?: boolean;
+  /** 创意与脚本页：在创意描述框右下角生成故事脚本。 */
+  onGenerate?: () => Promise<void>;
+  generateDisabled?: boolean;
 }) {
+  const briefId = React.useId();
   let data: any[] = [];
   try {
     const parsed = JSON.parse(text);
@@ -46,6 +53,11 @@ export function StageEditor({
         2,
       ),
     );
+  /** 时长留空即“自动”：不固定目标时长，由剧本按剧情需要决定。 */
+  function changeTargetSeconds(value: string) {
+    const targetSeconds = value.trim() ? Number(value) : 'auto';
+    onVideoChange({ ...video, spec: { ...video.spec, targetSeconds } });
+  }
   if (stage === 'script')
     return (
       // 创意与脚本同页编辑：宽屏左右并排，窄屏上下排列。
@@ -58,71 +70,92 @@ export function StageEditor({
               onChange={(e) => onVideoChange({ ...video, title: e.target.value })}
             />
           </Field>
-          <Field label="创意描述">
+          {/* 创意描述与时长、比例、帧率、生成脚本放在同一个输入区，与其他提示词输入框一致。 */}
+          <fieldset className="creative-composer">
+            <label className="creative-composer-label" htmlFor={briefId}>
+              创意描述
+            </label>
             <Textarea
+              id={briefId}
               className="creative-input"
               value={video.brief}
               onChange={(e) => onVideoChange({ ...video, brief: e.target.value })}
               placeholder="描述想讲述的故事、情绪或画面，例如：一个女孩推开木门，发现门后是一片发光的森林。"
             />
-          </Field>
-          <div className="form-grid creative-spec-fields">
-            <Field label="时长">
-              <Input
-                aria-label="时长（秒）"
-                type="number"
-                min={1}
-                max={3600}
-                value={video.spec.targetSeconds}
-                onChange={(e) =>
-                  onVideoChange({
-                    ...video,
-                    spec: { ...video.spec, targetSeconds: Number(e.target.value) },
-                  })
-                }
-              />
-            </Field>
-            <Field label="视频比例">
-              <NativeSelect
-                value={video.spec.aspectRatio}
-                selectedLabel={video.spec.aspectRatio}
-                disabled={ratioLocked}
-                title={ratioLocked ? '项目已锁定画面比例。' : undefined}
-                onChange={(event) =>
-                  onVideoChange({
-                    ...video,
-                    spec: videoSpecWithAspectRatio(video.spec, event.target.value),
-                  })
-                }
-              >
-                {[...new Set([video.spec.aspectRatio, ...COMMON_VIDEO_ASPECT_RATIOS])].map(
-                  (ratio) => (
-                    <option key={ratio} value={ratio}>
-                      {ratio}
-                      {ratio === '16:9'
-                        ? ' 横屏'
-                        : ratio === '9:16'
-                          ? ' 竖屏'
-                          : ratio === '1:1'
-                            ? ' 方形'
-                            : ''}
-                    </option>
-                  ),
-                )}
-              </NativeSelect>
-            </Field>
-            <Field label="帧率">
-              <Input
-                type="number"
-                min={1}
-                max={120}
-                value={video.spec.fps}
-                onChange={(e) =>
-                  onVideoChange({ ...video, spec: { ...video.spec, fps: Number(e.target.value) } })
-                }
-              />
-            </Field>
-          </div>
+            <div className="creative-composer-toolbar">
+              <div className="creative-spec-fields">
+                <Field label="时长">
+                  <Input
+                    aria-label="时长（秒）"
+                    title="留空为自动：不固定时长，由 AI 按剧情需要决定"
+                    type="number"
+                    min={1}
+                    max={3600}
+                    placeholder="自动"
+                    value={video.spec.targetSeconds === 'auto' ? '' : video.spec.targetSeconds}
+                    onChange={(e) => changeTargetSeconds(e.target.value)}
+                  />
+                </Field>
+                <Field label="比例">
+                  <NativeSelect
+                    aria-label="视频比例"
+                    value={video.spec.aspectRatio}
+                    selectedLabel={video.spec.aspectRatio}
+                    disabled={ratioLocked}
+                    title={ratioLocked ? '项目已锁定画面比例。' : undefined}
+                    onChange={(event) =>
+                      onVideoChange({
+                        ...video,
+                        spec: videoSpecWithAspectRatio(video.spec, event.target.value),
+                      })
+                    }
+                  >
+                    {[...new Set([video.spec.aspectRatio, ...COMMON_VIDEO_ASPECT_RATIOS])].map(
+                      (ratio) => (
+                        <option key={ratio} value={ratio}>
+                          {ratio}
+                          {ratio === '16:9'
+                            ? ' 横屏'
+                            : ratio === '9:16'
+                              ? ' 竖屏'
+                              : ratio === '1:1'
+                                ? ' 方形'
+                                : ''}
+                        </option>
+                      ),
+                    )}
+                  </NativeSelect>
+                </Field>
+                <Field label="帧率">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={video.spec.fps}
+                    onChange={(e) =>
+                      onVideoChange({
+                        ...video,
+                        spec: { ...video.spec, fps: Number(e.target.value) },
+                      })
+                    }
+                  />
+                </Field>
+              </div>
+              {onGenerate && (
+                <Button
+                  primary
+                  small
+                  className="creative-composer-generate"
+                  disabled={generateDisabled}
+                  title="根据创意描述生成故事脚本"
+                  onClick={onGenerate}
+                >
+                  <Sparkles size={15} />
+                  LLM 生成
+                </Button>
+              )}
+            </div>
+          </fieldset>
         </section>
         <section className="panel stage-editor creative-story flex flex-col">
           <div className="creative-story-heading">
@@ -139,7 +172,7 @@ export function StageEditor({
             className="script-input flex-1 text-base leading-loose md:text-base"
             value={text}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="可以直接编写脚本，也可以点击右上角「LLM 生成」。"
+            placeholder="可以直接编写脚本，也可以点击左侧创意描述框里的「LLM 生成」。"
           />
         </section>
       </div>

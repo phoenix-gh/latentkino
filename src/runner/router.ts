@@ -11,6 +11,7 @@ import { ConsoleLlmLogger } from '../features/logs/console';
 import { EditingService } from '../features/editing/service';
 import { PromptTemplateService } from '../features/prompts/service';
 import { AssetTemplateService } from '../features/prompts/asset-template-service';
+import { AssetCompositionService } from '../features/assets/compositions';
 import { PromptFragmentService } from '../features/prompts/fragment-service';
 import { CreativeSchemeService } from '../features/prompts/creative-scheme-service';
 import { PromptOverrideService } from '../features/prompts/overrides';
@@ -81,6 +82,7 @@ export function createRouter(
   const creativeSchemes = new CreativeSchemeService(db);
   const assetDrafts = new AssetDraftService(db);
   const assetTemplates = new AssetTemplateService(db);
+  const assetCompositions = new AssetCompositionService(db);
   const promptFragments = new PromptFragmentService(db);
   const frames = new FrameService(db, assets),
     continuous = new ContinuousService(db, projects, frames);
@@ -89,7 +91,7 @@ export function createRouter(
     promptTemplates = new PromptTemplateService(db),
     authoring = new AuthoringService(db, projects, settings, llm, promptTemplates),
     workflows = new WorkflowService(db),
-    jobs = new GenerationService(db, projects, assets, settings, notify, cloud),
+    jobs = new GenerationService(db, projects, assets, settings, notify, cloud, logs),
     history = new HistoryService(db, projects, continuous),
     media = new MediaService(db, assets.media),
     compositions = new CompositionService(db, projects, assets.media, notify);
@@ -105,7 +107,7 @@ export function createRouter(
   const storyboard = new StoryboardService(db, projects, assets, settings, llm, jobs),
     storyboardContinuation = new StoryboardContinuation(db, projects, assets);
   const editing = new EditingService(db, projects, assets.media, notify);
-  const images = new ImageCreationService(db, assets, settings, jobs, notify);
+  const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
   const styles = new StylePresetService(db);
   const routes = {
     assetTemplates: {
@@ -113,6 +115,29 @@ export function createRouter(
         assetTemplates.options(input),
       history: (input: Parameters<AssetTemplateService['history']>[0]) =>
         assetTemplates.history(input),
+      compositionChoices: (input: Parameters<AssetTemplateService['compositionChoices']>[0]) =>
+        assetTemplates.compositionChoices({
+          projectId: input.projectId,
+          assetId: input.assetId,
+          videoId: input.videoId,
+          assetType: input.assetType,
+        }),
+    },
+    assetCompositions: {
+      list: (input: Parameters<AssetCompositionService['list']>[0]) =>
+        assetCompositions.list({ assetType: input.assetType }),
+      save: (input: Parameters<AssetCompositionService['save']>[0]) =>
+        assetCompositions.save({
+          id: input.id,
+          assetType: input.assetType,
+          name: input.name,
+          text: input.text,
+          expectedRevision: input.expectedRevision,
+        }),
+      usage: (input: Parameters<AssetCompositionService['usage']>[0]) =>
+        assetCompositions.usage({ id: input.id }),
+      remove: (input: Parameters<AssetCompositionService['remove']>[0]) =>
+        assetCompositions.remove({ id: input.id, expectedRevision: input.expectedRevision }),
     },
     promptFragments: {
       list: (input?: Parameters<PromptFragmentService['list']>[0]) => promptFragments.list(input),
@@ -169,7 +194,14 @@ export function createRouter(
         storyboard.imageAsset(input),
       generatePrompt: (
         input: Parameters<StoryboardService['generatePrompt']>[0] & { requestId?: string },
-      ) => llm.withCancellation(input.requestId, () => storyboard.generatePrompt(input)),
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          storyboard.generatePrompt({
+            videoId: input.videoId,
+            shotId: input.shotId,
+            expectedRevision: input.expectedRevision,
+          }),
+        ),
       generateImage: (input: Parameters<StoryboardService['generateImage']>[0]) =>
         storyboard.generateImage(input),
       adopt: (input: Parameters<StoryboardService['adopt']>[0]) => storyboard.adopt(input),
@@ -308,7 +340,18 @@ export function createRouter(
         continuous.saveBrief(input),
       generate: (
         input: Parameters<ContinuousAuthoringService['generate']>[0] & { requestId?: string },
-      ) => llm.withCancellation(input.requestId, () => continuousAuthoring.generate(input)),
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          continuousAuthoring.generate({
+            videoId: input.videoId,
+            operation: input.operation,
+            segmentId: input.segmentId,
+            workflowId: input.workflowId,
+            videoGeneration: input.videoGeneration,
+            templateOverride: input.templateOverride,
+            step: input.step,
+          }),
+        ),
       prepare: (input: Parameters<ContinuousService['prepareContinuation']>[0]) =>
         continuous.prepareContinuation(input),
       adopt: (input: Parameters<ContinuousService['adoptCandidate']>[0]) =>
@@ -466,10 +509,33 @@ export function createRouter(
         input: Parameters<AuthoringService['generateImageCreationStage']>[0] & {
           requestId?: string;
         },
-      ) => llm.withCancellation(input.requestId, () => authoring.generateImageCreationStage(input)),
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          authoring.generateImageCreationStage({
+            projectId: input.projectId,
+            assetType: input.assetType,
+            name: input.name,
+            stage: input.stage,
+            brief: input.brief,
+            design: input.design,
+            prompt: input.prompt,
+            templateSelections: input.templateSelections,
+            assetId: input.assetId,
+            draftRevision: input.draftRevision,
+            imageSize: input.imageSize,
+          }),
+        ),
       generateAssetStage: (
         input: Parameters<AuthoringService['generateAssetStage']>[0] & { requestId?: string },
-      ) => llm.withCancellation(input.requestId, () => authoring.generateAssetStage(input)),
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          authoring.generateAssetStage({
+            videoId: input.videoId,
+            assetId: input.assetId,
+            stage: input.stage,
+            draftRevision: input.draftRevision,
+          }),
+        ),
       templateContext: (input: Parameters<AuthoringService['templateContext']>[0]) =>
         authoring.templateContext(input),
       previewTemplate: (input: Parameters<AuthoringService['previewTemplate']>[0]) =>
@@ -478,8 +544,18 @@ export function createRouter(
         input: Parameters<AuthoringService['generatePrompts']>[0] & { requestId?: string },
       ) =>
         llm.withCancellation(input.requestId, async () => {
-          await storyboardContinuation.ensure(input);
-          return authoring.generatePrompts(input);
+          await storyboardContinuation.ensure({
+            videoId: input.videoId,
+            segmentId: input.segmentId,
+          });
+          return authoring.generatePrompts({
+            videoId: input.videoId,
+            segmentId: input.segmentId,
+            step: input.step,
+            workflowId: input.workflowId,
+            videoGeneration: input.videoGeneration,
+            direct: input.direct,
+          });
         }),
       save: (input: { videoId: string; stage: Stage; content: unknown }) => authoring.save(input),
       generate: (input: { videoId: string; stage: Stage }) => authoring.generate(input),

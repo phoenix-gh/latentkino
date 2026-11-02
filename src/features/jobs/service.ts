@@ -5,6 +5,7 @@ import { AssetDraftService } from '../assets/draft-service';
 import { assembleAssetImagePrompt } from '../../shared/asset-image-prompt';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { CloudService } from '../cloud/service';
+import type { LlmLogger } from '../logs/console';
 import { assertBoardPlanSource } from '../storyboard/plan-source';
 import { assertStoryboardSource } from '../storyboard/continuation';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
@@ -73,9 +74,15 @@ export class GenerationService {
     private settings: SettingsService,
     private notify: (event: unknown) => void,
     private cloud?: CloudService,
+    logs?: LlmLogger,
   ) {
-    this.imageApi = new ImageApiJobRunner(db, assets, settings, (job, patch) =>
-      this.update(job, patch),
+    // API 生图请求与文字请求写同一份控制台日志。
+    this.imageApi = new ImageApiJobRunner(
+      db,
+      assets,
+      settings,
+      (job, patch) => this.update(job, patch),
+      logs,
     );
     this.videoApi = new VideoApiJobRunner(db, assets, settings, (job, patch) =>
       this.update(job, patch),

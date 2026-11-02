@@ -73,7 +73,13 @@ test('upload and image creation retain candidates across window close and save a
           .locator('.image-creation-editor-heading')
           .getByText('已有角色', { exact: true }),
       ).toBeVisible();
+      // 有未存入的新建草稿时先询问；按 Esc 关闭视为继续，不丢弃草稿。
       await page.getByRole('button', { name: '创作图片', exact: true }).click();
+      const unfinished = page.getByRole('alertdialog', { name: '未完成的创作' });
+      await expect(unfinished).toBeVisible();
+      await expect(unfinished.getByRole('button', { name: '继续上次的创作' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(unfinished).toHaveCount(0);
       await expect(page.locator('.ea-layout > .image-creation-editor')).toHaveCount(1);
       await expect(page.getByLabel('画面描述', { exact: true })).toHaveText(
         '霓虹灯映照雨中的街道，电影画面',
@@ -94,18 +100,35 @@ test('upload and image creation retain candidates across window close and save a
       await expect.poll(() => submissions).toBe(1);
       expect(submitted).toContain('霓虹灯映照雨中的街道，电影画面');
       await page.getByRole('button', { name: '创作图片', exact: true }).click();
+      await unfinished.getByRole('button', { name: '继续上次的创作' }).click();
       const generationDetails = imageCreation.locator('details').filter({ hasText: '生成详情' });
       await generationDetails.locator('summary').click();
       await expect(generationDetails).toContainText(submitted);
       await expect(page.getByRole('button', { name: '存入素材', exact: true })).toBeVisible();
       await page.getByRole('button', { name: '存入素材', exact: true }).click();
       await expect(page.getByRole('button', { name: '已存入素材', exact: true })).toBeDisabled();
+      // 存入素材后本次新建已完成，再次创作从空白开始，不带回上一张图的名称、描述和结果。
+      await page.getByRole('button', { name: '创作图片', exact: true }).click();
+      await expect(unfinished).toHaveCount(0);
+      await expect(page.getByLabel('素材名称', { exact: true })).toHaveValue('');
+      await expect(page.getByLabel('画面描述', { exact: true })).toHaveText('');
+      await expect(page.getByRole('button', { name: '已存入素材', exact: true })).toHaveCount(0);
       await page.getByRole('button', { name: '收起图片创作', exact: true }).click();
       await expect(page.locator('.asset-card')).toHaveCount(2);
       await page.reload();
       await page.getByRole('button', { name: '共享素材', exact: true }).click();
       await page.getByRole('button', { name: '创作图片', exact: true }).click();
-      await expect(page.getByRole('button', { name: '已存入素材', exact: true })).toBeDisabled();
+      await expect(unfinished).toHaveCount(0);
+      await expect(page.getByLabel('素材名称', { exact: true })).toHaveValue('');
+      await expect(page.getByRole('button', { name: '已存入素材', exact: true })).toHaveCount(0);
+      // 未存入的草稿选择“新建”后丢弃内容，编辑器开着时也会回到空白。
+      await page.getByLabel('素材名称', { exact: true }).fill('临时草稿');
+      await page.getByRole('button', { name: '创作图片', exact: true }).click();
+      await unfinished.getByRole('button', { name: '新建' }).click();
+      await expect(page.getByLabel('素材名称', { exact: true })).toHaveValue('');
+      await page.getByRole('button', { name: '收起图片创作', exact: true }).click();
+      await page.getByRole('button', { name: '创作图片', exact: true }).click();
+      await expect(unfinished).toHaveCount(0);
       expect(submissions).toBe(1);
       expect(errors).toEqual([]);
     } finally {

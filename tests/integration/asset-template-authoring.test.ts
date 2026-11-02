@@ -49,26 +49,20 @@ test('two asset stages keep editable multiline text and freeze the version used 
     // 生成不再把使用的模板固定到资产上，未选择变体时始终跟随创作方案。
     expect(design.templateSelections?.design).toBeUndefined();
     const templates = new AssetTemplateService(fixture.db);
-    const portrait = templates
-      .options({
-        projectId: project.id,
-        assetId: asset.id,
-        assetType: 'character',
-        stage: 'imagePrompt',
-      })
-      .find((option) => option.name === '角色头像')!;
+    const portrait = 'builtin:composition:character:portrait';
     const current = fixture.db.require<Asset>('asset', asset.id);
     fixture.db.put(
       'asset',
       asset.id,
-      { ...current, templateSelections: { imagePrompt: portrait.templateId } },
+      { ...current, templateSelections: { composition: portrait } },
       current.revision,
     );
     const image = await authoring.generateAssetStage({ assetId: asset.id, stage: 'imagePrompt' });
     expect(image.prompt).toBe('水彩，单张头像\n保留黄色雨衣领口和短发。');
     expect(image.design).toBe(design.design);
     expect(image.promptFormat).toBe('complete');
-    expect(image.templateSelections?.imagePrompt).toBe(portrait.templateId);
+    expect(image.templateSelections?.composition).toBe(portrait);
+    expect(requests[1]).toContain('单张角色头像近景');
     expect(requests[1]).toContain('袖口有蓝色纽扣');
     expect(requests[1]).toContain('雨天的童话城市');
     expect(requests[1]).toContain('水彩');
@@ -76,7 +70,7 @@ test('two asset stages keep editable multiline text and freeze the version used 
     expect(
       templates.resolve({ projectId: project.id, assetId: asset.id, stage: 'imagePrompt' }).option
         .templateId,
-    ).toBe(portrait.templateId);
+    ).toBe('builtin:asset:character:imagePrompt');
     expect(fixture.db.list('asset_authoring_record', asset.id)).toHaveLength(2);
   }));
 

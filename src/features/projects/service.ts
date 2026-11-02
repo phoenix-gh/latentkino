@@ -30,7 +30,7 @@ const specSchema = z.object({
   width: z.number().int().min(64).max(8192),
   height: z.number().int().min(64).max(8192),
   fps: z.number().min(1).max(120),
-  targetSeconds: z.number().min(1).max(3600),
+  targetSeconds: z.union([z.number().min(1).max(3600), z.literal('auto')]),
 });
 export class ProjectService {
   constructor(private db: StudioDb) {}
@@ -137,7 +137,10 @@ export class ProjectService {
         v.id,
         0,
         '镜头 01',
-        input.productionMode === 'continuous' ? 5 : v.spec.targetSeconds,
+        // 初始占位段：持续镜头和自动时长没有固定总长，先给 5 秒，分镜生成后会替换。
+        input.productionMode === 'continuous' || v.spec.targetSeconds === 'auto'
+          ? 5
+          : v.spec.targetSeconds,
         '',
         shot.id,
       );

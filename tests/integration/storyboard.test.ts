@@ -605,6 +605,43 @@ test('clearAdoption removes only adoption, checks video revision, and retains im
   ).toThrow(expect.objectContaining({ code: 'VIDEO_MISMATCH' }));
 });
 
+// 规划结果里的素材名每次出现都写成编辑器可显示的 @ 引用标签，长名称不被拆开，重新规划仍按原文匹配同一分镜段。
+test('规划分镜时把画面描述和动作说明里的素材名转成 @ 引用', async () => {
+  const actor = assets.create({
+    projectId: video.projectId,
+    videoId: video.id,
+    type: 'character',
+    name: 'Girl',
+    description: '',
+  });
+  const girl = await version(actor.id);
+  assets.save({ ...actor, adoptedVersionId: girl.id });
+  const place = assets.create({
+    projectId: video.projectId,
+    videoId: video.id,
+    type: 'scene',
+    name: 'Forest path',
+    description: '',
+  });
+  const forest = await version(place.id);
+  assets.save({ ...place, adoptedVersionId: forest.id });
+  const planned = {
+    title: 'Door',
+    description: 'Girl stands on Forest path; Girl smiles',
+    motionIntent: '00-02s: Girl runs right',
+    seconds: 5,
+    assetNames: ['Girl', 'Forest path', 'Unknown'],
+  };
+  stage([planned]);
+  const shot = board().shots[0];
+  expect(shot.description).toBe(
+    `@[Girl](${girl.id}) stands on @[Forest path](${forest.id}); @[Girl](${girl.id}) smiles`,
+  );
+  expect(shot.motionIntent).toBe(`00-02s: @[Girl](${girl.id}) runs right`);
+  stage([planned]);
+  expect(board().shots[0]).toMatchObject({ id: shot.id, description: shot.description });
+});
+
 test('replanning and renaming retain pinned v1 after the asset adopts v2; only new names bind', async () => {
   const actor = assets.create({
     projectId: video.projectId,
@@ -844,6 +881,51 @@ test('grid prompt context exposes panels and layout', async () => {
     description: 'Girl（图1） 走到门前',
   });
   expect(JSON.parse(String(values.context_json)).grid).toEqual(grid);
+});
+
+test('frame and grid prompt generation attach reference images in reference order', async () => {
+  const girl = assets.create({
+    projectId: video.projectId,
+    type: 'character',
+    name: 'Girl',
+    brief: 'Yellow coat',
+    prompt: '',
+  });
+  const door = assets.create({
+    projectId: video.projectId,
+    type: 'prop',
+    name: 'Door',
+    description: 'Wooden door',
+    prompt: '',
+  });
+  const girlVersion = await version(girl.id);
+  const doorVersion = await version(door.id);
+  const expectedUrls = [girlVersion, doorVersion].map(() =>
+    expect.stringMatching(/^data:image\/png;base64,/),
+  );
+  const shot = gridShot({
+    motionIntent: `00-02s：@[Girl](${girlVersion.id}) 走到门前\n02-05s：推开 @[Door](${doorVersion.id})`,
+    referenceVersionIds: [girlVersion.id, doorVersion.id],
+  });
+  llm.generate.mockResolvedValue('{"zh":"宫格","en":"grid"}');
+  await service.generatePrompt(operation(shot));
+  const gridMessages = llm.generate.mock.calls.at(-1)![2];
+  expect(gridMessages[1].content[0].type).toBe('text');
+  expect(gridMessages[1].content.slice(1)).toEqual(
+    expectedUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
+  );
+
+  const frame = save([{ ...board().shots[0], imageKind: 'frame' }, board().shots[1]]).shots[0];
+  await service.generatePrompt(operation(frame));
+  const frameMessages = llm.generate.mock.calls.at(-1)![2];
+  expect(frameMessages[1].content).toHaveLength(3);
+});
+
+test('prompt generation without references keeps a plain text request', async () => {
+  const shots = initial();
+  llm.generate.mockResolvedValueOnce('{"zh":"女孩开门","en":"Girl opens door"}');
+  await service.generatePrompt(operation(shots[0]));
+  expect(typeof llm.generate.mock.calls.at(-1)![2][1].content).toBe('string');
 });
 
 test('grid generation rejects an unparsable timeline', () => {

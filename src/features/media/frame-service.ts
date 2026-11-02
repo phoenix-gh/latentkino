@@ -10,6 +10,7 @@ import {
   type Video,
   type Asset,
   type AssetVersion,
+  type Segment,
 } from '../../shared/domain';
 import type { FramePoint } from '../continuous/types';
 import { resolveToolPath, runMediaTool, runMediaToolToFile } from './process';
@@ -174,13 +175,19 @@ export class FrameService {
       ]);
       this.result(v.id, r.id);
       const file = await this.assets.media.register(path);
+      // 名称和说明会显示在引用标签里，也会作为素材简介交给提示词改写，所以写来源段落和时间，不写记录编号。
+      const segment = r.segmentId ? this.db.get<Segment>('segment', r.segmentId)?.data : undefined;
+      const seconds = (point.ptsUs / 1e6).toFixed(2);
+      const sourceTitle = segment?.title.trim();
       return this.db.transaction(() => {
         const asset = this.assets.create({
             projectId: v.projectId,
             videoId: v.id,
             type: 'frame',
-            name: `接续帧 ${input.index + 1}`,
-            description: `来源结果 ${r.id}，${(point.ptsUs / 1e6).toFixed(3)} 秒`,
+            name: sourceTitle ? `${sourceTitle} · ${seconds} 秒` : `截取帧 ${input.index + 1}`,
+            description: sourceTitle
+              ? `从“${sourceTitle}”的视频第 ${seconds} 秒截取的画面。`
+              : `从视频第 ${seconds} 秒截取的画面。`,
           }),
           version = this.db.put(
             'asset_version',

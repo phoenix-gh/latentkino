@@ -69,7 +69,60 @@ export function requestApplicationClose(application) {
   });
 }
 
-/** 串行管理构建与重启；任何路径都不直接终止 Electron，以保留未保存和云任务确认。 */
+/**
+ * 请求应用在原窗口里替换后台任务进程。界面不关闭，未保存的编辑不受影响，所以不需要确认；
+ * 应用等进行中的请求结束后才替换，因此这里不设超时。
+ */
+export function requestRunnerReload(application) {
+  if (!application.connected)
+    return Promise.reject(new Error('开发控制连接已断开，未替换后台任务进程。'));
+  return new Promise((resolve, reject) => {
+    const requestId = randomUUID();
+
+    function cleanup() {
+      application.off('message', receive);
+      application.off('exit', interrupted);
+      application.off('disconnect', interrupted);
+    }
+
+    function receive(message) {
+      if (
+        message?.type !== MESSAGE_TYPE ||
+        message.action !== 'runner-reloaded' ||
+        message.requestId !== requestId
+      )
+        return;
+      cleanup();
+      if (message.ok === true) resolve();
+      else reject(new Error(`后台任务进程替换失败：${message.message ?? '未知原因'}`));
+    }
+
+    function interrupted() {
+      cleanup();
+      reject(new Error('应用已退出，未完成后台任务进程替换。'));
+    }
+
+    application.on('message', receive);
+    application.once('exit', interrupted);
+    application.once('disconnect', interrupted);
+    try {
+      application.send({ type: MESSAGE_TYPE, action: 'reload-runner', requestId }, (error) => {
+        if (!error) return;
+        cleanup();
+        reject(new Error(`无法请求替换后台任务进程：${error.message}`));
+      });
+    } catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
+}
+
+/**
+ * 串行管理构建与重启；任何路径都不直接终止 Electron，以保留未保存和云任务确认。
+ * 只有后台任务进程（runner）的产物变化时，在原窗口里替换该进程；主进程或预加载脚本变化才完整重启。
+ * 重新构建但产物内容没变时不做任何事。界面代码由 Vite 开发服务器热更新，不经过这里。
+ */
 export function createDevelopmentLifecycle({
   createRuntime,
   onStatus = () => {},
@@ -94,6 +147,8 @@ export function createDevelopmentLifecycle({
   let completedBuildSequence = 0;
   let dismissedBuildSequence = 0;
   const building = new Set();
+  /** 上次启动或替换之后产物内容有变化的构建目标。 */
+  const changedTargets = new Set();
   const targetBuildSequences = new Map();
   const buildErrors = new Map();
   const settledWaiters = new Set();
@@ -137,8 +192,13 @@ export function createDevelopmentLifecycle({
     )
       return;
     restartTimer = setTimeout(() => {
-      void requestRestart().catch((error) => log(error.message));
+      const operation = onlyRunnerChanged() ? requestRunnerUpdate() : requestRestart();
+      void operation.catch((error) => log(error.message));
     }, debounceMs);
+  }
+
+  function onlyRunnerChanged() {
+    return changedTargets.size > 0 && [...changedTargets].every((target) => target === 'runner');
   }
 
   async function initializeRuntime(forceDependencies) {
@@ -156,13 +216,17 @@ export function createDevelopmentLifecycle({
         targetBuildSequences.set(target, ++buildSequence);
         publish();
       },
-      onBuildComplete(target) {
+      onBuildComplete(target, { changed = true } = {}) {
         if (!isCurrent()) return;
         building.delete(target);
-        completedBuildSequence = Math.max(
-          completedBuildSequence,
-          targetBuildSequences.get(target) ?? 0,
-        );
+        // 产物与运行中的版本一致时（如只改了界面代码共用的类型），不触发重启或替换。
+        if (changed) {
+          changedTargets.add(target);
+          completedBuildSequence = Math.max(
+            completedBuildSequence,
+            targetBuildSequences.get(target) ?? 0,
+          );
+        }
         buildErrors.delete(target);
         if (!buildErrors.size) lastError = null;
         settleBuilds();
@@ -191,6 +255,9 @@ export function createDevelopmentLifecycle({
   function launchApplication() {
     userDataPath = null;
     dbPath = null;
+    // 新进程加载此刻的全部产物，之前完成的构建都不需要再触发重启或替换。
+    changedTargets.clear();
+    dismissedBuildSequence = buildSequence;
     const child = runtime.launchApplication();
     application = child;
     phase = 'starting';
@@ -267,6 +334,9 @@ export function createDevelopmentLifecycle({
     if (!previous) return next;
     if (!next) return previous;
     if (previous.kind === 'stop' || next.kind === 'stop') return { kind: 'stop', full: false };
+    // 替换后台进程被完整重启覆盖：重启后新进程本来就加载最新产物。
+    if (previous.kind === 'reload-runner') return next;
+    if (next.kind === 'reload-runner') return previous;
     return { kind: 'restart', full: previous.full || next.full };
   }
 
@@ -274,6 +344,17 @@ export function createDevelopmentLifecycle({
     while (desiredOperation) {
       let operation = desiredOperation;
       desiredOperation = null;
+      if (operation.kind === 'reload-runner') {
+        await waitForBuilds();
+        if (buildErrors.size) return { accepted: false, status: getStatus() };
+        // 等构建期间主进程或预加载脚本也变了，改为完整重启。
+        if (onlyRunnerChanged()) {
+          await reloadRunner();
+          continue;
+        }
+        if (!changedTargets.size || !application) continue;
+        operation = { kind: 'restart', full: false };
+      }
       if (operation.kind === 'restart' && !operation.full) {
         await waitForBuilds();
         if (buildErrors.size) return { accepted: false, status: getStatus() };
@@ -330,6 +411,24 @@ export function createDevelopmentLifecycle({
     return { accepted: true, status: getStatus() };
   }
 
+  async function reloadRunner() {
+    if (!application) return;
+    const reloadedSequence = completedBuildSequence;
+    changedTargets.delete('runner');
+    log('后台任务代码已更新，正在原窗口中替换后台任务进程。');
+    try {
+      await requestRunnerReload(application);
+      dismissedBuildSequence = Math.max(dismissedBuildSequence, reloadedSequence);
+      log('后台任务进程已替换，界面和未保存内容保持不变。');
+    } catch (error) {
+      changedTargets.add('runner');
+      dismissedBuildSequence = Math.max(dismissedBuildSequence, reloadedSequence);
+      lastError = error.message;
+      log(lastError);
+    }
+    publish();
+  }
+
   function enqueue(operation) {
     clearTimeout(restartTimer);
     if (phase === 'stopped') return Promise.resolve({ accepted: false, status: getStatus() });
@@ -343,6 +442,8 @@ export function createDevelopmentLifecycle({
         })
         .finally(() => {
           activeOperation = null;
+          // 处理期间又有构建完成时补一次调度；已被取消或已加载的构建不会重复触发。
+          scheduleRestart();
         });
     }
     return activeOperation;
@@ -350,6 +451,10 @@ export function createDevelopmentLifecycle({
 
   function requestRestart({ full = false } = {}) {
     return enqueue({ kind: 'restart', full });
+  }
+
+  function requestRunnerUpdate() {
+    return enqueue({ kind: 'reload-runner', full: false });
   }
 
   function requestStop() {

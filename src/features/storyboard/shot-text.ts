@@ -21,3 +21,39 @@ export function shotTextForModel(
 export function unlinkShotMention(text: string, versionId: string): string {
   return replaceMentions(text, (label, id) => (id === versionId ? label : undefined));
 }
+
+/** 引用标签还原成纯文字，用于按原文比较规划结果。 */
+export function plainShotText(text: string): string {
+  return replaceMentions(text, (label) => label);
+}
+
+const MENTION_SPAN = /(@\[[^\]\n]+\]\([a-zA-Z0-9-]+\))/;
+
+/**
+ * 把规划文字中的素材名转成 @[名称](版本ID) 引用，编辑器显示为标签，生成时再换成“图n”。
+ * 每次出现都标上；长名称先标，避免“森林小路”里的“森林”被单独标出；已经是引用的文字不重复处理。
+ */
+export function linkShotMentions(
+  text: string,
+  links: Array<{ name: string; versionId: string }>,
+): string {
+  const ordered = [...links]
+    .filter((link) => link.name.trim())
+    .sort((first, second) => second.name.length - first.name.length);
+  let result = text;
+  for (const { name, versionId } of ordered) {
+    // 模型有时会照编辑器的习惯写成“@名称”，名字前紧挨的 @ 一并并入引用，不留下多余的 @。
+    const plainName = new RegExp(`@?${escapeRegExp(name)}`, 'g');
+    const mention = `@[${name}](${versionId})`;
+    // 按已有引用切开，只替换引用之外的普通文字；切出的奇数段就是引用本身。
+    result = result
+      .split(MENTION_SPAN)
+      .map((part, index) => (index % 2 === 1 ? part : part.replace(plainName, () => mention)))
+      .join('');
+  }
+  return result;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

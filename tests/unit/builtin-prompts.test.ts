@@ -26,6 +26,31 @@ describe('文件格式', () => {
     expect(file.template).toEqual({ systemPrompt: '第一行\n第二行', taskPrompt: '{{brief}}' });
   });
 
+  test('图片提示词模板只有一节“## 图片提示词”，正文整体作为提示词', () => {
+    const file = parseBuiltinFile(
+      'schemes/demo/asset-character-image-prompt.md',
+      '---\noperation: asset:character:imagePrompt\n---\n\n## 图片提示词\n\n角色参考图\n\n画风：{{visual_style}}\n',
+    );
+    expect(file.template).toEqual({
+      systemPrompt: '角色参考图\n\n画风：{{visual_style}}',
+      taskPrompt: '',
+    });
+  });
+
+  test.each([
+    [
+      '图片提示词模板写成两节',
+      '---\noperation: asset:scene:imagePrompt\n---\n\n## 系统提示词\n\na\n\n## 任务提示词\n\nb',
+    ],
+    ['文字环节写成图片提示词', '---\noperation: script\n---\n\n## 图片提示词\n\na'],
+    [
+      '图片提示词前有多余内容',
+      '---\noperation: asset:prop:imagePrompt\n---\n说明\n## 图片提示词\n\na',
+    ],
+  ])('%s时报错并指出文件', (_label, raw) => {
+    expect(() => parseBuiltinFile('schemes/demo/bad.md', raw)).toThrow(/schemes\/demo\/bad\.md/);
+  });
+
   test('只有元信息的文件没有正文', () => {
     expect(parseBuiltinFile('a/_scheme.md', '---\nname: 通用\n---\n').template).toBeUndefined();
   });
@@ -48,6 +73,23 @@ test('生成的模块与 Markdown 文件一致（不一致时运行 npm run prom
 });
 
 describe('内置文件内容', () => {
+  test('方案与工具模板中的镜头时间统一写成两位秒数，如 00-02s、02-03.5s', () => {
+    // 剧本的“[00-02s] 名称”、分镜 motionIntent 的“00-02s：画面”共用这一种写法（ADR-0004）；
+    // 模型适配器里的 00:00.000 是目标模型自己的格式，不在此列。
+    const timeRange = /\d+(?:\.\d+)?\s*[-–~]\s*\d+(?:\.\d+)?\s*s\b/g;
+    const canonical = /^\d{2}(?:\.\d)?-\d{2}(?:\.\d)?s$/;
+    const files = BUILTIN_FILES.filter(
+      (file) =>
+        file.template && (file.path.startsWith('schemes/') || file.path.startsWith('tools/')),
+    );
+    for (const file of files) {
+      const text = `${file.template!.systemPrompt}\n${file.template!.taskPrompt}`;
+      for (const [range] of text.matchAll(timeRange))
+        expect(range, `${file.path} 的时间写法`).toMatch(canonical);
+      expect(text, `${file.path} 应给出具体时间示例`).not.toMatch(/\[起止秒数\]|\[镜头序号\]/);
+    }
+  });
+
   test('方案与工具中的每个模板都对应已登记的环节，占位符可用', () => {
     const templated = BUILTIN_FILES.filter(
       (file) => file.template && !file.path.startsWith('adapters/'),
@@ -83,6 +125,43 @@ describe('内置文件内容', () => {
         expect(text).toContain(`{{${placeholder}}}`);
     }
     expect(operationVariableKeys(ADAPTER_REWRITE_OPERATION_KEY)).toContain('storyboard_grid');
+  });
+
+  test('内置构图是一段纯文字，编号与目录、类型对应，方案默认构图都存在', () => {
+    const compositions = BUILTIN_FILES.filter((file) => file.path.startsWith('compositions/'));
+    expect(compositions.length).toBeGreaterThan(0);
+    for (const file of compositions) {
+      const [, assetType, name] = file.path.replace(/\.md$/, '').split('/');
+      expect(file.meta.id, file.path).toBe(`builtin:composition:${assetType}:${name}`);
+      expect(file.meta.assetType, file.path).toBe(assetType);
+      expect(file.template, file.path).toBeUndefined();
+      expect(file.text, file.path).toBeTruthy();
+    }
+    const ids = new Set(compositions.map((file) => file.meta.id));
+    for (const scheme of BUILTIN_FILES.filter((file) => file.path.endsWith('/_scheme.md'))) {
+      for (const assetType of ['character', 'scene', 'prop']) {
+        const id = scheme.meta[`${assetType}Composition`];
+        if (id) expect(ids, `${scheme.path} ${assetType}`).toContain(id);
+      }
+    }
+  });
+
+  test('图片提示词模板只有一份并引用构图，构图占位符只用于图片提示词环节', () => {
+    const imagePrompts = BUILTIN_FILES.filter((file) =>
+      String(file.meta.operation ?? '').endsWith(':imagePrompt'),
+    );
+    expect(imagePrompts.length).toBeGreaterThan(0);
+    for (const file of imagePrompts) {
+      expect(String(file.meta.template).split(':'), file.path).toHaveLength(4);
+      expect(`${file.template?.systemPrompt}\n${file.template?.taskPrompt}`, file.path).toContain(
+        '{{composition}}',
+      );
+    }
+    expect(operationVariableKeys('asset:character:imagePrompt')).toContain('composition');
+    expect(operationVariableKeys('asset:character:design')).not.toContain('composition');
+    expect(() =>
+      validateTemplateText('{{composition}}', operationVariableKeys('script')),
+    ).toThrow();
   });
 
   test('每个方案目录都有 _scheme.md', () => {

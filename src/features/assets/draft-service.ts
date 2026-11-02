@@ -45,6 +45,7 @@ const editableContentSchema = z
       .object({
         design: z.string().min(1).optional(),
         imagePrompt: z.string().min(1).optional(),
+        composition: z.string().min(1).optional(),
       })
       .strict()
       .optional(),

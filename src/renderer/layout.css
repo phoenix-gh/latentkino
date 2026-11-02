@@ -793,63 +793,6 @@
     display: flex;
     flex-direction: column;
   }
-  .creative-brief > .field:has(.creative-input) {
-    flex: 1;
-    min-height: 0;
-  }
-  .creative-script .creative-input {
-    flex: 1;
-    min-height: 220px;
-  }
-  .creative-script .creative-spec-fields {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .creative-script .creative-spec-fields > .field {
-    flex-direction: row !important;
-    align-items: center;
-    gap: 4px;
-    margin-bottom: 0;
-  }
-  .creative-spec-fields .field > [data-slot='field-label'] {
-    width: auto !important;
-    flex: none;
-    white-space: nowrap;
-    color: var(--muted-foreground);
-    font-size: 12px !important;
-  }
-  .creative-spec-fields > .field:first-child::after {
-    content: '秒';
-    flex: none;
-    color: var(--muted-foreground);
-    font-size: 12px;
-  }
-  .creative-spec-fields .field > input,
-  .creative-spec-fields .field > .studio-select-wrapper {
-    flex: 1;
-    min-width: 0;
-  }
-  .creative-spec-fields .field > input,
-  .creative-spec-fields [data-slot='select-trigger'] {
-    height: 32px;
-    padding: 0 4px;
-    border-color: transparent;
-    background: transparent !important;
-    box-shadow: none;
-  }
-  .creative-spec-fields .field > input:hover,
-  .creative-spec-fields [data-slot='select-trigger']:hover {
-    background: var(--accent) !important;
-  }
-  .creative-spec-fields .field > input:focus-visible,
-  .creative-spec-fields [data-slot='select-trigger']:focus-visible {
-    border-color: var(--ring);
-  }
-  .creative-spec-fields input[type='number']::-webkit-inner-spin-button,
-  .creative-spec-fields input[type='number']::-webkit-outer-spin-button {
-    appearance: none;
-    margin: 0;
-  }
   .creative-script .script-input {
     min-height: 220px;
   }

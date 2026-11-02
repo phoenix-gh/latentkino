@@ -65,6 +65,26 @@ for (const ratioLocked of [false, true]) {
         expect(layout.scriptBottomGap).toBeLessThan(30);
         expect(layout.workspaceBottomGap).toBeLessThan(50);
         expect(layout.headingInline).toBe(true);
+        // 生成脚本按钮在创意描述框右下角，顶部操作栏不再重复。
+        await expect(
+          page.locator('.top-actions').getByRole('button', { name: 'LLM 生成', exact: true }),
+        ).toHaveCount(0);
+        const generatePosition = await brief.locator('.creative-composer').evaluate((element) => {
+          const composer = element.getBoundingClientRect();
+          const button = element
+            .querySelector('.creative-composer-generate')!
+            .getBoundingClientRect();
+          const input = element.querySelector('.creative-input')!.getBoundingClientRect();
+          return {
+            rightGap: composer.right - button.right,
+            bottomGap: composer.bottom - button.bottom,
+            belowInput: button.top >= input.bottom - 1,
+          };
+        });
+        expect(generatePosition.rightGap).toBeLessThan(16);
+        expect(generatePosition.bottomGap).toBeLessThan(16);
+        expect(generatePosition.belowInput).toBe(true);
+        await expect(brief.getByLabel('时长（秒）')).toHaveAttribute('placeholder', '自动');
         for (const width of [1280, 900, 700]) {
           await page.setViewportSize({ width, height: 1000 });
           const compactLayout = await brief.locator('.creative-spec-fields').evaluate((element) => {
@@ -116,6 +136,17 @@ for (const ratioLocked of [false, true]) {
             fps: 30,
             targetSeconds: 45,
           });
+          // 时长留空即自动：不固定时长，由剧本按剧情决定。
+          await brief.getByLabel('时长（秒）').fill('');
+          await page.getByRole('button', { name: '保存修改', exact: true }).click();
+          await expect
+            .poll(
+              () =>
+                fixture.db.require<typeof fixture.video>('video', fixture.video.id).spec
+                  .targetSeconds,
+            )
+            .toBe('auto');
+          await expect(page.locator('.video-spec-bar')).toContainText('目标时长自动');
         }
       } finally {
         await app.close();

@@ -117,6 +117,9 @@ export function buildPromptExampleValues(
         : '穿黄色雨衣的女孩';
   values.asset_design = '柔和圆润的轮廓，温暖材质，清楚且稳定的辨识特征。';
   values.asset_prompt = '温暖电影光线下的资产展示。';
+  values.composition = '同一角色正面、90°侧面和背面水平排列的全身三视图。';
+  values.image_size = '3:2 横幅 · 1536 × 1024';
+  values.video_aspect_ratio = '16:9';
   if (options.assetType && options.assetType !== 'character') values.character_json = 'null';
   if (operation.startsWith('asset:')) {
     values.character_json =

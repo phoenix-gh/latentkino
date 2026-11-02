@@ -1,21 +1,29 @@
-/** 选择分镜段参考素材：按素材列出可用图片版本，点选加入或移出，新选的排在末尾。 */
+/**
+ * 选择分镜段参考素材：按素材列出可用图片版本，点选加入或移出，新选的排在末尾。
+ * 也可以从其他分镜段的视频里截取一帧加入；截取过的画面和普通素材一起列出，便于移出或复用。
+ */
 import { useState } from 'react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage, Modal } from '../../renderer/ui';
 import { Input } from '../../components/ui/input';
 import type { BoardShot } from './types';
-import { boardAssets } from './board-view';
+import { boardAssets, capturedFrames } from './board-view';
+import { ShotFrameCapture } from './ShotFrameCapture';
 
 export function ShotReferencePicker({
   workspace,
+  shots,
   shot,
   onToggle,
+  onCaptured,
   onSupplement,
   onClose,
 }: {
   workspace: Workspace;
+  shots: BoardShot[];
   shot: BoardShot;
   onToggle: (versionId: string) => void;
+  onCaptured: (versionId: string) => Promise<void>;
   onSupplement: () => void;
   onClose: () => void;
 }) {
@@ -23,7 +31,7 @@ export function ShotReferencePicker({
   const selected = shot.referenceVersionIds;
 
   // 已删除的素材只在当前分镜段仍引用时出现，避免误选。
-  const assets = boardAssets(workspace).filter(
+  const assets = [...boardAssets(workspace), ...capturedFrames(workspace)].filter(
     (asset) =>
       (!asset.deletedAt ||
         selected.some(
@@ -37,6 +45,7 @@ export function ShotReferencePicker({
 
   return (
     <Modal title="选择分镜引用素材" wide onClose={onClose}>
+      <ShotFrameCapture workspace={workspace} shots={shots} shot={shot} onCaptured={onCaptured} />
       <Input
         placeholder="搜索角色、场景或道具"
         aria-label="搜索分镜素材"
@@ -49,7 +58,13 @@ export function ShotReferencePicker({
             <h3>
               {asset.name}{' '}
               <small>
-                {asset.deletedAt ? '已删除 · 保留当前引用' : asset.videoId ? '本集' : '共享'}
+                {asset.deletedAt
+                  ? '已删除 · 保留当前引用'
+                  : asset.type === 'frame'
+                    ? '截取画面'
+                    : asset.videoId
+                      ? '本集'
+                      : '共享'}
               </small>
             </h3>
             <div>

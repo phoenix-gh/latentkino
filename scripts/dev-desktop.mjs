@@ -107,7 +107,9 @@ export async function startDevelopmentSession({
     process.on('SIGTERM', requestStop);
     await lifecycle.start();
     logDevelopment(`开发服务：http://127.0.0.1:${port}/`);
-    logDevelopment('主进程、桌面接口或后台任务更新后，将先请求正常关闭，再加载新代码。');
+    logDevelopment(
+      '界面代码热更新；后台任务代码更新时在原窗口替换后台进程；主进程或桌面接口更新后先请求正常关闭，再加载新代码。',
+    );
 
     configurationWatcher = watch(projectRoot, (_event, filename) => {
       if (!filename || !configurationFiles.has(String(filename))) return;

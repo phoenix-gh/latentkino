@@ -310,7 +310,7 @@ export function ProjectSettings({
                           patch({ creativeSchemeId: event.target.value || undefined })
                         }
                       >
-                        <option value="">未设置（新建视频使用内置“通用”）</option>
+                        <option value="">未设置（新建视频和共享素材使用内置“通用”）</option>
                         {schemes.map((scheme) => (
                           <option key={scheme.id} value={scheme.id}>
                             {scheme.name}

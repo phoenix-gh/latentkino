@@ -209,6 +209,7 @@ export function AssetImageCreationEditor({
         design: promptWithReferenceLabels(source.design ?? '', source.referenceImages),
         prompt: source.prompt,
         templateSelections: source.templateSelections,
+        imageSize: connection.size,
       }),
     );
     setDraft({

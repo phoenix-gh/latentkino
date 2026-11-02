@@ -1,4 +1,5 @@
 import { ZoomIn } from 'lucide-react';
+import { NO_COMPOSITION } from '../../shared/asset-template';
 import type { Asset, AssetEditableContent, AssetVersion, Job } from '../../shared/domain';
 import { assetSummary } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
@@ -50,8 +51,12 @@ function ContentSnapshot({ content }: { content: AssetEditableContent }) {
         value={content.templateSelections?.design ?? '跟随项目默认，未单独选择模板版本'}
       />
       <HistoryField
-        label="图片提示词模板版本"
-        value={content.templateSelections?.imagePrompt ?? '跟随项目默认，未单独选择模板版本'}
+        label="构图"
+        value={
+          content.templateSelections?.composition === NO_COMPOSITION
+            ? '无'
+            : (content.templateSelections?.composition ?? '跟随创作方案默认')
+        }
       />
     </dl>
   );

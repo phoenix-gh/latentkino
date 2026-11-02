@@ -16,6 +16,7 @@ import { outputRequirements } from './output-requirements';
 import { requiresStructuredOutput } from './output-requirements';
 import { OutputRequirementsHelp } from './OutputRequirementsHelp';
 import { TemplateFields } from './TemplateFields';
+import { isImagePromptOperation } from '../../shared/asset-template';
 import { PromptFragmentLibrary } from './PromptFragmentLibrary';
 import type { PromptOperation } from './preset-types';
 import './prompt-templates.css';
@@ -531,6 +532,7 @@ export function PromptTemplateBrowser({
                 value={draft}
                 onChange={setDraft}
                 readOnly={pending}
+                single={isImagePromptOperation(operation)}
                 variables={operationVariableKeys(operation)}
                 editorContext={editorContext}
                 previewProvider={async () => {

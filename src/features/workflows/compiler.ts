@@ -86,6 +86,7 @@ export function compileWorkflow(
     }
     node.inputs[mapping.input] = value;
   }
+  applyUnboundSeed(output, workflow.mappings, params.seed);
   for (const id of suppliedImageNodes) emptyImageNodes.delete(id);
   for (const id of emptyImageNodes) delete output[id];
   for (const node of Object.values(output))
@@ -101,6 +102,24 @@ export function compileWorkflow(
     }
   return output;
 }
+/** ComfyUI 采样节点常见的种子输入名，例如 KSampler 的 seed、RandomNoise 的 noise_seed。 */
+const SEED_INPUT = /^(noise_)?seed$/i;
+
+/**
+ * 没有手动绑定随机种子时，把本次任务的种子写进模板里所有写死的种子输入。
+ * ComfyUI 对输入完全相同的节点直接复用缓存，种子不变就不会重新生成；
+ * 已经手动绑定的以绑定为准，连到其他节点的种子输入不改。
+ */
+function applyUnboundSeed(output: ApiWorkflow, mappings: Mapping[], seed: unknown) {
+  if (typeof seed !== 'number' || !Number.isFinite(seed)) return;
+  if (mappings.some((mapping) => mapping.source === 'seed')) return;
+  for (const node of Object.values(output)) {
+    for (const [input, value] of Object.entries(node.inputs)) {
+      if (SEED_INPUT.test(input) && typeof value === 'number') node.inputs[input] = seed;
+    }
+  }
+}
+
 export function planDurations(
   seconds: number,
   caps: { maxSeconds: number; minSeconds?: number; durationOptions?: number[] },

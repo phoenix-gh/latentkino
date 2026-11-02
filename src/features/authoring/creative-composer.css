@@ -1,0 +1,122 @@
+/*
+ * 创意描述输入区：文本框与时长、比例、帧率、生成按钮同在一个边框内，样式与图片创作的画面描述一致。
+ * 与 images.css 一样不放进 CSS 层，才能覆盖 Textarea、Field 等组件自带的 Tailwind 样式。
+ */
+.creative-composer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--muted) 22%, var(--background));
+}
+.creative-composer:focus-within {
+  border-color: var(--ring);
+}
+.creative-composer-label {
+  display: block;
+  flex-shrink: 0;
+  padding: 12px 14px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.creative-composer > .creative-input {
+  display: block;
+  flex: 1;
+  width: 100%;
+  min-height: 220px;
+  padding: 12px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+}
+.creative-composer > .creative-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+/* 窄栏放不下时生成按钮换到下一行，仍靠右下角；规格控件保持固定宽度，不被压缩。 */
+.creative-composer-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 10px;
+}
+.creative-composer-generate {
+  flex: none;
+  margin-left: auto;
+}
+.creative-spec-fields {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.creative-spec-fields > .field {
+  flex: none;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+  width: auto;
+  margin-bottom: 0;
+}
+.creative-spec-fields .field > [data-slot='field-label'] {
+  width: auto;
+  flex: none;
+  white-space: nowrap;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.creative-spec-fields > .field:first-child::after {
+  content: '秒';
+  margin-left: -2px;
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.creative-spec-fields .field > input {
+  flex: none;
+  width: 36px;
+  text-align: center;
+}
+.creative-spec-fields .field > .studio-select-wrapper {
+  flex: none;
+  width: auto;
+  min-width: 0;
+}
+/* 下拉框按内容宽度显示，箭头紧跟在值后面。 */
+.creative-spec-fields [data-slot='select-trigger'] {
+  width: auto;
+  justify-content: flex-start;
+  gap: 2px;
+}
+.creative-spec-fields .field > input,
+.creative-spec-fields [data-slot='select-trigger'] {
+  height: 32px;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  font-size: 12px;
+}
+.creative-spec-fields .field > input:hover,
+.creative-spec-fields [data-slot='select-trigger']:hover {
+  background: var(--accent);
+}
+.creative-spec-fields .field > input:focus-visible,
+.creative-spec-fields [data-slot='select-trigger']:focus-visible {
+  border-color: var(--ring);
+}
+.creative-spec-fields input[type='number']::-webkit-inner-spin-button,
+.creative-spec-fields input[type='number']::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}

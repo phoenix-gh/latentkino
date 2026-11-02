@@ -161,7 +161,7 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 
 需要 Windows、Node.js 24 和 npm。执行 `npm ci`，准备 FFmpeg/FFprobe 后运行 `node scripts/prepare-media-tools.cjs`，然后 `npm start`。
 
-页面和样式通过 Vite／React Fast Refresh 更新；主进程、preload 或后台 runner 构建成功后，开发管理器先请求应用正常退出，等旧进程退出后才启动新进程。依赖或开发配置变化会完整重启开发环境并重新预处理依赖。取消未保存确认会保留当前窗口和草稿，保存后可使用 `npm run dev:restart` 再次请求重启。重复启动会复用已有管理会话；发现其他进程占用开发端口时明确停止，不删除原会话正在使用的构建文件。
+页面和样式通过 Vite／React Fast Refresh 更新。只有后台 runner（service、提示词模板等）的产物变化时，开发管理器请求应用在原窗口里替换后台任务进程：等进行中的请求结束后正常关闭旧进程，再启动新进程，窗口和未保存内容不受影响。主进程或 preload 的产物变化时，先请求应用正常退出，等旧进程退出后才启动新进程。重新构建后产物内容没变时不做任何处理。依赖或开发配置变化会完整重启开发环境并重新预处理依赖。取消未保存确认会保留当前窗口和草稿，保存后可使用 `npm run dev:restart` 再次请求重启。重复启动会复用已有管理会话；发现其他进程占用开发端口时明确停止，不删除原会话正在使用的构建文件。
 
 Windows 从 Codex MSIX 环境操作本项目时，通过现有 Explorer 的 `Document.Application.ShellExecute` 隐藏运行 `scripts/start-dev-desktop.ps1`；首次使用 `-Action Start`，已有会话重启使用 `-Action Restart`，查询和退出分别使用 `-Action Status`、`-Action Stop`。这样保留原始用户环境，避免读取 Codex LocalCache 中的 AppData 副本。启动后检查状态为 `running`，并核对原始 Roaming 的数据路径，不覆盖或合并两份数据库。此启动方式不需要 Computer Use。
 

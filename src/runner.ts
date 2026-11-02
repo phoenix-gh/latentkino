@@ -4,6 +4,10 @@ import { openDatabase } from './storage/database';
 import { createRouter } from './runner/router';
 import { isAllowedMethod } from './shared/api';
 import { StudioError } from './shared/domain';
+import { RUNNER_HEARTBEAT_MS } from './main/runner-requests';
+import { installRequestDispatcher } from './runner/request-dispatcher';
+// 在任何服务发出请求之前关闭 fetch 的 300 秒默认超时，请求只按各自配置的超时结束。
+installRequestDispatcher();
 const port = (process as any).parentPort;
 let app: ReturnType<typeof createRouter>;
 port.on('message', async ({ data }: any) => {
@@ -35,6 +39,11 @@ port.on('message', async ({ data }: any) => {
     return;
   }
   const { id, method, input } = data;
+  // 处理期间定时报告“处理中”，主进程据此区分长时间操作与无响应（见 main/runner-requests）。
+  const heartbeat = setInterval(
+    () => port.postMessage({ type: 'working', id }),
+    RUNNER_HEARTBEAT_MS,
+  );
   try {
     let value;
     if (method === '_shutdown') {
@@ -64,5 +73,7 @@ port.on('message', async ({ data }: any) => {
         },
       },
     });
+  } finally {
+    clearInterval(heartbeat);
   }
 });

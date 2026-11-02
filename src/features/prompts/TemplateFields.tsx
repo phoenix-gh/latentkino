@@ -4,6 +4,11 @@ import type { PromptPairTemplate } from './catalog';
 import { TemplateTextEditor } from './TemplateTextEditor';
 import { buildTemplateEditorContext } from './placeholder-catalog';
 import type { TemplateEditorContext, TemplatePreviewProvider } from './editor-types';
+
+/**
+ * 模板正文编辑区。文字模型环节分“系统提示词 / 任务提示词”两节；
+ * 图片提示词（single）整段直接发给图片模型，只有一个正文框，内部仍存为一对、第二节为空。
+ */
 export function TemplateFields({
   value,
   onChange,
@@ -11,6 +16,7 @@ export function TemplateFields({
   editorContext,
   previewProvider,
   readOnly = false,
+  single = false,
 }: {
   value: PromptPairTemplate;
   onChange: (pair: PromptPairTemplate) => void;
@@ -18,10 +24,32 @@ export function TemplateFields({
   editorContext?: TemplateEditorContext;
   previewProvider?: TemplatePreviewProvider;
   readOnly?: boolean;
+  single?: boolean;
 }) {
   const [activeField, setActiveField] = useState('system');
   const context =
     editorContext ?? buildTemplateEditorContext('模板', { allowedVariables: variables });
+  if (single) {
+    // 旧的修改可能仍分两节，按实际发送时的拼接方式合成一段显示，保存后只剩一段。
+    const text = [value.systemPrompt, value.taskPrompt].filter(Boolean).join('\n\n');
+    return (
+      <div className="template-fields">
+        <div className="template-fields-panel">
+          <TemplateTextEditor
+            aria-label="图片提示词模板"
+            className="code-input"
+            rows={18}
+            spellCheck={false}
+            readOnly={readOnly}
+            value={text}
+            onChange={(e) => onChange({ systemPrompt: e.target.value, taskPrompt: '' })}
+            editorContext={context}
+            previewProvider={previewProvider}
+          />
+        </div>
+      </div>
+    );
+  }
   return (
     <Tabs className="template-fields" value={activeField} onValueChange={setActiveField}>
       <TabsList aria-label="提示词内容">

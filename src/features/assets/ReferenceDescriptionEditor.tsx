@@ -17,6 +17,18 @@ type MentionMenu = {
   top: number;
 };
 
+/**
+ * 右键选择器挂靠的光标：位置取光标所在行的底部，光标移动时通知选择器跟着移动，
+ * insert 总是插入到插入那一刻的光标处。
+ */
+export type CaretAnchor = {
+  /** 光标所在行的左边和上下边（视口坐标），选择器放在这一行下面或上面，不遮住正在编辑的文字。 */
+  position: () => { left: number; top: number; bottom: number };
+  insert: (text: string) => void;
+  /** 光标移动或内容变化时回调；返回取消订阅函数。 */
+  subscribe: (listener: () => void) => () => void;
+};
+
 /** 描述仍以文字保存，引用标签作为不可拆分的行内节点编辑。 */
 export function ReferenceDescriptionEditor({
   value,
@@ -27,6 +39,7 @@ export function ReferenceDescriptionEditor({
   placeholder = '描述主体外貌、环境布局或道具细节，也可从简单描述扩写…',
   emptyHint = '上传参考图后输入 @ 引用',
   menuLabel = '选择参考图',
+  onContextMenu,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -36,6 +49,8 @@ export function ReferenceDescriptionEditor({
   placeholder?: string;
   emptyHint?: string;
   menuLabel?: string;
+  /** 右键时由调用方打开自己的选择器，选择器挂靠在光标上。 */
+  onContextMenu?: (anchor: CaretAnchor) => void;
 }) {
   const choicesRef = useRef(choices);
   const onChangeRef = useRef(onChange);
@@ -138,8 +153,46 @@ export function ReferenceDescriptionEditor({
     if (editor && documentToDescription(editor.getJSON()) !== documentToDescription(document))
       editor.commands.setContent(document, { emitUpdate: false });
   }, [editor, value, choices]);
+  /** 右键点在选区以外时把光标移到右键处，和普通文本编辑器一致。 */
+  function placeCaretAt(left: number, top: number) {
+    if (!editor) return;
+    const hit = editor.view.posAtCoords({ left, top });
+    const { from, to } = editor.state.selection;
+    if (hit && (hit.pos < from || hit.pos > to)) {
+      editor.chain().focus().setTextSelection(hit.pos).run();
+    } else {
+      editor.commands.focus();
+    }
+  }
+
+  function caretAnchor(current: NonNullable<typeof editor>): CaretAnchor {
+    return {
+      position: () => {
+        const coords = current.view.coordsAtPos(current.state.selection.head);
+        return { left: coords.left, top: coords.top, bottom: coords.bottom };
+      },
+      insert: (text) => current.chain().focus().insertContent(text).run(),
+      subscribe: (listener) => {
+        current.on('selectionUpdate', listener);
+        current.on('update', listener);
+        return () => {
+          current.off('selectionUpdate', listener);
+          current.off('update', listener);
+        };
+      },
+    };
+  }
+
   return (
-    <div className="reference-description-editor">
+    <div
+      className="reference-description-editor"
+      onContextMenu={(event) => {
+        if (!onContextMenu || !editor || disabled) return;
+        event.preventDefault();
+        placeCaretAt(event.clientX, event.clientY);
+        onContextMenu(caretAnchor(editor));
+      }}
+    >
       <EditorContent editor={editor} />
       {menu &&
         createPortal(

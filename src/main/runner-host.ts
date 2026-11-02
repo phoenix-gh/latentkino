@@ -1,5 +1,6 @@
 import { utilityProcess } from 'electron';
 import { join } from 'node:path';
+import { RUNNER_UNRESPONSIVE_MS, createPendingRequests } from './runner-requests';
 export function createRunnerHost(
   init: { dbPath: string; mediaRoot: string; key: string; toolsDir?: string },
   notify: (event: unknown) => void,
@@ -8,10 +9,13 @@ export function createRunnerHost(
     serviceName: 'MK Video Studio Tasks',
     stdio: 'pipe',
   });
-  const pending = new Map<
-    number,
-    { resolve: (value: any) => void; timer: ReturnType<typeof setTimeout> }
-  >();
+  const pending = createPendingRequests({
+    unresponsiveMs: RUNNER_UNRESPONSIVE_MS,
+    timeoutResult: () => ({
+      ok: false,
+      error: { code: 'REQUEST_TIMEOUT', message: '后台进程无响应，请查看任务状态，勿重复提交。' },
+    }),
+  });
   let sequence = 0;
   const ready = new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('任务进程启动超时。')), 15000);
@@ -35,23 +39,18 @@ export function createRunnerHost(
       notify(message.event);
       return;
     }
-    const call = pending.get(message.id);
-    if (call) {
-      clearTimeout(call.timer);
-      pending.delete(message.id);
-      call.resolve(message.result);
+    if (message.type === 'working') {
+      pending.touch(message.id);
+      return;
     }
+    pending.settle(message.id, message.result);
   });
   child.on('spawn', () => child.postMessage({ type: 'init', ...init }));
   child.on('exit', () => {
-    for (const p of pending.values()) {
-      clearTimeout(p.timer);
-      p.resolve({
-        ok: false,
-        error: { code: 'RUNNER_EXITED', message: '后台进程已退出，请重新打开应用。' },
-      });
-    }
-    pending.clear();
+    pending.failAll({
+      ok: false,
+      error: { code: 'RUNNER_EXITED', message: '后台进程已退出，请重新打开应用。' },
+    });
   });
   child.stderr?.on('data', (chunk) => {
     const line = String(chunk);
@@ -63,17 +62,11 @@ export function createRunnerHost(
       await ready;
       const id = ++sequence;
       return new Promise<any>((resolve) => {
-        const timer = setTimeout(() => {
-          pending.delete(id);
-          resolve({
-            ok: false,
-            error: { code: 'REQUEST_TIMEOUT', message: '操作超时，请查看任务状态，勿重复提交。' },
-          });
-        }, 180000);
-        pending.set(id, { resolve, timer });
+        pending.start(id, resolve);
         child.postMessage({ id, method, input });
       });
     },
+    whenIdle: () => pending.whenIdle(),
     close() {
       child.kill();
     },

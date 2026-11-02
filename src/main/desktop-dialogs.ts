@@ -6,13 +6,13 @@ import type {
   FileSelection,
 } from '../shared/desktop-dialogs';
 import { DesktopFiles } from './desktop-files';
-import type { createRunnerHost } from './runner-host';
+import type { RunnerProcess } from './replaceable-runner';
 import { chooseNativeFiles } from './native-file-dialogs';
 
 /** 关闭与刷新保留应用内草稿确认；文件操作直接调用所属窗口的系统对话框。 */
 export function createDesktopDialogs(
   window: BrowserWindow,
-  host: ReturnType<typeof createRunnerHost>,
+  host: Pick<RunnerProcess, 'request'>,
   files: DesktopFiles,
   options: { onReady?: () => void; onLoadStarted?: (url: string) => void } = {},
 ) {
