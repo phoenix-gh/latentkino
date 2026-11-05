@@ -273,8 +273,28 @@
   cursor: grab;
 }
 
-.board-reference-item > .media-image,
-.board-reference-item > .media-placeholder {
+/* 缩略图本身是按钮，点击查看大图；按住仍可拖动整张卡片调整顺序。 */
+.board-reference-preview {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: zoom-in;
+}
+
+.board-reference-preview:disabled {
+  cursor: default;
+}
+
+.board-reference-preview:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.board-reference-preview .media-image,
+.board-reference-preview .media-placeholder {
+  display: block;
   width: 100%;
   height: 72px;
   object-fit: cover;
@@ -299,11 +319,33 @@
   white-space: nowrap;
 }
 
+/* 参考方式不是完整保留时，在缩略图左下角标出（部分保留、弱参考）；右键卡片设置。 */
+.board-reference-retention {
+  position: absolute;
+  top: 50px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  color: white;
+  background: color-mix(in srgb, var(--primary) 85%, black);
+  font-size: 11px;
+  pointer-events: auto;
+}
+
+.reference-retention-form {
+  display: grid;
+  gap: 12px;
+}
+
+.reference-retention-form > p {
+  margin: 0;
+}
+
 .board-reference-name small {
   color: var(--muted-foreground);
 }
 
-.board-reference-item > button {
+.board-reference-remove {
   position: absolute;
   top: 4px;
   right: 4px;
@@ -367,6 +409,48 @@
   gap: 8px;
 }
 
+/* 本段简述：标题和“按简述重写镜头”放在文本框内的第一行，按钮靠右。 */
+.board-text-editor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 0 12px;
+}
+
+.board-text-editor-header .board-text-label {
+  color: var(--muted-foreground);
+}
+
+.board-text-inline-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.board-text-inline-action:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--primary);
+}
+
+.board-text-inline-action:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.board-text-inline-action:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
 .board-panel-badge {
   flex-shrink: 0;
   padding: 1px 8px;
@@ -416,8 +500,19 @@
   background: var(--background);
 }
 
+/* 本段简述默认三行高（行高 1.8、上下内边距共 24px），超过三行随内容变高。 */
 .board-text-editor.is-description {
-  min-height: 160px;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* 文本框内第一行已经留了上边距，正文紧接在标题下面。 */
+.board-text-editor.is-description .reference-description-editor .tiptap {
+  padding-top: 4px;
+}
+
+.board-text-editor.is-description .reference-description-editor .tiptap {
+  min-height: calc(3 * 1.8em + 24px);
 }
 
 .board-text-editor:focus-within {
@@ -1078,10 +1173,6 @@
   .board-layout.production-collapsed {
     grid-template-columns: 240px minmax(0, 1fr) 52px;
   }
-
-  .board-text-editor.is-description {
-    min-height: 220px;
-  }
 }
 
 /*
@@ -1243,6 +1334,36 @@
   outline: none;
   border-color: var(--primary);
   box-shadow: 0 0 0 1px var(--primary);
+}
+
+/* 播放按钮在两个时间框下方，与时间框同宽，更矮、不加边框，作为时间的附属操作。 */
+.shot-timeline-play {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+}
+
+.shot-timeline-play:hover:not(:disabled) {
+  background: var(--muted);
+  color: var(--primary);
+}
+
+.shot-timeline-play:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.shot-timeline-play:disabled {
+  cursor: default;
+  opacity: 0.35;
 }
 
 .shot-timeline-time:disabled {
@@ -1420,4 +1541,85 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* 有关键帧的镜头在时间和文字之间多一栏缩略图；没有关键帧的行不留空位。 */
+.shot-timeline-row.has-keyframe {
+  grid-template-columns: 64px 96px minmax(0, 1fr) 28px;
+}
+
+.shot-timeline-row.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.shot-timeline-text {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 2px;
+}
+
+.shot-timeline-keyframe {
+  position: relative;
+  align-self: center;
+  width: 96px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--muted);
+  cursor: pointer;
+}
+
+.shot-timeline-keyframe .media-image,
+.shot-timeline-keyframe .media-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shot-timeline-keyframe-badges {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  left: 2px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.shot-timeline-keyframe-badges span {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 60%);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+}
+
+.shot-term-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.shot-term-actions button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shot-term-actions button:hover {
+  background: var(--muted);
 }

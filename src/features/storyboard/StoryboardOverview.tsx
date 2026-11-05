@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import type { BoardShot } from './types';
-import { boardReferences, shotImageStatus, shotThumbnail } from './board-view';
+import { boardReferences, shotImageStatus, shotPreview } from './board-view';
 import { shotProductionStatus } from './board-production';
 import { shotTextForModel } from './shot-text';
 import { SHOT_MODE_LABELS, type ShotMode } from './shot-mode';
@@ -41,7 +41,7 @@ export function StoryboardOverview({
         </thead>
         <tbody>
           {shots.map((shot, index) => {
-            const thumbnail = shotThumbnail(workspace, shot);
+            const thumbnail = shotPreview(workspace, shot);
             return (
               <tr key={shot.id}>
                 <td className="board-overview-index">{String(index + 1).padStart(2, '0')}</td>

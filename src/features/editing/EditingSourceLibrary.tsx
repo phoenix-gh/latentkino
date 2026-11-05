@@ -1,0 +1,259 @@
+// 成片剪辑左侧素材栏：只放这次剪辑要用的视频（采用版本、时间轴在用、手动加入、导入），按分镜段落分组。
+// 其他生成版本通过「选择生成版本」弹窗挑进来；单击版本在素材监视器里预览和截取，
+// 拖到时间轴按默认区间添加。音乐与音效和视频放在同一个网格里，拖到音轨添加。
+import React, { useCallback, useMemo, useState } from 'react';
+import { ChevronDown, Layers, Music, PanelLeftClose, Plus, X } from 'lucide-react';
+import { ActionMenu } from '../../components/action-menu/ActionMenu';
+import type { Segment } from '../../shared/domain';
+import { Button } from '../../renderer/ui';
+import { SourceThumbnail } from './SourceThumbnail';
+import { SourceVersionDialog } from './SourceVersionDialog';
+import {
+  editSourceDragType,
+  groupVideoSources,
+  sourceLabel,
+  workingLibrary,
+  type SegmentSourceGroup,
+  type VideoSourceTake,
+} from './source-library';
+import type { EditClip, EditSource } from './types';
+
+interface Props {
+  sources: EditSource[];
+  segments: Pick<Segment, 'id' | 'title' | 'adoptedResultId'>[];
+  clips: EditClip[];
+  busy: boolean;
+  previewSourceId: string;
+  onPreview: (source: EditSource) => void;
+  onImport: (kind: EditSource['kind']) => void;
+  onCollapse: () => void;
+  onThumbnail: (sourceId: string, fileId: string) => void;
+  // 加入或移出素材栏；加入后返回的 Promise 结束时素材列表已刷新。
+  onLibraryChange: (sourceIds: string[], inLibrary: boolean) => Promise<void>;
+}
+
+// 版本选择弹窗的打开状态；segmentId 为空表示从顶部按钮打开。
+interface VersionDialogState {
+  segmentId?: string;
+}
+
+// 卡片角标上的时长，按「分:秒」显示；不足 1 秒的素材也显示 00:01，避免看起来是空的。
+function labelDuration(durationUs: number) {
+  const totalSeconds = Math.max(1, Math.round(durationUs / 1e6));
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0');
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  return `${minutes}:${seconds}`;
+}
+
+export function EditingSourceLibrary({
+  sources,
+  segments,
+  clips,
+  busy,
+  previewSourceId,
+  onPreview,
+  onImport,
+  onCollapse,
+  onThumbnail,
+  onLibraryChange,
+}: Props) {
+  const [versionDialog, setVersionDialog] = useState<VersionDialogState>();
+  // 「导入」菜单的位置（视口坐标）；视频和音频走各自的文件对话框。
+  const [importMenu, setImportMenu] = useState<{ left: number; top: number }>();
+  // ActionMenu 依赖 onClose 注册全局监听，保持引用稳定。
+  const closeImportMenu = useCallback(() => setImportMenu(undefined), []);
+  const allVideos = useMemo(
+    () => groupVideoSources(sources, segments, clips),
+    [sources, segments, clips],
+  );
+  const library = useMemo(() => workingLibrary(allVideos), [allVideos]);
+  const audioSources = sources.filter((source) => source.kind === 'audio');
+  const hasVideo =
+    library.segments.length > 0 || library.imported.length > 0 || library.detached.length > 0;
+  const hasSource = hasVideo || audioSources.length > 0;
+
+  async function confirmVersions(sourceIds: string[]) {
+    await onLibraryChange(sourceIds, true);
+    setVersionDialog(undefined);
+    // 加入后直接在监视器打开第一个，方便马上截取。
+    const first = sources.find((source) => source.id === sourceIds[0]);
+    if (first) onPreview(first);
+  }
+
+  // 拖到时间轴按默认区间（采用选段或整条）添加；落点由时间轴处理。
+  function startDrag(event: React.DragEvent, source: EditSource) {
+    event.dataTransfer.setData(editSourceDragType(source.kind), source.id);
+    event.dataTransfer.effectAllowed = 'copy';
+  }
+
+  // 卡片：缩略图上叠角标（左上「已用」、右上时长、左下「采用」），名称在下方；
+  // 悬停时右下角出现「选择版本」「移出素材栏」按钮。group 为空表示导入或已替换段落的素材。
+  function renderTake(take: VideoSourceTake, name: string, group?: SegmentSourceGroup) {
+    const { source } = take;
+    const label = sourceLabel(source);
+    return (
+      <div
+        key={source.id}
+        className={`edit-source ${previewSourceId === source.id ? 'previewing' : ''}`}
+      >
+        <button
+          className="edit-source-preview"
+          disabled={busy}
+          draggable={!busy}
+          onDragStart={(event) => startDrag(event, source)}
+          onClick={() => onPreview(source)}
+          aria-label={`预览素材：${label}`}
+          aria-pressed={previewSourceId === source.id}
+          title={`${group?.label ?? label}
+单击在监视器中预览截取，拖到时间轴添加整段`}
+        >
+          <span className="edit-source-image">
+            <SourceThumbnail source={source} onImage={onThumbnail} />
+            {take.usage > 0 && <span className="edit-source-badge">已用 ×{take.usage}</span>}
+            <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
+            {take.adopted && <span className="edit-source-adopted">采用</span>}
+          </span>
+          <span className="edit-source-name">{name}</span>
+        </button>
+        <span className="edit-source-tools">
+          {group && (
+            <button
+              disabled={busy}
+              onClick={() => setVersionDialog({ segmentId: group.segmentId })}
+              aria-label={`选择版本：${group.label}`}
+              title="从这一段的其他生成版本中选择"
+            >
+              <Layers size={13} />
+            </button>
+          )}
+          {take.removable && (
+            <button
+              disabled={busy}
+              onClick={() => void onLibraryChange([source.id], false)}
+              aria-label={`移出素材栏：${label}`}
+              title="移出素材栏（不删除文件）"
+            >
+              <X size={13} />
+            </button>
+          )}
+        </span>
+      </div>
+    );
+  }
+
+  // 卡片名称：分镜素材用段落序号加版本（完整标题在悬停说明里），导入素材用文件标题。
+  function takeName(take: VideoSourceTake, prefix: string) {
+    const version = take.source.version ? `第 ${take.source.version} 版` : take.source.title;
+    return prefix ? `${prefix} · ${version}` : version;
+  }
+
+  function renderVideoCards() {
+    return [
+      ...library.segments.flatMap((group) =>
+        group.takes.map((take) =>
+          renderTake(take, takeName(take, group.label.split(' · ')[0]), group),
+        ),
+      ),
+      ...library.detached.map((take) => renderTake(take, sourceLabel(take.source))),
+      ...library.imported.map((take) => renderTake(take, take.source.title)),
+    ];
+  }
+
+  function renderAudioCards() {
+    return audioSources.map((source) => (
+      <div
+        key={source.id}
+        className="edit-source edit-source-draggable"
+        draggable={!busy}
+        onDragStart={(event) => startDrag(event, source)}
+        aria-label={`音频素材：${source.title}`}
+        title={`${source.title}
+拖到配乐或音效轨`}
+      >
+        <span className="edit-source-image">
+          <SourceThumbnail source={source} onImage={onThumbnail} />
+          <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
+          {/* 和视频同在一个网格里，左下角用音符标出音频素材。 */}
+          <span className="edit-source-kind" aria-hidden="true">
+            <Music size={11} />
+          </span>
+        </span>
+        <span className="edit-source-name">{source.title}</span>
+      </div>
+    ));
+  }
+
+  function openImportMenu(event: React.MouseEvent<HTMLButtonElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    setImportMenu({ left: rect.left, top: rect.bottom + 4 });
+  }
+
+  // 参考常见剪辑软件的素材面板：顶部一行小工具按钮，视频、音乐与音效平铺在同一个网格里。
+  return (
+    <aside className="edit-library">
+      <div className="edit-library-toolbar">
+        <button
+          className="edit-library-tool"
+          disabled={busy}
+          onClick={openImportMenu}
+          aria-label="导入素材"
+          aria-haspopup="menu"
+        >
+          <Plus size={13} />
+          导入
+          <ChevronDown size={12} />
+        </button>
+        <button
+          className="edit-library-tool"
+          disabled={busy}
+          onClick={() => setVersionDialog({})}
+          aria-label="选择生成版本"
+          title="从分镜的生成版本中挑选放进素材栏"
+        >
+          <Layers size={13} />
+          版本
+        </button>
+        <button
+          className="edit-library-tool edit-library-collapse"
+          aria-label="收起素材栏"
+          title="收起素材栏"
+          onClick={onCollapse}
+        >
+          <PanelLeftClose size={14} />
+        </button>
+      </div>
+      <div className="edit-source-list">
+        <span className="edit-source-list-title">全部</span>
+        {hasSource ? (
+          <div className="edit-source-grid">
+            {renderVideoCards()}
+            {renderAudioCards()}
+          </div>
+        ) : (
+          <p className="muted">采用生成结果、选择生成版本，或导入本地视频和音频。</p>
+        )}
+      </div>
+      {importMenu && (
+        <ActionMenu
+          left={importMenu.left}
+          top={importMenu.top}
+          label="导入素材"
+          actions={[
+            { label: '导入视频', onSelect: () => onImport('video') },
+            { label: '导入音频', onSelect: () => onImport('audio') },
+          ]}
+          onClose={closeImportMenu}
+        />
+      )}
+      {versionDialog && (
+        <SourceVersionDialog
+          library={allVideos}
+          focusSegmentId={versionDialog.segmentId}
+          busy={busy}
+          onConfirm={(sourceIds) => void confirmVersions(sourceIds)}
+          onClose={() => setVersionDialog(undefined)}
+        />
+      )}
+    </aside>
+  );
+}

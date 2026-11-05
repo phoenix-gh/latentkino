@@ -129,6 +129,8 @@ export interface AssetRef {
   assetVersionId: Id;
   role: string;
   slot: number;
+  /** 关键帧所属的镜头序号（从 0 起）；只有分镜关键帧有。 */
+  shotIndex?: number;
 }
 export interface Segment extends Entity {
   continuousPlanned?: boolean;
@@ -401,6 +403,8 @@ export interface Job extends Entity {
 export interface GenerationTaskSummary {
   id: Id;
   source: 'job' | 'image-creation';
+  /** 生成的是图片还是视频，任务列表据此显示图标。 */
+  mediaType: 'image' | 'video';
   status: JobStatus;
   followUpStoppedAt?: string;
   projectId: Id;
@@ -503,6 +507,10 @@ export interface Settings {
   workflows: Workflow[];
   defaultModelRef?: ModelRef;
   mediaRoot: string;
+  /** H3 写法是否交给 LLM 改写；关闭时按固定规则把分镜排成 H3 格式。默认使用 LLM。 */
+  h3UseLlm: boolean;
+  /** H3 写法最终提示词的编写语言：双语，或只写中文、只写英文。默认双语；其他提示词始终双语。 */
+  promptLanguage: import('./prompt-language').PromptLanguage;
 }
 export interface AppError {
   code: string;

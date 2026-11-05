@@ -71,26 +71,35 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await expect(page.getByLabel('素材出点（秒）')).toHaveValue('0.75');
       const ruler = page.locator('.timeline-editor-time-area-interact');
       await ruler.click({ position: { x: 50, y: 10 } });
-      await page.getByRole('button', { name: '分割', exact: true }).click();
+      // 分割改用快捷键 S（播放头在选中片段内部）。
+      await page.keyboard.press('s');
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(2);
       await page.getByRole('button', { name: '前移', exact: true }).click();
-      await page.getByRole('button', { name: '删除', exact: true }).click();
+      await page.keyboard.press('Delete');
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(1);
       await page.getByRole('button', { name: '撤销剪辑' }).click();
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(2);
-      await page.getByRole('button', { name: '音乐与音效', exact: true }).click();
       await queueOpenDialog(app, { paths: [music] });
-      await page.getByRole('button', { name: '导入音频', exact: true }).click();
-      await page.getByRole('button', { name: '添加素材：music.wav', exact: true }).click();
+      await page.getByRole('button', { name: '导入素材', exact: true }).click();
+      await page.getByRole('menuitem', { name: '导入音频', exact: true }).click();
+      await page
+        .getByLabel('音频素材：music.wav', { exact: true })
+        .dragTo(page.locator('.timeline-editor-edit-row').nth(1), {
+          targetPosition: { x: 20, y: 30 },
+        });
+      await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await page.getByLabel('音频开始时间（秒）').fill('0');
       await selectOption(page.getByLabel('音轨', { exact: true }), 'sfx');
       await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
-      await page.getByRole('button', { name: '播放剪辑预览', exact: true }).click();
-      await expect(page.locator('.edit-monitor video')).toBeVisible({ timeout: 30000 });
+      // 实时播放：可见画面就绪后再暂停截图。
       await expect
-        .poll(() =>
-          page.locator('.edit-monitor video').evaluate((v) => (v as HTMLVideoElement).readyState),
+        .poll(
+          () =>
+            page
+              .locator('.edit-monitor video[data-visible="true"]')
+              .evaluate((v) => (v as HTMLVideoElement).readyState),
+          { timeout: 30000 },
         )
         .toBeGreaterThanOrEqual(2);
       await expect(
@@ -197,14 +206,19 @@ test('long editing timeline scrolls and the preview fits desktop and compact win
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(5);
-      await page.getByRole('button', { name: '播放剪辑预览', exact: true }).click();
-      await expect(page.locator('.edit-monitor video')).toBeVisible({ timeout: 30000 });
+      // 打开时会同时探测多段素材；曾因读取进程输出不完整而误报「素材无法播放」（提示约在 1 秒内出现）。
+      await page.waitForTimeout(1500);
+      await expect(page.getByText('素材无法播放', { exact: false })).toHaveCount(0);
+      // 实时播放：可见画面就绪后再暂停截图。
       await expect
-        .poll(() =>
-          page.locator('.edit-monitor video').evaluate((v) => (v as HTMLVideoElement).readyState),
+        .poll(
+          () =>
+            page
+              .locator('.edit-monitor video[data-visible="true"]')
+              .evaluate((v) => (v as HTMLVideoElement).readyState),
+          { timeout: 30000 },
         )
         .toBeGreaterThanOrEqual(2);
-      await page.locator('.edit-monitor video').evaluate((v) => (v as HTMLVideoElement).pause());
       for (const width of [1672, 1280]) {
         await page.setViewportSize({ width, height: 950 });
         const monitor = (await page.locator('.edit-monitor').boundingBox())!,

@@ -1,3 +1,4 @@
+import { readPromptLanguage, savePromptLanguage } from '../prompts/prompt-language';
 import { supportsModelCapability } from '../../shared/model-capabilities';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { StylePresetService } from '../styles/service';
@@ -327,6 +328,19 @@ export class SettingsService {
     const model = provider.models.find((candidate) => candidate.id === validated.modelRef.modelId)!;
     return { source: 'openai' as const, provider, model, size: validated.size };
   }
+  /** H3 提示词是否由 LLM 改写；关闭时直接按固定规则转换分镜内容。 */
+  setH3UseLlm(enabled: boolean) {
+    assert(typeof enabled === 'boolean', 'INVALID_SETTING', '请选择是否使用 LLM。');
+    this.db.put('preference', 'h3-use-llm', { value: enabled });
+    return enabled;
+  }
+  /** H3 写法最终提示词的编写语言（设置 → 视频生成 → H3 提示词）：只写一种或两种语言。 */
+  setPromptLanguage(language: unknown) {
+    return savePromptLanguage(this.db, language);
+  }
+  h3UseLlm() {
+    return this.db.get<{ value?: boolean }>('preference', 'h3-use-llm')?.data.value ?? true;
+  }
   setMediaRoot(root: string) {
     this.mediaRoot = root;
     this.db.put('preference', 'media-root', { value: root });
@@ -371,6 +385,8 @@ export class SettingsService {
       defaultModelRef: this.db.get<{ value: ModelRef }>('preference', 'default-model')?.data.value,
       mediaRoot:
         this.db.get<{ value: string }>('preference', 'media-root')?.data.value ?? this.mediaRoot,
+      h3UseLlm: this.h3UseLlm(),
+      promptLanguage: readPromptLanguage(this.db),
     };
   }
 }

@@ -43,13 +43,22 @@ import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
 import { GenerationDialog, type GenerationChoice } from '../jobs/GenerationDialog';
 import { HistoryDrawer } from '../history/HistoryDrawer';
 import { EpisodeAssetsWorkbench } from './EpisodeAssetsWorkbench';
-import type { BoardShot } from './types';
-import { shotWithReferences } from './board-view';
+import type { BoardImageTarget, BoardShot, ShotBeat } from './types';
+import {
+  keyframeReviewText,
+  shotImageStatus,
+  shotThumbnail,
+  shotWithReferences,
+  targetAssetId,
+} from './board-view';
+import { KeyframeSourcePicker, type KeyframeSource } from './KeyframeSourcePicker';
+import type { KeyframeAction } from './ShotTimelineEditor';
 import {
   activeSegmentJob,
   boardSegments,
   durationIssue,
   pendingGenerationSegments,
+  segmentResults,
   shotProductionStatus,
 } from './board-production';
 import { resolveShotMode, workflowSupportsReference } from './shot-mode';
@@ -58,7 +67,7 @@ import { ShotContentPanel } from './ShotContentPanel';
 import { ShotReferencePicker } from './ShotReferencePicker';
 import { ShotProductionPanel, type ProductionTab } from './ShotProductionPanel';
 import { StoryboardImagePanel } from './StoryboardImagePanel';
-import { StoryboardVideoPanel } from './StoryboardVideoPanel';
+import { StoryboardVideoPanel, type BeatPlayback } from './StoryboardVideoPanel';
 import { StoryboardOverview } from './StoryboardOverview';
 import './storyboard.css';
 
@@ -72,6 +81,16 @@ type Props = Partial<Pick<ViewProps, 'busy' | 'run'>> & {
 };
 
 type ShotOperation = 'generatePrompt' | 'generateImage' | 'adopt' | 'clearAdoption';
+type KeyframeOperation =
+  | 'addKeyframe'
+  | 'removeKeyframe'
+  | 'setFirstFrame'
+  | 'generateKeyframePrompt'
+  | 'generateKeyframeImage'
+  | 'pickKeyframeVersion'
+  | 'adoptKeyframe'
+  | 'clearKeyframeAdoption';
+const GRID_TARGET: BoardImageTarget = { kind: 'grid' };
 type PromptDrafts = Record<string, PromptPair>;
 
 const PRODUCTION_COLLAPSED_KEY = 'storyboard-production-collapsed';
@@ -106,12 +125,13 @@ function mergeShotDrafts(fresh: BoardShot[], base: BoardShot[], local: BoardShot
   const editableKeys = [
     'title',
     'description',
-    'motionIntent',
+    'shots',
+    'transition',
+    'ambience',
     'seconds',
     'referenceVersionIds',
+    'referenceRetention',
     'assetNames',
-    'imagePrompt',
-    'imageKind',
     'gridPrompt',
     'generationMode',
     'active',
@@ -188,10 +208,16 @@ function BoardSession({
   );
   const [pending, setPending] = useState('');
   const [shotPending, setShotPending] = useState<Record<string, string>>({});
-  const [zoomFileId, setZoomFileId] = useState<string>();
+  // 放大查看的图片：分镜图栏的图片或参考素材，标题说明看的是哪一张。
+  const [zoom, setZoom] = useState<{ fileId: string; title: string }>();
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+  // 分镜图栏正在编辑的对象，按分镜段记住；切换分镜段时回到宫格故事板。
+  const [imageTargets, setImageTargets] = useState<Record<string, BoardImageTarget>>({});
+  const [keyframeSource, setKeyframeSource] = useState<KeyframeSource>();
   const [batchOpen, setBatchOpen] = useState(false);
   const [historySegment, setHistorySegment] = useState<Segment>();
+  // 中栏请求播放的镜头区间，只对发出请求的分镜段有效。
+  const [beatPlayback, setBeatPlayback] = useState<BeatPlayback & { shotId: string }>();
   const [supplementOpen, setSupplementOpen] = useState(false);
   const [supplementDirty, setSupplementDirty] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -245,9 +271,15 @@ function BoardSession({
   const adoptedCount = shots.filter(
     (shot) => shotProductionStatus(productionWorkspace, shot.id) === '已采用',
   ).length;
-  // 起始帧与宫格的任务挂在各自的资产上，只显示当前类型的进度。
-  const currentImageAssetId =
-    current?.imageKind === 'grid' ? current.gridAssetId : current?.imageAssetId;
+  // 宫格和每个关键帧的任务挂在各自的素材上，只显示分镜图栏当前对象的进度。
+  const storedTarget = current ? imageTargets[current.id] : undefined;
+  const imageTarget: BoardImageTarget =
+    storedTarget?.kind === 'keyframe' &&
+    current?.shots.some((beat) => beat.id === storedTarget.beatId && beat.keyframe)
+      ? storedTarget
+      : GRID_TARGET;
+  const selectedBeatId = imageTarget.kind === 'keyframe' ? imageTarget.beatId : undefined;
+  const currentImageAssetId = current ? targetAssetId(current, imageTarget) : undefined;
   const imageJobs = workspace.jobs.filter(
     (job) => !!currentImageAssetId && job.assetId === currentImageAssetId,
   );
@@ -485,10 +517,11 @@ function BoardSession({
       order: shots.length,
       title: `分镜段 ${shots.length + 1}`,
       description: '',
-      motionIntent: '',
+      shots: [{ id: crypto.randomUUID(), start: 0, end: 5, text: '' }],
+      transition: '',
+      ambience: '',
       seconds: 5,
       referenceVersionIds: [],
-      imagePrompt: { zh: '', en: '' },
       active: true,
     };
     updateShots((rows) => [...rows, shot]);
@@ -558,32 +591,120 @@ function BoardSession({
         await refresh();
       });
     }
-    return shotAction(current!.id, 'image', () => shotOperation('generateImage'));
+    const target = imageTarget;
+    return shotAction(current!.id, 'image', () =>
+      target.kind === 'grid'
+        ? shotOperation('generateImage')
+        : keyframeOperation('generateKeyframeImage', target.beatId),
+    );
   }
 
   function adoptImage(versionId: string) {
-    return shotAction(current!.id, 'adopt', async () => {
-      await shotOperation('adopt', versionId);
-      // 采用分镜图后通常接着生成视频。
-      if (selectedIdRef.current === current?.id) setProductionTab('video');
+    const target = imageTarget;
+    return shotAction(current!.id, 'adopt', () =>
+      target.kind === 'grid'
+        ? shotOperation('adopt', versionId)
+        : keyframeOperation('adoptKeyframe', target.beatId, { versionId }),
+    );
+  }
+
+  function clearImageAdoption() {
+    const target = imageTarget;
+    return shotAction(current!.id, 'clear', () =>
+      target.kind === 'grid'
+        ? shotOperation('clearAdoption')
+        : keyframeOperation('clearKeyframeAdoption', target.beatId),
+    );
+  }
+
+  function selectImageTarget(target: BoardImageTarget) {
+    if (!current) return;
+    setImageTargets((targets) => ({ ...targets, [current.id]: target }));
+  }
+
+  /** 关键帧操作前先保存草稿，服务端按最新镜头内容校验来源。 */
+  async function keyframeOperation(
+    name: KeyframeOperation,
+    beatId: string,
+    extra: Record<string, unknown> = {},
+  ) {
+    if (!current) return;
+    const shotId = current.id;
+    const saved = await save();
+    if (typeof extra.requestId === 'string' && cancelledPrompts.current.has(extra.requestId))
+      return;
+    await unwrap<unknown>(
+      (window.studio.storyboard[name] as (input: unknown) => Promise<unknown>)({
+        videoId: workspace.video.id,
+        shotId,
+        beatId,
+        expectedRevision: saved.video.revision,
+        ...extra,
+      }) as never,
+    );
+    await reload();
+  }
+
+  /** 时间线里的关键帧操作：添加后直接在分镜图栏打开它。 */
+  function changeKeyframe(beatId: string, action: KeyframeAction) {
+    if (!current) return;
+    const shotId = current.id;
+    return shotAction(shotId, 'keyframe', async () => {
+      if (action === 'add') {
+        await keyframeOperation('addKeyframe', beatId);
+        setImageTargets((targets) => ({ ...targets, [shotId]: { kind: 'keyframe', beatId } }));
+        setProductionTab('image');
+        setProductionCollapsed(false);
+      } else if (action === 'remove') {
+        // 已有图片的关键帧移除前确认；图片保留在本集画面中，可从素材选择找回。
+        const beat = current.shots.find((item) => item.id === beatId);
+        const number = current.shots.findIndex((item) => item.id === beatId) + 1;
+        const hasImages =
+          !!beat?.keyframe &&
+          workspace.assetVersions.some((version) => version.assetId === beat.keyframe!.assetId);
+        if (
+          hasImages &&
+          !(await confirmAction(
+            `移除 Shot ${number} 的关键帧？已有图片保留在本集画面中，之后可以从素材选择找回。`,
+            { title: '移除关键帧', confirmLabel: '移除' },
+          ))
+        )
+          return;
+        await keyframeOperation('removeKeyframe', beatId);
+      } else {
+        await keyframeOperation('setFirstFrame', beatId, {
+          enabled: action === 'first-frame-on',
+        });
+      }
     });
   }
 
-  /** 上一分镜段已采用视频时，提取其尾帧作为本段分镜图。 */
-  function useTailFrame() {
+  /** 在右侧视频预览里播放一个镜头：切到视频栏并展开，从镜头开始时间播到结束时间。 */
+  function playBeat(beat: ShotBeat) {
     if (!current) return;
-    const shotId = current.id;
-    return shotAction(current!.id, 'tail-frame', async () => {
-      const saved = await save();
-      await unwrap(
-        window.studio.storyboard.useTailFrame({
-          videoId: workspace.video.id,
-          shotId,
-          expectedRevision: saved.video.revision,
-        }),
-      );
-      await reload();
-      if (selectedIdRef.current === shotId) setProductionTab('video');
+    setBeatPlayback({
+      shotId: current.id,
+      start: beat.start,
+      end: beat.end,
+      requestId: Date.now(),
+    });
+    setProductionTab('video');
+    setProductionCollapsed(false);
+  }
+
+  function selectKeyframe(beatId: string) {
+    selectImageTarget({ kind: 'keyframe', beatId });
+    setProductionTab('image');
+    setProductionCollapsed(false);
+  }
+
+  /** 从素材或截帧选中的图片加入当前关键帧并采用。 */
+  function pickKeyframe(versionId: string) {
+    if (!current || imageTarget.kind !== 'keyframe') return Promise.resolve();
+    const beatId = imageTarget.beatId;
+    return shotAction(current.id, 'pick-keyframe', async () => {
+      await keyframeOperation('pickKeyframeVersion', beatId, { versionId });
+      setKeyframeSource(undefined);
     });
   }
 
@@ -633,6 +754,57 @@ function BoardSession({
     });
   }
 
+  /**
+   * 按本段简述重写镜头：先保存当前编辑（简述可能刚改过），再让模型按简述重写镜头和环境声，
+   * 结果放进编辑内容，和手动修改一样保存。旧镜头上的关键帧对不上新镜头，确认时一并说明。
+   */
+  function rewriteShots(shot: BoardShot) {
+    const shotId = shot.id;
+    if (shotPending[shotId] === 'rewrite-shots') return void cancelRewrite(shotId);
+    if (locked.current || shotLocks.current.has(shotId)) return;
+    const requestId = crypto.randomUUID();
+    promptRequests.current.set(shotId, requestId);
+    return shotAction(shotId, 'rewrite-shots', async () => {
+      try {
+        const keyframeCount = shot.shots.filter((beat) => beat.keyframe).length;
+        const replaced = `按简述重写会替换本段现有的 ${shot.shots.length} 个镜头和环境声`;
+        const message = keyframeCount
+          ? `${replaced}，挂在镜头上的 ${keyframeCount} 张关键帧会一起移除。继续？`
+          : `${replaced}。继续？`;
+        if (!(await confirmAction(message, { title: '按简述重写镜头', confirmLabel: '重写' })))
+          return;
+        await save();
+        if (cancelledPrompts.current.has(requestId)) return;
+        const result = await unwrap(
+          window.studio.authoring.rewriteBoardShots({
+            videoId: workspace.video.id,
+            shotId,
+            requestId,
+          }),
+        );
+        if (cancelledPrompts.current.has(requestId) || !live.current) return;
+        updateShots((rows) =>
+          rows.map((row) =>
+            row.id === shotId ? { ...row, shots: result.shots, ambience: result.ambience } : row,
+          ),
+        );
+        toast.success('已按简述重写镜头。');
+      } finally {
+        promptRequests.current.delete(shotId);
+        cancelledPrompts.current.delete(requestId);
+      }
+    });
+  }
+
+  async function cancelRewrite(shotId: string) {
+    const requestId = promptRequests.current.get(shotId);
+    if (!requestId || !(await confirmAction('确定取消按简述重写镜头？'))) return;
+    if (promptRequests.current.get(shotId) !== requestId) return;
+    cancelledPrompts.current.add(requestId);
+    await unwrap(window.studio.authoring.cancel({ requestId }));
+    toast.info('已取消重写。');
+  }
+
   async function cancelPrompt(shotId: string) {
     const requestId = promptRequests.current.get(shotId);
     if (!requestId || !(await confirmAction('确定取消当前提示词编写？'))) return;
@@ -646,9 +818,11 @@ function BoardSession({
     if (locked.current || shotLocks.current.has(shotId)) return;
     const requestId = crypto.randomUUID();
     promptRequests.current.set(shotId, requestId);
+    const target = imageTarget;
     return shotAction(shotId, 'prompt', async () => {
       try {
-        await shotOperation('generatePrompt', undefined, requestId);
+        if (target.kind === 'grid') await shotOperation('generatePrompt', undefined, requestId);
+        else await keyframeOperation('generateKeyframePrompt', target.beatId, { requestId });
       } finally {
         promptRequests.current.delete(shotId);
         cancelledPrompts.current.delete(requestId);
@@ -787,9 +961,6 @@ function BoardSession({
   const modeOf = (shot: BoardShot) => resolveShotMode(shot, supportsReference);
   const currentSegments = current ? boardSegments(productionWorkspace, current.id) : [];
   const historyPartIndex = historyPart.shotId === current?.id ? historyPart.index : 0;
-  const previousShot = currentIndex > 0 ? shots[currentIndex - 1] : undefined;
-  const previousAdopted =
-    !!previousShot && !!boardSegments(productionWorkspace, previousShot.id).at(-1)?.adoptedResultId;
 
   return (
     <div className="workbench storyboard-workbench">
@@ -908,7 +1079,24 @@ function BoardSession({
               onMove={(order) => moveShot(current.id, order)}
               onRemove={() => void removeCurrent()}
               onPickReferences={() => setReferencePickerOpen(true)}
+              onZoomReference={(fileId, name) => setZoom({ fileId, title: `素材预览：${name}` })}
               onSupplement={() => void openSupplement()}
+              selectedBeatId={selectedBeatId}
+              keyframeThumbnail={(beat) => {
+                const target: BoardImageTarget = { kind: 'keyframe', beatId: beat.id };
+                return {
+                  fileId: shotThumbnail(workspace, current, target)?.fileId,
+                  status: shotImageStatus(workspace, current, target),
+                };
+              }}
+              onSelectKeyframe={selectKeyframe}
+              onKeyframeAction={(beatId, action) => void changeKeyframe(beatId, action)}
+              canPlayBeats={currentSegments.some(
+                (segment) => segmentResults(productionWorkspace, segment).length > 0,
+              )}
+              onPlayBeat={playBeat}
+              rewriting={currentPending === 'rewrite-shots'}
+              onRewriteShots={() => void rewriteShots(current)}
             />
             <ShotProductionPanel
               workspace={productionWorkspace}
@@ -945,6 +1133,8 @@ function BoardSession({
                   onGenerate={(segment, workflow) => void generateSegment(segment, workflow)}
                   onAdopt={(segment, resultId) => void adoptVideo(segment, resultId)}
                   onPartChange={(index) => setHistoryPart({ shotId: current.id, index })}
+                  keyframeNotice={keyframeReviewText(current)}
+                  playback={beatPlayback?.shotId === current.id ? beatPlayback : undefined}
                 />
               }
               image={
@@ -952,6 +1142,7 @@ function BoardSession({
                   key={`image-${current.id}`}
                   workspace={workspace}
                   shot={current}
+                  target={imageTarget}
                   busy={busy}
                   pending={currentPending}
                   activeJob={activeImageJob}
@@ -965,6 +1156,7 @@ function BoardSession({
                       spec={workspace.video.spec}
                     />
                   }
+                  onTargetChange={selectImageTarget}
                   onChange={changeCurrent}
                   onGeneratePrompt={() =>
                     void (currentPending === 'prompt'
@@ -973,21 +1165,28 @@ function BoardSession({
                   }
                   onGenerateImage={() => void generateOrRecoverImage()}
                   onAdopt={(versionId) => void adoptImage(versionId)}
-                  onClearAdoption={() =>
-                    void shotAction(current.id, 'clear', () => shotOperation('clearAdoption'))
-                  }
+                  onClearAdoption={() => void clearImageAdoption()}
                   onImport={() => void importImage()}
-                  onUseTailFrame={
-                    previousAdopted && currentSegments.length
-                      ? () => void useTailFrame()
-                      : undefined
-                  }
-                  onZoom={setZoomFileId}
+                  onPickSource={setKeyframeSource}
+                  onZoom={(fileId) => setZoom({ fileId, title: '分镜图片预览' })}
                 />
               }
             />
           </div>
         )
+      )}
+
+      {keyframeSource && current && imageTarget.kind === 'keyframe' && (
+        <KeyframeSourcePicker
+          workspace={workspace}
+          shots={shots}
+          shot={current}
+          source={keyframeSource}
+          shotNumber={current.shots.findIndex((beat) => beat.id === imageTarget.beatId) + 1}
+          beatId={imageTarget.beatId}
+          onPick={pickKeyframe}
+          onClose={() => setKeyframeSource(undefined)}
+        />
       )}
 
       {referencePickerOpen && current && (
@@ -1026,9 +1225,9 @@ function BoardSession({
           onRestore={() => void action('refresh', reload)}
         />
       )}
-      {zoomFileId && (
-        <Modal title="分镜图片预览" wide onClose={() => setZoomFileId(undefined)}>
-          <ImageViewer src={mediaUrl(zoomFileId)} />
+      {zoom && (
+        <Modal title={zoom.title} wide onClose={() => setZoom(undefined)}>
+          <ImageViewer src={mediaUrl(zoom.fileId)} />
         </Modal>
       )}
       {supplementOpen && (

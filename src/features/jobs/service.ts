@@ -141,6 +141,10 @@ export class GenerationService {
       return {
         id: job.id,
         source: 'job',
+        mediaType:
+          job.snapshot.videoApi || job.snapshot.workflow?.outputType === 'video'
+            ? 'video'
+            : 'image',
         status: job.status,
         followUpStoppedAt: job.followUpStoppedAt,
         projectId: job.projectId,
@@ -187,6 +191,7 @@ export class GenerationService {
         return {
           id: creation.id,
           source: 'image-creation',
+          mediaType: 'image',
           status: creation.status,
           followUpStoppedAt: creation.followUpStoppedAt,
           projectId: creation.projectId,

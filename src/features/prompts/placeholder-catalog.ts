@@ -109,6 +109,7 @@ export function buildPromptExampleValues(
   values.asset_name =
     options.assetType === 'scene' ? '森林木门' : options.assetType === 'prop' ? '旧钥匙' : '小夏';
   values.asset_type = options.assetType ?? 'character';
+  values.asset_scope = '共享素材';
   values.asset_description =
     options.assetType === 'scene'
       ? '森林入口处爬满藤蔓的木门'

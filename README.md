@@ -142,6 +142,7 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 | `src/shared/image-generation.ts`、`src/features/settings/image-generation.ts` | 统一图片目标优先级、尺寸匹配及配置能力校验 | 检查系统默认、项目覆盖与旧工作流兼容 |
 | `src/features/jobs/image-api-runner.ts`、`openai-image-client.ts` | API 图片任务、回执下载恢复及 Images 协议；与 ComfyUI 共用结果和素材版本 | 排查提交结果不明、参考图上传和下载恢复 |
 | `src/renderer/workbench/` | 持续镜头、视频制作的页面与编辑器 | 看视频制作流程 |
+| `src/features/storyboard/shot-beats.ts`、`keyframe-service.ts`、`plan-source.ts` | 分镜段的镜头列表规则、逐镜头关键帧操作、分镜段同步为视频段落（ADR-0006） | 修改镜头编辑、关键帧来源或视频提交的图片顺序 |
 | `src/preload.ts`、`src/shared/api.ts` | 页面可以调用的接口 | 跟踪 `window.studio` 调用 |
 | `src/main.ts`、`src/main/runner-host.ts`、`src/main/desktop-dialogs.ts`、`src/main/native-file-dialogs.ts` | 桌面窗口、系统原生文件对话框、退出保护及后台转发 | 看文件选择、窗口退出、进程通信 |
 | `scripts/dev-desktop.mjs`、`scripts/development/`、`src/main/development-control.ts` | 开发服务、构建成功后的正常重启，以及父子进程控制 | 排查开发启动、旧进程和退出问题 |

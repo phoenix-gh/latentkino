@@ -7,7 +7,7 @@ import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import { Badge } from '../../components/ui/badge';
 import type { BoardShot } from './types';
-import { shotImageStatus, shotThumbnail } from './board-view';
+import { shotImageStatus, shotPreview } from './board-view';
 import { shotProductionStatus } from './board-production';
 
 export type ProductionTab = 'video' | 'image';
@@ -39,7 +39,7 @@ export function ShotProductionPanel({
   const imageStatus = shotImageStatus(workspace, shot);
 
   if (collapsed) {
-    const thumbnail = shotThumbnail(workspace, shot);
+    const thumbnail = shotPreview(workspace, shot);
     return (
       <aside className="board-production is-collapsed" aria-label="分镜段制作">
         <button type="button" aria-label="展开制作栏" title="展开制作栏" onClick={onToggle}>
@@ -71,13 +71,13 @@ export function ShotProductionPanel({
             onClick={() => onTabChange('image')}
             title={
               shot.imageNeedsReview
-                ? '分镜段内容或参考素材已变化，已采用的分镜图需要重新核对。'
+                ? '分镜段内容或参考素材已变化，已采用的宫格故事板需要重新核对。'
                 : undefined
             }
           >
             分镜图
-            <Badge variant={imageStatus === '待核对' ? 'warning' : 'outline'}>
-              {imageStatus === '未生成' ? '可选' : imageStatus}
+            <Badge variant={imageStatus === '需复核' ? 'warning' : 'outline'}>
+              {imageStatus === '待生成' ? '可选' : imageStatus}
             </Badge>
           </button>
         </div>

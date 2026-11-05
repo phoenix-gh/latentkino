@@ -40,6 +40,7 @@ export function ReferenceDescriptionEditor({
   emptyHint = '上传参考图后输入 @ 引用',
   menuLabel = '选择参考图',
   onContextMenu,
+  onMentionOpen,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -51,6 +52,8 @@ export function ReferenceDescriptionEditor({
   menuLabel?: string;
   /** 右键时由调用方打开自己的选择器，选择器挂靠在光标上。 */
   onContextMenu?: (anchor: CaretAnchor) => void;
+  /** 双击引用标签时调用，参数是标签对应的引用 id；只读时也可用。 */
+  onMentionOpen?: (id: string) => void;
 }) {
   const choicesRef = useRef(choices);
   const onChangeRef = useRef(onChange);
@@ -185,7 +188,15 @@ export function ReferenceDescriptionEditor({
 
   return (
     <div
-      className="reference-description-editor"
+      className={`reference-description-editor${onMentionOpen ? ' can-open-mentions' : ''}`}
+      onDoubleClick={(event) => {
+        if (!onMentionOpen) return;
+        const mention = (event.target as HTMLElement).closest<HTMLElement>('[data-type="mention"]');
+        const id = mention?.dataset.id;
+        if (!id) return;
+        event.preventDefault();
+        onMentionOpen(id);
+      }}
       onContextMenu={(event) => {
         if (!onContextMenu || !editor || disabled) return;
         event.preventDefault();

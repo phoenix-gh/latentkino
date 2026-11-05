@@ -24,13 +24,13 @@ test('a manually added storyboard segment keeps its content and opens history on
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await expect(page.getByText('把故事变成分镜段', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '手动添加分镜段', exact: true }).click();
-    const description = page.getByRole('textbox', { name: '画面描述', exact: true });
+    const description = page.getByRole('textbox', { name: '本段简述', exact: true });
     await description.fill('女孩推开森林之门');
     // 未保存的分镜段还没有视频段落，视频栏提示先保存。
     await expect(page.getByText('保存分镜段后即可编写提示词并生成视频。')).toBeVisible();
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '生成历史' })).toHaveCount(0);
-    await page.getByRole('button', { name: '历史', exact: true }).click();
+    await page.getByRole('button', { name: '生成历史', exact: true }).click();
     await expect(page.getByRole('dialog', { name: '生成历史' })).toBeVisible();
     await page.getByRole('button', { name: '关闭历史' }).click();
     await expect(description).toHaveText('女孩推开森林之门');

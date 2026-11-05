@@ -435,6 +435,26 @@ test('task listing spans projects, resolves names, filters locally active jobs a
     }
   }));
 
+test('任务摘要标明是图片还是视频任务，任务列表按此显示图标', async () =>
+  withContinuousFixture(async (fixture) => {
+    const setup = environment(fixture);
+    const imageJob = setup.seed();
+    const videoJob = fixture.db.put('job', randomUUID(), {
+      projectId: fixture.project.id,
+      status: 'succeeded',
+      snapshot: { videoApi: { modelName: '视频模型' } },
+      resultIds: [],
+    }).data;
+    const creation = seedImageCreation(fixture);
+    const types = Object.fromEntries(
+      setup.jobs.list().items.map((task) => [task.id, task.mediaType]),
+    );
+    expect(types[imageJob.id]).toBe('image');
+    expect(types[videoJob.id]).toBe('video');
+    expect(types[creation.id]).toBe('image');
+    setup.jobs.stop();
+  }));
+
 test('task listing defaults to fifty records and caps requested pages at one hundred', async () =>
   withContinuousFixture(async (fixture) => {
     const setup = environment(fixture);

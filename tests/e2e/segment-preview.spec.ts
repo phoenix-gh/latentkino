@@ -1,4 +1,6 @@
 import { closeDesktop } from './helpers/desktop';
+import { seedStoryboard } from './helpers/storyboard';
+import { AssetService } from '../../src/features/assets/service';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,8 +16,21 @@ test('the video tab plays the adopted result by default and switches between ver
     ps = new ProjectService(db),
     p = ps.create({ name: 'preview' }),
     v = ps.createVideo({ projectId: p.id, title: 'preview video' }),
-    s = ps.workspace(v.id).segments[0],
     store = new MediaStore(db, join(data, 'media'));
+  const [s, second] = seedStoryboard(db, ps, new AssetService(db, join(data, 'media')), v.id, [
+    {
+      title: '采用段落',
+      description: 'original draft',
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: '女孩推门' }],
+    },
+    {
+      title: '未采用段落',
+      description: '第二段',
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: '走进森林' }],
+    },
+  ]);
   const fixture = join(data, 'fixture.mp4');
   await runMediaTool(resolveToolPath('ffmpeg'), [
     '-y',
@@ -33,32 +48,11 @@ test('the video tab plays the adopted result by default and switches between ver
   ]);
   const file = await store.importFile(fixture),
     other = await store.importFile(fixture);
-  // 旧版直接规划的两个段落：打开分镜时自动挂接为两个分镜段。
-  db.put(
-    'segment',
-    s.id,
-    { ...s, title: '采用段落', description: 'original draft', adoptedResultId: 'adopted' },
-    s.revision,
-  );
-  const secondShot = ps.newShot(v.id, 1, '第二段');
-  db.put(
-    'segment',
-    'second',
-    {
-      ...s,
-      id: 'second',
-      shotId: secondShot.id,
-      order: 1,
-      title: '未采用段落',
-      description: '第二段',
-    },
-    0,
-    v.id,
-  );
+  db.put('segment', s.id, { ...s, adoptedResultId: 'adopted' }, s.revision);
   for (const [id, segmentId, fileId] of [
     ['adopted', s.id, file.id],
     ['latest', s.id, other.id],
-    ['unadopted', 'second', other.id],
+    ['unadopted', second.id, other.id],
   ])
     db.put('result', id, { projectId: p.id, videoId: v.id, segmentId, jobId: 'job', fileId });
   db.close();
@@ -131,6 +125,17 @@ test('the video tab plays the adopted result by default and switches between ver
       'overall_soundscape',
       'non_diegetic_music',
     ]);
+    // 参考生视频的六段式字段名同样高亮；正文里的普通单词 summary 不算字段。
+    const referencePrompt =
+      'subject_definitions:\n<Subject 1> 是 <Picture 1> 中的栗栗。\n\nsummary:\nshort summary\n\nretention_analysis:\nok\n\ndetailed_description:\n[Shot 1] 特写';
+    await videoPrompt.fill(referencePrompt);
+    await expect(page.locator('.board-video-prompt .board-prompt-token.is-section')).toHaveText([
+      'subject_definitions',
+      'summary',
+      'retention_analysis',
+      'detailed_description',
+    ]);
+    await videoPrompt.fill(highlightedPrompt);
     const colors = await page
       .locator('.board-video-prompt .board-prompt-token')
       .evaluateAll((elements) =>
@@ -161,7 +166,7 @@ test('the video tab plays the adopted result by default and switches between ver
     await page.getByRole('tab', { name: /分镜图/ }).click();
     await assertAligned();
     await assertPromptFillsPanel('.board-image-prompt');
-    const imagePrompt = page.getByLabel('中文图片提示词');
+    const imagePrompt = page.getByLabel('中文宫格提示词');
     await imagePrompt.fill('[镜头 1] <Picture 1> ' + '分镜画面内容。'.repeat(500));
     await expect(page.locator('.board-image-prompt .board-prompt-token')).toHaveCount(2);
     expect(
@@ -170,7 +175,7 @@ test('the video tab plays the adopted result by default and switches between ver
         .evaluate((element) => element.scrollHeight > element.clientHeight),
     ).toBe(true);
     await expect(page.locator('.board-image-prompt .board-prompt-highlight')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: '生成分镜图' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '生成宫格故事板' })).toBeVisible();
     await page.getByRole('tab', { name: /视频/ }).click();
     await page.getByRole('button', { name: '收起制作栏' }).click();
     await assertAligned();
@@ -183,7 +188,7 @@ test('the video tab plays the adopted result by default and switches between ver
       .toBe(320);
     await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toHaveCount(0);
     // 未保存的分镜段修改在切换视频版本时保留。
-    const description = page.getByRole('textbox', { name: '画面描述', exact: true });
+    const description = page.getByRole('textbox', { name: '本段简述', exact: true });
     await description.fill('unsaved text');
     const versions = page.getByRole('button', { name: /^预览视频版本/ });
     await expect(versions).toHaveCount(2);

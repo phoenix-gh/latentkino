@@ -30,6 +30,7 @@ import type { OperationDefinition, OperationFamily, OperationVariable } from './
 export const STORYBOARD_OPERATION_KEYS = [
   'script',
   'storyboard',
+  'storyboardRewrite',
   'assets',
   'translate',
   'workflowBinding',
@@ -138,6 +139,7 @@ const ASSET_VARIABLES: readonly VariableSpec[] = [
   ['visual_style', '生效画风'],
   ['asset_name', '资产名称'],
   ['asset_type', '资产类型'],
+  ['asset_scope', '共享素材或本集素材'],
   ['asset_description', '简单描述与补充要求'],
   ['asset_design', '已编辑的美术设定'],
   ['asset_prompt', '已有图片提示词'],
@@ -183,6 +185,15 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
   }),
   storyboard: storyboardOperation('storyboard', '分镜设计', {
     extraVariables: ['workflow_limits'],
+  }),
+  storyboardRewrite: storyboardOperation('storyboardRewrite', '按简述重写镜头', {
+    extraVariables: [
+      'workflow_limits',
+      'storyboard_rules',
+      'board_segment',
+      'neighbor_shots',
+      'board_outline',
+    ],
   }),
   assets: storyboardOperation('assets', '素材方案'),
   translate: {

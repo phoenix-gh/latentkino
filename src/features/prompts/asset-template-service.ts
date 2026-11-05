@@ -329,6 +329,8 @@ export class AssetTemplateService {
       visual_style: context.project.style,
       asset_name: context.asset.name,
       asset_type: assetType,
+      // 系列角色在共享库里设计，剧本里临时出现的配角属于某一集，角色设定按此区分写法。
+      asset_scope: savedAsset?.videoId ? '本集素材' : '共享素材',
       asset_description: summary,
       asset_design: context.asset.design,
       asset_prompt: context.asset.prompt,

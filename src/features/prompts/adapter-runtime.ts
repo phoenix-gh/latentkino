@@ -7,6 +7,7 @@ import { assert, type Mode, type Workflow } from '../../shared/domain';
 import type { PromptRunStep } from '../../shared/prompt-adapter';
 import type { LlmLogContext } from '../../shared/llm-log';
 import { adapterName, adapterTemplatePath, workflowAdapterId } from './adapter-templates';
+import { BUILTIN_ADAPTER_IDS } from '../../shared/prompt-adapter';
 import { effectiveTemplate, templateHash } from './overrides';
 import {
   ADAPTER_REWRITE_OPERATION_KEY,
@@ -14,6 +15,8 @@ import {
   operationVariableKeys,
 } from './operations';
 import { renderTemplateTexts, type PromptValues } from './template-runtime';
+import { readPromptLanguage, withPromptLanguage } from './prompt-language';
+import type { PromptLanguage } from '../../shared/prompt-language';
 
 const RUN_STEPS: readonly PromptRunStep[] = ['describe', 'adapt'];
 
@@ -28,17 +31,27 @@ export function assertRunStep(step: unknown): asserts step is PromptRunStep {
  */
 export function buildRewriteRequest(
   db: StudioDb,
-  input: { workflow?: Workflow; mode: Mode; values: PromptValues; description?: string },
+  input: {
+    workflow?: Workflow;
+    mode: Mode;
+    values: PromptValues;
+    description?: string;
+    /** H3 写法的提示词编写语言；缺省时读取设置。其他写法固定双语。 */
+    language?: PromptLanguage;
+  },
 ) {
   const adapterId = workflowAdapterId(input.workflow);
   const selected = effectiveTemplate(db, adapterTemplatePath(adapterId, input.mode));
+  // 只有 H3 写法按“提示词编写”设置只写一种语言；结果解析要用返回的 language。
+  const language: PromptLanguage =
+    adapterId === BUILTIN_ADAPTER_IDS.h3 ? (input.language ?? readPromptLanguage(db)) : 'bilingual';
   const source = input.description?.trim() || String(input.values.shot_description ?? '').trim();
   assert(source, 'EMPTY_DESCRIPTION', '请先填写镜头描述或写出中文描述。');
   const values: PromptValues = {
     ...input.values,
     brief: source,
     source_description: source,
-    output_requirements: ADAPTER_REWRITE_OUTPUT_CONTRACT,
+    output_requirements: withPromptLanguage(ADAPTER_REWRITE_OUTPUT_CONTRACT, language),
   };
   const [system, task] = renderTemplateTexts(
     [selected.pair.systemPrompt, selected.pair.taskPrompt],
@@ -62,6 +75,7 @@ export function buildRewriteRequest(
     ],
     values,
     template,
+    language,
     // 生成期间写法被修改时，返回的结果不应写回。
     operationRevision: `adapt:${selected.path}:${templateHash(selected.pair)}`,
   };

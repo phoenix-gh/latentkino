@@ -221,6 +221,12 @@ export const VARIABLES = {
     source: '当前资产',
     format: 'text',
   },
+  asset_scope: {
+    label: '素材范围',
+    description: '共享素材或本集素材；还没存成素材的图片创作按共享素材处理。',
+    source: '当前资产是否属于某一集',
+    format: 'text',
+  },
   asset_type: {
     label: '资产类型',
     description: 'character 表示角色，scene 表示场景，prop 表示道具。',
@@ -459,6 +465,32 @@ export const VARIABLES = {
     description: '时间线中“00-02s：画面”的行数，每行一格。',
     source: '当前分镜段的动作说明时间线',
     format: 'number',
+  },
+  storyboard_rules: {
+    label: '分镜设计规则',
+    description:
+      '当前方案“分镜设计”模板的系统提示词（已填好变量，不含整集分镜的输出要求），重写一段镜头时沿用同一套写法。',
+    source: '当前视频生效的分镜设计模板',
+    format: 'text',
+  },
+  board_segment: {
+    label: '待重写的分镜段',
+    description:
+      '本段的标题、简述、时长、参考素材名称和现有镜头；简述是用户改过的内容，镜头按它修改。',
+    source: '当前分镜段',
+    format: 'text',
+  },
+  neighbor_shots: {
+    label: '前后段衔接镜头',
+    description: '上一段最后一个镜头和下一段第一个镜头的文字；没有上一段或下一段时写明。',
+    source: '相邻的分镜段',
+    format: 'text',
+  },
+  board_outline: {
+    label: '全片分镜段概要',
+    description: '全片各分镜段当前的标题和简述（制作中的版本，不是剧本），标出正在重写的一段。',
+    source: '当前视频的分镜段',
+    format: 'text',
   },
   source_description: {
     label: '待改写的中文描述',

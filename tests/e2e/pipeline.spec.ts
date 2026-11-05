@@ -48,7 +48,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
           {
             title: '发现木门',
             description: '女孩推开木门',
-            motionIntent: '镜头缓慢推进，林间鸟鸣。',
+            shots: [{ start: 0, end: 1, text: '镜头缓慢推进，林间鸟鸣。' }],
             seconds: 1,
           },
         ]);
@@ -64,7 +64,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
           {
             title: '发现木门',
             description: '女孩推开木门',
-            motionIntent: '镜头缓慢推进，林间鸟鸣。',
+            shots: [{ start: 0, end: 1, text: '镜头缓慢推进，林间鸟鸣。' }],
             seconds: 1,
             zh: '女孩推开木门，林间鸟鸣。',
             en: 'A girl opens a wooden door. Forest birdsong.',

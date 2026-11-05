@@ -1,0 +1,48 @@
+// 整片监视器实时播放的时间规则：任一时刻每条轨道在播哪个片段、播到素材的哪个位置，
+// 以及下一段要预加载的片段。规则与导出一致：成片时长取 V1 与上层片段的最晚结束，
+// 上层视频轨按 V3 > V2 > V1 盖住下层，同一轨道重叠时以后开始的片段为准。
+import { positionedClips, programDuration, type EditClip, type EditTrack } from './types';
+
+export interface ActiveClip {
+  clip: EditClip;
+  // 该时刻对应的素材内时间（微秒）。
+  sourceUs: number;
+}
+
+export type ActiveClips = Partial<Record<EditTrack, ActiveClip>>;
+
+// 由上到下的视频轨，第一个有片段的轨道就是可见画面。
+const VISIBLE_ORDER: EditTrack[] = ['video3', 'video2', 'video'];
+
+/** timeUs 时刻各轨道正在播放的片段；区间左闭右开，到成片结尾（V1 时长）返回空。 */
+export function activeClipsAt(clips: EditClip[], timeUs: number): ActiveClips {
+  const active: ActiveClips = {};
+  if (timeUs < 0 || timeUs >= programDuration(clips)) return active;
+  for (const clip of positionedClips(clips)) {
+    const lengthUs = clip.outUs - clip.inUs;
+    const inside = timeUs >= clip.startUs && timeUs < clip.startUs + lengthUs;
+    if (!inside) continue;
+    const current = active[clip.track];
+    // 重叠时后开始的片段覆盖先开始的，与导出的叠加顺序一致。
+    if (current && current.clip.startUs > clip.startUs) continue;
+    active[clip.track] = { clip, sourceUs: clip.inUs + (timeUs - clip.startUs) };
+  }
+  return active;
+}
+
+/** 该轨道在 timeUs 之后最先开始的片段，供另一个播放器提前加载。 */
+export function nextClipAfter(
+  clips: EditClip[],
+  track: EditTrack,
+  timeUs: number,
+): EditClip | undefined {
+  const upcoming = positionedClips(clips)
+    .filter((clip) => clip.track === track && clip.startUs > timeUs)
+    .sort((left, right) => left.startUs - right.startUs);
+  return upcoming[0];
+}
+
+/** 当前显示画面的视频轨；所有视频轨都没有片段时为 undefined（黑屏）。 */
+export function visibleVideoTrack(active: ActiveClips): EditTrack | undefined {
+  return VISIBLE_ORDER.find((track) => active[track]);
+}

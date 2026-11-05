@@ -1,0 +1,294 @@
+// 整片监视器：不渲染预览文件，直接按时间轴实时播放各轨道的原始素材。
+// 每条轨道两个媒体元素交替使用：一个播放当前片段，另一个提前加载下一个片段并停在入点，
+// 到切换点时互换，减少衔接黑帧。画面按 V3 > V2 > V1 只显示最上层，被盖住的轨道继续出声。
+// 播放时由 requestAnimationFrame 推进时钟；可见画面在缓冲时冻结时钟，避免播放头空跑。
+// 各元素与时钟偏差超过 DRIFT_LIMIT_SECONDS 时重新定位。
+import React, { useEffect, useRef, useState } from 'react';
+import { unwrap } from '../../renderer/ui';
+import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
+import {
+  programDuration,
+  VIDEO_TRACKS,
+  type EditClip,
+  type EditSource,
+  type EditTrack,
+} from './types';
+
+interface Props {
+  clips: EditClip[];
+  sources: EditSource[];
+  width: number;
+  height: number;
+  fps: number;
+  timeUs: number;
+  playing: boolean;
+  // 播放中每帧回报当前时刻（微秒）。
+  onTime: (timeUs: number) => void;
+  onEnded: () => void;
+  onError: (message: string) => void;
+}
+
+interface Slot {
+  clipId?: string;
+  fileId?: string;
+}
+
+const ALL_TRACKS: EditTrack[] = [...VIDEO_TRACKS, 'music', 'sfx'];
+const DRIFT_LIMIT_SECONDS = 0.1;
+
+// 播放地址按 fileId 缓存在模块内：media.preview 遇到浏览器不支持的编码会生成代理文件，较慢。
+const playableUrls = new Map<string, Promise<string>>();
+
+export function playableUrl(fileId: string): Promise<string> {
+  let pending = playableUrls.get(fileId);
+  if (!pending) {
+    pending = unwrap(window.studio.media.preview({ fileId })).then((preview) => preview.url);
+    pending.catch(() => playableUrls.delete(fileId));
+    playableUrls.set(fileId, pending);
+  }
+  return pending;
+}
+
+/** 返回素材的可播放地址，未就绪时为空字符串。 */
+export function usePlayableUrl(fileId: string) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    setUrl('');
+    void playableUrl(fileId)
+      .then((next) => {
+        if (!cancelled) setUrl(next);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [fileId]);
+  return url;
+}
+
+function isVideoElement(track: EditTrack) {
+  return track !== 'music' && track !== 'sfx';
+}
+
+export function ProgramMonitor(props: Props) {
+  const { clips, sources, width, height, timeUs, playing } = props;
+  // 已解析好的播放地址；变化时触发一次同步。
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const elements = useRef<Partial<Record<EditTrack, (HTMLMediaElement | null)[]>>>({});
+  const slots = useRef<Record<string, Slot[]>>({});
+  // 回调和最新数据放在 ref 里，rAF 循环里读取，避免闭包拿到旧值。
+  const latest = useRef(props);
+  latest.current = props;
+  const urlsRef = useRef(urls);
+  urlsRef.current = urls;
+  const clock = useRef({ timeUs, wallMs: 0 });
+  const reportedErrors = useRef(new Set<string>());
+
+  // 时间轴用到的素材预先取播放地址。
+  const fileIds = Array.from(
+    new Set(
+      clips
+        .map((clip) => sources.find((source) => source.id === clip.sourceId)?.fileId)
+        .filter((fileId): fileId is string => !!fileId),
+    ),
+  );
+  const fileKey = fileIds.join('|');
+  useEffect(() => {
+    let cancelled = false;
+    for (const fileId of fileIds) {
+      if (urlsRef.current[fileId]) continue;
+      void playableUrl(fileId)
+        .then((url) => {
+          if (!cancelled) setUrls((current) => ({ ...current, [fileId]: url }));
+        })
+        .catch(() => reportError(fileId));
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [fileKey]);
+
+  function reportError(fileId: string) {
+    if (reportedErrors.current.has(fileId)) return;
+    reportedErrors.current.add(fileId);
+    const source = latest.current.sources.find((item) => item.fileId === fileId);
+    latest.current.onError(`素材无法播放：${source?.title ?? '未知素材'}`);
+  }
+
+  function slotsFor(track: EditTrack) {
+    if (!slots.current[track]) slots.current[track] = [{}, {}];
+    return slots.current[track];
+  }
+
+  // 让某个元素装载指定片段；地址未就绪时返回 false。
+  function assign(track: EditTrack, index: number, clip: EditClip, sourceUs: number) {
+    const element = elements.current[track]?.[index];
+    const slot = slotsFor(track)[index];
+    const source = latest.current.sources.find((item) => item.id === clip.sourceId);
+    const url = source ? urlsRef.current[source.fileId] : undefined;
+    if (!element || !source || !url) return false;
+    if (slot.fileId !== source.fileId) {
+      element.src = url;
+      slot.fileId = source.fileId;
+    }
+    if (slot.clipId !== clip.id) {
+      slot.clipId = clip.id;
+      element.currentTime = sourceUs / 1e6;
+    }
+    return true;
+  }
+
+  // 按时刻对齐所有轨道：当前片段、预加载片段、音量、可见画面、播放状态。
+  function sync(currentUs: number, shouldPlay: boolean) {
+    const currentClips = latest.current.clips;
+    const active = activeClipsAt(currentClips, currentUs);
+    const visible = visibleVideoTrack(active);
+    const frameSeconds = 1 / latest.current.fps;
+    for (const track of ALL_TRACKS) {
+      const trackSlots = slotsFor(track);
+      const trackElements = elements.current[track] ?? [];
+      const current = active[track];
+      const upcoming = nextClipAfter(currentClips, track, currentUs);
+      let currentIndex = -1;
+      if (current) {
+        currentIndex = trackSlots.findIndex((slot) => slot.clipId === current.clip.id);
+        if (currentIndex < 0) {
+          // 优先用没有装着下一段的那个元素，保留已预加载的内容。
+          currentIndex = trackSlots[0].clipId === upcoming?.id ? 1 : 0;
+          if (!assign(track, currentIndex, current.clip, current.sourceUs)) currentIndex = -1;
+        }
+      }
+      const spareIndex = currentIndex === 0 ? 1 : 0;
+      if (upcoming && trackSlots[spareIndex].clipId !== upcoming.id)
+        assign(track, spareIndex, upcoming, upcoming.inUs);
+      trackElements.forEach((element, index) => {
+        if (!element) return;
+        const isCurrent = index === currentIndex && !!current;
+        if (isVideoElement(track)) {
+          const shown = isCurrent && track === visible;
+          element.dataset.visible = String(shown);
+          element.style.visibility = shown ? 'visible' : 'hidden';
+        }
+        if (!isCurrent || !current) {
+          if (!element.paused) element.pause();
+          return;
+        }
+        // HTML 媒体音量上限为 1。
+        element.volume = Math.max(0, Math.min(1, current.clip.volume));
+        const targetSeconds = current.sourceUs / 1e6;
+        const drift = Math.abs(element.currentTime - targetSeconds);
+        if (shouldPlay) {
+          if (drift > DRIFT_LIMIT_SECONDS) element.currentTime = targetSeconds;
+          if (element.paused) void element.play().catch(() => {});
+        } else {
+          if (!element.paused) element.pause();
+          if (drift > frameSeconds / 2) element.currentTime = targetSeconds;
+        }
+      });
+    }
+    return visible;
+  }
+
+  // 可见画面正在缓冲时冻结时钟。
+  function visibleBuffering(visible: EditTrack | undefined) {
+    if (!visible) return false;
+    const element = elements.current[visible]?.find((item) => item?.dataset.visible === 'true');
+    // 解码失败的元素永远不会就绪：已经弹过提示，时钟照常走，其他轨道继续播放。
+    if (!element || element.error) return false;
+    return element.seeking || element.readyState < 3;
+  }
+
+  // 播放头停在成片结尾时显示最后一帧，而不是黑屏（结尾时刻本身不属于任何片段）。
+  function lastFrameUs(currentUs: number) {
+    const endUs = programDuration(latest.current.clips);
+    const frameUs = 1e6 / latest.current.fps;
+    return Math.max(0, Math.min(currentUs, endUs - frameUs));
+  }
+
+  // 暂停时：时刻、片段或地址变化后对齐画面。
+  useEffect(() => {
+    if (!playing) sync(lastFrameUs(timeUs), false);
+  }, [timeUs, playing, clips, urls]);
+
+  // 播放循环。
+  useEffect(() => {
+    if (!playing) return;
+    clock.current = { timeUs: latest.current.timeUs, wallMs: performance.now() };
+    let frame = 0;
+    function tick(nowMs: number) {
+      const durationUs = programDuration(latest.current.clips);
+      const elapsedUs = (nowMs - clock.current.wallMs) * 1000;
+      let currentUs = clock.current.timeUs + Math.max(0, elapsedUs);
+      if (currentUs >= durationUs) {
+        sync(lastFrameUs(durationUs), false);
+        latest.current.onTime(durationUs);
+        latest.current.onEnded();
+        return;
+      }
+      const visible = sync(currentUs, true);
+      if (visibleBuffering(visible)) {
+        // 画面还没准备好：时钟停在原地，等加载完成再走。
+        currentUs = clock.current.timeUs;
+      }
+      clock.current = { timeUs: currentUs, wallMs: nowMs };
+      latest.current.onTime(currentUs);
+      frame = requestAnimationFrame(tick);
+    }
+    frame = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      sync(clock.current.timeUs, false);
+    };
+  }, [playing]);
+
+  // 播放中由外部跳转（点击时间轴等）时，以新时刻为准。
+  useEffect(() => {
+    if (playing && Math.abs(timeUs - clock.current.timeUs) > DRIFT_LIMIT_SECONDS * 1e6)
+      clock.current = { timeUs, wallMs: performance.now() };
+  }, [timeUs]);
+
+  function bind(track: EditTrack, index: number) {
+    return (element: HTMLMediaElement | null) => {
+      const trackElements = elements.current[track] ?? [null, null];
+      trackElements[index] = element;
+      elements.current[track] = trackElements;
+    };
+  }
+
+  function handleError(track: EditTrack, index: number) {
+    const fileId = slotsFor(track)[index].fileId;
+    if (fileId) reportError(fileId);
+  }
+
+  return (
+    <div className="edit-monitor">
+      <div className="edit-program-stage" style={{ aspectRatio: `${width} / ${height}` }}>
+        {ALL_TRACKS.map((track) =>
+          [0, 1].map((index) =>
+            isVideoElement(track) ? (
+              <video
+                key={`${track}-${index}`}
+                ref={bind(track, index)}
+                data-track={track}
+                data-visible="false"
+                preload="auto"
+                playsInline
+                style={{ visibility: 'hidden', zIndex: VIDEO_TRACKS.indexOf(track as never) + 1 }}
+                onError={() => handleError(track, index)}
+              />
+            ) : (
+              <audio
+                key={`${track}-${index}`}
+                ref={bind(track, index)}
+                data-track={track}
+                preload="auto"
+                onError={() => handleError(track, index)}
+              />
+            ),
+          ),
+        )}
+      </div>
+    </div>
+  );
+}

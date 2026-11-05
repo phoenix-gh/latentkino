@@ -219,3 +219,27 @@ test('broken console output never escapes into application events and still clos
   });
   expect(() => writeLlmConsole(completedEntry)).not.toThrow();
 });
+
+/** 本地时间的时:分:秒，和控制台标题里的格式一致。 */
+function localClock(iso: string) {
+  const time = new Date(iso);
+  return [time.getHours(), time.getMinutes(), time.getSeconds()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+}
+
+test('日志标题开头带本地时间：请求中显示开始时间，结束后显示结束时间', () => {
+  const output = captureConsole();
+  const { finishedAt: _finishedAt, durationMs: _durationMs, ...started } = completedEntry;
+
+  writeLlmConsole({ ...started, status: 'pending' });
+  writeLlmConsole(completedEntry);
+
+  const [pendingTitle, finishedTitle] = output.group.mock.calls.map(([title]) => String(title));
+  expect(pendingTitle.startsWith(`[LLM] ${localClock(completedEntry.startedAt)} · 请求中`)).toBe(
+    true,
+  );
+  expect(finishedTitle.startsWith(`[LLM] ${localClock(completedEntry.finishedAt!)} · 已完成`)).toBe(
+    true,
+  );
+});

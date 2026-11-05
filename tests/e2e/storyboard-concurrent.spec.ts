@@ -1,4 +1,6 @@
 import { closeDesktop } from './helpers/desktop';
+import { seedStoryboard } from './helpers/storyboard';
+import { AssetService } from '../../src/features/assets/service';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -34,8 +36,7 @@ test('分镜段可以并行编写且不会丢失另一段的草稿', async () =>
     ps = new ProjectService(db),
     settings = new SettingsService(db, join(data, 'media'), { get: () => '', set: () => {} }),
     p = ps.create({ name: 'Loading' }),
-    v = ps.createVideo({ projectId: p.id, title: 'Loading', brief: 'brief' }),
-    s = ps.workspace(v.id).segments[0];
+    v = ps.createVideo({ projectId: p.id, title: 'Loading', brief: 'brief' });
   settings.saveProvider({
     name: 'mock',
     baseUrl: `http://127.0.0.1:${(server.address() as any).port}/v1`,
@@ -64,11 +65,22 @@ test('分镜段可以并行编写且不会丢失另一段的草稿', async () =>
     { ...v, stageStates: { brief: 'confirmed', assets: 'confirmed' } },
     v.revision,
   );
-  db.put('segment', s.id, { ...s, title: '第一段', description: 'shot' }, s.revision);
-  const other = ps.newSegment(v.id, 1, '第二段', 5, 'other shot');
-  db.put('segment', other.id, { ...other, description: 'other shot' }, other.revision);
-  const third = ps.newSegment(v.id, 2, '第三段', 5, 'third shot');
-  db.put('segment', third.id, { ...third, description: 'third shot' }, third.revision);
+  const [s] = seedStoryboard(
+    db,
+    ps,
+    new AssetService(db, join(data, 'media')),
+    v.id,
+    [
+      ['第一段', 'shot'],
+      ['第二段', 'other shot'],
+      ['第三段', 'third shot'],
+    ].map(([title, description]) => ({
+      title,
+      description,
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: description }],
+    })),
+  );
   db.put(
     'stage',
     'script',
@@ -121,10 +133,10 @@ test('分镜段可以并行编写且不会丢失另一段的草稿', async () =>
     await page.getByRole('button', { name: '编辑分镜 2：第二段已编辑' }).click();
     await expect(page.getByLabel('分镜段名称')).toHaveValue('第二段已编辑');
     await page.getByRole('tab', { name: /分镜图/ }).click();
-    await page.getByRole('button', { name: '编写图片提示词' }).click();
+    await page.getByRole('button', { name: '编写宫格提示词' }).click();
     await expect.poll(() => requests.length).toBe(3);
     await first.click();
-    await page.getByRole('button', { name: '编写图片提示词' }).click();
+    await page.getByRole('button', { name: '编写宫格提示词' }).click();
     await expect.poll(() => requests.length).toBe(4);
     await page.getByRole('button', { name: '编辑分镜 3：第三段未保存' }).click();
     await page.getByLabel('分镜段名称').fill('第三段继续编辑');
@@ -137,9 +149,9 @@ test('分镜段可以并行编写且不会丢失另一段的草稿', async () =>
     await expect(first.getByText('处理中…')).toHaveCount(0);
     await expect(page.getByLabel('分镜段名称')).toHaveValue('第三段继续编辑');
     await first.click();
-    await expect(page.getByLabel('中文图片提示词')).toHaveText('第一段图片');
+    await expect(page.getByLabel('中文宫格提示词')).toHaveText('第一段图片');
     await page.getByRole('button', { name: '编辑分镜 2：第二段已编辑' }).click();
-    await expect(page.getByLabel('中文图片提示词')).toHaveText('第二段图片');
+    await expect(page.getByLabel('中文宫格提示词')).toHaveText('第二段图片');
 
     // 模拟已入队的视频任务，确认只有所属分镜被锁定。
     await app.evaluate(

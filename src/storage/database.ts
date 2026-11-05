@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { StudioError, type Entity } from '../shared/domain';
 import { normalizeStoredAssetContent } from '../shared/asset-content';
+import { resetStoryboardData } from './reset-storyboard';
 export interface RecordRow<T> {
   id: string;
   revision: number;
@@ -101,7 +102,7 @@ export function openDatabase(path: string) {
       return true;
     });
   }
-  return {
+  const db = {
     get,
     put,
     remove,
@@ -124,5 +125,13 @@ export function openDatabase(path: string) {
       sql.close();
     },
   };
+  // v3：分镜段改为结构化镜头（ADR-0006），旧分镜数据不迁移，一次性清理后由用户重新规划。
+  if (!sql.prepare('SELECT version FROM migrations WHERE version=3').get()) {
+    transaction(() => {
+      resetStoryboardData(db);
+      sql.prepare('INSERT INTO migrations(version) VALUES(3)').run();
+    });
+  }
+  return db;
 }
 export type StudioDb = ReturnType<typeof openDatabase>;

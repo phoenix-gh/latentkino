@@ -38,14 +38,14 @@ export async function continuousServer(videoPath: string, imagePath: string) {
               {
                 title: '推开木门',
                 description: '女孩站在木门前，林间透入晨光',
-                motionIntent: '镜头缓慢向前',
+                shots: [{ start: 0, end: 1, text: '镜头缓慢向前' }],
                 seconds: 1,
                 assetNames: ['林间女孩'],
               },
               {
                 title: '走进森林',
                 description: '女孩走进森林',
-                motionIntent: '跟随前行',
+                shots: [{ start: 0, end: 1, text: '跟随前行' }],
                 seconds: 1,
                 assetNames: ['林间女孩'],
               },

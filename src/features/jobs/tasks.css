@@ -1,29 +1,104 @@
+/* 顶部：范围切换、数量和刷新排成一行，数量靠右，刷新放在最右。 */
 .task-drawer-tools {
   display: flex;
-  align-items: end;
-  gap: 12px;
-  margin-bottom: 20px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
-.task-drawer-tools .field {
-  flex: 1;
-  margin: 0;
+.task-drawer-count {
+  margin-left: auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
 }
 
 .task-drawer-list {
   display: grid;
-  gap: 14px;
+  gap: 18px;
 }
 
-.task-drawer-card h3 {
+.task-drawer-day {
+  display: grid;
+  gap: 8px;
+}
+
+.task-drawer-day-label {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 一个任务一行：左侧图标，右侧标题、说明和操作。 */
+.task-drawer-card {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.task-drawer-card-icon {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  border-radius: calc(var(--radius) - 2px);
+}
+
+.task-drawer-card-body {
+  min-width: 0;
+}
+
+.task-drawer-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.task-drawer-card-heading h4 {
   min-width: 0;
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.task-drawer-card p {
-  margin: 8px 0;
+.task-drawer-card-heading > :last-child {
+  flex-shrink: 0;
+}
+
+.task-drawer-card-meta {
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 失败或待核实的原因最多显示两行，全文悬停查看。 */
+.task-drawer-card-error {
+  display: -webkit-box;
+  margin: 8px 0 0;
+  padding: 6px 8px;
+  overflow: hidden;
+  color: var(--foreground);
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--error-surface);
+  border-radius: calc(var(--radius) - 4px);
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .task-drawer-card-actions {
@@ -31,18 +106,35 @@
   align-items: start;
   justify-content: space-between;
   gap: 12px;
-  margin-top: 14px;
+  margin-top: 8px;
 }
 
 .task-drawer-card-actions details {
   min-width: 0;
   flex: 1;
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 
+.task-drawer-card-actions summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.task-drawer-card-actions dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 8px 0 0;
+}
+
 .task-drawer-card-actions dd {
-  margin: 4px 0 10px;
+  margin: 0;
   overflow-wrap: anywhere;
+}
+
+.task-drawer-card-actions details p {
+  margin: 8px 0 0;
 }
 
 .task-drawer-pagination {

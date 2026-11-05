@@ -2,14 +2,18 @@ import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
 import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
-import { assertBoardPlanSource, boardShotForSegment } from '../storyboard/plan-source';
+import {
+  assertBoardPlanSource,
+  boardShotForSegment,
+  segmentHasContent,
+} from '../storyboard/plan-source';
 import { extractedAssetsSchema, applyExtractedAssets } from '../assets/extraction';
 import { resolveSharedPicks, type AssetResolution } from '../../shared/asset-extraction';
 import { AssetService } from '../assets/service';
 import { AssetDraftService } from '../assets/draft-service';
 import { StoryboardService } from '../storyboard/service';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
-import { parseGeneratedPrompts } from './parse-prompts';
+import { mergeWrittenPrompts, parseGeneratedPrompts } from './parse-prompts';
 import { attachVisionInputs } from './vision-inputs';
 import { MediaStore } from '../../storage/media-store';
 import { H3_FORMATS } from '../prompts/h3-catalog';
@@ -18,6 +22,9 @@ import { resolveKeyframes } from '../jobs/keyframes';
 import { PromptTemplateService } from '../prompts/service';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import { buildRewriteRequest } from '../prompts/adapter-runtime';
+import { workflowAdapterId } from '../prompts/adapter-templates';
+import { writeH3FixedPrompt } from '../prompts/h3-fixed-adapter';
+import { BUILTIN_ADAPTER_IDS } from '../../shared/prompt-adapter';
 import { selectTemplate } from '../prompts/template-source';
 import { AssetTemplateService } from '../prompts/asset-template-service';
 import {
@@ -60,16 +67,31 @@ import {
 } from '../../shared/domain';
 import { SHOT_MODES } from '../storyboard/shot-mode';
 import { shotTextForModel } from '../storyboard/shot-text';
-import { parseStoryboardPanels } from '../storyboard/panels';
+import { panelsFromBeats } from '../storyboard/panels';
+import { KeyframeService } from '../storyboard/keyframe-service';
+import { beatsToTimelineText } from '../storyboard/shot-beats';
+import { plainShotText } from '../storyboard/shot-text';
+import { resolveReferenceRetention } from '../../shared/reference-retention';
+import type { BoardShot, ShotBeat } from '../storyboard/types';
 const shots = z
   .array(
     z.object({
       id: z.string().optional(),
-      motionIntent: z.string().optional(),
+      shots: z
+        .array(
+          z.object({
+            start: z.number().nonnegative(),
+            end: z.number().positive(),
+            text: z.string(),
+          }),
+        )
+        .optional(),
+      transition: z.string().optional(),
+      ambience: z.string().optional(),
       adoptedVersionId: z.string().optional(),
       referenceVersionIds: z.array(z.string()).optional(),
       title: z.string().min(1),
-      description: z.string().min(1),
+      description: z.string(),
       seconds: z.number().min(1).max(600),
       zh: z.string().optional(),
       en: z.string().optional(),
@@ -80,6 +102,17 @@ const shots = z
   .min(1)
   .max(100);
 const assetsSchema = extractedAssetsSchema;
+/** 按简述重写镜头的模型输出：只有本段的镜头和环境声。 */
+const rewrittenShotsSchema = z.object({
+  shots: z.array(
+    z.object({
+      start: z.number(),
+      end: z.number(),
+      text: z.string(),
+    }),
+  ),
+  ambience: z.string().optional(),
+});
 const imageCreationStageSchema = z
   .object({
     projectId: z.string().min(1),
@@ -240,7 +273,11 @@ export class AuthoringService {
         for (const s of targets) {
           assertBoardPlanSource(this.db, s);
           const label = `第 ${s.order + 1} 段「${s.title}」`;
-          assert(s.description.trim(), 'EMPTY_PROMPT', `${label}：请填写镜头描述。`);
+          assert(
+            segmentHasContent(this.db, s),
+            'EMPTY_PROMPT',
+            `${label}：请填写本段简述或镜头内容。`,
+          );
           assert(
             s.prompts[s.prompts.submitLanguage].trim(),
             'EMPTY_PROMPT',
@@ -317,8 +354,14 @@ export class AuthoringService {
       stage === 'plan' || stage === 'storyboard'
         ? resolveStoredVideoSettings(this.db, workspace.video, workspace.project).resolvedTarget
         : undefined;
+    // 故事脚本只参考共享库里的角色、场景和道具；本集素材是从上一版脚本提取的，
+    // 带进来会让新脚本迁就旧素材。素材提取等后续环节仍看到全部可用素材。
+    const assets =
+      stage === 'script'
+        ? this.availableAssets(workspace).filter((asset) => !asset.videoId)
+        : undefined;
     const values = {
-      ...this.context(workspace),
+      ...this.context(workspace, assets),
       workflow_limits: generation
         ? JSON.stringify({
             maxSeconds: generation.maxSeconds,
@@ -343,6 +386,8 @@ export class AuthoringService {
     segmentId?: string;
     assetId?: string;
     shotId?: string;
+    /** 关键帧图片提示词预览所属的镜头；缺省时取第一个镜头。 */
+    beatId?: string;
     generationMode?: import('../../shared/domain').Mode;
   }) {
     const workspace = this.projects.workspace(input.videoId);
@@ -357,11 +402,21 @@ export class AuthoringService {
         this.llm,
         {} as any,
       );
-      values = storyboard.promptContext({
-        videoId: input.videoId,
-        shotId: input.shotId,
-        kind: input.operation === 'storyboardGrid' ? 'grid' : 'frame',
-      }).values;
+      if (input.operation === 'storyboardGrid') {
+        values = storyboard.promptContext({ videoId: input.videoId, shotId: input.shotId }).values;
+      } else {
+        const { shot } = storyboard.requireShot(input.videoId, input.shotId);
+        values = new KeyframeService(
+          this.db,
+          storyboard,
+          new AssetService(this.db, ''),
+          {} as any,
+        ).promptContext({
+          videoId: input.videoId,
+          shotId: input.shotId,
+          beatId: input.beatId ?? shot.shots[0].id,
+        }).values;
+      }
     } else if (input.operation === 'translate') {
       assert(input.segmentId, 'SEGMENT_REQUIRED', '请选择具体段落后查看真实预览。');
       const segment = workspace.segments.find((item) => item.id === input.segmentId);
@@ -472,6 +527,87 @@ export class AuthoringService {
     const saved = this.save({ ...input, content });
     return saved;
   }
+  /**
+   * 按用户改写的本段简述，重写一个分镜段的镜头和环境声。
+   * 写镜头的规矩沿用当前方案“分镜设计”模板的系统提示词，整集的输出要求换成只输出本段；
+   * 本段标题、时长和参考素材不变。结果返回给界面放进编辑内容，由用户照常保存，不直接写库。
+   */
+  async rewriteBoardShots(input: {
+    videoId: string;
+    shotId: string;
+  }): Promise<{ shots: ShotBeat[]; ambience: string }> {
+    const storyboard = new StoryboardService(
+      this.db,
+      this.projects,
+      new AssetService(this.db, ''),
+      this.settings,
+      this.llm,
+      {} as any,
+    );
+    const { video, shot } = storyboard.requireShot(input.videoId, input.shotId);
+    const workspace = this.projects.workspace(video.id);
+    const board = storyboard
+      .get({ videoId: video.id })
+      .shots.filter((item) => item.active)
+      .sort((first, second) => first.order - second.order);
+    const position = board.findIndex((item) => item.id === shot.id);
+    const stageValues = withoutScript(this.stagePromptValues(workspace, 'storyboard'));
+    const values: PromptValues = {
+      ...stageValues,
+      storyboard_rules: this.storyboardRules(video.id, stageValues),
+      board_segment: boardSegmentText(shot, storyboard.referenceNames(shot)),
+      neighbor_shots: neighborShotsText(board[position - 1], board[position + 1]),
+      board_outline: boardOutlineText(board, shot.id),
+    };
+    const request = resolvePrompt(this.db, {
+      operation: 'storyboardRewrite',
+      videoId: video.id,
+      values,
+    });
+    const { provider, model } = this.model(workspace.project);
+    const text = await this.llm.generate(provider, model, request.messages, {
+      stage: request.template.label,
+      projectId: workspace.project.id,
+      projectName: workspace.project.name,
+      videoId: video.id,
+      videoTitle: video.title,
+      template: request.template,
+    });
+    let raw: unknown;
+    try {
+      raw = JSON.parse(
+        text
+          .trim()
+          .replace(/^```(?:json)?\s*/, '')
+          .replace(/\s*```$/, ''),
+      );
+    } catch {
+      raw = undefined;
+    }
+    const parsed = rewrittenShotsSchema.safeParse(raw);
+    assert(parsed.success, 'INVALID_REWRITE', '模型返回的内容不是镜头列表，本段保持不变，请重试。');
+    assert(
+      parsed.data.shots.some((beat) => beat.text.trim()),
+      'EMPTY_REWRITE',
+      '模型没有返回镜头，本段保持不变，请重试。',
+    );
+    return {
+      shots: storyboard.rewrittenBeats(video, shot, parsed.data.shots),
+      ambience: parsed.data.ambience?.trim() || shot.ambience,
+    };
+  }
+
+  /** 当前方案“分镜设计”的系统提示词，填好变量；整集分镜的输出要求留空，由调用方换成自己的。 */
+  private storyboardRules(videoId: string, values: PromptValues): string {
+    const selected = selectTemplate(this.db, 'storyboard', videoId);
+    const [rules] = renderTemplateTexts(
+      [selected.pair.systemPrompt],
+      { ...values, output_requirements: '' },
+      { allowedVariables: PROMPT_DEFINITIONS.storyboard.variables.map(([key]) => key) },
+    );
+    return rules.trim();
+  }
+
   private segmentPromptContext(input: {
     videoId: string;
     segmentId: string;
@@ -484,7 +620,8 @@ export class AuthoringService {
     // 分镜段同步出的段落不需要先“规划段落”；旧版段落仍需要规划记录。
     const boardShot = boardShotForSegment(this.db, selectedSegment);
     assert(
-      (boardShot || this.latest(workspace.video.id, 'plan')) && selectedSegment.description.trim(),
+      (boardShot || this.latest(workspace.video.id, 'plan')) &&
+        segmentHasContent(this.db, selectedSegment),
       'PLAN_REQUIRED',
       '请先规划段落并填写镜头描述。',
     );
@@ -529,7 +666,18 @@ export class AuthoringService {
                 : ref.role,
         name: asset.name,
         type: asset.type,
+        // 关键帧标明所属镜头（从 1 起），提示词只在那个镜头引用它。
+        ...(ref.shotIndex === undefined ? {} : { shot: ref.shotIndex + 1 }),
         ...assetSummaryFields(asset.type, assetSummary(asset)),
+        // 参考生视频里作为主体的素材，带上分镜段设置的参考方式（H3 保留等级和说明）。
+        ...(mode === 'Reference' && ref.shotIndex === undefined
+          ? {
+              retention: resolveReferenceRetention(
+                boardShot?.referenceRetention?.[ref.assetVersionId],
+                asset.type,
+              ),
+            }
+          : {}),
       };
     });
     const source = selectedSegment.planSource
@@ -582,7 +730,11 @@ export class AuthoringService {
       sourcePlanShot,
       references,
     };
-    const storyboardGrid = this.storyboardGrid(references, sourcePlanShot, boardShot?.seconds);
+    const storyboardGrid = this.storyboardGrid(
+      references,
+      sourcePlanShot?.shots,
+      boardShot?.seconds,
+    );
     // 禁止拼接故事板由系统保证，不依赖每个写法模板自己写。
     const modeRequirements = storyboardGrid
       ? `${MODE_REQUIREMENTS[mode]}\n图${storyboardGrid.number} 是宫格故事板，仅参考其镜头设计、动作节奏、景别和运镜，禁止直接拼接或复制故事板画面。`
@@ -626,7 +778,7 @@ export class AuthoringService {
         next: neighborSummary(workspace.segments[segmentIndex + 1]),
       },
     });
-    return { workspace, selectedSegment, mode, inputs, values };
+    return { workspace, selectedSegment, mode, inputs, values, references, boardShot };
   }
 
   /**
@@ -635,18 +787,18 @@ export class AuthoringService {
    */
   private storyboardGrid(
     references: readonly { number: number; inputRole: string }[],
-    shot: { motionIntent?: string } | undefined,
+    beats: { start: number; end: number; text: string }[] | undefined,
     seconds: number | undefined,
   ) {
     const storyboard = references.find((reference) => reference.inputRole === 'storyboard');
     if (!storyboard) return null;
-    const parsed = parseStoryboardPanels(shot?.motionIntent ?? '', seconds ?? 0);
+    const parsed = panelsFromBeats(beats ?? [], seconds ?? 0);
     if (!parsed.ok) return { number: storyboard.number };
     return {
       number: storyboard.number,
       rows: parsed.rows,
       cols: parsed.cols,
-      panels: parsed.panels.map(({ sfx: _sfx, ...panel }) => panel),
+      panels: parsed.panels,
     };
   }
 
@@ -662,7 +814,9 @@ export class AuthoringService {
     direct?: boolean;
   }) {
     assert(input.step === 'adapt', 'INVALID_EXECUTION', '请选择适配为最终提示词。');
-    const { workspace, selectedSegment, mode, inputs, values } = this.segmentPromptContext(input);
+    const context = this.segmentPromptContext(input);
+    const { workspace, selectedSegment, mode, inputs, values } = context;
+    if (this.usesFixedH3(input, workspace, mode)) return this.writeFixedH3Prompt(context);
     const request = this.segmentPromptRequest(input, workspace, selectedSegment, mode, values);
     const scriptContent = JSON.stringify(this.latest(workspace.video.id, 'script')?.content);
     const messages = await attachVisionInputs(
@@ -716,16 +870,76 @@ export class AuthoringService {
       'REVISION_CONFLICT',
       '生成过程中内容已修改，结果未覆盖当前编辑。',
     );
-    const parsed = parseGeneratedPrompts(text);
+    // 按请求时的语言解析（H3 写法跟随设置，其他写法双语），生成期间改了设置也不会对不上。
+    const parsed = parseGeneratedPrompts(text, request.language);
+    return this.projects.saveSegment({
+      ...selectedSegment,
+      generationMode: mode,
+      promptsForMode: mode,
+      prompts: mergeWrittenPrompts(selectedSegment.prompts, parsed),
+    });
+  }
+
+  /** 视频工作流使用 H3 写法、且设置里关闭了 LLM 改写时，按固定规则转换。 */
+  private usesFixedH3(
+    input: { workflowId?: string; videoGeneration?: VideoGenerationTarget },
+    workspace: ReturnType<AuthoringService['segmentPromptContext']>['workspace'],
+    mode: Mode,
+  ) {
+    if (this.settings.h3UseLlm()) return false;
+    const resolved = resolveStoredVideoSettings(
+      this.db,
+      workspace.video,
+      workspace.project,
+      input.videoGeneration ?? input.workflowId,
+      mode,
+    );
+    return workflowAdapterId(resolved.workflow) === BUILTIN_ADAPTER_IDS.h3;
+  }
+
+  /**
+   * 不经过 LLM，把分镜的画面和镜头时间线直接排成 H3 格式的中文提示词。
+   * 英文版由翻译按钮另外生成；已有英文时标记为需要重新翻译。
+   */
+  private writeFixedH3Prompt(context: ReturnType<AuthoringService['segmentPromptContext']>) {
+    const { selectedSegment, mode, references, boardShot, values } = context;
+    const zh = writeH3FixedPrompt({
+      mode,
+      seconds: selectedSegment.plannedSeconds,
+      // 没有分镜段的段落（持续镜头、旧版规划）把描述当作唯一的镜头。
+      summary: boardShot?.description ?? '',
+      beats: boardShot?.shots ?? [{ start: 0, text: selectedSegment.description }],
+      ambience: boardShot?.ambience ?? '',
+      visualStyle: String(values.visual_style ?? ''),
+      references: references.map((reference) => ({
+        number: reference.number,
+        assetVersionId: reference.assetVersionId,
+        inputRole: reference.inputRole,
+        name: reference.name,
+        ...('shot' in reference && reference.shot ? { shot: reference.shot } : {}),
+        ...('retention' in reference && reference.retention
+          ? { retention: reference.retention }
+          : {}),
+        summary:
+          ('brief' in reference ? reference.brief : undefined) ??
+          ('description' in reference ? reference.description : undefined) ??
+          '',
+      })),
+    });
+    assert(
+      this.db.require<Segment>('segment', selectedSegment.id).revision === selectedSegment.revision,
+      'REVISION_CONFLICT',
+      '生成过程中内容已修改，结果未覆盖当前编辑。',
+    );
     return this.projects.saveSegment({
       ...selectedSegment,
       generationMode: mode,
       promptsForMode: mode,
       prompts: {
         ...selectedSegment.prompts,
-        ...parsed,
-        submitLanguage: parsed.zh ? selectedSegment.prompts.submitLanguage : 'en',
-        syncState: parsed.zh ? 'synced' : 'outdated',
+        zh,
+        submitLanguage: 'zh',
+        syncState: selectedSegment.prompts.en.trim() ? 'outdated' : 'synced',
       },
     });
   }
@@ -749,23 +963,27 @@ export class AuthoringService {
       mode,
       values,
       description: input.direct
-        ? [
-            selectedSegment.description,
-            (() => {
-              const shot = boardShotForSegment(this.db, selectedSegment);
-              return shot
-                ? shotTextForModel(
-                    shot.motionIntent,
-                    shot.referenceVersionIds,
-                    mode === 'Reference',
-                  )
-                : '';
-            })(),
-          ]
-            .filter(Boolean)
-            .join('\n')
+        ? this.segmentSource(selectedSegment, mode)
         : selectedSegment.prompts.description,
     });
+  }
+
+  /**
+   * 交给写法改写的中文描述：“本段：简述”、“环境声：…”加逐镜头时间线，声音写在镜头文字里。
+   * 衔接说明只给分镜看，不进入视频提示词。
+   */
+  private segmentSource(segment: Segment, mode: Mode): string {
+    const shot = boardShotForSegment(this.db, segment);
+    if (!shot) return segment.description;
+    const text = (value: string) =>
+      shotTextForModel(value, shot.referenceVersionIds, mode === 'Reference');
+    return [
+      `本段：${text(shot.description)}`,
+      shot.ambience?.trim() ? `环境声：${text(shot.ambience)}` : '',
+      beatsToTimelineText(shot.shots, text),
+    ]
+      .filter((line) => line.trim())
+      .join('\n');
   }
 
   /** 未存入素材的图片创作也复用两阶段模板，只返回正文，不提前创建或修改素材记录。 */
@@ -1030,4 +1248,46 @@ export class AuthoringService {
       },
     });
   }
+}
+
+/**
+ * 剧本是做规划时的前置材料，制作中分镜已经改过很多；重写一段时以当前分镜为准，
+ * 不把剧本交给模型（{{script}} 和 context_json 里的剧本都去掉）。
+ */
+function withoutScript(values: PromptValues): PromptValues {
+  const context = JSON.parse(String(values.context_json ?? '{}')) as Record<string, unknown>;
+  delete context.script;
+  return { ...values, script: '', context_json: JSON.stringify(context) };
+}
+
+/** 待重写分镜段的说明：标题、改写后的简述、时长、参考素材和现有镜头，引用标签还原成素材名。 */
+function boardSegmentText(shot: BoardShot, assetNames: string[]): string {
+  return [
+    `标题：${shot.title}`,
+    `简述：${plainShotText(shot.description)}`,
+    `时长：${shot.seconds} 秒`,
+    `参考素材：${assetNames.join('、') || '无'}`,
+    '现有镜头：',
+    beatsToTimelineText(shot.shots, plainShotText),
+  ].join('\n');
+}
+
+/** 全片各分镜段当前的标题和简述（制作中的版本），标出正在重写的一段。 */
+function boardOutlineText(board: BoardShot[], currentId: string): string {
+  return board
+    .map(
+      (item, index) =>
+        `${index + 1}. ${item.title}：${plainShotText(item.description)}${item.id === currentId ? '（本段）' : ''}`,
+    )
+    .join('\n');
+}
+
+/** 上一段最后一个镜头和下一段第一个镜头，重写时用来衔接。 */
+function neighborShotsText(previous: BoardShot | undefined, next: BoardShot | undefined): string {
+  const previousText = previous?.shots.at(-1)?.text;
+  const nextText = next?.shots[0]?.text;
+  return [
+    `上一段最后一个镜头：${previousText ? plainShotText(previousText) : '（本段是第一段）'}`,
+    `下一段第一个镜头：${nextText ? plainShotText(nextText) : '（本段是最后一段）'}`,
+  ].join('\n');
 }

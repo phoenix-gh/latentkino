@@ -102,9 +102,15 @@ test('script to episode reference, storyboard image and segment video are produc
       }, f.video.id);
       expect(state.shots[0].referenceVersionIds).toHaveLength(1);
       // 分镜段保存后即同步出视频段落，不再需要“规划段落”。
-      await page.getByRole('tab', { name: /分镜图/ }).click();
-      await page.getByRole('button', { name: '编写图片提示词', exact: true }).click();
-      await page.getByRole('button', { name: '生成分镜图', exact: true }).click();
+      // 为 Shot 1 添加关键帧并设为首帧，在分镜图栏编写提示词并生成。
+      const beats = page.getByRole('list', { name: '镜头列表', exact: true }).getByRole('listitem');
+      await beats.nth(0).hover();
+      await page.getByRole('button', { name: '为 Shot 1 添加关键帧', exact: true }).click();
+      await beats.nth(0).locator('.shot-timeline-times').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '设为首帧', exact: true }).click();
+      await page.getByRole('button', { name: '编写关键帧提示词', exact: true }).click();
+      await expect(page.getByLabel('中文关键帧提示词', { exact: true })).not.toBeEmpty();
+      await page.getByRole('button', { name: '生成关键帧', exact: true }).click();
       await expect.poll(() => server.uploads, { timeout: 30000 }).toBe(1);
       await expect(page.getByRole('button', { name: '采用此版本', exact: true })).toBeEnabled({
         timeout: 30000,
@@ -116,11 +122,11 @@ test('script to episode reference, storyboard image and segment video are produc
             await page.evaluate(async (id) => {
               const r = await window.studio.storyboard.get({ videoId: id });
               if (!r.ok) throw Error(r.error.message);
-              return r.value.shots[0].adoptedVersionId;
+              return r.value.shots[0].shots[0].keyframe?.adoptedVersionId;
             }, f.video.id),
         )
         .toBeTruthy();
-      // 采用分镜图后右栏回到视频标签。
+      await page.getByRole('tab', { name: /视频/ }).click();
       await expect(page.getByLabel('最终提示词 · English')).toBeVisible();
       await page.getByLabel('分镜段名称', { exact: true }).fill('推开木门 · 编辑保留');
       await page.getByRole('button', { name: '编辑分镜 2：走进森林', exact: true }).click();
@@ -132,7 +138,7 @@ test('script to episode reference, storyboard image and segment video are produc
       );
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存修改', exact: true })).toBeDisabled();
-      // 采用分镜图后自动判断为首帧生视频；制作栏可收起，收起后分镜段内容仍可编辑。
+      // 采用首帧后自动判断为首帧生视频（工作流不支持参考生视频）；制作栏可收起，收起后分镜段内容仍可编辑。
       await expect(page.getByRole('radio', { name: '自动（首帧生视频）' })).toBeChecked();
       await page.getByRole('button', { name: '收起制作栏', exact: true }).click();
       await expect(page.getByLabel('分镜段名称', { exact: true })).toBeVisible();

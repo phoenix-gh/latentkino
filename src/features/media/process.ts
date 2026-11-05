@@ -76,7 +76,8 @@ export function runMediaTool(
       children.delete(child);
       reject(new StudioError('MEDIA_TOOL_FAILED', '视频处理工具无法启动。'));
     });
-    child.once('exit', (code) => {
+    // 用 close 而不是 exit：exit 时 stdout 可能还没读完，并发探测时会拿到空输出。
+    child.once('close', (code) => {
       children.delete(child);
       code === 0
         ? resolve(stdout)

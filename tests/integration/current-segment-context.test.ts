@@ -66,6 +66,7 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
       shots: shots.map((shot, index) => ({
         ...shot,
         description: index === 0 ? 'first segment' : 'second segment',
+        shots: shot.shots.map((beat) => ({ ...beat, end: 3 })),
         seconds: 3,
       })),
     });
@@ -126,7 +127,7 @@ test('adapter rewrite sends exactly the configured pair and only includes contex
     expect(data.storyboard[1]).toEqual({
       title: 'B',
       description: 'second segment',
-      motionIntent: expect.any(String),
+      shots: [expect.objectContaining({ start: 0, end: 3 })],
       seconds: 3,
     });
     expect(data.segment).toMatchObject({

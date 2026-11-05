@@ -5,6 +5,10 @@ import { AuthoringService } from '../../src/features/authoring/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { StoryboardService } from '../../src/features/storyboard/service';
+import { KeyframeService } from '../../src/features/storyboard/keyframe-service';
+import { keyframeReviewNotice } from '../../src/features/storyboard/plan-source';
+import type { BoardShot } from '../../src/features/storyboard/types';
+import type { Video } from '../../src/shared/domain';
 import type { Mode } from '../../src/shared/domain';
 import { shotModeIssue } from '../../src/features/storyboard/shot-mode';
 import { generationIssue } from '../../src/features/storyboard/board-production';
@@ -19,6 +23,7 @@ async function setup(f: Fixture, modes: Mode[]) {
   const settings = new SettingsService(f.db, f.assets.media.root, { get: () => '', set: () => {} });
   const author = new AuthoringService(f.db, f.projects, settings, {} as any);
   const board = new StoryboardService(f.db, f.projects, f.assets, settings, {} as any, {} as any);
+  const keyframes = new KeyframeService(f.db, board, f.assets, {} as any);
   const comfy = settings.saveComfyService({
     name: 'Mock',
     baseUrl: 'http://localhost:9999',
@@ -52,7 +57,15 @@ async function setup(f: Fixture, modes: Mode[]) {
     videoId: video.id,
     stage: 'storyboard',
     content: [
-      { title: 'First', description: 'opens letter', seconds: 5 },
+      {
+        title: 'First',
+        description: 'opens letter',
+        seconds: 5,
+        shots: [
+          { start: 0, end: 2, text: '林夏拆开信封' },
+          { start: 2, end: 5, text: '林夏抬头看向窗外' },
+        ],
+      },
       { title: 'Second', description: 'looks outside', seconds: 5 },
     ],
   });
@@ -70,7 +83,28 @@ async function setup(f: Fixture, modes: Mode[]) {
       second,
     ],
   });
-  return { video, author, board, characterVersion, revision };
+  /** 从素材里选一张图作为第 shotIndex 个分镜段第 beatIndex 个镜头的关键帧。 */
+  async function pickKeyframe(shotIndex: number, beatIndex: number) {
+    const shot = board.get({ videoId: video.id }).shots[shotIndex];
+    return keyframes.pickKeyframeVersion({
+      videoId: video.id,
+      shotId: shot.id,
+      beatId: shot.shots[beatIndex].id,
+      versionId: characterVersion.id,
+      expectedRevision: revision(),
+    });
+  }
+  function setFirstFrame(shotIndex: number) {
+    const shot = board.get({ videoId: video.id }).shots[shotIndex];
+    return keyframes.setFirstFrame({
+      videoId: video.id,
+      shotId: shot.id,
+      beatId: shot.shots[0].id,
+      expectedRevision: revision(),
+      enabled: true,
+    });
+  }
+  return { video, author, board, characterVersion, revision, pickKeyframe, setFirstFrame };
 }
 
 test('shots with references plan as reference-to-video and mentions become numbered names', () =>
@@ -93,28 +127,57 @@ test('without reference support the shot falls back to text and mentions become 
     expect(first.description).toBe('林夏 拆开信封');
   }));
 
-test('an adopted storyboard image becomes the first frame and keeps the chosen references', () =>
+test('an adopted first frame alone becomes first-frame generation', () =>
   withContinuousFixture(async (f) => {
-    const { video, author, board, characterVersion, revision } = await setup(f, [
-      'T2VA',
-      'I2VA',
-      'Reference',
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    await context.pickKeyframe(1, 0);
+    const state = context.setFirstFrame(1);
+    const keyframe = state.shots[1].shots[0].keyframe!;
+    const [, second] = f.projects.workspace(context.video.id).segments;
+    expect(second.generationMode).toBe('I2VA');
+    expect(second.references).toEqual([
+      { assetVersionId: keyframe.adoptedVersionId, role: 'first_frame', slot: 0, shotIndex: 0 },
     ]);
-    const [shot] = board.get({ videoId: video.id }).shots;
-    const image = board.imageAsset({ videoId: video.id, shotId: shot.id });
-    const frame = await f.assets.addVersion(image.id, resolve('tests/fixtures/visuals/forest.png'));
-    board.adopt({
-      videoId: video.id,
-      shotId: shot.id,
-      versionId: frame.id,
-      expectedRevision: revision(),
+  }));
+
+test('keyframes follow the references and precede the grid storyboard', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    await context.pickKeyframe(0, 0);
+    context.setFirstFrame(0);
+    const state = await context.pickKeyframe(0, 1);
+    const [first, second] = state.shots[0].shots.map((beat) => beat.keyframe!.adoptedVersionId);
+    const { gridVersion } = await adoptGrid(f, context);
+    const [segment] = f.projects.workspace(context.video.id).segments;
+    expect(segment.generationMode).toBe('Reference');
+    expect(segment.references).toEqual([
+      { assetVersionId: context.characterVersion.id, role: 'character', slot: 0 },
+      { assetVersionId: first, role: 'first_frame', slot: 1, shotIndex: 0 },
+      { assetVersionId: second, role: 'keyframe', slot: 2, shotIndex: 1 },
+      { assetVersionId: gridVersion.id, role: 'storyboard', slot: 3 },
+    ]);
+  }));
+
+test('keyframeReviewNotice names shots whose keyframe needs review', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    await context.pickKeyframe(0, 1);
+    const [shot, second] = context.board.get({ videoId: context.video.id }).shots;
+    const video = () => f.db.require<Video>('video', context.video.id);
+    expect(keyframeReviewNotice(shot, video())).toBeUndefined();
+    context.board.save({
+      videoId: context.video.id,
+      expectedRevision: context.revision(),
+      shots: [
+        {
+          ...shot,
+          shots: shot.shots.map((beat, index) => (index === 1 ? { ...beat, text: '改了' } : beat)),
+        },
+        second,
+      ],
     });
-    const [first] = f.projects.workspace(video.id).segments;
-    expect(first.generationMode).toBe('I2VA');
-    expect(first.references).toEqual([
-      { assetVersionId: frame.id, role: 'first_frame', slot: 0 },
-      { assetVersionId: characterVersion.id, role: 'character', slot: 1 },
-    ]);
+    const edited = f.db.require<BoardShot>('board_shot', shot.id);
+    expect(keyframeReviewNotice(edited, video())).toBe('Shot 2 的关键帧需要复核');
   }));
 
 test('a manually chosen mode without its required input blocks segment planning', () =>
@@ -139,26 +202,16 @@ test('a manually chosen mode without its required input blocks segment planning'
     expect(f.projects.workspace(video.id).segments[0].generationMode).toBe('Reference');
   }));
 
-const GRID_TIMELINE = '00-02s：林夏拆开信封\n02-05s：林夏抬头看向窗外';
-
-/** 第一个分镜段改为宫格：合法时间线、宫格提示词，并采用一张宫格图。 */
+/** 第一个分镜段采用一张宫格图（setup 中的两个镜头各 2 秒以上，可以排成宫格）。 */
 async function adoptGrid(f: Fixture, context: Awaited<ReturnType<typeof setup>>) {
   const { video, board, revision } = context;
   const [shot, second] = board.get({ videoId: video.id }).shots;
   board.save({
     videoId: video.id,
     expectedRevision: revision(),
-    shots: [
-      {
-        ...shot,
-        motionIntent: GRID_TIMELINE,
-        imageKind: 'grid',
-        gridPrompt: { zh: '宫格', en: 'grid' },
-      },
-      second,
-    ],
+    shots: [{ ...shot, gridPrompt: { zh: '宫格', en: 'grid' } }, second],
   });
-  const gridAsset = board.imageAsset({ videoId: video.id, shotId: shot.id, kind: 'grid' });
+  const gridAsset = board.imageAsset({ videoId: video.id, shotId: shot.id });
   const gridVersion = await f.assets.addVersion(
     gridAsset.id,
     resolve('tests/fixtures/visuals/forest.png'),
@@ -268,4 +321,108 @@ test('the storyboard counts toward the reference limit', () =>
         maxReferences: 1,
       }),
     ).toBe('参考素材超过生成方案上限 1 张。');
+  }));
+
+test('the rewrite request carries the summary, the ambience and the keyframe list', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    const [shot, second] = context.board.get({ videoId: context.video.id }).shots;
+    context.board.save({
+      videoId: context.video.id,
+      expectedRevision: context.revision(),
+      shots: [
+        {
+          ...shot,
+          shots: shot.shots.map((beat, index) =>
+            index === 0 ? { ...beat, text: '林夏嘶啦一声撕开信封' } : beat,
+          ),
+          ambience: '窗外的雨声',
+          transition: '下一段在窗外',
+        },
+        second,
+      ],
+    });
+    await context.pickKeyframe(0, 1);
+    saveAdapterTemplate(f.db, {
+      adapterId: BUILTIN_ADAPTER_IDS.genericVideo,
+      mode: 'Reference',
+      systemPrompt: 'guide',
+      taskPrompt: '{{source_description}}\n---\n{{reference_assets}}',
+    });
+    const generate = vi.fn(async (..._args: any[]) => JSON.stringify({ zh: '中', en: 'en' }));
+    const settings = new SettingsService(f.db, f.assets.media.root, {
+      get: () => '',
+      set: () => {},
+    });
+    settings.saveProvider({
+      name: 'mock',
+      baseUrl: 'http://localhost/v1',
+      headers: [],
+      enabled: true,
+      models: [{ id: 'm', name: 'm', model: 'mock', timeoutMs: 1000 }],
+    });
+    const author = new AuthoringService(f.db, f.projects, settings, { generate } as any);
+    const [first] = f.projects.workspace(context.video.id).segments;
+    await author.generatePrompts({
+      videoId: context.video.id,
+      segmentId: first.id,
+      step: 'adapt',
+      direct: true,
+    });
+    const task = generate.mock.calls[0][2]
+      .filter((message: any) => message.role === 'user')
+      .flatMap((message: any) =>
+        Array.isArray(message.content)
+          ? message.content
+              .filter((part: any) => part.type === 'text')
+              .map((part: any) => part.text)
+          : [message.content],
+      )
+      .join('\n');
+    const [description, references] = task.split('\n---\n');
+    expect(description).toBe(
+      '本段：林夏（图1） 拆开信封\n环境声：窗外的雨声\n00-02s：林夏嘶啦一声撕开信封\n02-05s：林夏抬头看向窗外',
+    );
+    // 任务提示词之后系统还会追加输出要求，引用清单只取第一行。
+    expect(JSON.parse(references.split('\n')[0]).at(-1)).toMatchObject({
+      number: 2,
+      inputRole: 'keyframe',
+      shot: 2,
+    });
+  }));
+
+test('a segment with shots but no summary can still be written', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    const [shot, second] = context.board.get({ videoId: context.video.id }).shots;
+    context.board.save({
+      videoId: context.video.id,
+      expectedRevision: context.revision(),
+      shots: [{ ...shot, description: '' }, second],
+    });
+    const generate = vi.fn(async (..._args: any[]) => JSON.stringify({ zh: '中', en: 'en' }));
+    const settings = new SettingsService(f.db, f.assets.media.root, {
+      get: () => '',
+      set: () => {},
+    });
+    settings.saveProvider({
+      name: 'mock',
+      baseUrl: 'http://localhost/v1',
+      headers: [],
+      enabled: true,
+      models: [{ id: 'm', name: 'm', model: 'mock', timeoutMs: 1000 }],
+    });
+    const author = new AuthoringService(f.db, f.projects, settings, { generate } as any);
+    const [first] = f.projects.workspace(context.video.id).segments;
+    await author.generatePrompts({
+      videoId: context.video.id,
+      segmentId: first.id,
+      step: 'adapt',
+      direct: true,
+    });
+    expect(generate).toHaveBeenCalledTimes(1);
+    const segment = f.projects.workspace(context.video.id).segments[0];
+    expect(() =>
+      author.confirm({ videoId: context.video.id, stage: 'plan', segmentIds: [segment.id] }),
+    ).not.toThrow();
   }));

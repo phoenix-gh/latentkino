@@ -22,6 +22,19 @@ export function unlinkShotMention(text: string, versionId: string): string {
   return replaceMentions(text, (label, id) => (id === versionId ? label : undefined));
 }
 
+/**
+ * 去掉以“镜头外”开头的句子。旧规划的开场镜头用它交代画外的站位，
+ * 这些句子里点名的角色并不在画面中：关键帧不画，H3 也不算作出场。
+ */
+export function withoutOffCamera(text: string): string {
+  return text
+    .split(/(?<=[。；;])/)
+    .filter((sentence) => !sentence.trim().startsWith('镜头外'))
+    .join('')
+    .trim()
+    .replace(/[；;]$/, '');
+}
+
 /** 引用标签还原成纯文字，用于按原文比较规划结果。 */
 export function plainShotText(text: string): string {
   return replaceMentions(text, (label) => label);

@@ -1,5 +1,18 @@
 import type { Entity, VideoSpec } from '../../shared/domain';
-export type EditTrack = 'video' | 'music' | 'sfx';
+// 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
+export type EditTrack = 'video' | 'video2' | 'video3' | 'music' | 'sfx';
+export const VIDEO_TRACKS = ['video', 'video2', 'video3'] as const;
+export const MAX_VIDEO_TRACKS = VIDEO_TRACKS.length;
+export function isVideoTrack(track: EditTrack) {
+  return (VIDEO_TRACKS as readonly string[]).includes(track);
+}
+export function isOverlayTrack(track: EditTrack) {
+  return track === 'video2' || track === 'video3';
+}
+/** 视频轨编号：V1 为 1，V2 为 2，V3 为 3；音轨为 0。 */
+export function videoTrackNumber(track: EditTrack) {
+  return (VIDEO_TRACKS as readonly string[]).indexOf(track) + 1;
+}
 export interface EditClip {
   id: string;
   sourceId: string;
@@ -20,12 +33,18 @@ export interface EditSource extends Entity {
   segmentId?: string;
   defaultInUs: number;
   defaultOutUs: number;
+  // 同一段落第几次生成（按生成时间从 1 开始）；读取时计算，不落库，导入素材没有。
+  version?: number;
+  // 是否放在剪辑素材栏。未设置时：导入素材在栏中，生成结果不在（采用版本和时间轴在用的素材总会显示）。
+  inLibrary?: boolean;
 }
 export interface EditDocument extends Entity {
   videoId: string;
   spec: VideoSpec;
   clips: EditClip[];
   sourceSignature: string;
+  // 视频轨数量（1–3），用于记住空的上层轨道；缺省为 1。
+  videoTrackCount?: number;
 }
 export interface EditOutput extends Entity {
   videoId: string;
@@ -41,6 +60,15 @@ export interface EditOutput extends Entity {
 export function editDuration(clips: EditClip[]) {
   return clips.filter((c) => c.track === 'video').reduce((n, c) => n + c.outUs - c.inUs, 0);
 }
+// 成片时长：V1 首尾相接的长度，与上层视频片段最晚结束时间取较大者。
+// V1 播完后上层片段继续播放，下面没有画面的地方是黑屏；音轨不延长成片。
+export function programDuration(clips: EditClip[]) {
+  let endUs = editDuration(clips);
+  for (const clip of clips) {
+    if (isOverlayTrack(clip.track)) endUs = Math.max(endUs, clip.startUs + clip.outUs - clip.inUs);
+  }
+  return endUs;
+}
 export function positionedClips(clips: EditClip[]) {
   let at = 0;
   return clips.map((c) => {
@@ -50,11 +78,14 @@ export function positionedClips(clips: EditClip[]) {
     return next;
   });
 }
-export function editContent(doc: Pick<EditDocument, 'clips' | 'spec'>) {
-  return JSON.stringify({ spec: doc.spec, clips: positionedClips(doc.clips) });
+// 只有一条视频轨时保持旧格式，已有工程的签名和预览缓存不变。
+export function editContent(doc: Pick<EditDocument, 'clips' | 'spec' | 'videoTrackCount'>) {
+  const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
+  if ((doc.videoTrackCount ?? 1) > 1) content.videoTrackCount = doc.videoTrackCount;
+  return JSON.stringify(content);
 }
-// Preserve source in-points (including VFR timestamps), but make each video
-// duration an integer number of output frames so concatenation and audio agree.
+// 保留素材入点（含可变帧率时间戳），把视频片段时长取整到输出帧，拼接与声音才能对齐；
+// 上层片段的开始时间也对齐到帧。
 export function quantizedClips(
   clips: EditClip[],
   fps: number,
@@ -62,7 +93,7 @@ export function quantizedClips(
 ) {
   return positionedClips(
     clips.map((c) => {
-      if (c.track !== 'video') return c;
+      if (!isVideoTrack(c.track)) return c;
       const source = sources.find((s) => s.id === c.sourceId),
         available = source
           ? Math.floor(((source.durationUs - c.inUs) * fps) / 1e6 + 0.0001)
@@ -70,6 +101,9 @@ export function quantizedClips(
       const frames = Math.min(available, Math.max(1, Math.round(((c.outUs - c.inUs) * fps) / 1e6)));
       return {
         ...c,
+        startUs: isOverlayTrack(c.track)
+          ? Math.round(Math.round((c.startUs * fps) / 1e6) * (1e6 / fps))
+          : c.startUs,
         outUs: Math.min(
           source?.durationUs ?? Infinity,
           c.inUs + Math.round((Math.max(0, frames) * 1e6) / fps),

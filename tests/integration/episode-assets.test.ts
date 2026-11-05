@@ -5,6 +5,7 @@ import { GenerationService } from '../../src/features/jobs/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { StoryboardService } from '../../src/features/storyboard/service';
+import { KeyframeService } from '../../src/features/storyboard/keyframe-service';
 import { resolve } from 'node:path';
 
 test('script alone prepares scoped assets; shared reuse pins versions and image jobs carry references', async () =>
@@ -95,7 +96,7 @@ test('script alone prepares scoped assets; shared reuse pins versions and image 
     expect(f.assets.list(f.project.id).assets.map((a) => a.id)).toContain(published.id);
   }));
 
-test('storyboard images become their own segment first frame and long segments are not split', async () =>
+test('the Shot 1 first frame of each segment becomes its first frame and long segments are not split', async () =>
   withContinuousFixture(async (f) => {
     const video = f.projects.createVideo({
         projectId: f.project.id,
@@ -130,16 +131,29 @@ test('storyboard images become their own segment first frame and long segments a
         { title: 'Second', description: 'looks outside', seconds: 3 },
       ],
     });
+    const keyframes = new KeyframeService(f.db, board, f.assets, {} as any);
     const shots = board.get({ videoId: video.id }).shots;
     for (const shot of shots) {
-      const a = board.imageAsset({ videoId: video.id, shotId: shot.id }),
-        v = await f.assets.addVersion(a.id, resolve('tests/fixtures/visuals/forest.png'));
-      board.adopt({
+      // 每段的 Shot 1 从一张截取画面选关键帧并设为首帧。
+      const captured = f.assets.create({
+        projectId: f.project.id,
+        videoId: video.id,
+        type: 'frame',
+        name: `${shot.title} 首帧`,
+        description: '',
+      });
+      const v = await f.assets.addVersion(
+        captured.id,
+        resolve('tests/fixtures/visuals/forest.png'),
+      );
+      const target = () => ({
         videoId: video.id,
         shotId: shot.id,
-        versionId: v.id,
+        beatId: shot.shots[0].id,
         expectedRevision: f.projects.workspace(video.id).video.revision,
       });
+      await keyframes.pickKeyframeVersion({ ...target(), versionId: v.id });
+      keyframes.setFirstFrame({ ...target(), enabled: true });
     }
     board.get({ videoId: video.id });
     const w = f.projects.workspace(video.id);

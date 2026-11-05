@@ -3,8 +3,9 @@
  *
  * 一个分镜段对应一次生成。生成方式与参考素材来自分镜段（中栏），这里只读；
  * 最终提示词是唯一提交给视频模型的文字。
+ * 中栏镜头列表可以请求播放某个镜头的时间区间：从开始时间播到结束时间后暂停。
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
 import type {
   Mode,
@@ -26,9 +27,13 @@ import {
   segmentJobs,
   segmentResults,
   segmentStatus,
+  visibleVideoVersions,
 } from './board-production';
 
 type Language = 'zh' | 'en';
+
+/** 中栏请求播放的镜头区间（秒）；requestId 每次点击都不同，重复点同一个镜头也会重新播放。 */
+export type BeatPlayback = { start: number; end: number; requestId: number };
 
 const LANGUAGE_LABELS: Record<Language, string> = { zh: '中文', en: 'English' };
 
@@ -46,6 +51,9 @@ type StoryboardVideoPanelProps = {
   onGenerate: (segment: Segment, target: VideoGenerationTarget) => void;
   onAdopt: (segment: Segment, resultId: string) => void;
   onPartChange: (index: number) => void;
+  /** 已采用但内容已改的关键帧，提交前提示复核，不阻止提交。 */
+  keyframeNotice?: string;
+  playback?: BeatPlayback;
 };
 
 export function StoryboardVideoPanel(props: StoryboardVideoPanelProps) {
@@ -96,8 +104,11 @@ function SegmentVideo({
   onTranslate,
   onGenerate,
   onAdopt,
+  keyframeNotice,
+  playback,
 }: StoryboardVideoPanelProps & { segment: Segment }) {
   const [selectedResultId, setSelectedResultId] = useState('');
+  const videoRef = useRef<HTMLVideoElement>(null);
   const language: Language = segment.prompts.submitLanguage;
   const mode = segment.generationMode ?? 'T2VA';
   const results = segmentResults(workspace, segment);
@@ -117,10 +128,19 @@ function SegmentVideo({
     ? '生成方式已改变，请重新编写或核对最终提示词。'
     : status === '内容已改'
       ? '分镜段内容已修改，请核对提示词后重新生成。'
-      : prompts.syncState === 'outdated'
-        ? '中英文内容可能不一致，可用翻译同步。'
-        : undefined;
+      : keyframeNotice
+        ? `${keyframeNotice}，可在分镜图栏重新生成或重新采用。`
+        : prompts.syncState === 'outdated'
+          ? '中英文内容可能不一致，可用翻译同步。'
+          : undefined;
   const resultAdopted = !!result && result.id === segment.adoptedResultId;
+  // 只显示最近 3 个和已采用的版本；更早的版本从“历史”里查看。
+  const versions = visibleVideoVersions(
+    results.map((item) => item.id),
+    segment.adoptedResultId,
+  );
+
+  useBeatPlayback(videoRef, playback, result?.id);
 
   function changePrompts(patch: Partial<PromptPair>) {
     onPromptsChange(segment, { ...prompts, ...patch });
@@ -135,6 +155,7 @@ function SegmentVideo({
         {result ? (
           <video
             key={result.id}
+            ref={videoRef}
             controls
             src={mediaUrl(result.fileId)}
             aria-label="分镜段视频预览"
@@ -152,15 +173,15 @@ function SegmentVideo({
       </div>
 
       <div className="board-video-versions">
-        {results.map((item, index) => (
+        {versions.map((item) => (
           <button
             type="button"
             key={item.id}
             className={item.id === result?.id ? 'selected' : ''}
-            aria-label={`预览视频版本 ${index + 1}`}
+            aria-label={`预览视频版本 ${item.number}`}
             onClick={() => setSelectedResultId(item.id)}
           >
-            v{index + 1}
+            v{item.number}
             {item.id === segment.adoptedResultId && <Check size={12} aria-label="已采用" />}
           </button>
         ))}
@@ -272,4 +293,73 @@ function SegmentVideo({
       </div>
     </div>
   );
+}
+
+/**
+ * 按中栏的请求播放一个镜头区间：跳到开始时间播放，播到结束时间暂停。
+ * 视频还没加载出时长时等 loadedmetadata 再跳。结束时间按剩余时长设定时器，
+ * 播放中每次 timeupdate 和恢复播放时重新校准，窗口在后台时也能停住。
+ * 用户自己暂停或拖动进度条后不再干预；切换版本时按新视频重新播放同一区间。
+ */
+function useBeatPlayback(
+  videoRef: React.RefObject<HTMLVideoElement | null>,
+  playback: BeatPlayback | undefined,
+  resultId: string | undefined,
+) {
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !playback) return;
+    const player = video;
+    const range = playback;
+    let seeked = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    function stopWatching() {
+      clearTimeout(timer);
+      player.removeEventListener('loadedmetadata', start);
+      player.removeEventListener('seeked', markSeeked);
+      player.removeEventListener('seeking', stopWatching);
+      player.removeEventListener('pause', userPaused);
+      player.removeEventListener('timeupdate', checkEnd);
+      player.removeEventListener('playing', checkEnd);
+    }
+
+    /** 到了结束时间就暂停；没到就按剩余时长重新设定时器。 */
+    function checkEnd() {
+      clearTimeout(timer);
+      const remaining = range.end - player.currentTime;
+      if (remaining <= 0.01) {
+        stopWatching();
+        player.pause();
+        return;
+      }
+      if (!player.paused)
+        timer = setTimeout(checkEnd, (remaining / (player.playbackRate || 1)) * 1000);
+    }
+
+    /** 跳到开始时间完成后，再出现的跳转都是用户拖动进度条。 */
+    function markSeeked() {
+      player.removeEventListener('seeked', markSeeked);
+      seeked = true;
+      player.addEventListener('seeking', stopWatching);
+    }
+
+    function userPaused() {
+      if (seeked) stopWatching();
+    }
+
+    function start() {
+      player.removeEventListener('loadedmetadata', start);
+      player.addEventListener('seeked', markSeeked);
+      player.addEventListener('pause', userPaused);
+      player.addEventListener('timeupdate', checkEnd);
+      player.addEventListener('playing', checkEnd);
+      player.currentTime = range.start;
+      void player.play().catch(stopWatching);
+    }
+
+    if (player.readyState >= HTMLMediaElement.HAVE_METADATA) start();
+    else player.addEventListener('loadedmetadata', start);
+    return stopWatching;
+  }, [videoRef, playback, resultId]);
 }

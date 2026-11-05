@@ -4,10 +4,12 @@
  * 选择器挂在光标所在行的下方（下方放不下时放到行上方），不遮住正在编辑的文字；选择器打开时
  * 用方向键移动光标，选择器跟着光标移动，插入也落在新的光标处。
  * 用途说明放在悬浮说明里；左键点选择器以外的任何地方或按 Esc 关闭，不改变编辑区布局。
+ * 顶部可放一组镜头操作（如添加关键帧），点选后关闭选择器。
  */
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CaretAnchor } from '../assets/ReferenceDescriptionEditor';
+import type { MenuAction } from '../../components/action-menu/ActionMenu';
 import { SHOT_TERM_GROUPS } from './shot-terms';
 
 /** 选择器和光标行之间的间距。 */
@@ -17,7 +19,18 @@ const EDGE_GAP = 8;
 
 type PickerSize = { width: number; height: number };
 
-export function ShotTermPicker({ anchor, onClose }: { anchor: CaretAnchor; onClose: () => void }) {
+/** 分镜菜单项，与通用右键菜单的菜单项相同。 */
+export type ShotAction = MenuAction;
+
+export function ShotTermPicker({
+  anchor,
+  actions = [],
+  onClose,
+}: {
+  anchor: CaretAnchor;
+  actions?: ShotAction[];
+  onClose: () => void;
+}) {
   const [groupId, setGroupId] = useState(SHOT_TERM_GROUPS[0].id);
   const [, refreshPosition] = useReducer((count: number) => count + 1, 0);
   // 实际尺寸随字体和缩放变化，首次渲染后量出来再定位，避免按估计高度翻到上方时错位。
@@ -71,6 +84,23 @@ export function ShotTermPicker({ anchor, onClose }: { anchor: CaretAnchor; onClo
       aria-label="插入景别与运镜"
       style={position}
     >
+      {actions.length > 0 && (
+        <div className="shot-term-actions" role="group" aria-label="镜头操作">
+          {actions.map((action) => (
+            <button
+              type="button"
+              key={action.label}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                onClose();
+                action.onSelect();
+              }}
+            >
+              {action.label}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="shot-term-tabs" role="tablist">
         {SHOT_TERM_GROUPS.map((item) => (
           <button

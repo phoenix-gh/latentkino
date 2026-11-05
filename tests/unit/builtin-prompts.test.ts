@@ -175,3 +175,152 @@ describe('内置文件内容', () => {
     }
   });
 });
+
+test('分镜规划模板按结构化镜头输出，不再写 motionIntent 时间线', () => {
+  const storyboards = BUILTIN_FILES.filter((file) => file.path.endsWith('/storyboard.md'));
+  expect(storyboards.length).toBeGreaterThanOrEqual(4);
+  for (const file of storyboards) {
+    const text = JSON.stringify(file.template);
+    expect(text, file.path).toContain('shots');
+    expect(text, file.path).not.toContain('motionIntent');
+    // 声音写进镜头文字，整段环境声单独一个字段。
+    expect(text, file.path).not.toContain('sfx');
+    expect(text, file.path).toContain('ambience');
+  }
+  const contract = getOperation('storyboard')?.outputContract ?? '';
+  expect(contract).toContain('shots');
+  expect(contract).not.toContain('motionIntent');
+  expect(contract).not.toContain('sfx');
+  expect(contract).toContain('ambience');
+});
+
+test('素材提取不把画风写进素材的 prompt，画风在生成图片时由图片模板加上', () => {
+  const extractions = BUILTIN_FILES.filter((file) => file.path.endsWith('/assets.md'));
+  expect(extractions.length).toBeGreaterThanOrEqual(4);
+  for (const file of extractions) {
+    const text = JSON.stringify(file.template);
+    expect(text, file.path).not.toContain('{{visual_style}}');
+  }
+  const contract = getOperation('assets')?.outputContract ?? '';
+  expect(contract).toContain('不写画风');
+});
+
+test('内置模板的举例不取自正在测试的作品，避免模型照搬', () => {
+  // 测试用的作品里的角色、道具和地点；举例用中性的说法或“某某”。
+  const testedWorkTerms = [
+    '栗栗',
+    '大嘴',
+    '浣熊',
+    '松果',
+    '断崖',
+    '崖边',
+    '林间出口',
+    '鳄鱼',
+    '树根',
+  ];
+  for (const file of BUILTIN_FILES) {
+    const text = JSON.stringify(file);
+    for (const term of testedWorkTerms) expect(text, `${file.path}: ${term}`).not.toContain(term);
+  }
+});
+
+test('冒险连续剧：伪装角色写真身，结尾揭示要写明露出来的是什么', () => {
+  const file = (path: string) =>
+    JSON.stringify(BUILTIN_FILES.find((item) => item.path.endsWith(path))!.template);
+  expect(file('adventure-serial/assets.md')).toContain('写它的真身');
+  expect(file('adventure-serial/asset-character-design.md')).toContain('写它的真身');
+  expect(file('adventure-serial/script.md')).toContain('写明露出来的是什么');
+});
+
+test('系列角色先设计后写剧本：提取素材只挑系列角色，没有的才新建，新建的只写外形和尺寸', () => {
+  const file = (path: string) =>
+    JSON.stringify(BUILTIN_FILES.find((item) => item.path.endsWith(path))!.template);
+  for (const scheme of ['adventure-serial', 'anime-series']) {
+    const assets = file(`${scheme}/assets.md`);
+    expect(assets, scheme).toContain('没有的才新建');
+    expect(assets, scheme).toContain('新建条目只写外形和尺寸，不写招牌能力和性格');
+    expect(assets, scheme).not.toContain('一句话性格');
+    // 角色设定按素材范围区分：共享库里的系列角色写全套，本集配角只写外形。
+    const design = file(`${scheme}/asset-character-design.md`);
+    expect(design, scheme).toContain('{{asset_scope}}');
+    expect(design, scheme).toContain('素材范围是“本集素材”');
+    expect(design, scheme).not.toContain('这两项写“无”');
+  }
+});
+
+test('原创只指不照搬现有作品，真实动物照实写物种，描述里不写“原创”', () => {
+  const paths = [
+    'adventure-serial/assets.md',
+    'adventure-serial/asset-character-design.md',
+    'anime-series/assets.md',
+    'anime-series/asset-character-design.md',
+  ];
+  for (const path of paths) {
+    const text = JSON.stringify(BUILTIN_FILES.find((item) => item.path.endsWith(path))!.template);
+    expect(text, path).toContain('真实动物照实写物种');
+    expect(text, path).toContain('描述里不写“原创”');
+  }
+});
+
+test('分镜规划只在开场镜头交代站位，后面的镜头只写发生的事', () => {
+  const storyboards = BUILTIN_FILES.filter((file) => file.path.endsWith('/storyboard.md'));
+  for (const file of storyboards) {
+    const text = JSON.stringify(file.template);
+    expect(text, file.path).not.toContain('入场的一侧留出空间');
+    expect(text, file.path).not.toContain('谁在哪里');
+    expect(text, file.path).toContain('不再重复');
+    // 开场镜头只写画面里看得见的，不再用“镜头外”交代画外站位。
+    expect(text, file.path).not.toContain('镜头外');
+    // 景别只写名称和运镜，不写“全身入画”“占画面高度几分之一”这类构图说明。
+    expect(text, file.path).not.toContain('画面高度的四分之一');
+    expect(text, file.path).not.toContain('景别能装下所有角色');
+  }
+  const keyframes = BUILTIN_FILES.filter((file) => file.path.endsWith('/storyboard-image.md'));
+  for (const file of keyframes) {
+    expect(JSON.stringify(file.template), file.path).not.toContain('shot.previous');
+  }
+});
+
+test('分镜规划不写顺理成章的事，开场时已经在动的角色不先摆静止站位', () => {
+  const storyboards = BUILTIN_FILES.filter(
+    (file) => file.path.startsWith('schemes/') && file.path.endsWith('/storyboard.md'),
+  );
+  expect(storyboards.length).toBeGreaterThan(0);
+  for (const file of storyboards) {
+    expect(JSON.stringify(file.template), file.path).toContain('自然会发生的事不写');
+  }
+  const adventure = JSON.stringify(
+    BUILTIN_FILES.find((item) => item.path.endsWith('adventure-serial/storyboard.md'))!.template,
+  );
+  expect(adventure).toContain('开场时角色已经在动');
+  expect(adventure).toContain('没有脸朝方向的形态不写朝向');
+  expect(adventure).not.toContain('还保持这个形态');
+});
+
+test('冒险连续剧按场次分段，一场太长才在场内的停顿处断开', () => {
+  const text = JSON.stringify(
+    BUILTIN_FILES.find((item) => item.path.endsWith('adventure-serial/storyboard.md'))!.template,
+  );
+  expect(text).not.toContain('换地点就开新的一段');
+  expect(text).not.toContain('每段装到接近单次生成上限再开下一段');
+  expect(text).toContain('一场戏放进一个分镜段');
+  expect(text).toContain('不同的场不拼进同一段');
+  expect(text).toContain('在场内断开');
+  expect(text).toContain('结尾的揭示和角色到达那里的镜头放在同一段');
+  expect(text).toContain('段内换了地点的镜头');
+});
+
+test('分镜模板不要求写“停住”“定住”：动作做完自然停在结果姿态，只有结尾需要时写定格', () => {
+  const adventure = JSON.stringify(
+    BUILTIN_FILES.find((item) => item.path.endsWith('adventure-serial/storyboard.md'))!.template,
+  );
+  expect(adventure).not.toContain('→ 停住');
+  expect(adventure).not.toContain('然后停住');
+  expect(adventure).not.toContain('并停住');
+  expect(adventure).not.toContain('保持结束姿态');
+  const storyboards = BUILTIN_FILES.filter(
+    (file) => file.path.startsWith('schemes/') && file.path.endsWith('/storyboard.md'),
+  );
+  for (const file of storyboards)
+    expect(JSON.stringify(file.template), file.path).toContain('不写“停住”“定住”');
+});

@@ -3,8 +3,8 @@
  *
  * 分镜段是唯一的可编辑来源，视频段落由它按段增量同步（见 ADR-0002）：
  * 内容未变的段落保留提示词和采用结果；内容变化时原地更新同一段落记录，保留生成历史。
- * 段落记录的签名有两个版本：v1 为旧的整体规划签名（含顺序、标题和分镜图提示词），
- * v2 只含影响视频的内容及解析后的生成方式，调整顺序或改名不再使视频失效。
+ * 段落记录的签名只含影响视频的内容及解析后的生成方式，调整顺序或改名不使视频失效。
+ * v3 起分镜段由本段简述和镜头列表组成（ADR-0006），旧版本的段落已在迁移时清理。
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
@@ -23,51 +23,40 @@ import {
 import { resolveStoredVideoSettings } from '../settings/video-settings';
 import type { BoardShot } from './types';
 import {
+  adoptedKeyframes,
   adoptsGrid,
   resolveShotMode,
-  SHOT_MODES,
   workflowSupportsReference,
   type ShotMode,
 } from './shot-mode';
+import { keyframeNeedsReview } from './signatures';
 import { shotTextForModel } from './shot-text';
 
-export const BOARD_SIGNATURE_VERSION = 2;
+export const BOARD_SIGNATURE_VERSION = 3;
 
-/** v1：旧版整体规划签名，仅用于校验升级前生成的段落。 */
-export function boardPlanSignature(shot: BoardShot, video: Video) {
-  return createHash('sha256')
-    .update(
-      JSON.stringify({
-        id: shot.id,
-        active: shot.active,
-        order: shot.order,
-        title: shot.title,
-        description: shot.description,
-        motionIntent: shot.motionIntent,
-        seconds: shot.seconds,
-        references: shot.referenceVersionIds,
-        assetNames: shot.assetNames ?? [],
-        image: shot.adoptedVersionId,
-        mode: shot.generationMode,
-        adoptedSourceSignature: shot.adoptedSourceSignature,
-        prompt: shot.imagePrompt,
-        spec: video.spec,
-      }),
-    )
-    .digest('hex');
-}
-
-/** v2：只包含会改变视频内容的字段；标题、顺序和分镜图提示词不在其中。 */
+/** 只包含会改变视频内容的字段；标题、顺序、关键帧提示词草稿和衔接说明不在其中。 */
 export function boardSegmentSignature(shot: BoardShot, video: Video, mode: ShotMode) {
   return createHash('sha256')
     .update(
       JSON.stringify({
         description: shot.description,
-        motionIntent: shot.motionIntent,
+        shots: shot.shots.map((beat) => ({
+          id: beat.id,
+          start: beat.start,
+          end: beat.end,
+          text: beat.text,
+          keyframe: beat.keyframe?.adoptedVersionId,
+          firstFrame: beat.keyframe?.isFirstFrame ?? false,
+        })),
+        // 空环境声和旧记录里缺少的字段一样，不让旧段落因升级而失效。
+        ambience: shot.ambience || undefined,
         seconds: shot.seconds,
         references: shot.referenceVersionIds,
-        image: mode === 'I2VA' ? shot.adoptedVersionId : undefined,
-        // 未采用宫格时为 undefined，序列化时省略，已有段落的签名保持不变。
+        // 参考方式只影响参考生视频；没有设置时不写入，旧段落不因升级而失效。
+        retention:
+          mode === 'Reference' && Object.keys(shot.referenceRetention ?? {}).length
+            ? shot.referenceRetention
+            : undefined,
         storyboard: mode === 'Reference' && adoptsGrid(shot) ? shot.adoptedVersionId : undefined,
         mode,
         spec: video.spec,
@@ -97,18 +86,19 @@ function segmentMatchesShot(
   supportsReference: boolean,
 ) {
   const source = segment.planSource;
-  if (!source?.boardSignature) return false;
-  if (source.boardSignatureVersion === BOARD_SIGNATURE_VERSION)
-    return (
-      source.boardSignature ===
+  return (
+    !!source?.boardSignature &&
+    source.boardSignatureVersion === BOARD_SIGNATURE_VERSION &&
+    source.boardSignature ===
       boardSegmentSignature(shot, video, resolveShotMode(shot, supportsReference))
-    );
-  return source.boardSignature === boardPlanSignature(shot, video);
+  );
 }
 
 /**
- * 分镜段在视频段落中的引用：首帧生视频时起始帧排第一，其余参考素材随后保留；
- * 参考生视频采用宫格时，宫格故事板排在所有参考素材之后，文字中的“图n”编号因此不变。
+ * 分镜段在视频段落中的引用：
+ * - 首帧生视频只提交 Shot 1 的首帧；
+ * - 参考生视频依次为参考素材、各镜头已采用的关键帧（按镜头顺序，带所属镜头）、宫格故事板，
+ *   文字中的“图n”编号只对应参考素材，因此关键帧和宫格排在后面不影响编号。
  */
 function boardSegmentReferences(db: StudioDb, shot: BoardShot, mode: ShotMode): AssetRef[] {
   const references = shot.referenceVersionIds.flatMap((versionId) => {
@@ -116,12 +106,22 @@ function boardSegmentReferences(db: StudioDb, shot: BoardShot, mode: ShotMode): 
     const asset = version ? db.get<Asset>('asset', version.assetId)?.data : undefined;
     return version ? [{ assetVersionId: versionId, role: asset?.type ?? 'character' }] : [];
   });
-  const grid = adoptsGrid(shot);
-  const ordered =
-    mode === 'I2VA' && shot.adoptedVersionId && !grid
-      ? [{ assetVersionId: shot.adoptedVersionId, role: 'first_frame' }, ...references]
-      : mode === 'Reference' && grid
-        ? [...references, { assetVersionId: shot.adoptedVersionId!, role: 'storyboard' }]
+  const keyframes = adoptedKeyframes(shot).map((keyframe) => ({
+    assetVersionId: keyframe.versionId,
+    role: keyframe.isFirstFrame ? 'first_frame' : 'keyframe',
+    shotIndex: keyframe.beatIndex,
+  }));
+  const ordered: Omit<AssetRef, 'slot'>[] =
+    mode === 'I2VA'
+      ? keyframes.filter((keyframe) => keyframe.role === 'first_frame')
+      : mode === 'Reference'
+        ? [
+            ...references,
+            ...keyframes,
+            ...(adoptsGrid(shot)
+              ? [{ assetVersionId: shot.adoptedVersionId!, role: 'storyboard' }]
+              : []),
+          ]
         : references;
   return ordered.map((reference, slot) => ({ ...reference, slot }));
 }
@@ -150,11 +150,6 @@ function ensureProductionShot(
     videoId: video.id,
     order,
     description: shotTextForModel(shot.description, shot.referenceVersionIds, mode === 'Reference'),
-    motionIntent: shotTextForModel(
-      shot.motionIntent,
-      shot.referenceVersionIds,
-      mode === 'Reference',
-    ),
   };
   const old = db.get<Shot>('shot', id)?.data;
   if (!old) return db.put('shot', id, value, 0, video.id).data;
@@ -283,93 +278,21 @@ export function syncBoardSegments(db: StudioDb, videoId: string): void {
   });
 }
 
-function hasLegacyContent(segment: Segment) {
-  return !!(
-    segment.description.trim() ||
-    segment.prompts.zh.trim() ||
-    segment.prompts.en.trim() ||
-    segment.adoptedResultId
-  );
-}
-
-/**
- * 旧版直接“规划段落”的视频没有分镜段。首次打开分镜时按制作镜头建立分镜段并挂接已有段落，
- * 段落内容、提示词和采用结果保持不变；之后编辑分镜段时按分镜段规则同步。
- * 已有分镜段或分镜规划记录的视频不处理，避免与分镜规划迁移重复。
- */
-export function linkLegacySegments(db: StudioDb, videoId: string): void {
-  db.transaction(() => {
-    const video = db.require<Video>('video', videoId);
-    if ((video.productionMode ?? 'storyboard') !== 'storyboard') return;
-    if (db.list<BoardShot>('board_shot', videoId).length) return;
-    if (db.list<StageRevision>('stage', videoId).some((stage) => stage.stage === 'storyboard'))
-      return;
-    const legacy = db
-      .list<Segment>('segment', videoId)
-      .filter((segment) => segment.active && !segment.planSource?.boardShotId)
-      .sort((left, right) => left.order - right.order);
-    if (!legacy.some(hasLegacyContent)) return;
-    const supportsReference = boardSupportsReference(db, video);
-    // 旧版按工作流时长拆出的多段共用同一个制作镜头，合为一个分镜段。
-    const groups = new Map<string, Segment[]>();
-    for (const segment of legacy)
-      groups.set(segment.shotId, [...(groups.get(segment.shotId) ?? []), segment]);
-    for (const [order, parts] of [...groups.values()].entries()) {
-      const [first] = parts;
-      const mode = SHOT_MODES.find((item) => item === first.generationMode);
-      const shot = db.put(
-        'board_shot',
-        randomUUID(),
-        {
-          videoId,
-          order,
-          title: first.title.replace(/ · \d+\/\d+$/, ''),
-          description: first.description,
-          motionIntent: '',
-          seconds: parts.reduce((sum, part) => sum + part.plannedSeconds, 0),
-          referenceVersionIds: [...new Set(first.references.map((ref) => ref.assetVersionId))],
-          imagePrompt: { zh: '', en: '' },
-          ...(mode ? { generationMode: mode } : {}),
-          active: true,
-        },
-        0,
-        videoId,
-      ).data as BoardShot;
-      const signature = boardSegmentSignature(
-        shot,
-        video,
-        resolveShotMode(shot, supportsReference),
-      );
-      for (const [partIndex, part] of parts.entries())
-        db.put(
-          'segment',
-          part.id,
-          {
-            ...part,
-            confirmedRevision:
-              part.confirmedRevision === part.revision ? part.revision + 1 : part.confirmedRevision,
-            planSource: {
-              stageId: part.planSource?.stageId ?? 'legacy',
-              ...part.planSource,
-              shotIndex: order,
-              partIndex,
-              partCount: parts.length,
-              boardShotId: shot.id,
-              boardSignature: signature,
-              boardSignatureVersion: BOARD_SIGNATURE_VERSION,
-            },
-          },
-          part.revision,
-        );
-    }
-  });
-}
-
 /** 段落对应的分镜段；分镜段已删除或不属于本视频时返回 undefined。 */
 export function boardShotForSegment(db: StudioDb, segment: Segment) {
   const shotId = segment.planSource?.boardShotId;
   const shot = shotId ? db.get<BoardShot>('board_shot', shotId)?.data : undefined;
   return shot?.active && shot.videoId === segment.videoId ? shot : undefined;
+}
+
+/**
+ * 段落有没有可写成提示词的内容：本段简述或任一镜头文字有内容即可，
+ * 简述和镜头任一部分单独都能生成视频（ADR-0006）。没有分镜段的段落看段落描述。
+ */
+export function segmentHasContent(db: StudioDb, segment: Segment): boolean {
+  if (segment.description.trim()) return true;
+  const shot = boardShotForSegment(db, segment);
+  return !!shot?.shots.some((beat) => beat.text.trim());
 }
 
 export function assertBoardPlanSource(db: StudioDb, segment: Segment) {
@@ -382,4 +305,15 @@ export function assertBoardPlanSource(db: StudioDb, segment: Segment) {
     'STORYBOARD_CHANGED',
     '分镜已修改，请重新规划视频段落后再生成。',
   );
+}
+
+/**
+ * 已采用但内容已改的关键帧，提交视频前提示复核，不阻止提交。
+ * 多个镜头时序号用“、”连接，如“Shot 1、Shot 3 的关键帧需要复核”。
+ */
+export function keyframeReviewNotice(shot: BoardShot, video: Video): string | undefined {
+  const numbers = shot.shots.flatMap((beat, index) =>
+    keyframeNeedsReview(shot, beat, video) ? [`Shot ${index + 1}`] : [],
+  );
+  return numbers.length ? `${numbers.join('、')} 的关键帧需要复核` : undefined;
 }

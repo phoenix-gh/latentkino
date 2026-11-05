@@ -5,13 +5,18 @@ import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import type { ProjectService } from '../projects/service';
-import { assert } from '../../shared/domain';
+import { assert, type GenerationResult } from '../../shared/domain';
 import { probeMedia, resolveToolPath, runMediaTool } from '../media/process';
 import {
   editContent,
   editDuration,
+  programDuration,
   positionedClips,
   quantizedClips,
+  isOverlayTrack,
+  isVideoTrack,
+  MAX_VIDEO_TRACKS,
+  videoTrackNumber,
   type EditClip,
   type EditDocument,
   type EditOutput,
@@ -19,11 +24,29 @@ import {
 } from './types';
 export const editSignature = (doc: Pick<EditDocument, 'clips' | 'spec'>) =>
   createHash('sha256').update(editContent(doc)).digest('hex');
+/**
+ * 同一段落的生成结果按生成时间编号（第 1 版、第 2 版…），供素材栏区分多次生成。
+ * 生成时间相同时保持结果列表原有顺序（稳定排序）。
+ */
+function segmentResultVersions(
+  results: Pick<GenerationResult, 'id' | 'segmentId' | 'createdAt'>[],
+) {
+  const versions = new Map<string, number>();
+  const countBySegment = new Map<string, number>();
+  const ordered = [...results].sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  for (const result of ordered) {
+    if (!result.segmentId) continue;
+    const version = (countBySegment.get(result.segmentId) ?? 0) + 1;
+    countBySegment.set(result.segmentId, version);
+    versions.set(result.id, version);
+  }
+  return versions;
+}
 const micros = z.number().int().nonnegative();
 const clipSchema = z.object({
   id: z.string().min(1),
   sourceId: z.string().min(1),
-  track: z.enum(['video', 'music', 'sfx']),
+  track: z.enum(['video', 'video2', 'video3', 'music', 'sfx']),
   inUs: micros,
   outUs: micros,
   startUs: micros,
@@ -62,7 +85,11 @@ export class EditingService {
       )
       .digest('hex');
     let sources = this.db.list<EditSource>('edit_source', videoId);
-    for (const r of w.results.filter((r) => r.segmentId && r.info))
+    // 只登记当前段落的生成结果；重新规划或删除后被替换的段落（active 为 false）不进素材库。
+    const activeSegmentIds = new Set(w.segments.map((segment) => segment.id));
+    for (const r of w.results.filter(
+      (r) => r.segmentId && r.info && activeSegmentIds.has(r.segmentId),
+    ))
       if (!sources.some((s) => s.resultId === r.id)) {
         const segment = w.segments.find((s) => s.id === r.segmentId),
           durationUs = Math.round(r.info!.durationSeconds * 1e6);
@@ -88,17 +115,20 @@ export class EditingService {
             ).data,
           );
       }
+    const resultVersions = segmentResultVersions(w.results);
     sources = sources.map((source) => {
       const segment = source.resultId
         ? w.segments.find((s) => s.adoptedResultId === source.resultId)
         : undefined;
+      const version = source.resultId ? resultVersions.get(source.resultId) : undefined;
+      const annotated = version ? { ...source, version } : source;
       return segment?.adoptedSelection
         ? {
-            ...source,
+            ...annotated,
             defaultInUs: segment.adoptedSelection.inUs,
             defaultOutUs: segment.adoptedSelection.outUs,
           }
-        : source;
+        : annotated;
     });
     const initialClips = quantizedClips(
       w.segments.flatMap((s) => {
@@ -142,9 +172,16 @@ export class EditingService {
         0,
         videoId,
       ).data;
+    // 素材库显示导入的文件和当前段落的结果；旧段落的结果只在已有剪辑仍用到时保留，
+    // 视频轨可用“更新视频轨”换成当前采用的段落。
+    const usedSourceIds = new Set(document.clips.map((clip) => clip.sourceId));
+    const visibleSources = sources.filter(
+      (source) =>
+        !source.segmentId || activeSegmentIds.has(source.segmentId) || usedSourceIds.has(source.id),
+    );
     return {
       document,
-      sources,
+      sources: visibleSources,
       initialClips: positionedClips(initialClips),
       sourceSignature: signature,
       sourceChanged: document.sourceSignature !== signature,
@@ -170,7 +207,20 @@ export class EditingService {
     const clips = z.array(clipSchema).max(1000).parse(input.clips),
       sources = this.db.list<EditSource>('edit_source', input.videoId),
       ids = new Set<string>();
+    const videoTrackCount = input.videoTrackCount ?? 1;
+    assert(
+      Number.isInteger(videoTrackCount) &&
+        videoTrackCount >= 1 &&
+        videoTrackCount <= MAX_VIDEO_TRACKS,
+      'INVALID_TRACK_COUNT',
+      '视频轨数量超出范围。',
+    );
     for (const c of clips) {
+      assert(
+        videoTrackNumber(c.track) <= videoTrackCount,
+        'INVALID_TRACK',
+        '片段所在视频轨不存在。',
+      );
       const source = sources.find((s) => s.id === c.sourceId);
       assert(source, 'INVALID_SOURCE', '素材不属于当前视频。');
       assert(!ids.has(c.id), 'DUPLICATE_CLIP');
@@ -181,7 +231,7 @@ export class EditingService {
         '裁剪区间超出素材范围。',
       );
       assert(
-        c.track === 'video' ? source.kind === 'video' : source.kind === 'audio',
+        isVideoTrack(c.track) ? source.kind === 'video' : source.kind === 'audio',
         'INVALID_TRACK',
       );
       this.media.resolve(source.fileId);
@@ -197,12 +247,15 @@ export class EditingService {
       'INVALID_DURATION',
       '剪辑时长超出支持范围。',
     );
-    // Only the existing snapshot or the current validated project spec may be used.
+    // 规格只能是已有快照或当前项目规格（前面已校验）。
+    // 只有一条视频轨时不写 videoTrackCount，保持旧数据形态。
+    const { videoTrackCount: _previousCount, ...oldFields } = old;
     const saved = this.db.put(
       'edit',
       old.id,
       {
-        ...old,
+        ...oldFields,
+        ...(videoTrackCount > 1 ? { videoTrackCount } : {}),
         spec: input.spec,
         clips: normalized,
         sourceSignature:
@@ -212,6 +265,25 @@ export class EditingService {
     ).data;
     this.notify({ type: 'editing.updated', payload: { videoId: old.videoId } });
     return saved;
+  }
+  /** 版本选择弹窗加入素材栏，或把手动加入的素材移出素材栏；只改显示标记，不删除生成结果。 */
+  setInLibrary(input: { videoId: string; sourceIds: string[]; inLibrary: boolean }) {
+    const sourceIds = z.array(z.string().min(1)).max(1000).parse(input.sourceIds);
+    assert(typeof input.inLibrary === 'boolean', 'INVALID_INPUT');
+    // 先全部校验再写入，避免部分素材已改、部分报错。
+    const sources = sourceIds.map((sourceId) => {
+      const source = this.db.require<EditSource>('edit_source', sourceId);
+      assert(source.videoId === input.videoId, 'INVALID_SOURCE', '素材不属于当前视频。');
+      return source;
+    });
+    for (const source of sources)
+      this.db.put(
+        'edit_source',
+        source.id,
+        { ...source, inLibrary: input.inLibrary },
+        source.revision,
+      );
+    this.notify({ type: 'editing.updated', payload: { videoId: input.videoId } });
   }
   waveform(input: { sourceId: string }) {
     const pending = this.waveforms.get(input.sourceId);
@@ -354,12 +426,23 @@ export class EditingService {
     };
     let path = '';
     try {
-      const duration = editDuration(doc.clips) / 1e6,
+      // 成片时长包含超出 V1 结尾的上层片段；V1 之后用黑场和静音补齐，上层画面叠在黑场上。
+      const duration = programDuration(doc.clips) / 1e6,
+        mainLength = editDuration(doc.clips) / 1e6,
+        padLength = duration - mainLength,
         clips = positionedClips(doc.clips),
         videos = clips.filter((c) => c.track === 'video'),
-        audio = clips.filter((c) => c.track !== 'video' && c.startUs / 1e6 < duration),
-        ordered = [...videos, ...audio],
+        audio = clips.filter((c) => !isVideoTrack(c.track) && c.startUs / 1e6 < duration),
         args = ['-y', '-copyts'];
+      // 上层片段：开始时间早于成片结尾才参与合成；按 V2、V3 的顺序叠加，同轨按开始时间。
+      const overlays = clips
+        .filter((c) => isOverlayTrack(c.track) && c.startUs / 1e6 < duration)
+        .sort(
+          (left, right) =>
+            videoTrackNumber(left.track) - videoTrackNumber(right.track) ||
+            left.startUs - right.startUs,
+        );
+      const ordered = [...videos, ...overlays, ...audio];
       const media = await Promise.all(
         ordered.map(async (c) => {
           const s = sources.find((s) => s.id === c.sourceId)!;
@@ -384,20 +467,51 @@ export class EditingService {
             : `anullsrc=r=48000:cl=stereo,atrim=duration=${length},asetpts=PTS-STARTPTS[a${i}]`,
         );
       });
+      const segments = videos.map((_, i) => `[v${i}][a${i}]`);
+      if (padLength > 0) {
+        filters.push(
+          `color=c=black:s=${width}x${height}:r=${fps}:d=${padLength},setsar=1,format=yuv420p[vpad]`,
+          `anullsrc=r=48000:cl=stereo,atrim=duration=${padLength},aformat=sample_fmts=fltp:channel_layouts=stereo[apad]`,
+        );
+        segments.push('[vpad][apad]');
+      }
       filters.push(
-        videos.map((_, i) => `[v${i}][a${i}]`).join('') +
-          `concat=n=${videos.length}:v=1:a=1[video][original]`,
+        segments.join('') +
+          `concat=n=${segments.length}:v=1:a=1[${overlays.length ? 'base' : 'video'}][original]`,
       );
+      // 上层画面只在自己的时段内盖住下层；超出成片结尾的部分由 -t 截掉。
+      // 上层原声只在音量大于 0 且素材有音轨时参与混音，写法与音轨片段一致。
+      const mixInputs: string[] = [];
+      overlays.forEach((c, k) => {
+        const i = videos.length + k;
+        const start = c.startUs / 1e6;
+        const end = start + (c.outUs - c.inUs) / 1e6;
+        const below = k === 0 ? 'base' : `ov${k - 1}`;
+        const output = k === overlays.length - 1 ? 'video' : `ov${k}`;
+        filters.push(
+          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},setpts=PTS+${start}/TB[o${k}]`,
+        );
+        filters.push(
+          `[${below}][o${k}]overlay=enable='between(t,${start},${end})':eof_action=pass[${output}]`,
+        );
+        if (c.volume > 0 && media[i].source.hasAudio) {
+          filters.push(
+            `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${c.volume},adelay=${c.startUs / 1000}:all=1[ova${k}]`,
+          );
+          mixInputs.push(`[ova${k}]`);
+        }
+      });
       audio.forEach((c, j) => {
-        const i = videos.length + j;
+        const i = videos.length + overlays.length + j;
         filters.push(
           `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${c.volume},adelay=${c.startUs / 1000}:all=1[m${j}]`,
         );
       });
       filters.push(
         '[original]' +
+          mixInputs.join('') +
           audio.map((_, i) => `[m${i}]`).join('') +
-          `amix=inputs=${audio.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[audio]`,
+          `amix=inputs=${mixInputs.length + audio.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[audio]`,
       );
       await mkdir(this.media.root, { recursive: true });
       path = join(this.media.root, randomUUID() + '.mp4');

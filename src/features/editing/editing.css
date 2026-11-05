@@ -17,7 +17,8 @@
   }
   .edit-upper {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr) 220px;
+    /* 素材栏放两列卡片，比属性栏宽。 */
+    grid-template-columns: 340px minmax(0, 1fr) 220px;
     gap: 12px;
     flex: 1;
     min-height: 260px;
@@ -43,79 +44,408 @@
     margin-bottom: 12px;
     font-size: 13px;
   }
-  .edit-library-tabs {
+  /* 素材栏顶部一行小工具按钮：导入、选择版本，收起靠右。 */
+  .edit-library-toolbar {
     display: flex;
+    align-items: center;
     gap: 4px;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 12px;
     padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
   }
-  .edit-library-tabs button {
-    border: 0;
-    background: transparent;
-    padding: 5px 8px;
-    font-size: 12px;
+  .edit-library-tool {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    height: 24px;
+    padding: 0 7px;
+    border: 1px solid var(--border);
     border-radius: 5px;
-    color: var(--muted-foreground);
+    background: transparent;
+    color: var(--foreground);
+    font-size: 12px;
   }
-  .edit-library-tabs button[aria-pressed='true'] {
-    background: var(--selection);
+  .edit-library-tool:hover:not(:disabled) {
+    border-color: var(--primary);
     color: var(--primary);
+  }
+  .edit-library-collapse {
+    margin-left: auto;
+    padding: 0 5px;
+    border-color: transparent;
+    color: var(--muted-foreground);
   }
   .edit-source-list {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin-top: 12px;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .edit-source-list-title {
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  /* 所有素材平铺在一个卡片网格里，栏宽变化时自动增减列数（340px 宽时每排三张）。 */
+  .edit-source-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+    gap: 10px 8px;
   }
   .edit-source {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    text-align: left;
+  }
+  .edit-source-image {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
     display: flex;
     align-items: center;
-    gap: 8px;
-    border: 1px solid var(--border);
+    justify-content: center;
+    background: #111;
+    color: var(--muted-foreground);
+    border: 2px solid transparent;
     border-radius: 6px;
-    padding: 6px;
-    background: var(--background);
-    text-align: left;
-    width: 100%;
+    overflow: hidden;
   }
-  .edit-source:hover {
+  .edit-source:hover .edit-source-image {
+    border-color: var(--border);
+  }
+  .edit-source.previewing .edit-source-image {
     border-color: var(--primary);
   }
-  .edit-source > span:nth-child(2) {
-    min-width: 0;
-    flex: 1;
+  /* 竖屏、横屏素材都完整显示，空出的部分是深色底。 */
+  .edit-source-image img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
   }
-  .edit-source > svg {
-    flex-shrink: 0;
+  .edit-source-badge,
+  .edit-source-duration,
+  .edit-source-adopted {
+    position: absolute;
+    padding: 0 3px;
+    border-radius: 3px;
+    background: rgb(0 0 0 / 0.65);
+    color: #fff;
+    font-size: 10px;
+    line-height: 14px;
+    font-variant-numeric: tabular-nums;
   }
-  .edit-source strong {
-    display: block;
-    font-size: 12px;
+  .edit-source-badge {
+    top: 3px;
+    left: 3px;
+  }
+  .edit-source-duration {
+    top: 3px;
+    right: 3px;
+  }
+  .edit-source-adopted {
+    bottom: 3px;
+    left: 3px;
+    background: var(--primary);
+  }
+  .edit-source-kind {
+    position: absolute;
+    bottom: 3px;
+    left: 3px;
+    display: flex;
+    padding: 2px 3px;
+    border-radius: 3px;
+    background: #5d9a72;
+    color: #fff;
+  }
+  .edit-source-name {
+    font-size: 11px;
+    color: var(--muted-foreground);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .edit-source small {
-    font-size: 10px;
-    color: var(--muted-foreground);
+  .edit-source.previewing .edit-source-name {
+    color: var(--primary);
   }
-  .edit-source-image {
-    width: 54px;
-    height: 38px;
+  .edit-source-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+  }
+  /* 「选择版本」「移出素材栏」浮在缩略图右下角，鼠标移到卡片上才出现。 */
+  .edit-source-tools {
+    position: absolute;
+    right: 5px;
+    bottom: 23px;
+    display: flex;
+    gap: 2px;
+    opacity: 0;
+  }
+  .edit-source:hover .edit-source-tools,
+  .edit-source-tools:focus-within {
+    opacity: 1;
+  }
+  .edit-source-tools button {
+    display: flex;
+    align-items: center;
+    padding: 3px;
+    border: 0;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 0.65);
+    color: #fff;
+  }
+  .edit-source-tools button:hover {
+    color: var(--primary);
+  }
+  /* 生成版本选择弹窗：左侧按段落列出版本，右侧预览。 */
+  /* 生成版本选择弹窗：左侧按段落列出版本卡片网格，右侧大预览，两边各占一半。 */
+  /* 宽度和排列由组件上的工具类决定，这里只定高度。 */
+  .edit-version-dialog {
+    height: min(720px, calc(100vh - 48px));
+  }
+  .edit-version-heading {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .edit-version-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+  .edit-version-list {
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding-right: 6px;
+  }
+  .edit-version-list .edit-source-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .edit-version-list .edit-source-group + .edit-source-group {
+    border-top: 1px solid var(--border);
+    padding-top: 12px;
+  }
+  .edit-version-list .edit-source-group > h4 {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .edit-version-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+    gap: 10px;
+  }
+  .edit-version-take {
+    position: relative;
+    min-width: 0;
+  }
+  /* 复选框叠在缩略图左上角。 */
+  .edit-version-take input {
+    position: absolute;
+    top: 7px;
+    left: 7px;
+    width: 16px;
+    height: 16px;
+    accent-color: var(--primary);
+  }
+  .edit-version-view {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+  }
+  .edit-version-thumb {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: var(--muted);
+    background: #111;
     color: var(--muted-foreground);
-    border-radius: 4px;
+    border: 2px solid transparent;
+    border-radius: 6px;
     overflow: hidden;
-    flex-shrink: 0;
   }
-  .edit-source-image img {
+  .edit-version-take:hover .edit-version-thumb {
+    border-color: var(--border);
+  }
+  .edit-version-take.checked .edit-version-thumb {
+    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+  .edit-version-take.viewing .edit-version-thumb {
+    border-color: var(--primary);
+  }
+  .edit-version-thumb img {
     width: 100%;
     height: 100%;
-    object-fit: cover;
+    object-fit: contain;
+  }
+  .edit-version-duration,
+  .edit-version-state {
+    position: absolute;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgb(0 0 0 / 0.65);
+    color: #fff;
+    font-size: 10px;
+    line-height: 15px;
+  }
+  .edit-version-duration {
+    top: 4px;
+    right: 4px;
+  }
+  .edit-version-state {
+    bottom: 4px;
+    left: 4px;
+  }
+  .edit-version-name {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .edit-version-name em {
+    padding: 0 4px;
+    border-radius: 3px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 10px;
+    font-style: normal;
+    line-height: 15px;
+  }
+  .edit-version-take.viewing .edit-version-name {
+    color: var(--primary);
+  }
+  .edit-version-preview {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    background: #090b0e;
+    border-radius: 8px;
+    padding: 10px;
+    color: #e4e8ee;
+    font-size: 12px;
+  }
+  .edit-version-preview video {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    object-fit: contain;
+  }
+  .edit-version-footer {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .edit-version-footer > span {
+    margin-right: auto;
+    font-size: 12px;
+  }
+  .edit-monitor-modes {
+    display: flex;
+    gap: 2px;
+    background: var(--muted);
+    border-radius: 6px;
+    padding: 2px;
+  }
+  .edit-monitor-modes button {
+    border: 0;
+    background: transparent;
+    padding: 3px 10px;
+    font-size: 11px;
+    border-radius: 4px;
+    color: var(--muted-foreground);
+  }
+  .edit-monitor-modes button[aria-pressed='true'] {
+    background: var(--card);
+    color: var(--primary);
+  }
+  .edit-monitor-modes button:disabled {
+    opacity: 0.5;
+  }
+  .edit-monitor-status {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .edit-source-monitor {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  /* 素材进度条：选区高亮 + 播放头，点击或拖动定位。 */
+  .edit-source-scrubber {
+    position: relative;
+    height: 14px;
+    margin: 8px 12px 0;
+    background: var(--muted);
+    border-radius: 3px;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .edit-source-range {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: color-mix(in srgb, var(--primary) 35%, transparent);
+    border-left: 2px solid var(--primary);
+    border-right: 2px solid var(--primary);
+  }
+  .edit-source-playhead {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--foreground);
+    pointer-events: none;
+  }
+  .edit-source-transport {
+    min-height: 44px;
+  }
+  .edit-source-marks {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 12px 10px;
+  }
+  .edit-source-selection {
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+    margin-right: auto;
   }
   .edit-preview {
     min-width: 0;
@@ -153,6 +483,18 @@
     height: 100%;
     object-fit: contain;
   }
+  /* 实时播放的画面区域：按成片画幅比例居中，黑底补边，与导出的等比缩放一致。 */
+  .edit-program-stage {
+    position: relative;
+    max-width: 100%;
+    max-height: 100%;
+    height: 100%;
+    background: #000;
+  }
+  .edit-program-stage video {
+    inset: 0;
+    background: #000;
+  }
   .edit-preview-placeholder {
     position: absolute;
     inset: 0;
@@ -186,18 +528,10 @@
     font-size: 11px;
     color: #a5adbb;
   }
-  .edit-transport {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 8px;
-    min-height: 50px;
-  }
   .edit-time {
     font-size: 12px;
     font-variant-numeric: tabular-nums;
-    margin-left: 10px;
+    margin-left: 6px;
   }
   .edit-time > span {
     color: var(--muted-foreground);
@@ -253,61 +587,135 @@
     overflow: hidden;
     flex-shrink: 0;
   }
+  /* 时间轴顶栏：左「+」、中播放控制、右缩放；三栏两侧等宽，播放控制保持居中。 */
   .edit-timeline-toolbar {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 8px;
-    padding: 8px 12px;
+    padding: 6px 12px;
     border-bottom: 1px solid var(--border);
     font-size: 12px;
-    min-height: 48px;
+    min-height: 44px;
   }
-  .edit-timeline-toolbar > strong {
-    margin-right: 8px;
-  }
-  .edit-timeline-toolbar > label {
+  .edit-timeline-toolbar-start,
+  .edit-timeline-transport,
+  .edit-timeline-toolbar-end {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-left: auto;
-    color: var(--muted-foreground);
-    font-size: 11px;
+    gap: 6px;
+  }
+  .edit-timeline-toolbar-end {
+    justify-content: flex-end;
   }
   .edit-timeline-toolbar input {
-    width: 100px;
+    width: 90px;
     accent-color: var(--primary);
     padding: 0;
   }
-  .edit-timeline-hint {
-    font-size: 11px;
-    color: var(--muted-foreground);
-  }
   .edit-timeline-body {
+    position: relative;
     display: flex;
     min-width: 0;
   }
+  /* 素材拖到时间轴上方时的落点指示线。 */
+  .edit-drop-indicator {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    margin-left: -1px;
+    background: var(--primary);
+    z-index: 5;
+    pointer-events: none;
+  }
+  .edit-drop-indicator.music,
+  .edit-drop-indicator.sfx {
+    background: #54896a;
+  }
+  /* 片段拖动换轨时，高亮要换入的轨道。 */
+  .edit-track-drop-target {
+    position: absolute;
+    left: 0;
+    right: 0;
+    background: color-mix(in srgb, var(--primary) 18%, transparent);
+    outline: 2px dashed var(--primary);
+    outline-offset: -2px;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .edit-source-preview[draggable='true'],
+  .edit-source-draggable {
+    cursor: grab;
+  }
+  /* 轨道标签列只放色块，尽量窄，把宽度留给时间轴。 */
   .edit-track-labels {
-    width: 100px;
+    width: 64px;
     flex-shrink: 0;
     border-right: 1px solid var(--border);
     background: var(--muted);
   }
   .edit-track-labels > div {
+    position: relative;
     height: 64px;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 10px;
+    justify-content: center;
     font-size: 11px;
     border-bottom: 1px solid var(--border);
   }
+  /* 轨道标签列上方的大号当前时间。 */
   .edit-track-labels > div:first-child {
     height: 42px;
     font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 600;
+    justify-content: center;
+    color: var(--foreground);
+  }
+  .edit-track-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 22px;
+    padding: 0 6px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .edit-track-chip.video {
+    background: #4f86c6;
+  }
+  .edit-track-chip.audio {
+    background: #54896a;
+  }
+  /* 删除空视频轨的按钮只在鼠标移到标签上或键盘聚焦时出现。 */
+  /* 浮在标签右上角，不占布局宽度。 */
+  .edit-track-remove {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    display: flex;
+    opacity: 0;
+    align-items: center;
+    border: 0;
+    background: transparent;
+    padding: 2px;
+    border-radius: 4px;
     color: var(--muted-foreground);
   }
-  .edit-track-labels > div[data-track='video'] {
-    color: var(--primary);
+  .edit-track-remove:hover:not(:disabled) {
+    color: var(--destructive, var(--primary));
+    background: var(--card);
+  }
+  .edit-track-labels > div:hover .edit-track-remove,
+  .edit-track-remove:focus-visible {
+    opacity: 1;
+  }
+  .edit-track-labels > div:hover .edit-track-remove:disabled {
+    opacity: 0.4;
   }
   .edit-timeline-body .timeline-editor {
     min-width: 0;
@@ -329,6 +737,11 @@
   .edit-timeline-body .timeline-editor-time-unit {
     border-color: var(--border);
   }
+  /* 缩得很小时帧刻度挤在一起，只保留带标签的刻度线。 */
+  .edit-timeline-body.dense-frame-ticks
+    .timeline-editor-time-unit:not(.timeline-editor-time-unit-big) {
+    border-right-color: transparent;
+  }
   .edit-timeline-body .timeline-editor-action {
     background: transparent;
     padding: 3px 0;
@@ -347,41 +760,65 @@
   .edit-timeline-body .timeline-editor-action-right-stretch:after {
     display: none;
   }
+  /* 片段颜色统一：视频蓝、音频绿；选中只加一圈亮边。 */
   .edit-timeline-clip {
     position: relative;
     height: 100%;
-    border: 1px solid color-mix(in srgb, var(--primary) 50%, var(--border));
+    border: 1px solid #3d6ea8;
     border-radius: 5px;
-    background-color: var(--selection);
+    background-color: #4f86c6;
     background-size: auto 100%;
     background-repeat: repeat-x;
     overflow: hidden;
     cursor: grab;
   }
-  .edit-timeline-clip > span {
+  .edit-clip-filmstrip {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .edit-clip-filmstrip > div {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background-repeat: no-repeat;
+  }
+  .edit-clip-waveform {
+    position: absolute;
+    inset: 2px 0 18px;
+    width: 100%;
+    height: calc(100% - 20px);
+    pointer-events: none;
+    stroke: rgb(255 255 255 / 0.75);
+    stroke-width: 1.5px;
+  }
+  .edit-clip-name {
     position: absolute;
     bottom: 0;
     left: 0;
-    right: 0;
+    max-width: 100%;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    background: rgb(14 27 47 / 0.85);
     color: #fff;
-    padding: 3px 8px;
+    padding: 2px 8px 3px;
     font-size: 11px;
+    font-weight: 600;
+    text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+  }
+  .edit-clip-name > svg {
+    flex-shrink: 0;
   }
   .edit-timeline-clip.music,
   .edit-timeline-clip.sfx {
-    background-color: color-mix(in srgb, #448b66 28%, var(--card));
-    border-color: #54896a;
-  }
-  .edit-timeline-clip.music > span,
-  .edit-timeline-clip.sfx > span {
-    background: rgb(20 60 42 / 0.8);
+    background-color: #5d9a72;
+    border-color: #467a58;
   }
   .edit-timeline-clip.selected {
-    outline: 2px solid var(--primary);
+    outline: 2px solid #ffd166;
     outline-offset: -2px;
   }
   .edit-empty-timeline {
@@ -391,16 +828,10 @@
   }
   @media (max-width: 1400px) {
     .edit-upper {
-      grid-template-columns: 180px minmax(0, 1fr) 180px;
+      grid-template-columns: 300px minmax(0, 1fr) 180px;
     }
     .edit-upper-collapsed {
       grid-template-columns: minmax(0, 1fr) 180px;
-    }
-    .edit-timeline-hint {
-      display: none;
-    }
-    .edit-track-labels {
-      width: 86px;
     }
     .editing-workbench .workbench-heading p {
       max-width: 360px;

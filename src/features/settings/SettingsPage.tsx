@@ -12,6 +12,7 @@ import { ProviderSettings } from './ProviderSettings';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { ImageGenerationSettings } from './ImageGenerationSettings';
 import { GenerationDefaults } from './GenerationDefaults';
+import { H3PromptSettings } from './H3PromptSettings';
 import './settings.css';
 
 const SETTINGS_CATEGORIES = [
@@ -128,6 +129,7 @@ export function SettingsPage({
               onDirtyChange={setHasUnsavedChanges}
               {...view}
             />
+            <H3PromptSettings settings={settings} onNotice={showNotice} {...view} />
           </TabsContent>
           <TabsContent value="prompts" className="settings-panel settings-prompt-panel">
             <SettingsSectionHeading

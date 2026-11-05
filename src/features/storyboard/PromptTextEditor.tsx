@@ -5,12 +5,15 @@ import StarterKit from '@tiptap/starter-kit';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
+/**
+ * H3 的字段名：首尾帧类型的三段式与参考生视频的六段式。
+ * 只在行首且紧跟冒号时算字段，正文里的 summary 等普通单词不标。
+ */
 const TOKEN_PATTERN =
-  /\bintegrated_multimodal_description\b|\boverall_soundscape\b|\bnon_diegetic_music\b|\[[^\]\n]{1,40}\]|【[^】\n]{1,40}】|<\/?[A-Za-z][A-Za-z0-9_ ]{0,40}>|<图片\s*\d+>|\(S\d+\)/gi;
+  /^(?:subject_definitions|summary|retention_analysis|detailed_description|integrated_multimodal_description|overall_soundscape|non_diegetic_music)(?=\s*:)|\[[^\]\n]{1,40}\]|【[^】\n]{1,40}】|<\/?[A-Za-z][A-Za-z0-9_ ]{0,40}>|<图片\s*\d+>|\(S\d+\)/gim;
 
 function tokenKind(token: string) {
-  if (/^(integrated_multimodal_description|overall_soundscape|non_diegetic_music)$/i.test(token))
-    return 'section';
+  if (/^[a-z_]+$/i.test(token)) return 'section';
   if (/^\[(shot\s*\d+|镜头\s*\d+)\]$/i.test(token)) return 'shot';
   if (/^<(picture\s*\d+|图片\s*\d+|video\s*\d+|audio\s*\d+)>$/i.test(token)) return 'reference';
   if (/^<\/?d>$|^\(S\d+\)$/i.test(token)) return 'dialogue';

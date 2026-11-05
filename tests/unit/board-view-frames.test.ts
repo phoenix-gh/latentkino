@@ -5,6 +5,7 @@ import {
   boardReferences,
   capturedFrames,
   frameCaptureSources,
+  keyframeSourceAssets,
   shotWithReferences,
 } from '../../src/features/storyboard/board-view';
 
@@ -43,7 +44,8 @@ function shot(id: string, order: number, title: string): BoardShot {
     order,
     title,
     description: '',
-    motionIntent: '',
+    shots: [],
+    transition: '',
     referenceVersionIds: [],
   } as unknown as BoardShot;
 }
@@ -82,5 +84,31 @@ describe('分镜截取画面', () => {
     const sources = frameCaptureSources(workspace(), shots, 'shot-1');
     expect(sources.options.map((option) => option.shot.id)).toEqual(['shot-2']);
     expect(sources.defaultShotId).toBe('shot-2');
+  });
+});
+
+describe('关键帧的图片来源', () => {
+  it('列出本集截取画面和之前的关键帧图片，不含当前关键帧自己和别集的图', () => {
+    const current = {
+      ...shots[0],
+      shots: [
+        {
+          id: 'beat-1',
+          start: 0,
+          end: 2,
+          text: '',
+          keyframe: { assetId: 'shot-image', prompt: { zh: '', en: '' }, isFirstFrame: false },
+        },
+      ],
+    } as BoardShot;
+    const names = keyframeSourceAssets(workspace(), current, 'beat-1').map((asset) => asset.id);
+    expect(names).toEqual(['captured', 'character']);
+    // 移除关键帧后，它的图片作为本集画面出现，可以再选回来。
+    const removed = { ...current, shots: [{ ...current.shots[0], keyframe: undefined }] };
+    expect(keyframeSourceAssets(workspace(), removed, 'beat-1').map((asset) => asset.id)).toEqual([
+      'shot-image',
+      'captured',
+      'character',
+    ]);
   });
 });

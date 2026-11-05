@@ -6,16 +6,13 @@ import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 
-const MOTION = [
-  '00-02.5s：栗栗捧起松果。',
-  '02.5-04.5s：浣熊扑出。',
-  '04.5-05.5s：栗栗惊恐。',
-  '音效：叮',
-  '剪辑保留：00.5-05.5s',
-  '衔接：接下一段',
-].join('\n');
+const SHOTS = [
+  { start: 0, end: 2.5, text: '栗栗捧起松果，叮的一声。' },
+  { start: 2.5, end: 4.5, text: '浣熊扑出。' },
+  { start: 4.5, end: 5.5, text: '栗栗惊恐。' },
+];
 
-// 分镜段的动作说明按镜头逐行编辑：改时间自动重排，插入、删除、拖动排序，右键插入景别与运镜。
+// 分镜段的镜头逐行编辑：改时间自动重排，插入、删除、拖动排序，右键插入景别与运镜。
 test('镜头列表改时间后自动顺延，可插入删除、拖动排序，并能右键插入运镜', async () => {
   const data = mkdtempSync(join(tmpdir(), 'mk-timeline-'));
   const db = openDatabase(join(data, 'studio.sqlite'));
@@ -29,7 +26,14 @@ test('镜头列表改时间后自动顺延，可插入删除、拖动排序，�
       videoId: video.id,
       stage: 'storyboard',
       content: [
-        { title: '森林小路 · 捡到松果', description: '中景', motionIntent: MOTION, seconds: 5.5 },
+        {
+          title: '森林小路 · 捡到松果',
+          description: '栗栗捡到松果被浣熊盯上',
+          shots: SHOTS,
+          transition: '接下一段',
+          ambience: '林间鸟鸣',
+          seconds: 5.5,
+        },
       ],
       status: 'pending_confirmation',
       dependencyIds: [],
@@ -55,8 +59,12 @@ test('镜头列表改时间后自动顺延，可插入删除、拖动排序，�
     const rows = list.getByRole('listitem');
     await expect(rows).toHaveCount(3);
     await expect(page.getByLabel('镜头 1 开始（秒）')).toBeDisabled();
-    await expect(page.getByLabel('剪辑保留', { exact: true })).toHaveCount(0);
-    await expect(page.getByLabel('音效', { exact: true })).toHaveText('叮');
+    // 声音写在镜头文字里，镜头下不再有单独的音效框；整段环境声在列表下方。
+    await expect(page.getByLabel('镜头 1 画面', { exact: true })).toHaveText(
+      '栗栗捧起松果，叮的一声。',
+    );
+    await expect(page.getByLabel('Shot 1 音效', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('环境声', { exact: true })).toHaveText('林间鸟鸣');
     await expect(page.getByLabel('衔接', { exact: true })).toHaveText('接下一段');
 
     // 第 1 个镜头延长到 3 秒，后面的镜头顺延，总时长跟着变。

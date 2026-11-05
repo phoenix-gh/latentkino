@@ -1,4 +1,3 @@
-import { selectOption } from './helpers/select';
 import { createServer } from 'node:http';
 import { expect, test } from '@playwright/test';
 import { SettingsService } from '../../src/features/settings/service';
@@ -72,9 +71,8 @@ test('image safety rejection is visible in task details without changing the pro
       expect(generationRequests).toBe(1);
       await page.getByRole('button', { name: '收起图片创作', exact: true }).click();
       await page.getByRole('button', { name: '任务', exact: true }).click();
-      await selectOption(page.getByLabel('任务范围', { exact: true }), 'all');
       const task = page.getByRole('region', { name: '任务：审核说明测试角色', exact: true });
-      await task.getByText('任务详情', { exact: true }).click();
+      // 失败原因直接显示在任务里，不用展开详情。
       await expect(task.getByText(/安全审核.*拒绝/)).toBeVisible();
       await expect(task.getByText(/HTTP 400/)).toBeVisible();
       const storedPrompt = await page.evaluate(

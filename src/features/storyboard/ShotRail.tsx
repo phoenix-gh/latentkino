@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import type { BoardShot } from './types';
-import { shotImageJobActive, shotThumbnail } from './board-view';
+import { shotImageJobActive, shotPreview } from './board-view';
 import { shotProductionStatus } from './board-production';
 import { SHOT_MODE_LABELS, type ShotMode } from './shot-mode';
 
@@ -44,7 +44,7 @@ export function ShotRail({
       </div>
       <div className="board-rail-list">
         {shots.map((shot, index) => {
-          const thumbnail = shotThumbnail(workspace, shot);
+          const thumbnail = shotPreview(workspace, shot);
           return (
             <button
               key={shot.id}

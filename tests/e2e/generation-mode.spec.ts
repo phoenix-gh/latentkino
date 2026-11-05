@@ -6,13 +6,16 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
+import { AssetService } from '../../src/features/assets/service';
+import { StoryboardService } from '../../src/features/storyboard/service';
+import type { Segment } from '../../src/shared/domain';
+import { seedStoryboard } from './helpers/storyboard';
 test('project has no generation mode and each storyboard segment generates with a compatible workflow', async () => {
   const data = mkdtempSync(join(tmpdir(), 'mk-mode-ui-')),
     db = openDatabase(join(data, 'studio.sqlite')),
     ps = new ProjectService(db),
     p = ps.create({ name: '项目' }),
     v = ps.createVideo({ projectId: p.id, title: '视频' }),
-    segment = ps.workspace(v.id).segments[0],
     service = db.put('comfy_service', randomUUID(), {
       name: 'test',
       baseUrl: 'http://127.0.0.1:1',
@@ -57,33 +60,41 @@ test('project has no generation mode and each storyboard segment generates with 
     },
     v.revision,
   );
+  const assets = new AssetService(db, join(data, 'media'));
+  const seeded = seedStoryboard(db, ps, assets, v.id, [
+    {
+      title: '第一段',
+      description: '开门',
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: '开门' }],
+    },
+    {
+      title: '另一段未核对',
+      description: '另一段',
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: '另一段' }],
+    },
+  ]);
+  // 第二个分镜段手动指定为首帧生视频，但没有采用首帧。
+  const otherShot = db.require<any>('board_shot', seeded[1].planSource!.boardShotId!);
+  db.put('board_shot', otherShot.id, { ...otherShot, generationMode: 'I2VA' }, otherShot.revision);
+  new StoryboardService(db, ps, assets, {} as any, {} as any, {} as any).get({ videoId: v.id });
+  const [segment, other] = ps.workspace(v.id).segments as Segment[];
   db.put(
     'segment',
     segment.id,
     {
       ...segment,
-      description: '开门',
-      plannedSeconds: 5,
       prompts: { zh: '开门', en: 'open the door', submitLanguage: 'en', syncState: 'synced' },
     },
     segment.revision,
   );
   db.put(
-    'stage',
-    randomUUID(),
-    { videoId: v.id, stage: 'plan', content: [], status: 'pending_confirmation' },
-    0,
-    v.id,
-  );
-  const other = ps.newSegment(v.id, 1, '另一段未核对', 5, '另一段');
-  db.put(
     'segment',
     other.id,
     {
       ...other,
-      generationMode: 'I2VA',
       promptsForMode: 'T2VA',
-      description: '另一段',
       prompts: { zh: '旧提示词', en: 'Old prompt', submitLanguage: 'en', syncState: 'outdated' },
     },
     other.revision,
@@ -106,7 +117,7 @@ test('project has no generation mode and each storyboard segment generates with 
     await page.setViewportSize({ width: 1672, height: 1000 });
     await page.getByRole('button', { name: '项目设置', exact: true }).first().click();
     await expect(page.getByLabel('生成方式', { exact: true })).toHaveCount(0);
-    // 旧版直接规划的段落自动挂接为分镜段，在“分镜与生成”中逐段生成。
+    // 分镜段在“分镜与生成”中逐段生成。
     await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
     const videoSettings = page.getByRole('dialog', { name: '视频设置', exact: true });
@@ -129,10 +140,10 @@ test('project has no generation mode and each storyboard segment generates with 
       })
       .toEqual([[segment.id, service.id, '开门']]);
 
-    // 第二段仍是首帧生视频但没有分镜图：方式与提示词的问题都直接显示，不能生成。
+    // 第二段指定为首帧生视频但没有采用首帧：方式与提示词的问题都直接显示，不能生成。
     await page.getByRole('button', { name: '编辑分镜 2：另一段未核对', exact: true }).click();
     await expect(page.getByRole('radio', { name: '首帧生视频', exact: true })).toBeChecked();
-    await expect(page.getByText('首帧生视频需要先采用一张分镜图。')).toBeVisible();
+    await expect(page.getByText('首帧生视频需要在 Shot 1 采用关键帧并设为首帧。')).toBeVisible();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
     await expect(videoSettings.getByLabel('当前分镜视频方案', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '关闭视频设置', exact: true }).click();

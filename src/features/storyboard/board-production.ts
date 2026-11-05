@@ -92,3 +92,19 @@ export function pendingGenerationSegments(workspace: Workspace) {
       !!segment.planSource?.boardShotId && segmentStatus(workspace, segment) === '待生成',
   );
 }
+
+/** 视频版本按钮显示的最近版本数；更早的版本从“历史”里查看。 */
+export const RECENT_VIDEO_VERSIONS = 3;
+
+export type VideoVersion = { id: string; number: number };
+
+/** 分镜段视频版本按钮：只显示最近 3 个和已采用的版本。resultIds 按生成顺序排列，版本号从 1 开始。 */
+export function visibleVideoVersions(
+  resultIds: string[],
+  adoptedId: string | undefined,
+): VideoVersion[] {
+  const recent = new Set(resultIds.slice(-RECENT_VIDEO_VERSIONS));
+  return resultIds
+    .map((id, index) => ({ id, number: index + 1 }))
+    .filter((version) => recent.has(version.id) || version.id === adoptedId);
+}

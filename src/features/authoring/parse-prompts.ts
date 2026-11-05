@@ -1,4 +1,5 @@
-import { assert } from '../../shared/domain';
+import { assert, type PromptPair } from '../../shared/domain';
+import type { PromptLanguage } from '../../shared/prompt-language';
 const base = ['integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music'],
   reference = [
     'subject_definitions',
@@ -8,7 +9,17 @@ const base = ['integrated_multimodal_description', 'overall_soundscape', 'non_di
     'overall_soundscape',
     'non_diegetic_music',
   ];
-export function parseGeneratedPrompts(raw: string): { zh?: string; en: string } {
+/** 模型写出的提示词，按提示词编写语言只含一种或两种语言。 */
+export type WrittenPrompts = { zh?: string; en?: string };
+
+/**
+ * 解析最终提示词：双语 JSON 只在两种语言都有时接受；只写一种语言时只取那一种；
+ * 也接受 H3 正文和 H3 字段对象（记为英文）。
+ */
+export function parseGeneratedPrompts(
+  raw: string,
+  language: PromptLanguage = 'bilingual',
+): WrittenPrompts {
   let text = raw.trim();
   const fence = text.match(/^```(?:[a-zA-Z0-9_-]+)?\s*\n?([\s\S]*?)\n?```$/);
   if (fence) text = fence[1].trim();
@@ -21,13 +32,11 @@ export function parseGeneratedPrompts(raw: string): { zh?: string; en: string } 
   if (typeof json === 'string') text = json.trim();
   if (json && typeof json === 'object' && !Array.isArray(json)) {
     const object = json as Record<string, unknown>;
-    if (
-      typeof object.zh === 'string' &&
-      object.zh.trim() &&
-      typeof object.en === 'string' &&
-      object.en.trim()
-    )
-      return { zh: object.zh.trim(), en: object.en.trim() };
+    const zh = typeof object.zh === 'string' ? object.zh.trim() : '';
+    const en = typeof object.en === 'string' ? object.en.trim() : '';
+    if (language === 'bilingual' && zh && en) return { zh, en };
+    if (language === 'zh' && zh) return { zh };
+    if (language === 'en' && en) return { en };
     const fields =
       Object.hasOwn(object, 'subject_definitions') || Object.hasOwn(object, 'detailed_description')
         ? reference
@@ -62,4 +71,21 @@ export function parseGeneratedPrompts(raw: string): { zh?: string; en: string } 
     '返回内容无法识别为 H3 提示词正文。原提示词已保留，请在 Log 查看实际返回。',
   );
   return { en: text };
+}
+
+/**
+ * 把新写的最终提示词合进原来的提示词。两种语言都写了：保留原来选的提交语言；
+ * 只写了一种：提交这一种，另一种语言的旧内容保留，有内容时标为需要重新翻译。
+ */
+export function mergeWrittenPrompts(previous: PromptPair, written: WrittenPrompts): PromptPair {
+  if (written.zh && written.en)
+    return { ...previous, zh: written.zh, en: written.en, syncState: 'synced' };
+  const writtenLanguage = written.zh ? 'zh' : 'en';
+  const other = writtenLanguage === 'zh' ? previous.en : previous.zh;
+  return {
+    ...previous,
+    [writtenLanguage]: written[writtenLanguage] ?? '',
+    submitLanguage: writtenLanguage,
+    syncState: other.trim() ? 'outdated' : 'synced',
+  };
 }

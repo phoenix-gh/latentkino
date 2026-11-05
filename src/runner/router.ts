@@ -6,6 +6,7 @@ import { CloudService } from '../features/cloud/service';
 import { inspectWorkflow, type WorkflowInspection } from '../features/workflows/inspection';
 import { StudioError } from '../shared/domain';
 import { StoryboardService } from '../features/storyboard/service';
+import { KeyframeService } from '../features/storyboard/keyframe-service';
 import { StoryboardContinuation } from '../features/storyboard/continuation';
 import { ConsoleLlmLogger } from '../features/logs/console';
 import { EditingService } from '../features/editing/service';
@@ -105,6 +106,7 @@ export function createRouter(
     (s) => assertContinuationSource(db, s),
   );
   const storyboard = new StoryboardService(db, projects, assets, settings, llm, jobs),
+    keyframes = new KeyframeService(db, storyboard, assets, frames),
     storyboardContinuation = new StoryboardContinuation(db, projects, assets);
   const editing = new EditingService(db, projects, assets.media, notify);
   const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
@@ -205,8 +207,33 @@ export function createRouter(
       generateImage: (input: Parameters<StoryboardService['generateImage']>[0]) =>
         storyboard.generateImage(input),
       adopt: (input: Parameters<StoryboardService['adopt']>[0]) => storyboard.adopt(input),
-      useTailFrame: (input: Parameters<StoryboardService['useTailFrame']>[0]) =>
-        storyboard.useTailFrame(input),
+      addKeyframe: (input: Parameters<KeyframeService['addKeyframe']>[0]) =>
+        keyframes.addKeyframe(input),
+      removeKeyframe: (input: Parameters<KeyframeService['removeKeyframe']>[0]) =>
+        keyframes.removeKeyframe(input),
+      setFirstFrame: (input: Parameters<KeyframeService['setFirstFrame']>[0]) =>
+        keyframes.setFirstFrame(input),
+      generateKeyframePrompt: (
+        input: Parameters<KeyframeService['generateKeyframePrompt']>[0] & { requestId?: string },
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          keyframes.generateKeyframePrompt({
+            videoId: input.videoId,
+            shotId: input.shotId,
+            beatId: input.beatId,
+            expectedRevision: input.expectedRevision,
+          }),
+        ),
+      generateKeyframeImage: (input: Parameters<KeyframeService['generateKeyframeImage']>[0]) =>
+        keyframes.generateKeyframeImage(input),
+      pickKeyframeVersion: (input: Parameters<KeyframeService['pickKeyframeVersion']>[0]) =>
+        keyframes.pickKeyframeVersion(input),
+      captureKeyframe: (input: Parameters<KeyframeService['captureKeyframe']>[0]) =>
+        keyframes.captureKeyframe(input),
+      adoptKeyframe: (input: Parameters<KeyframeService['adoptKeyframe']>[0]) =>
+        keyframes.adoptKeyframe(input),
+      clearKeyframeAdoption: (input: Parameters<KeyframeService['clearKeyframeAdoption']>[0]) =>
+        keyframes.clearKeyframeAdoption(input),
       ensureTail: (input: { videoId: string; segmentId: string }) =>
         storyboardContinuation.ensure(input),
     },
@@ -215,6 +242,8 @@ export function createRouter(
       get: (input: { videoId: string }) => editing.get(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
+      setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>
+        editing.setInLibrary({ ...input, videoId: id(input.videoId) }),
       render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
     },
     system: {
@@ -417,6 +446,9 @@ export function createRouter(
       },
       setGenerationDefaults: (input: import('../shared/domain').VideoGenerationSettings) =>
         settings.setGenerationDefaults(input),
+      setH3UseLlm: (input: { enabled: boolean }) => settings.setH3UseLlm(input.enabled),
+      setPromptLanguage: (input: { language: string }) =>
+        settings.setPromptLanguage(input.language),
       list: () => settings.list(),
       fetchModels: (input: {
         id?: string;
@@ -557,6 +589,12 @@ export function createRouter(
             direct: input.direct,
           });
         }),
+      rewriteBoardShots: (
+        input: Parameters<AuthoringService['rewriteBoardShots']>[0] & { requestId?: string },
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          authoring.rewriteBoardShots({ videoId: input.videoId, shotId: input.shotId }),
+        ),
       save: (input: { videoId: string; stage: Stage; content: unknown }) => authoring.save(input),
       generate: (input: { videoId: string; stage: Stage }) => authoring.generate(input),
       confirm: (input: Parameters<AuthoringService['confirm']>[0]) =>
@@ -608,6 +646,8 @@ export function createRouter(
     },
     media: {
       thumbnail: (input: { fileId: string }) => media.thumbnail(input),
+      filmstrip: (input: { fileId: string }) => media.filmstrip(input),
+      waveform: (input: { fileId: string }) => media.waveform(input),
       preview: (input: Parameters<MediaService['preview']>[0]) => media.preview(input),
       saveAs: (input: { fileId: string }) => ({ fileId: input.fileId }),
     },

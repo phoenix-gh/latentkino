@@ -1,7 +1,7 @@
 import { isEpisodeAsset } from '../../shared/asset-scope';
-import { linkShotMentions, plainShotText } from './shot-text';
+import { linkShotMentions, plainShotText, shotTextForModel } from './shot-text';
 import { resolveVisualStyle } from '../../shared/visual-style';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
@@ -23,16 +23,20 @@ import { attachVisionInputs } from '../authoring/vision-inputs';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import type { PromptValues } from '../prompts/template-runtime';
 import { authoringValues, promptAssetSummary, promptShot } from '../prompts/context';
-import type {
-  BoardImageKind,
-  BoardShot,
-  StoryboardSource,
-  StoryboardState,
-  VideoAsset,
-} from './types';
-import { linkLegacySegments, syncBoardSegments } from './plan-source';
+import type { BoardShot, ShotBeat, StoryboardSource, StoryboardState, VideoAsset } from './types';
+import { syncBoardSegments } from './plan-source';
+import { RETENTION_LEVELS } from '../../shared/reference-retention';
 import { SHOT_MODES } from './shot-mode';
-import { gridLayout, parseStoryboardPanels, type StoryboardPanel } from './panels';
+import { gridLayout, panelsFromBeats, type StoryboardPanel } from './panels';
+import { beatsIssue, normalizeBeats, withTotalSeconds } from './shot-beats';
+import { keyframeNeedsReview, storyboardImageNeedsReview, storyboardSignature } from './signatures';
+
+export {
+  keyframeNeedsReview,
+  keyframeSignature,
+  storyboardImageNeedsReview,
+  storyboardSignature,
+} from './signatures';
 
 const fields = z.object({
   id: z.uuid(),
@@ -40,12 +44,35 @@ const fields = z.object({
   order: z.number().int().nonnegative(),
   title: z.string(),
   description: z.string(),
-  motionIntent: z.string(),
+  shots: z.array(
+    z.object({
+      id: z.string().min(1),
+      start: z.number().nonnegative(),
+      end: z.number().positive(),
+      text: z.string(),
+      keyframe: z
+        .object({
+          assetId: z.string(),
+          prompt: z.object({ zh: z.string(), en: z.string() }),
+          adoptedVersionId: z.string().optional(),
+          adoptedSignature: z.string().optional(),
+          isFirstFrame: z.boolean(),
+        })
+        .optional(),
+    }),
+  ),
+  transition: z.string(),
+  // 加入环境声之前保存的分镜段没有这个字段，按空处理。
+  ambience: z.string().default(''),
   seconds: z.number().positive().max(600),
   referenceVersionIds: z.array(z.string()),
+  referenceRetention: z
+    .record(
+      z.string(),
+      z.object({ level: z.enum(RETENTION_LEVELS), note: z.string().max(500).optional() }),
+    )
+    .optional(),
   assetNames: z.array(z.string()).optional(),
-  imagePrompt: z.object({ zh: z.string(), en: z.string() }),
-  imageKind: z.enum(['frame', 'grid']).optional(),
   gridPrompt: z.object({ zh: z.string(), en: z.string() }).optional(),
   generationMode: z.enum(SHOT_MODES).optional(),
   active: z.boolean(),
@@ -62,47 +89,52 @@ type ImageJobs = {
 
 const EMPTY_PROMPT = { zh: '', en: '' };
 
-/** 分镜段当前类型对应的图片提示词。 */
-function kindPrompt(shot: BoardShot, kind: BoardImageKind) {
-  return kind === 'grid' ? (shot.gridPrompt ?? EMPTY_PROMPT) : shot.imagePrompt;
-}
-
-/**
- * 分镜图来源签名：标题和顺序不改变画面。起始帧沿用原有字段，保证已采用的图不因升级失效；
- * 宫格换用宫格提示词并标明类型，编辑另一种类型的提示词不会让已采用的图需要复核。
- */
-export function storyboardSignature(
-  shot: BoardShot,
-  video: Video,
-  kind: BoardImageKind = shot.imageKind ?? 'frame',
-): string {
-  const source = {
-    description: shot.description,
-    motionIntent: shot.motionIntent,
-    seconds: shot.seconds,
-    imagePrompt: kindPrompt(shot, kind),
-    references: shot.referenceVersionIds,
-    assetNames: shot.assetNames ?? [],
-    spec: video.spec,
-  };
-  return createHash('sha256')
-    .update(JSON.stringify(kind === 'grid' ? { ...source, kind } : source))
-    .digest('hex');
-}
-
-export function storyboardImageNeedsReview(shot: BoardShot, video: Video): boolean {
-  return (
-    !!shot.adoptedVersionId &&
-    shot.adoptedSourceSignature !==
-      storyboardSignature(shot, video, shot.adoptedImageKind ?? 'frame')
+/** 宫格必须能从镜头列表排出合法的格，否则拒绝编写提示词与生成。 */
+function gridPanels(shot: BoardShot, text: (value: string) => string): StoryboardPanel[] {
+  const parsed = panelsFromBeats(
+    shot.shots.map((beat) => ({ ...beat, text: text(beat.text) })),
+    shot.seconds,
   );
-}
-
-/** 宫格必须能从时间线解析出格，否则拒绝编写提示词与生成。 */
-function gridPanels(shot: BoardShot, motionIntent: string): StoryboardPanel[] {
-  const parsed = parseStoryboardPanels(motionIntent, shot.seconds);
   assert(parsed.ok, 'INVALID_PANELS', parsed.ok ? '' : parsed.reason);
   return parsed.panels;
+}
+
+/** 规划结果里的镜头：时间有误差时按顺序重排；没有任何镜头内容时退回一个空镜头，保留简述供用户重写。 */
+function plannedBeats(raw: unknown, seconds: number): ShotBeat[] {
+  const fallback: ShotBeat[] = [{ id: randomUUID(), start: 0, end: seconds, text: '' }];
+  if (!Array.isArray(raw) || !raw.length) return fallback;
+  const beats = raw.map((item) => ({
+    // 分镜快照里的镜头带 id，按原 id 恢复；模型规划的新镜头没有 id。
+    id: typeof item?.id === 'string' && item.id ? item.id : randomUUID(),
+    start: Number(item?.start),
+    end: Number(item?.end),
+    text: typeof item?.text === 'string' ? item.text : '',
+  }));
+  if (!beatsIssue(beats, seconds)) return beats;
+  if (!beats.some((beat) => beat.text.trim())) return fallback;
+  // 模型的时间常有小误差（留空隙、总长差一点）：保留文字和各镜头时长，按顺序首尾相接，
+  // 最后一个镜头的结束时间对齐分镜段时长，不因计时问题丢掉镜头内容。
+  const tiled = beats.map((beat) => {
+    const length = beat.end - beat.start;
+    return { ...beat, start: 0, end: Number.isFinite(length) && length > 0 ? length : 1 };
+  });
+  return withTotalSeconds(normalizeBeats(tiled), seconds);
+}
+
+/** 两组镜头的时间、文字与音效完全相同。 */
+function sameBeats(left: ShotBeat[], right: ShotBeat[]): boolean {
+  const content = (beats: ShotBeat[]) =>
+    JSON.stringify(beats.map(({ start, end, text }) => ({ start, end, text })));
+  return content(left) === content(right);
+}
+
+/** 派生字段不落库：保存前去掉关键帧的复核状态。 */
+function storedBeats(beats: ShotBeat[]): ShotBeat[] {
+  return beats.map(({ keyframe, ...beat }) => {
+    if (!keyframe) return beat;
+    const { needsReview: _needsReview, ...stored } = keyframe;
+    return { ...beat, keyframe: stored };
+  });
 }
 
 export class StoryboardService {
@@ -214,7 +246,6 @@ export class StoryboardService {
   }
   get({ videoId }: { videoId: string }): StoryboardState {
     const video = this.video(videoId);
-    linkLegacySegments(this.db, videoId);
     this.db.transaction(() => {
       const existing = this.db.list<BoardShot>('board_shot', videoId);
       const latest = this.db
@@ -231,18 +262,20 @@ export class StoryboardService {
         for (const [order, raw] of latest.content.entries()) {
           if (!raw || typeof raw !== 'object') continue;
           // Never infer a relationship to legacy generation shots by row or name.
+          const seconds =
+            typeof raw.seconds === 'number' && Number.isFinite(raw.seconds) && raw.seconds > 0
+              ? raw.seconds
+              : 5;
           const shot = {
             videoId,
             order,
             title: typeof raw.title === 'string' ? raw.title : `镜头 ${order + 1}`,
             description: typeof raw.description === 'string' ? raw.description : '',
-            motionIntent: typeof raw.motionIntent === 'string' ? raw.motionIntent : '',
-            seconds:
-              typeof raw.seconds === 'number' && Number.isFinite(raw.seconds) && raw.seconds > 0
-                ? raw.seconds
-                : 5,
-            referenceVersionIds: [],
-            imagePrompt: { zh: '', en: '' },
+            shots: plannedBeats(raw.shots, seconds),
+            transition: typeof raw.transition === 'string' ? raw.transition : '',
+            ambience: typeof raw.ambience === 'string' ? raw.ambience : '',
+            seconds,
+            referenceVersionIds: [] as string[],
             active: true,
           };
           // 已保存的描述带有 @ 引用标签，按还原后的原文与规划结果比较。
@@ -294,7 +327,10 @@ export class StoryboardService {
             }
           const links = this.mentionLinks(video, assetNames ?? [], refs);
           shot.description = linkShotMentions(shot.description, links);
-          shot.motionIntent = linkShotMentions(shot.motionIntent, links);
+          shot.shots = shot.shots.map((beat) => ({
+            ...beat,
+            text: linkShotMentions(beat.text, links),
+          }));
           this.db.put(
             'board_shot',
             id,
@@ -306,7 +342,11 @@ export class StoryboardService {
                     order,
                     title: shot.title,
                     description: shot.description,
-                    motionIntent: shot.motionIntent,
+                    // 镜头内容没变时保留原镜头（含关键帧）；变了就换成新镜头列表，
+                    // 原镜头上的关键帧随之移除，素材与版本保留。
+                    shots: sameBeats(old.shots, shot.shots) ? old.shots : shot.shots,
+                    transition: shot.transition,
+                    ambience: shot.ambience,
                     seconds: shot.seconds,
                     active: true,
                   }
@@ -339,6 +379,15 @@ export class StoryboardService {
         .sort((a, b) => a.order - b.order)
         .map((s) => ({
           ...s,
+          ambience: s.ambience ?? '',
+          shots: s.shots.map((beat) =>
+            beat.keyframe
+              ? {
+                  ...beat,
+                  keyframe: { ...beat.keyframe, needsReview: keyframeNeedsReview(s, beat, video) },
+                }
+              : beat,
+          ),
           missingAssetNames: this.missingNames(s, video),
           imageNeedsReview: storyboardImageNeedsReview(s, video),
         })),
@@ -379,16 +428,23 @@ export class StoryboardService {
       this.get(input);
       assert(new Set(input.shots.map((s) => s.id)).size === input.shots.length, 'DUPLICATE_SHOT');
       for (const [order, raw] of input.shots.entries()) {
-        const value = fields.parse(raw);
+        const parsed = fields.parse({ ...raw, shots: storedBeats(raw.shots ?? []) });
+        const value = { ...parsed, shots: normalizeBeats(parsed.shots) };
         assert(value.videoId === video.id, 'VIDEO_MISMATCH');
+        const issue = beatsIssue(value.shots, value.seconds);
+        assert(!issue, 'INVALID_SHOTS', issue);
+        assert(
+          new Set(value.shots.map((beat) => beat.id)).size === value.shots.length,
+          'INVALID_SHOTS',
+          '镜头编号重复。',
+        );
         const old = this.db.get<BoardShot>('board_shot', value.id)?.data;
         if (old) assert(old.videoId === video.id, 'VIDEO_MISMATCH');
-        // Image ownership and adoption are only changed by dedicated operations.
+        // 图片素材与采用只能由专门的操作改变；保存只能改关键帧的提示词和首帧标记。
         assert(
-          raw.imageAssetId === old?.imageAssetId &&
-            raw.gridAssetId === old?.gridAssetId &&
+          raw.gridAssetId === old?.gridAssetId &&
             raw.adoptedVersionId === old?.adoptedVersionId &&
-            raw.adoptedImageKind === old?.adoptedImageKind,
+            this.keyframeImagesUnchanged(value.shots, old?.shots ?? []),
           'IMAGE_OPERATION_REQUIRED',
         );
         assert(
@@ -416,6 +472,19 @@ export class StoryboardService {
       return this.get(input);
     });
   }
+  /** 关键帧的素材、采用版本与签名不能由保存改动；镜头可以删除、调整顺序，也可以移除关键帧。 */
+  private keyframeImagesUnchanged(next: ShotBeat[], previous: ShotBeat[]): boolean {
+    return next.every((beat) => {
+      if (!beat.keyframe) return true;
+      const before = previous.find((item) => item.id === beat.id)?.keyframe;
+      return (
+        !!before &&
+        before.assetId === beat.keyframe.assetId &&
+        before.adoptedVersionId === beat.keyframe.adoptedVersionId &&
+        before.adoptedSignature === beat.keyframe.adoptedSignature
+      );
+    });
+  }
   private image(fileId: string): void {
     const file = this.db.require<MediaFile>('file', fileId);
     assert(file.mime.startsWith('image/'), 'INVALID_MEDIA', '请选择图片版本。');
@@ -423,17 +492,19 @@ export class StoryboardService {
     accessSync(path, constants.R_OK);
     assert(statSync(path).isFile() && statSync(path).size > 0, 'INVALID_MEDIA');
   }
-  /** 分镜图的任何版本（含历史生成图、接用的尾帧）都属于镜头自身，不能再作为它的参考素材。 */
+  /** 宫格与关键帧的任何版本都属于分镜段自身，不能再作为它的参考素材。 */
   private isOwnImageVersion(shot: BoardShot | undefined, versionId: string): boolean {
     if (!shot) return false;
     const version = this.db.get<AssetVersion>('asset_version', versionId)?.data;
-    return !!version && [shot.imageAssetId, shot.gridAssetId].includes(version.assetId);
+    if (!version) return false;
+    const ownAssets = [shot.gridAssetId, ...shot.shots.map((beat) => beat.keyframe?.assetId)];
+    return ownAssets.includes(version.assetId);
   }
-  /** 实际提交的参考版本；旧数据中误存的自身分镜图在这里排除，图片编号按剩余顺序计算。 */
-  private submittedReferenceIds(shot: BoardShot): string[] {
+  /** 实际提交的参考版本；误存的自身图片在这里排除，图片编号按剩余顺序计算。 */
+  submittedReferenceIds(shot: BoardShot): string[] {
     return shot.referenceVersionIds.filter((id) => !this.isOwnImageVersion(shot, id));
   }
-  private references(shot: BoardShot, video: Video): AssetRef[] {
+  references(shot: BoardShot, video: Video): AssetRef[] {
     return this.submittedReferenceIds(shot).map((id, slot) => {
       const version = this.db.require<AssetVersion>('asset_version', id),
         asset = this.db.require<VideoAsset>('asset', version.assetId);
@@ -446,30 +517,47 @@ export class StoryboardService {
       return { assetVersionId: id, role: asset.type, slot };
     });
   }
-  /** 起始帧与宫格各用一个 frame 资产；未指定类型时按分镜段当前选择。 */
-  imageAsset(input: {
-    videoId: string;
-    shotId: string;
-    expectedRevision?: number;
-    kind?: BoardImageKind;
-  }): VideoAsset {
+  /** 写入分镜段后的公共收尾：记录分镜快照、同步视频段落并标记分镜阶段待确认。 */
+  commit(video: Video): void {
+    this.snapshot(video.id);
+    this.touch(video);
+  }
+  /** 只读校验：图片文件可读且非空。关键帧服务导入版本时复用。 */
+  assertImage(fileId: string): void {
+    this.image(fileId);
+  }
+  /** 本集当前可用的分镜段，供关键帧服务定位。 */
+  requireShot(videoId: string, shotId: string, expectedRevision?: number) {
+    const video = this.video(videoId, expectedRevision);
+    return { video, shot: this.shot(video.id, shotId) };
+  }
+  /** 分镜引用的素材是否都有可用图片；生成图片前必须满足。 */
+  assertReferencesReady(shot: BoardShot, video: Video): void {
+    assert(
+      !this.missingNames(shot, video).length,
+      'MISSING_INPUT',
+      '分镜引用的素材图片尚未就绪，请补充或明确移除缺失引用。',
+    );
+  }
+  /** 宫格故事板的 frame 素材；没有时创建并挂到分镜段上。 */
+  imageAsset(input: { videoId: string; shotId: string; expectedRevision?: number }): VideoAsset {
     return this.db.transaction(() => {
       const video = this.video(input.videoId, input.expectedRevision),
         shot = this.shot(video.id, input.shotId);
-      const kind = input.kind ?? shot.imageKind ?? 'frame';
-      const assetId = kind === 'grid' ? shot.gridAssetId : shot.imageAssetId;
-      const prompt = kindPrompt(shot, kind);
-      const old = assetId ? this.db.require<VideoAsset>('asset', assetId) : undefined;
+      const old = shot.gridAssetId
+        ? this.db.require<VideoAsset>('asset', shot.gridAssetId)
+        : undefined;
       if (old)
         assert(
           old.projectId === video.projectId && old.videoId === video.id && old.type === 'frame',
           'INVALID_IMAGE_ASSET',
         );
+      const prompt = shot.gridPrompt ?? EMPTY_PROMPT;
       const value = {
         projectId: video.projectId,
         videoId: video.id,
         type: 'frame' as const,
-        name: kind === 'grid' ? `${shot.title} · 宫格` : shot.title,
+        name: `${shot.title} · 宫格`,
         description: shot.description,
         prompt: prompt.en.trim() || prompt.zh.trim(),
       };
@@ -481,8 +569,7 @@ export class StoryboardService {
         video.projectId,
       ).data;
       if (!old) {
-        const link = kind === 'grid' ? { gridAssetId: asset.id } : { imageAssetId: asset.id };
-        this.db.put('board_shot', shot.id, { ...shot, ...link }, shot.revision);
+        this.db.put('board_shot', shot.id, { ...shot, gridAssetId: asset.id }, shot.revision);
         this.touch(video);
       }
       return asset;
@@ -492,52 +579,60 @@ export class StoryboardService {
     return this.db.transaction(() => {
       const video = this.video(input.videoId, input.expectedRevision),
         shot = this.shot(video.id, input.shotId);
-      const kind = shot.imageKind ?? 'frame';
-      const prompt = kindPrompt(shot, kind);
-      assert(shot.description.trim(), 'EMPTY_DESCRIPTION');
+      const prompt = shot.gridPrompt ?? EMPTY_PROMPT;
       assert(prompt.zh.trim() || prompt.en.trim(), 'EMPTY_PROMPT');
-      if (kind === 'grid') gridPanels(shot, shot.motionIntent);
-      assert(
-        !this.missingNames(shot, video).length,
-        'MISSING_INPUT',
-        '分镜引用的素材图片尚未就绪，请补充或明确移除缺失引用。',
-      );
+      gridPanels(shot, (value) => value);
+      this.assertReferencesReady(shot, video);
       const references = this.references(shot, video),
-        asset = this.imageAsset({ ...input, kind });
-      const signature = storyboardSignature(shot, video, kind);
-      const job = this.jobs.generateAsset({
+        asset = this.imageAsset(input);
+      const signature = storyboardSignature(shot, video);
+      return this.queueImage({
+        video,
+        shot,
         assetId: asset.id,
         references,
-        videoId: video.id,
-        parameters: { boardSignature: signature, boardShotId: shot.id, boardImageKind: kind },
-      });
-      const storyboardSource: StoryboardSource = {
-        videoId: video.id,
-        shotId: shot.id,
         signature,
-        imagePrompt: structuredClone(prompt),
-        referenceVersionIds: [...shot.referenceVersionIds],
-        videoSpec: structuredClone(video.spec),
-      };
-      return this.db.put(
-        'job',
-        job.id,
-        { ...job, snapshot: { ...job.snapshot, storyboardSource } },
-        job.revision,
-      ).data;
+        prompt,
+        parameters: { boardSignature: signature, boardShotId: shot.id, boardImageKind: 'grid' },
+      });
     });
   }
-  promptContext(
-    input: Pick<ShotInput, 'videoId' | 'shotId'> & {
-      expectedRevision?: number;
-      kind?: BoardImageKind;
-    },
-  ) {
-    const video = this.video(input.videoId, input.expectedRevision);
-    const shot = this.shot(video.id, input.shotId);
-    const kind = input.kind ?? shot.imageKind ?? 'frame';
+  /** 提交图片任务，并在任务快照里记录生成时的来源，采用时据此判断内容是否已变。 */
+  queueImage(input: {
+    video: Video;
+    shot: BoardShot;
+    assetId: string;
+    references: AssetRef[];
+    signature: string;
+    prompt: { zh: string; en: string };
+    parameters: Record<string, unknown>;
+    beatId?: string;
+  }): Job {
+    const job = this.jobs.generateAsset({
+      assetId: input.assetId,
+      references: input.references,
+      videoId: input.video.id,
+      parameters: input.parameters,
+    });
+    const storyboardSource: StoryboardSource = {
+      videoId: input.video.id,
+      shotId: input.shot.id,
+      ...(input.beatId ? { beatId: input.beatId } : {}),
+      signature: input.signature,
+      prompt: structuredClone(input.prompt),
+      referenceVersionIds: [...input.shot.referenceVersionIds],
+      videoSpec: structuredClone(input.video.spec),
+    };
+    return this.db.put(
+      'job',
+      job.id,
+      { ...job, snapshot: { ...job.snapshot, storyboardSource } },
+      job.revision,
+    ).data;
+  }
+  /** 分镜图提示词的公共上下文：参考素材摘要、模板变量与画面风格。宫格和关键帧共用。 */
+  baseContext(video: Video, shot: BoardShot) {
     const workspace = this.projects.workspace(video.id);
-    assert(shot.description.trim(), 'EMPTY_DESCRIPTION');
     const references = this.references(shot, video)
       .sort((first, second) => first.slot - second.slot)
       .map((ref) => {
@@ -545,70 +640,96 @@ export class StoryboardService {
         const asset = this.db.require<VideoAsset>('asset', version.assetId);
         return promptAssetSummary(asset);
       });
-    // 分镜图按参考素材顺序提交，文字中的引用转为“素材名（图n）”与图片对应。
-    // 只交叙事字段：旧图片提示词、采用状态和记录编号会误导重新生成。
-    const modelShot = promptShot(
-      { ...shot, referenceVersionIds: this.submittedReferenceIds(shot) },
-      true,
-    );
+    const style = resolveVisualStyle(workspace.video, workspace.project);
     const values: PromptValues = {
       ...authoringValues({
         creative: video.brief,
         spec: video.spec,
-        style: resolveVisualStyle(workspace.video, workspace.project),
+        style,
         assets: references,
         projectName: workspace.project.name,
         videoTitle: video.title,
       }),
-      segment: JSON.stringify(modelShot),
-      shot_description: modelShot.description,
       reference_assets: JSON.stringify(references),
     };
-    const context = {
+    return { workspace, references, values, style };
+  }
+  promptContext(input: Pick<ShotInput, 'videoId' | 'shotId'> & { expectedRevision?: number }) {
+    const video = this.video(input.videoId, input.expectedRevision);
+    const shot = this.shot(video.id, input.shotId);
+    const { workspace, references, values, style } = this.baseContext(video, shot);
+    const referenceIds = this.submittedReferenceIds(shot);
+    // 宫格按参考素材顺序提交，文字中的引用转为“素材名（图n）”与图片对应；音效不画进素描。
+    const modelShot = promptShot({ ...shot, referenceVersionIds: referenceIds }, true);
+    const panels = gridPanels(shot, (value) => shotTextForModel(value, referenceIds, true));
+    const layout = gridLayout(panels.length);
+    const grid = { ...layout, panels };
+    values.segment = JSON.stringify(modelShot);
+    values.shot_description = modelShot.description;
+    values.context_json = JSON.stringify({
       shot: modelShot,
       references,
       spec: video.spec,
-      style: resolveVisualStyle(workspace.video, workspace.project),
-    };
-    if (kind !== 'grid') {
-      values.context_json = JSON.stringify(context);
-      return { video, shot, workspace, references, values, kind };
-    }
-    // 每格取自已转成“素材名（图n）”的时间线，与参考图顺序一致；音效不画进素描。
-    const panels = gridPanels(shot, modelShot.motionIntent ?? '');
-    const layout = gridLayout(panels.length);
-    const grid = { ...layout, panels: panels.map(({ sfx: _sfx, ...panel }) => panel) };
-    values.context_json = JSON.stringify({ ...context, grid });
+      style,
+      grid,
+    });
     values.storyboard_grid = JSON.stringify(grid);
     values.grid_rows = layout.rows;
     values.grid_cols = layout.cols;
     values.panel_count = panels.length;
-    return { video, shot, workspace, references, values, kind };
+    return { video, shot, workspace, references, values };
   }
 
-  async generatePrompt(input: ShotInput): Promise<StoryboardState> {
-    const { video, shot, workspace, values, kind } = this.promptContext(input);
-    const request = resolvePrompt(this.db, {
-      operation: kind === 'grid' ? 'storyboardGrid' : 'storyboardImage',
-      videoId: video.id,
-      values,
+  /**
+   * 按简述重写出的镜头：时间按本段时长规整（与分镜规划同一套规则），文字里的素材名转成 @ 引用。
+   * 镜头全部换成新 id，旧镜头上的关键帧不再对应，和手动删掉镜头一样。
+   */
+  rewrittenBeats(video: Video, shot: BoardShot, raw: unknown): ShotBeat[] {
+    const links = this.mentionLinks(video, shot.assetNames ?? [], shot.referenceVersionIds);
+    return plannedBeats(raw, shot.seconds).map((beat) => ({
+      ...beat,
+      id: randomUUID(),
+      text: linkShotMentions(beat.text, links),
+    }));
+  }
+
+  /** 分镜段参考素材的名称，按提交顺序；还没选参考素材时用规划时点名的素材。 */
+  referenceNames(shot: BoardShot): string[] {
+    const names = this.submittedReferenceIds(shot).map((id) => {
+      const version = this.db.require<AssetVersion>('asset_version', id);
+      return this.db.require<VideoAsset>('asset', version.assetId).name;
     });
-    // 参考图按“图n”的顺序附给文字模型，让它依据真实外形编写，与文字中的引用一一对应。
-    const referenceFiles = this.submittedReferenceIds(shot).map(
+    return names.length ? names : (shot.assetNames ?? []);
+  }
+
+  /** 让文字模型编写图片提示词：参考图按“图n”顺序附上，返回中英文两版。 */
+  async writeImagePrompt(input: {
+    operation: 'storyboardGrid' | 'storyboardImage';
+    video: Video;
+    shot: BoardShot;
+    workspace: ReturnType<StoryboardService['baseContext']>['workspace'];
+    values: PromptValues;
+  }): Promise<{ zh: string; en: string }> {
+    const request = resolvePrompt(this.db, {
+      operation: input.operation,
+      videoId: input.video.id,
+      values: input.values,
+    });
+    const referenceFiles = this.submittedReferenceIds(input.shot).map(
       (id) => this.db.require<AssetVersion>('asset_version', id).fileId,
     );
     // 没有参考图时不经过异步附图，请求与原来完全一致。
     const messages = referenceFiles.length
       ? await attachVisionInputs(request.messages, referenceFiles, this.db, this.assets.media)
       : request.messages;
-    const { provider, model } = this.settings.resolveModel(workspace.project.defaultModelRef);
+    const { provider, model } = this.settings.resolveModel(input.workspace.project.defaultModelRef);
     const text = await this.llm.generate(provider, model, messages, {
       stage: request.template.label,
-      projectId: workspace.project.id,
-      videoId: video.id,
+      projectId: input.workspace.project.id,
+      videoId: input.video.id,
       template: request.template,
     });
-    const parsed = z.object({ zh: z.string().trim().min(1), en: z.string().trim().min(1) }).parse(
+    return z.object({ zh: z.string().trim().min(1), en: z.string().trim().min(1) }).parse(
       JSON.parse(
         text
           .trim()
@@ -616,62 +737,38 @@ export class StoryboardService {
           .replace(/\s*```$/, ''),
       ),
     );
-    return this.db.transaction(() => {
-      const latestVideo = this.video(video.id);
-      assert(
-        JSON.stringify([
-          latestVideo.brief,
-          latestVideo.title,
-          latestVideo.spec,
-          latestVideo.visualStyle,
-        ]) === JSON.stringify([video.brief, video.title, video.spec, video.visualStyle]),
-        'REVISION_CONFLICT',
-      );
-      assert(
-        this.db.require<Project>('project', workspace.project.id).revision ===
-          workspace.project.revision,
-        'REVISION_CONFLICT',
-      );
-      assert(this.shot(video.id, shot.id).revision === shot.revision, 'REVISION_CONFLICT');
-      const patch = kind === 'grid' ? { gridPrompt: parsed } : { imagePrompt: parsed };
-      this.db.put('board_shot', shot.id, { ...shot, ...patch }, shot.revision);
-      this.snapshot(video.id);
-      this.touch(latestVideo);
-      return this.get(input);
-    });
   }
-  /**
-   * 用上一分镜段已采用视频的尾帧作为本段分镜图并采用，本段随之按首帧生视频与上一段衔接。
-   * 尾帧提取沿用素材服务（同一结果只提取一次）；提取期间分镜被修改时按版本号拒绝。
-   */
-  async useTailFrame(input: ShotInput): Promise<StoryboardState> {
-    const video = this.video(input.videoId, input.expectedRevision);
-    const shot = this.shot(video.id, input.shotId);
-    const segments = this.projects.workspace(video.id).segments;
-    const current = segments.find((segment) => segment.planSource?.boardShotId === shot.id);
-    assert(current, 'PREVIOUS_SEGMENT_REQUIRED', '请先保存分镜段。');
-    const previous = segments.filter((segment) => segment.order < current.order).at(-1);
+
+  /** 等待模型期间视频设定、项目或分镜段被改动时，结果不写回。 */
+  assertUnchangedSince(video: Video, shot: BoardShot, projectRevision: number): Video {
+    const latestVideo = this.video(video.id);
+    const settings = (item: Video) => [item.brief, item.title, item.spec, item.visualStyle];
     assert(
-      previous?.adoptedResultId,
-      'PREVIOUS_SEGMENT_REQUIRED',
-      '上一分镜段还没有采用的视频，无法使用尾帧。',
+      JSON.stringify(settings(latestVideo)) === JSON.stringify(settings(video)),
+      'REVISION_CONFLICT',
     );
-    const tail = await this.assets.previousTailFrame({
-      videoId: video.id,
-      segmentId: current.id,
-      sourceResultId: previous.adoptedResultId,
+    assert(
+      this.db.require<Project>('project', video.projectId).revision === projectRevision,
+      'REVISION_CONFLICT',
+    );
+    assert(this.shot(video.id, shot.id).revision === shot.revision, 'REVISION_CONFLICT');
+    return latestVideo;
+  }
+
+  async generatePrompt(input: ShotInput): Promise<StoryboardState> {
+    const { video, shot, workspace, values } = this.promptContext(input);
+    const parsed = await this.writeImagePrompt({
+      operation: 'storyboardGrid',
+      video,
+      shot,
+      workspace,
+      values,
     });
-    // 尾帧只能作为起始帧，即使当前选择的是宫格。
-    const asset = this.imageAsset({ videoId: video.id, shotId: shot.id, kind: 'frame' });
-    const version = await this.assets.addVersion(
-      asset.id,
-      this.assets.media.resolve(tail.version.fileId),
-    );
-    return this.adopt({
-      videoId: video.id,
-      shotId: shot.id,
-      versionId: version.id,
-      expectedRevision: this.db.require<Video>('video', video.id).revision,
+    return this.db.transaction(() => {
+      const latestVideo = this.assertUnchangedSince(video, shot, workspace.project.revision);
+      this.db.put('board_shot', shot.id, { ...shot, gridPrompt: parsed }, shot.revision);
+      this.commit(latestVideo);
+      return this.get(input);
     });
   }
   clearAdoption(input: ShotInput): StoryboardState {
@@ -681,16 +778,10 @@ export class StoryboardService {
       this.db.put(
         'board_shot',
         shot.id,
-        {
-          ...shot,
-          adoptedVersionId: undefined,
-          adoptedSourceSignature: undefined,
-          adoptedImageKind: undefined,
-        },
+        { ...shot, adoptedVersionId: undefined, adoptedSourceSignature: undefined },
         shot.revision,
       );
-      this.snapshot(video.id);
-      this.touch(video);
+      this.commit(video);
       return this.get(input);
     });
   }
@@ -699,49 +790,48 @@ export class StoryboardService {
       const video = this.video(input.videoId, input.expectedRevision),
         shot = this.shot(video.id, input.shotId),
         version = this.db.require<AssetVersion>('asset_version', input.versionId);
-      // 版本属于哪个 frame 资产，就是哪种分镜图。
-      const kind: BoardImageKind | undefined =
-        shot.gridAssetId && version.assetId === shot.gridAssetId
-          ? 'grid'
-          : shot.imageAssetId && version.assetId === shot.imageAssetId
-            ? 'frame'
-            : undefined;
-      assert(kind && version.projectId === video.projectId, 'INVALID_IMAGE_VERSION');
+      assert(
+        !!shot.gridAssetId &&
+          version.assetId === shot.gridAssetId &&
+          version.projectId === video.projectId,
+        'INVALID_IMAGE_VERSION',
+      );
       this.image(version.fileId);
-      const signature = storyboardSignature(shot, video, kind);
-      if (version.sourceJobId) {
-        const job = this.db.require<Job>('job', version.sourceJobId),
-          source = (job.snapshot as Job['snapshot'] & { storyboardSource?: StoryboardSource })
-            .storyboardSource;
-        assert(
-          job.status === 'succeeded' && job.assetId === version.assetId && job.videoId === video.id,
-          'IMAGE_JOB_NOT_SUCCEEDED',
-        );
-        assert(
-          source?.shotId === shot.id &&
-            source.videoId === video.id &&
-            source.signature === signature &&
-            job.snapshot.parameters?.boardSignature === source.signature,
-          'STALE_IMAGE_SOURCE',
-          '镜头内容已变化，请重新生成图片。',
-        );
-      }
+      const signature = storyboardSignature(shot, video);
+      if (version.sourceJobId) this.assertJobSource(version, shot, video, signature);
       this.db.put(
         'board_shot',
         shot.id,
-        {
-          ...shot,
-          // 起始帧沿用缺省值，旧分镜段采用起始帧时记录保持原样。
-          imageKind: kind === 'grid' || shot.imageKind ? kind : undefined,
-          adoptedImageKind: kind === 'grid' ? kind : undefined,
-          adoptedVersionId: version.id,
-          adoptedSourceSignature: signature,
-        },
+        { ...shot, adoptedVersionId: version.id, adoptedSourceSignature: signature },
         shot.revision,
       );
-      this.snapshot(video.id);
-      this.touch(video);
+      this.commit(video);
       return this.get(input);
     });
+  }
+  /** 生成出来的版本只有在任务成功、且生成时的内容与当前一致时才能采用；导入的版本没有任务。 */
+  assertJobSource(
+    version: AssetVersion,
+    shot: BoardShot,
+    video: Video,
+    signature: string,
+    beatId?: string,
+  ): void {
+    const job = this.db.require<Job>('job', version.sourceJobId!),
+      source = (job.snapshot as Job['snapshot'] & { storyboardSource?: StoryboardSource })
+        .storyboardSource;
+    assert(
+      job.status === 'succeeded' && job.assetId === version.assetId && job.videoId === video.id,
+      'IMAGE_JOB_NOT_SUCCEEDED',
+    );
+    assert(
+      source?.shotId === shot.id &&
+        source.videoId === video.id &&
+        source.beatId === beatId &&
+        source.signature === signature &&
+        job.snapshot.parameters?.boardSignature === source.signature,
+      'STALE_IMAGE_SOURCE',
+      '镜头内容已变化，请重新生成图片。',
+    );
   }
 }

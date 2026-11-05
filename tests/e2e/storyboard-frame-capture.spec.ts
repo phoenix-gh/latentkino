@@ -1,4 +1,5 @@
 import { closeDesktop } from './helpers/desktop';
+import { seedStoryboard } from './helpers/storyboard';
 import { test, expect, _electron as electron } from '@playwright/test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,8 +17,20 @@ test('从上一分镜段已采用的视频截取一帧，加入当前分镜段�
   const assets = new AssetService(db, join(data, 'media'));
   const project = projects.create({ name: 'frame capture' });
   const video = projects.createVideo({ projectId: project.id, title: 'two segments' });
-  const first = projects.workspace(video.id).segments[0];
-  const second = projects.newSegment(video.id, 1, '下一段', 5, '第二段描述');
+  const [first, second] = seedStoryboard(db, projects, assets, video.id, [
+    {
+      title: '冲上崖顶',
+      description: '第一段描述',
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: '冲上崖顶' }],
+    },
+    {
+      title: '下一段',
+      description: '第二段描述',
+      seconds: 5,
+      shots: [{ start: 0, end: 5, text: '跃出崖沿' }],
+    },
+  ]);
   const clip = join(data, 'fixture.mp4');
   await runMediaTool(resolveToolPath('ffmpeg'), [
     '-y',
@@ -42,12 +55,7 @@ test('从上一分镜段已采用的视频截取一帧，加入当前分镜段�
     jobId: 'previous-job',
     fileId: file.id,
   });
-  db.put(
-    'segment',
-    first.id,
-    { ...first, title: '冲上崖顶', description: '第一段描述', adoptedResultId: 'previous-result' },
-    first.revision,
-  );
+  db.put('segment', first.id, { ...first, adoptedResultId: 'previous-result' }, first.revision);
   db.close();
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key, value]) => key !== 'ELECTRON_RUN_AS_NODE' && value),

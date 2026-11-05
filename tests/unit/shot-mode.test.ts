@@ -1,26 +1,79 @@
-import { test, expect } from 'vitest';
-import { autoShotMode, shotModeIssue } from '../../src/features/storyboard/shot-mode';
+import { expect, test } from 'vitest';
+import {
+  adoptedKeyframes,
+  autoShotMode,
+  shotModeIssue,
+  type ShotModeSource,
+} from '../../src/features/storyboard/shot-mode';
+import type { ShotBeat } from '../../src/features/storyboard/types';
 
-const gridShot = { adoptedVersionId: 'grid-v1', adoptedImageKind: 'grid' as const };
+function beat(id: string, keyframe?: Partial<NonNullable<ShotBeat['keyframe']>>): ShotBeat {
+  return {
+    id,
+    start: 0,
+    end: 1,
+    text: '',
+    ...(keyframe
+      ? {
+          keyframe: {
+            assetId: `asset-${id}`,
+            prompt: { zh: '', en: '' },
+            isFirstFrame: false,
+            ...keyframe,
+          },
+        }
+      : {}),
+  };
+}
 
-test('an adopted grid always generates by reference', () => {
-  expect(autoShotMode({ ...gridShot, referenceVersionIds: [] }, false)).toBe('Reference');
-  expect(autoShotMode({ ...gridShot, referenceVersionIds: ['actor'] }, true)).toBe('Reference');
-  expect(autoShotMode({ adoptedVersionId: 'frame-v1', referenceVersionIds: [] }, true)).toBe(
-    'I2VA',
-  );
+function source(shots: ShotBeat[], referenceVersionIds: string[] = []): ShotModeSource {
+  return { shots, referenceVersionIds };
+}
+
+test('only an adopted first frame on Shot 1 uses first-frame generation', () => {
+  const shot = source([beat('a', { adoptedVersionId: 'v1', isFirstFrame: true }), beat('b')]);
+  expect(autoShotMode(shot, true)).toBe('I2VA');
+  expect(adoptedKeyframes(shot)).toEqual([{ beatIndex: 0, versionId: 'v1', isFirstFrame: true }]);
 });
 
-test('grid storyboards explain conflicting modes and missing reference support', () => {
-  expect(shotModeIssue('I2VA', { ...gridShot, referenceVersionIds: [] })).toBe(
-    '宫格故事板不能作为首帧，请改为参考生视频。',
+test('a first frame plus reference assets uses reference generation', () => {
+  const shot = source([beat('a', { adoptedVersionId: 'v1', isFirstFrame: true })], ['character']);
+  expect(autoShotMode(shot, true)).toBe('Reference');
+});
+
+test('a later keyframe uses reference generation', () => {
+  const shot = source([beat('a'), beat('b'), beat('c', { adoptedVersionId: 'v3' })]);
+  expect(autoShotMode(shot, true)).toBe('Reference');
+  expect(adoptedKeyframes(shot)).toEqual([{ beatIndex: 2, versionId: 'v3', isFirstFrame: false }]);
+});
+
+test('nothing to reference uses text generation', () => {
+  expect(autoShotMode(source([beat('a')]), true)).toBe('T2VA');
+});
+
+test('unadopted keyframes are not submitted', () => {
+  const shot = source([beat('a', { isFirstFrame: true }), beat('b', {})]);
+  expect(adoptedKeyframes(shot)).toEqual([]);
+  expect(autoShotMode(shot, true)).toBe('T2VA');
+});
+
+test('manual first-frame generation needs an adopted first frame on Shot 1', () => {
+  expect(shotModeIssue('I2VA', source([beat('a', { adoptedVersionId: 'v1' })]))).toBe(
+    '首帧生视频需要在 Shot 1 采用关键帧并设为首帧。',
   );
-  expect(shotModeIssue('Reference', { ...gridShot, referenceVersionIds: [] }, false)).toBe(
-    '宫格故事板需要支持参考生视频的模型。',
+  expect(
+    shotModeIssue('I2VA', source([beat('a', { adoptedVersionId: 'v1', isFirstFrame: true })])),
+  ).toBeUndefined();
+});
+
+test('without reference support an adopted first frame still uses first-frame generation', () => {
+  const shot = source(
+    [
+      beat('a', { adoptedVersionId: 'v1', isFirstFrame: true }),
+      beat('b', { adoptedVersionId: 'v2' }),
+    ],
+    ['character'],
   );
-  // 只有宫格、没有参考素材时，参考生视频仍有一张图可提交。
-  expect(shotModeIssue('Reference', { ...gridShot, referenceVersionIds: [] })).toBeUndefined();
-  expect(shotModeIssue('Reference', { referenceVersionIds: [] })).toBe(
-    '参考生视频需要至少一个参考素材。',
-  );
+  expect(autoShotMode(shot, false)).toBe('I2VA');
+  expect(autoShotMode(source([beat('a', { adoptedVersionId: 'v1' })]), false)).toBe('T2VA');
 });

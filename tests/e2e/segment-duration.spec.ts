@@ -45,6 +45,7 @@ test('storyboard segment durations update the total, survive switching and sync 
     const seconds = page.getByLabel('时长（秒）', { exact: true });
     await expect(seconds).toHaveValue('5');
     await seconds.fill('6.5');
+    await seconds.press('Enter');
     await expect(page.getByText('2 个 · 11.5 秒', { exact: true })).toBeVisible();
     // 分镜段草稿在切换时保留，不需要先保存。
     await page.getByRole('button', { name: '编辑分镜 1：First', exact: true }).click();

@@ -185,3 +185,116 @@ test('持续镜头首段：先写描述不带模型规范，再按 MiniMax H3 �
     en: 'Final',
   });
 });
+
+test('关闭 H3 的 LLM 改写后，按固定规则写中文提示词，不调用 LLM', async () => {
+  const projects = new ProjectService(db);
+  const settings = new SettingsService(db, root, { get: () => '', set: () => {} });
+  expect(settings.list().h3UseLlm).toBe(true);
+  settings.setH3UseLlm(false);
+  expect(settings.list().h3UseLlm).toBe(false);
+  db.put('workflow', 'wf', {
+    enabled: true,
+    outputType: 'video',
+    modes: ['T2VA'],
+    template: { '1': { class_type: 'MiniMaxH3TextToVideo', inputs: {} } },
+  });
+  const project = projects.create({ name: 'P' });
+  const created = projects.createVideo({ projectId: project.id, title: 'V', brief: '门' });
+  db.put(
+    'video',
+    created.id,
+    { ...created, stageStates: { assets: 'confirmed' } },
+    created.revision,
+  );
+  const generate = vi.fn(async (): Promise<string> => '');
+  const author = new AuthoringService(db, projects, settings, { generate } as any);
+  author.save({ videoId: created.id, stage: 'plan', content: [] });
+  let segment = projects.workspace(created.id).segments[0];
+  segment = projects.saveSegment({
+    ...segment,
+    generationMode: 'T2VA',
+    description: '女孩站在木门前',
+    prompts: { ...segment.prompts, en: 'old english' },
+  });
+
+  segment = await author.generatePrompts({
+    videoId: created.id,
+    segmentId: segment.id,
+    step: 'adapt',
+    workflowId: 'wf',
+  });
+  expect(generate).not.toHaveBeenCalled();
+  expect(segment.prompts.zh).toContain('integrated_multimodal_description: ');
+  expect(segment.prompts.zh).toContain('[Shot 1] 女孩站在木门前。');
+  // 中文为准，已有英文需要重新翻译。
+  expect(segment.prompts).toMatchObject({ submitLanguage: 'zh', syncState: 'outdated' });
+});
+
+test('固定 H3 参考模式将森林定义为场景并保留角色和图片编号', async () => {
+  const projects = new ProjectService(db);
+  const settings = new SettingsService(db, root, { get: () => '', set: () => {} });
+  settings.setH3UseLlm(false);
+  db.put('workflow', 'wf-reference', {
+    enabled: true,
+    outputType: 'video',
+    modes: ['Reference'],
+    template: { '1': { class_type: 'MiniMaxH3ReferenceToVideo', inputs: {} } },
+  });
+  const project = projects.create({ name: '森林项目' });
+  const video = projects.createVideo({ projectId: project.id, title: '林间散步' });
+  const assets = new AssetService(db, join(root, 'media'));
+  const forest = assets.create({
+    projectId: project.id,
+    type: 'scene',
+    name: '森林',
+    description: '高大的松树围绕蜿蜒小路，阳光穿过树冠',
+  });
+  const character = assets.create({
+    projectId: project.id,
+    type: 'character',
+    name: '小夏',
+    brief: '穿黄色雨衣的女孩',
+  });
+  // 真实导入图片版本，覆盖素材类型和简述经上下文传入固定适配器的完整路径。
+  const { writeFile } = await import('node:fs/promises');
+  const imagePath = join(root, 'reference.png');
+  await writeFile(
+    imagePath,
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6lWQAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  );
+  const forestVersion = await assets.addVersion(forest.id, imagePath);
+  const characterVersion = await assets.addVersion(character.id, imagePath);
+  const generate = vi.fn(async (): Promise<string> => '');
+  const author = new AuthoringService(db, projects, settings, { generate } as any);
+  author.save({ videoId: video.id, stage: 'plan', content: [] });
+  const initialSegment = projects.workspace(video.id).segments[0];
+  const segment = projects.saveSegment({
+    ...initialSegment,
+    generationMode: 'Reference',
+    description: `@[小夏](${characterVersion.id})沿着@[森林](${forestVersion.id})的小路行走`,
+    references: [
+      { assetVersionId: forestVersion.id, role: 'scene', slot: 0 },
+      { assetVersionId: characterVersion.id, role: 'character', slot: 1 },
+    ],
+  });
+
+  const adapted = await author.generatePrompts({
+    videoId: video.id,
+    segmentId: segment.id,
+    step: 'adapt',
+    workflowId: 'wf-reference',
+  });
+  expect(adapted.prompts.zh).toContain(
+    '<Subject 1> 是 <Picture 1> 中的场景“森林”：高大的松树围绕蜿蜒小路，阳光穿过树冠。',
+  );
+  expect(adapted.prompts.zh).toContain('<Subject 2> 是 <Picture 2> 中的小夏：穿黄色雨衣的女孩。');
+  expect(adapted.prompts.zh).toContain('[Shot 1] <Subject 2>沿着<Subject 1>的小路行走。');
+  expect(adapted.prompts.zh).toContain(
+    '<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的环境、地貌、材质和光线；机位、构图和景别按各镜头的描述。',
+  );
+  expect(generate).not.toHaveBeenCalled();
+  expect(projects.workspace(video.id).segments[0].prompts.zh).toBe(adapted.prompts.zh);
+});

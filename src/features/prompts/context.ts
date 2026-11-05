@@ -17,7 +17,12 @@ export function promptAssetSummary(asset: Asset) {
 export interface PromptShot {
   title: string;
   description: string;
+  /** 旧版规划与持续镜头的动作说明文字。 */
   motionIntent?: string;
+  /** 分镜段的镜头列表，只保留时间与文字。 */
+  shots?: { start: number; end: number; text: string }[];
+  transition?: string;
+  ambience?: string;
   seconds: number;
   assetNames?: string[];
 }
@@ -31,6 +36,9 @@ export function promptShot(
     title?: unknown;
     description?: unknown;
     motionIntent?: unknown;
+    shots?: unknown;
+    transition?: unknown;
+    ambience?: unknown;
     seconds?: unknown;
     assetNames?: unknown;
     referenceVersionIds?: unknown;
@@ -46,6 +54,21 @@ export function promptShot(
     title: String(shot.title ?? ''),
     description: readableText(shot.description),
     ...(shot.motionIntent === undefined ? {} : { motionIntent: readableText(shot.motionIntent) }),
+    ...(Array.isArray(shot.shots)
+      ? {
+          shots: shot.shots.map((beat) => ({
+            start: Number(beat?.start ?? 0),
+            end: Number(beat?.end ?? 0),
+            text: readableText(beat?.text),
+          })),
+        }
+      : {}),
+    ...(typeof shot.transition === 'string' && shot.transition.trim()
+      ? { transition: readableText(shot.transition) }
+      : {}),
+    ...(typeof shot.ambience === 'string' && shot.ambience.trim()
+      ? { ambience: readableText(shot.ambience) }
+      : {}),
     seconds: Number(shot.seconds ?? 0),
     ...(Array.isArray(shot.assetNames) ? { assetNames: shot.assetNames.map(String) } : {}),
   };
@@ -174,5 +197,10 @@ export function exampleValues() {
     grid_rows: 1,
     grid_cols: 2,
     panel_count: 2,
+    storyboard_rules: '你是视频制作策划。按剧本拆分镜段，每段写镜头数组和环境声。',
+    board_segment:
+      '标题：推开木门\n简述：女孩轻轻推开木门\n时长：5 秒\n参考素材：小夏\n现有镜头：\n00-02s：女孩站在木门前\n02-05s：女孩推开木门',
+    board_outline: '1. 推开木门：女孩轻轻推开木门（本段）\n2. 发光森林：女孩走进发光的森林',
+    neighbor_shots: '上一段最后一个镜头：（本段是第一段）\n下一段第一个镜头：女孩走进发光的森林',
   };
 }

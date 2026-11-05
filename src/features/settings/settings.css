@@ -519,3 +519,47 @@
     gap: 5px;
   }
 }
+
+.settings-h3-prompt {
+  display: grid;
+  gap: 8px;
+  max-width: 760px;
+}
+
+.settings-h3-prompt .check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  inline-size: max-content;
+}
+
+.settings-h3-prompt input[type='checkbox'] {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: 0 0 16px;
+}
+
+.settings-h3-prompt p {
+  margin: 0;
+}
+
+/* 提示词语言：标签和三个单选项排成一行，放在 LLM 开关说明下面。 */
+.settings-h3-language {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  margin-top: 4px;
+}
+
+.settings-h3-language > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+
+.settings-h3-language input[type='radio'] {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: 0 0 16px;
+}

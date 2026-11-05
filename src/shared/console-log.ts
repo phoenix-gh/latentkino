@@ -15,6 +15,15 @@ function formatDuration(entry: LlmLogEntry): string {
     : `${(entry.durationMs / 1000).toFixed(2)} s`;
 }
 
+/** 标题里的时间：请求中显示开始时间，结束后显示结束时间，按本机时区写成 时:分:秒。 */
+function formatClock(entry: LlmLogEntry): string {
+  const time = new Date(entry.finishedAt ?? entry.startedAt);
+  if (Number.isNaN(time.getTime())) return '--:--:--';
+  return [time.getHours(), time.getMinutes(), time.getSeconds()]
+    .map((part) => String(part).padStart(2, '0'))
+    .join(':');
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object';
 }
@@ -85,7 +94,7 @@ function writeDetails(entry: LlmLogEntry): void {
 /** 每个事件独立同步输出并关闭分组，避免并发请求把彼此的正文嵌套在一起。 */
 export function writeLlmConsole(entry: LlmLogEntry) {
   try {
-    const title = `[LLM] ${STATUS_LABELS[entry.status]} · ${entry.context.stage ?? '请求'} · ${entry.model} · ${formatDuration(entry)} · #${entry.id.slice(0, 8)}`;
+    const title = `[LLM] ${formatClock(entry)} · ${STATUS_LABELS[entry.status]} · ${entry.context.stage ?? '请求'} · ${entry.model} · ${formatDuration(entry)} · #${entry.id.slice(0, 8)}`;
     console.groupCollapsed(title);
     try {
       writeDetails(entry);

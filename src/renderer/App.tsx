@@ -548,7 +548,8 @@ export default function App() {
           </>
         )}
       </main>
-      <Toaster position="bottom-right" closeButton />
+      {/* 提示浮在顶部栏中间的空白处，不遮挡右下角的生成、采用等操作按钮。 */}
+      <Toaster position="top-center" offset={{ top: 8 }} closeButton />
       {taskDrawerOpen && <TaskDrawer onClose={() => setTaskDrawerOpen(false)} />}
       {modal && (
         <Modal title={modal === 'project' ? '新建项目' : '新建视频'} onClose={() => setModal(null)}>

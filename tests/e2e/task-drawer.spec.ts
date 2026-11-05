@@ -1,4 +1,3 @@
-import { selectOption } from './helpers/select';
 import { expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
@@ -107,13 +106,27 @@ test('global task drawer preserves drafts and stops uncertain follow-up without 
       await tasks.click();
       const drawer = page.getByRole('dialog', { name: '任务', exact: true });
       await expect(drawer).toBeVisible();
-      await selectOption(drawer.getByLabel('任务范围', { exact: true }), 'all');
+      // 默认显示全部任务，按创建日期分组；每个任务用图标区分图片和视频，失败原因直接显示。
+      const scopeTabs = drawer.getByRole('tablist', { name: '任务范围', exact: true });
+      await expect(scopeTabs.getByRole('tab', { name: '全部', exact: true })).toHaveAttribute(
+        'aria-selected',
+        'true',
+      );
+      await expect(drawer.getByRole('region', { name: '今天', exact: true })).toBeVisible();
       await expect(drawer).toContainText('另一个项目');
       await expect(drawer).toContainText('其他生图模型');
       await expect(
         drawer.getByRole('region', { name: '任务：其他项目的图片', exact: true }),
       ).toContainText('图片 API');
       const task = drawer.getByRole('region', { name: '任务：Zara', exact: true });
+      await expect(task.getByTitle('图片任务')).toBeVisible();
+      await expect(task).toContainText('请核对服务队列');
+      await scopeTabs.getByRole('tab', { name: '进行中', exact: true }).click();
+      await expect(
+        drawer.getByRole('region', { name: '任务：其他项目的图片', exact: true }),
+      ).toHaveCount(0);
+      await expect(task).toBeVisible();
+      await scopeTabs.getByRole('tab', { name: '全部', exact: true }).click();
       await task.getByRole('button', { name: '停止跟进', exact: true }).click();
       const confirmation = page.getByRole('dialog', { name: '停止任务跟进', exact: true });
       await expect(confirmation).toContainText('不会取消远端任务');
@@ -136,7 +149,6 @@ test('global task drawer preserves drafts and stops uncertain follow-up without 
       expect(submissions).toBe(0);
       await page.getByRole('button', { name: '收起图片创作', exact: true }).click();
       await tasks.click();
-      await selectOption(drawer.getByLabel('任务范围', { exact: true }), 'all');
       await expect(task).toContainText('已停止跟进');
       await drawer.getByRole('button', { name: '关闭任务', exact: true }).click();
       const storedAsset = await page.evaluate(
@@ -156,7 +168,6 @@ test('global task drawer preserves drafts and stops uncertain follow-up without 
       expect(lastEdit.content.design).toBe('Unsaved draft survives opening tasks');
       await page.reload();
       await tasks.click();
-      await selectOption(drawer.getByLabel('任务范围', { exact: true }), 'all');
       await expect(task).toContainText('已停止跟进');
       expect(submissions).toBe(0);
       await page.screenshot({ path: 'docs/verification/screenshots/task-drawer.png' });

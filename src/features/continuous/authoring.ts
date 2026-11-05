@@ -23,7 +23,7 @@ import type { SettingsService } from '../settings/service';
 import type { AssetService } from '../assets/service';
 import type { LlmClient } from '../authoring/llm-client';
 import { attachVisionInputs } from '../authoring/vision-inputs';
-import { parseGeneratedPrompts } from '../authoring/parse-prompts';
+import { mergeWrittenPrompts, parseGeneratedPrompts } from '../authoring/parse-prompts';
 import { resolveVideoRequest, resolveVideoValues } from '../prompts/request-resolver';
 import type { PromptOperation } from '../prompts/preset-types';
 import type { PromptPairTemplate } from '../prompts/catalog';
@@ -414,7 +414,11 @@ export class ContinuousAuthoringService {
         }
       });
     } else {
-      const pair = parseGeneratedPrompts(text);
+      // 适配环节按请求时的语言解析（H3 写法跟随设置）；起始画面提示词固定双语。
+      const pair = parseGeneratedPrompts(
+        text,
+        'language' in before.request ? before.request.language : 'bilingual',
+      );
       content = pair;
       if (input.operation === 'continuous:image') {
         const v = fresh.w.video;
@@ -448,12 +452,7 @@ export class ContinuousAuthoringService {
           ...fresh.s,
           generationMode: fresh.mode,
           promptsForMode: fresh.mode,
-          prompts: {
-            ...fresh.s.prompts,
-            ...pair,
-            submitLanguage: pair.zh ? fresh.s.prompts.submitLanguage : 'en',
-            syncState: 'synced',
-          },
+          prompts: mergeWrittenPrompts(fresh.s.prompts, pair),
         }).revision;
       }
     }

@@ -241,3 +241,302 @@ test(
     }),
   30000,
 );
+
+test('重新规划后被替换的段落，其生成结果不再出现在剪辑素材里', async () =>
+  withContinuousFixture(async (f) => {
+    const [kept] = f.projects.workspace(f.video.id).segments;
+    const {
+      id: _id,
+      revision: _revision,
+      createdAt: _createdAt,
+      updatedAt: _updatedAt,
+      ...fields
+    } = kept as any;
+    f.db.put('segment', 'replaced-segment', { ...fields, order: kept.order + 1 }, 0, f.video.id);
+    const replaced = f.projects.workspace(f.video.id).segments[1];
+    const fixture = await createFrameFixture({ directory: f.root, kind: 'cfr', audio: true });
+    const keptResult = await seedResult(f, kept.id, fixture);
+    const replacedResult = await seedResult(f, replaced.id, fixture);
+    const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+    // 先打开一次剪辑，旧段落的结果已经登记成剪辑素材。
+    expect(editor.get(f.video.id).sources.map((source) => source.resultId)).toContain(
+      replacedResult.id,
+    );
+    const current = f.db.require<typeof replaced>('segment', replaced.id);
+    f.db.put('segment', replaced.id, { ...current, active: false }, current.revision);
+    const resultIds = editor.get(f.video.id).sources.map((source) => source.resultId);
+    expect(resultIds).toContain(keptResult.id);
+    expect(resultIds).not.toContain(replacedResult.id);
+  }));
+
+test('同一段落多次生成的结果按生成先后编号', async () =>
+  withContinuousFixture(async (f) => {
+    const [segment] = f.projects.workspace(f.video.id).segments;
+    const fixture = await createFrameFixture({ directory: f.root, kind: 'cfr', audio: true });
+    const first = await seedResult(f, segment.id, fixture);
+    const second = await seedResult(f, segment.id, fixture);
+    const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+    const versions = Object.fromEntries(
+      editor.get(f.video.id).sources.map((source) => [source.resultId, source.version]),
+    );
+    expect(versions[first.id]).toBe(1);
+    expect(versions[second.id]).toBe(2);
+    // 第三次生成在已经登记过的素材之后编号，不影响前两版。
+    const third = await seedResult(f, segment.id, fixture);
+    const nextVersions = Object.fromEntries(
+      editor.get(f.video.id).sources.map((source) => [source.resultId, source.version]),
+    );
+    expect(nextVersions).toMatchObject({ [first.id]: 1, [second.id]: 2, [third.id]: 3 });
+  }));
+
+test('从版本选择弹窗加入或移出素材栏，标记在重新打开后保留', async () =>
+  withContinuousFixture(async (f) => {
+    const [segment] = f.projects.workspace(f.video.id).segments;
+    const fixture = await createFrameFixture({ directory: f.root, kind: 'cfr', audio: false });
+    const result = await seedResult(f, segment.id, fixture);
+    const events: unknown[] = [];
+    const editor = new EditingService(f.db, f.projects, f.assets.media, (event) =>
+      events.push(event),
+    );
+    const source = editor.get(f.video.id).sources.find((item) => item.resultId === result.id)!;
+    expect(source.inLibrary).toBeUndefined();
+    editor.setInLibrary({ videoId: f.video.id, sourceIds: [source.id], inLibrary: true });
+    const reopened = new EditingService(f.db, f.projects, f.assets.media, () => {});
+    expect(reopened.get(f.video.id).sources.find((item) => item.id === source.id)?.inLibrary).toBe(
+      true,
+    );
+    expect(events).toContainEqual({ type: 'editing.updated', payload: { videoId: f.video.id } });
+    reopened.setInLibrary({ videoId: f.video.id, sourceIds: [source.id], inLibrary: false });
+    expect(reopened.get(f.video.id).sources.find((item) => item.id === source.id)?.inLibrary).toBe(
+      false,
+    );
+    expect(() =>
+      reopened.setInLibrary({ videoId: 'other-video', sourceIds: [source.id], inLibrary: true }),
+    ).toThrow();
+  }));
+
+// 多轨测试：V1 用红蓝双色素材（各 0.5 秒，带 440Hz 原声），上层用绿色素材（带 880Hz 声音）。
+async function multitrackFixture(f: Parameters<Parameters<typeof withContinuousFixture>[0]>[0]) {
+  const [segment] = f.projects.workspace(f.video.id).segments;
+  const result = await seedResult(
+    f,
+    segment.id,
+    await createFrameFixture({ directory: f.root, kind: 'cfr', audio: true }),
+  );
+  f.db.put(
+    'segment',
+    segment.id,
+    {
+      ...segment,
+      adoptedResultId: result.id,
+      adoptedSelection: { resultId: result.id, inUs: 0, outUs: 1000000 },
+      continuityState: 'confirmed',
+    },
+    segment.revision,
+  );
+  const greenPath = join(f.root, 'green.mp4');
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=green:s=160x90:r=24:d=1',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=880:sample_rate=48000:duration=1',
+    '-shortest',
+    '-pix_fmt',
+    'yuv420p',
+    greenPath,
+  ]);
+  const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+  const state = editor.get(f.video.id);
+  const base = state.document.clips[0];
+  const green = await editor.import({ videoId: f.video.id, path: greenPath, kind: 'video' });
+  return { editor, state, base, green };
+}
+
+async function exportEdit(
+  f: Parameters<Parameters<typeof withContinuousFixture>[0]>[0],
+  editor: EditingService,
+  revision: number,
+) {
+  const rendered = editor.render({
+    videoId: f.video.id,
+    expectedRevision: revision,
+    purpose: 'export',
+  });
+  await expect
+    .poll(() => editor.get(f.video.id).outputs.find((o) => o.id === rendered.id)?.status, {
+      timeout: 30000,
+    })
+    .toBe('succeeded');
+  return f.assets.media.resolve(
+    editor.get(f.video.id).outputs.find((o) => o.id === rendered.id)!.fileId!,
+  );
+}
+
+async function pixelAt(path: string, directory: string, time: number) {
+  const frame = join(directory, `pixel-${time}-${Math.random()}.rgb`);
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-ss',
+    String(time),
+    '-i',
+    path,
+    '-frames:v',
+    '1',
+    '-vf',
+    'scale=1:1',
+    '-pix_fmt',
+    'rgb24',
+    '-f',
+    'rawvideo',
+    frame,
+  ]);
+  return [...readFileSync(frame)];
+}
+
+function dominantChannel(rgb: number[]) {
+  return ['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))];
+}
+
+async function audioRms(path: string, directory: string, start: number, end: number) {
+  const pcm = join(directory, `audio-${Math.random()}.pcm`);
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-i',
+    path,
+    '-vn',
+    '-ac',
+    '1',
+    '-ar',
+    '48000',
+    '-f',
+    'f32le',
+    pcm,
+  ]);
+  const samples = readFileSync(pcm);
+  let energy = 0;
+  let count = 0;
+  for (let index = Math.round(start * 48000); index < Math.round(end * 48000); index++) {
+    energy += samples.readFloatLE(index * 4) ** 2;
+    count++;
+  }
+  return Math.sqrt(energy / count);
+}
+
+test(
+  '多轨：V2 插入片段盖住 V1，静音时不混入声音，调高音量后混音',
+  async () =>
+    withContinuousFixture(async (f) => {
+      const { editor, state, base, green } = await multitrackFixture(f);
+      const overlay = {
+        id: 'overlay',
+        sourceId: green.id,
+        track: 'video2' as const,
+        inUs: 0,
+        outUs: 500000,
+        startUs: 500000,
+        volume: 0,
+      };
+      const saved = editor.save({
+        ...state.document,
+        videoTrackCount: 2,
+        clips: [base, { ...base, id: 'second' }, overlay],
+      });
+      const muted = await exportEdit(f, editor, saved.revision);
+      expect((await probeMedia(muted)).durationSeconds).toBeCloseTo(2, 1);
+      const colors = [];
+      for (const time of [0.25, 0.75, 1.25])
+        colors.push(dominantChannel(await pixelAt(muted, f.root, time)));
+      expect(colors).toEqual(['red', 'green', 'red']);
+      const insideMuted = await audioRms(muted, f.root, 0.6, 0.9);
+      const outside = await audioRms(muted, f.root, 1.1, 1.4);
+      expect(Math.abs(insideMuted - outside)).toBeLessThan(outside * 0.1);
+      const louder = editor.save({
+        ...saved,
+        clips: saved.clips.map((clip) => (clip.id === 'overlay' ? { ...clip, volume: 1 } : clip)),
+      });
+      const mixed = await exportEdit(f, editor, louder.revision);
+      expect(await audioRms(mixed, f.root, 0.6, 0.9)).toBeGreaterThan(insideMuted * 1.2);
+    }),
+  60000,
+);
+
+test(
+  '多轨：上层片段超出 V1 结尾时成片延长，V1 之后没有画面的地方是黑屏',
+  async () =>
+    withContinuousFixture(async (f) => {
+      const { editor, state, base, green } = await multitrackFixture(f);
+      const saved = editor.save({
+        ...state.document,
+        videoTrackCount: 2,
+        clips: [
+          base,
+          {
+            id: 'late',
+            sourceId: green.id,
+            track: 'video2',
+            inUs: 0,
+            outUs: 500000,
+            startUs: 2000000,
+            volume: 0,
+          },
+        ],
+      });
+      const output = await exportEdit(f, editor, saved.revision);
+      expect((await probeMedia(output)).durationSeconds).toBeCloseTo(2.5, 1);
+      expect(dominantChannel(await pixelAt(output, f.root, 0.25))).toBe('red');
+      const gap = await pixelAt(output, f.root, 1.5);
+      expect(Math.max(...gap)).toBeLessThan(40);
+      expect(dominantChannel(await pixelAt(output, f.root, 2.25))).toBe('green');
+    }),
+  30000,
+);
+
+test('多轨：只有上层片段时导出提示先添加视频', async () =>
+  withContinuousFixture(async (f) => {
+    const { editor, state, green } = await multitrackFixture(f);
+    const saved = editor.save({
+      ...state.document,
+      videoTrackCount: 2,
+      clips: [
+        {
+          id: 'only',
+          sourceId: green.id,
+          track: 'video2',
+          inUs: 0,
+          outUs: 500000,
+          startUs: 0,
+          volume: 0,
+        },
+      ],
+    });
+    expect(() =>
+      editor.render({ videoId: f.video.id, expectedRevision: saved.revision, purpose: 'export' }),
+    ).toThrow(expect.objectContaining({ code: 'EMPTY_EDIT' }));
+  }));
+
+test('多轨：轨道编号超出 videoTrackCount 时拒绝保存，数量保存后保留', async () =>
+  withContinuousFixture(async (f) => {
+    const { editor, state, base, green } = await multitrackFixture(f);
+    const overlay = {
+      id: 'overlay',
+      sourceId: green.id,
+      track: 'video2' as const,
+      inUs: 0,
+      outUs: 500000,
+      startUs: 0,
+      volume: 0,
+    };
+    expect(() => editor.save({ ...state.document, clips: [base, overlay] })).toThrow(
+      expect.objectContaining({ code: 'INVALID_TRACK' }),
+    );
+    expect(() => editor.save({ ...state.document, videoTrackCount: 4, clips: [base] })).toThrow(
+      expect.objectContaining({ code: 'INVALID_TRACK_COUNT' }),
+    );
+    editor.save({ ...state.document, videoTrackCount: 3, clips: [base] });
+    expect(editor.get(f.video.id).document.videoTrackCount).toBe(3);
+  }));

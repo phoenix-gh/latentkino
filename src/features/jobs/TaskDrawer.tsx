@@ -1,18 +1,47 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
-import { NativeSelect } from '../../components/ui/native-select';
+import { Film, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
-import { Button, Empty, Field, Modal, Status, unwrap } from '../../renderer/ui';
+import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
+import { Button, Empty, Modal, Status, unwrap } from '../../renderer/ui';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import type { GenerationService } from './service';
 import './tasks.css';
 
 type TaskList = ReturnType<GenerationService['list']>;
 type TaskItem = TaskList['items'][number];
+type TaskScope = 'active' | 'all';
+type TaskDay = { label: string; tasks: TaskItem[] };
+
+const PAGE_SIZE = 50;
+
+/** 按创建日期分组：今天、昨天，其余写月日（跨年时带年份）。列表已按创建时间倒序。 */
+function groupByDay(tasks: TaskItem[], now = new Date()): TaskDay[] {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const dayLength = 24 * 60 * 60 * 1000;
+  const days: TaskDay[] = [];
+  for (const task of tasks) {
+    const created = new Date(task.createdAt);
+    const day = new Date(created.getFullYear(), created.getMonth(), created.getDate()).getTime();
+    const label =
+      day === today
+        ? '今天'
+        : day === today - dayLength
+          ? '昨天'
+          : created.toLocaleDateString('zh-CN', {
+              ...(created.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+              month: 'long',
+              day: 'numeric',
+            });
+    const last = days[days.length - 1];
+    if (last?.label === label) last.tasks.push(task);
+    else days.push({ label, tasks: [task] });
+  }
+  return days;
+}
 
 /** 全局任务仅查看状态和显式停止待核实任务的本地跟进，不导航或保存当前页面草稿。 */
 export function TaskDrawer({ onClose }: { onClose: () => void }) {
-  const [scope, setScope] = useState<'active' | 'all'>('active');
+  const [scope, setScope] = useState<TaskScope>('all');
   const [offset, setOffset] = useState(0);
   const [tasks, setTasks] = useState<TaskList>();
   const [loading, setLoading] = useState(false);
@@ -20,7 +49,7 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
   const [confirmation, setConfirmation] = useState<TaskItem>();
   const [stopping, setStopping] = useState(false);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
-  const pageSize = 50;
+  const days = tasks ? groupByDay(tasks.items) : [];
 
   useEffect(() => {
     let live = true;
@@ -30,9 +59,9 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
       const requestNumber = ++latestRequest;
       setLoading(true);
       try {
-        const result = await unwrap(window.studio.jobs.list({ scope, offset, limit: pageSize }));
+        const result = await unwrap(window.studio.jobs.list({ scope, offset, limit: PAGE_SIZE }));
         if (live && requestNumber === latestRequest && result.total > 0 && offset >= result.total) {
-          setOffset(Math.floor((result.total - 1) / pageSize) * pageSize);
+          setOffset(Math.floor((result.total - 1) / PAGE_SIZE) * PAGE_SIZE);
           return;
         }
         if (live && requestNumber === latestRequest) setTasks(result);
@@ -58,7 +87,7 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
     };
   }, [scope, offset, refreshVersion]);
 
-  function changeScope(nextScope: 'active' | 'all') {
+  function changeScope(nextScope: TaskScope) {
     setScope(nextScope);
     setOffset(0);
     setTasks(undefined);
@@ -91,22 +120,21 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
     <>
       <Modal title="任务" drawer onClose={onClose}>
         <div className="task-drawer-tools">
-          <Field label="任务范围">
-            <NativeSelect
-              value={scope}
-              onChange={(event) => changeScope(event.target.value as 'active' | 'all')}
-            >
-              <option value="active">进行中</option>
-              <option value="all">全部任务</option>
-            </NativeSelect>
-          </Field>
+          <Tabs value={scope} onValueChange={(value) => changeScope(value as TaskScope)}>
+            <TabsList aria-label="任务范围">
+              <TabsTrigger value="all">全部</TabsTrigger>
+              <TabsTrigger value="active">进行中</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {tasks && <span className="task-drawer-count">共 {tasks.total} 个</span>}
           <Button
             small
             disabled={loading}
+            aria-label="刷新任务"
+            title="刷新任务"
             onClick={() => setRefreshVersion((current) => current + 1)}
           >
             <RefreshCw size={15} />
-            刷新
           </Button>
         </div>
         {!tasks ? (
@@ -125,27 +153,32 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
           />
         ) : (
           <div className="task-drawer-list">
-            {tasks.items.map((task) => (
-              <TaskCard key={task.id} task={task} onStop={() => setConfirmation(task)} />
+            {days.map((day) => (
+              <section key={day.label} className="task-drawer-day" aria-label={day.label}>
+                <h3 className="task-drawer-day-label">{day.label}</h3>
+                {day.tasks.map((task) => (
+                  <TaskCard key={task.id} task={task} onStop={() => setConfirmation(task)} />
+                ))}
+              </section>
             ))}
           </div>
         )}
-        {tasks && tasks.total > pageSize && (
+        {tasks && tasks.total > PAGE_SIZE && (
           <div className="task-drawer-pagination">
             <Button
               small
               disabled={loading || offset === 0}
-              onClick={() => setOffset(Math.max(0, offset - pageSize))}
+              onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             >
               上一页
             </Button>
             <span>
-              {Math.floor(offset / pageSize) + 1} / {Math.ceil(tasks.total / pageSize)}
+              {Math.floor(offset / PAGE_SIZE) + 1} / {Math.ceil(tasks.total / PAGE_SIZE)}
             </span>
             <Button
               small
-              disabled={loading || offset + pageSize >= tasks.total}
-              onClick={() => setOffset(offset + pageSize)}
+              disabled={loading || offset + PAGE_SIZE >= tasks.total}
+              onClick={() => setOffset(offset + PAGE_SIZE)}
             >
               下一页
             </Button>
@@ -178,46 +211,65 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
   );
 }
 
+/**
+ * 一个任务一行：图标区分图片和视频，标题行放名称和状态，下面一行写项目、模型和时间。
+ * 失败或待核实的原因直接显示（最多两行，悬停看全文），任务编号收在“详情”里。
+ */
 function TaskCard({ task, onStop }: { task: TaskItem; onStop: () => void }) {
   const stopped = !!task.followUpStoppedAt;
-  const modelName = task.modelName;
-  const serviceName = task.serviceName;
+  const created = new Date(task.createdAt);
+  const time = created.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const location = task.videoName ? `${task.projectName} / ${task.videoName}` : task.projectName;
+  const MediaIcon = task.mediaType === 'video' ? Film : ImageIcon;
+  const canStop = task.status === 'unknown' && !stopped;
 
   return (
-    <section className="panel task-drawer-card" aria-label={`任务：${task.targetName}`}>
-      <div className="section-heading">
-        <h3>{task.targetName}</h3>
-        {stopped ? <Badge variant="secondary">已停止跟进</Badge> : <Status value={task.status} />}
-      </div>
-      <p className="muted">
-        {task.projectName}
-        {task.videoName ? ` / ${task.videoName}` : ''}
-      </p>
-      <p>{modelName}</p>
-      <p className="muted">
-        {serviceName} · {new Date(task.createdAt).toLocaleString()}
-      </p>
-      <div className="task-drawer-card-actions">
-        <details>
-          <summary>任务详情</summary>
-          <dl>
-            <dt>本地任务</dt>
-            <dd>{task.id}</dd>
-            {task.remotePromptId && (
-              <>
-                <dt>远端任务</dt>
-                <dd>{task.remotePromptId}</dd>
-              </>
-            )}
-          </dl>
-          {task.error && <p>{task.error}</p>}
-          {stopped && <p>已停止本地跟进；远端结果仍未确认。</p>}
-        </details>
-        {task.status === 'unknown' && !stopped && (
-          <Button small onClick={onStop}>
-            停止跟进
-          </Button>
+    <section className="task-drawer-card" aria-label={`任务：${task.targetName}`}>
+      <span
+        className="task-drawer-card-icon"
+        title={task.mediaType === 'video' ? '视频任务' : '图片任务'}
+      >
+        <MediaIcon size={16} />
+      </span>
+      <div className="task-drawer-card-body">
+        <div className="task-drawer-card-heading">
+          <h4 title={task.targetName}>{task.targetName}</h4>
+          {stopped ? <Badge variant="secondary">已停止跟进</Badge> : <Status value={task.status} />}
+        </div>
+        <p className="task-drawer-card-meta" title={location}>
+          {location}
+        </p>
+        <p className="task-drawer-card-meta" title={created.toLocaleString()}>
+          {task.modelName} · {task.serviceName} · {time}
+        </p>
+        {task.error && (
+          <p className="task-drawer-card-error" title={task.error}>
+            {task.error}
+          </p>
         )}
+        <div className="task-drawer-card-actions">
+          <details>
+            <summary>详情</summary>
+            <dl>
+              <dt>创建时间</dt>
+              <dd>{created.toLocaleString()}</dd>
+              <dt>本地任务</dt>
+              <dd>{task.id}</dd>
+              {task.remotePromptId && (
+                <>
+                  <dt>远端任务</dt>
+                  <dd>{task.remotePromptId}</dd>
+                </>
+              )}
+            </dl>
+            {stopped && <p>已停止本地跟进；远端结果仍未确认。</p>}
+          </details>
+          {canStop && (
+            <Button small onClick={onStop}>
+              停止跟进
+            </Button>
+          )}
+        </div>
       </div>
     </section>
   );

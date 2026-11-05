@@ -399,6 +399,10 @@
   overflow-wrap: normal;
   word-break: keep-all;
 }
+/* 调用方支持双击查看素材大图时，标签显示放大镜光标作为提示。 */
+.reference-description-editor.can-open-mentions .tiptap .image-reference-mention {
+  cursor: zoom-in;
+}
 .reference-mention-menu {
   position: fixed;
   z-index: 50;

@@ -4,7 +4,7 @@
 import type { Mode } from '../../../shared/domain';
 import type { AssetTemplateStage } from '../../../shared/asset-template';
 
-const BILINGUAL_JSON = '只返回 JSON 对象，包含 zh、en 两个非空字符串。';
+export const BILINGUAL_JSON = '只返回 JSON 对象，包含 zh、en 两个非空字符串。';
 
 /** 两步方式第一步：只写与模型无关的中文描述，结构与语言交给适配器处理。 */
 export const DESCRIPTION_OUTPUT_CONTRACT =
@@ -14,14 +14,16 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
   script: '用中文写一个完整、适合目标时长的简短故事脚本。直接返回脚本正文。',
   storyboardImage:
     BILINGUAL_JSON +
-    '仅为当前镜头的静态起始画面编写图片提示词，使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不要将整段动作过程画成多格，不改变素材身份。',
+    '只画这个镜头开始的那一瞬间的静态画面；前后镜头只用于理解衔接，不画进图里。使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不画成多格，不改变素材身份。',
   storyboardGrid:
     BILINGUAL_JSON +
     '为当前分镜段编写一张宫格故事板的图片提示词：按给定行列与格数排版，每格对应 storyboard_grid 中的一格并在左上角标序号；黑白铅笔素描、背景简洁、除序号外不写文字；依据参考图顺序保持角色、场景与道具身份。',
   storyboard:
-    '只返回 JSON 数组，每项包含 title、description、motionIntent、seconds、assetNames。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为本段生成时长（秒）；各段合计按模板要求，模板没有另行规定时接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
+    '只返回 JSON 数组，每项包含 title、description、shots、ambience、transition、seconds、assetNames。description 是本段故事的一两句简述；shots 是镜头数组，每项包含 start、end（秒）、text，声音写进 text 的动作里，从 0 开始首尾相接，最后一个 end 等于 seconds；ambience 是整段持续的环境声。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为本段生成时长（秒）；各段合计按模板要求，模板没有另行规定时接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
+  storyboardRewrite:
+    '只返回 JSON 对象：{"shots":[{"start":0,"end":2,"text":"镜头内容"}],"ambience":"环境声"}。shots 是本段的镜头数组，从 0 开始首尾相接，最后一个 end 等于本段时长，声音写进 text 的动作里；ambience 是整段持续的环境声。不输出标题、简述、时长、衔接和素材名称。',
   assets:
-    '只返回 JSON 数组。直接从故事脚本提取需要保持一致的角色、场景和关键道具；无需已有分镜。提供的素材中 scope 为 shared 的是共享库素材，scope 为 episode 的是本集已有素材，本集用到的写成 {"sharedAssetId": 其 id, "name": 原名称, "type": 原类型}，不改名、不改写其设定，同一事物已有素材时不另起新名重写。其余新素材每项包含 name、type(character/scene/prop)、prompt，名称不与已有素材重复；角色（character）使用 brief 描述外貌与用途，不输出 description；场景和道具使用 description，不输出 brief。prompt 为生成参考图的中文提示词。',
+    '只返回 JSON 数组。直接从故事脚本提取需要保持一致的角色、场景和关键道具；无需已有分镜。提供的素材中 scope 为 shared 的是共享库素材，scope 为 episode 的是本集已有素材，本集用到的写成 {"sharedAssetId": 其 id, "name": 原名称, "type": 原类型}，不改名、不改写其设定，同一事物已有素材时不另起新名重写。其余新素材每项包含 name、type(character/scene/prop)、prompt，名称不与已有素材重复；角色（character）使用 brief 描述外貌与用途，不输出 description；场景和道具使用 description，不输出 brief。prompt 为生成参考图的中文提示词，只写素材本身的外观、空间与构图，不写画风、渲染方式、画质和画幅（生成图片时按项目画风自动加上）。',
   translate: '只返回翻译后的提示词正文。',
   workflowBinding:
     '只返回 JSON 对象：bindings 为绑定数组，warnings 为中文提示数组。每项绑定包含 source、nodeId、input，可附带 required、transform、referenceIndex、multiplier、offset、reason。',
@@ -37,7 +39,7 @@ export const H3_FORMATS: Record<Mode, string> = {
     'subject_definitions → summary → retention_analysis → detailed_description → overall_soundscape → non_diegetic_music',
 };
 
-const CONTINUOUS_BILINGUAL_JSON =
+export const CONTINUOUS_BILINGUAL_JSON =
   '只返回 JSON 对象，包含 zh、en 两个非空字符串，分别为中文理解版本与可直接提交的英文提示词。';
 
 export const CONTINUOUS_OUTPUT_CONTRACTS = {

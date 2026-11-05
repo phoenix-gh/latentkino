@@ -20,12 +20,15 @@ export function ShotFrameCapture({
   shots,
   shot,
   onCaptured,
+  purpose = 'reference',
 }: {
   workspace: Workspace;
   shots: BoardShot[];
   shot: BoardShot;
   /** 截取完成后加入参考图；调用方负责刷新素材列表。 */
   onCaptured: (versionId: string) => Promise<void>;
+  /** 截到的画面用作参考图，还是用作某个镜头的关键帧；只影响界面文字。 */
+  purpose?: 'reference' | 'keyframe';
 }) {
   const sources = frameCaptureSources(workspace, shots, shot.id);
   const [sourceShotId, setSourceShotId] = useState(sources.defaultShotId);
@@ -33,6 +36,7 @@ export function ShotFrameCapture({
   const [capturing, setCapturing] = useState(false);
   const [notice, setNotice] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
+  const target = purpose === 'keyframe' ? '关键帧' : '参考图';
 
   const source = sources.options.find((option) => option.shot.id === sourceShotId);
 
@@ -98,7 +102,7 @@ export function ShotFrameCapture({
         }),
       );
       await onCaptured(captured.version.id);
-      setNotice(`已加入参考图：${captured.asset.name}`);
+      setNotice(`已加入${target}：${captured.asset.name}`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '截取画面失败，请重试。');
     } finally {
@@ -111,7 +115,7 @@ export function ShotFrameCapture({
       <NoticeToast message={notice} />
       <div className="board-frame-capture-heading">
         <h3>截取视频画面</h3>
-        <small>从其他分镜段已采用的视频里挑一帧，加入为参考图。</small>
+        <small>从其他分镜段已采用的视频里挑一帧，加入为{target}。</small>
       </div>
       {source ? (
         <>
@@ -144,7 +148,7 @@ export function ShotFrameCapture({
               下一帧
             </Button>
             <Button small primary disabled={capturing} onClick={() => void captureCurrentFrame()}>
-              {capturing ? '正在截取…' : '截取当前帧加入参考图'}
+              {capturing ? '正在截取…' : `截取当前帧加入${target}`}
             </Button>
           </div>
         </>

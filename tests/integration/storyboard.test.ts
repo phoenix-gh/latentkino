@@ -2,12 +2,13 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { openDatabase, type StudioDb } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { AssetService } from '../../src/features/assets/service';
 import {
   StoryboardService,
+  keyframeSignature,
   storyboardImageNeedsReview,
   storyboardSignature,
 } from '../../src/features/storyboard/service';
@@ -126,7 +127,7 @@ test('legacy migration is repeatable and never attaches old generation shots', (
     shots = initial();
   expect(board().shots).toEqual(shots);
   expect(shots.every((s) => !legacy.some((l) => l.id === s.id))).toBe(true);
-  expect(shots.every((s) => !s.imageAssetId && !s.adoptedVersionId)).toBe(true);
+  expect(shots.every((s) => !s.gridAssetId && !s.adoptedVersionId)).toBe(true);
   save([]);
   expect(board().shots).toEqual([]);
   expect(db.list<BoardShot>('board_shot', video.id)).toHaveLength(2);
@@ -176,7 +177,7 @@ test('image jobs receive ordered immutable references and neither generation nor
   const shot = save([
     {
       ...shots[0],
-      imagePrompt: { zh: '女孩开门', en: 'Girl opens door' },
+      gridPrompt: { zh: '女孩开门', en: 'Girl opens door' },
       referenceVersionIds: [v.id],
     },
     shots[1],
@@ -189,11 +190,11 @@ test('image jobs receive ordered immutable references and neither generation nor
   });
   const current = board().shots[0];
   expect(current.adoptedVersionId).toBeUndefined();
-  expect(db.require('asset', current.imageAssetId!)).toMatchObject({
+  expect(db.require('asset', current.gridAssetId!)).toMatchObject({
     videoId: video.id,
     type: 'frame',
   });
-  const image = await version(current.imageAssetId!);
+  const image = await version(current.gridAssetId!);
   expect(board().shots[0].adoptedVersionId).toBeUndefined();
   service.adopt({ ...operation(current), versionId: image.id });
   expect(board().shots[0].adoptedVersionId).toBe(image.id);
@@ -203,10 +204,10 @@ test('image jobs receive ordered immutable references and neither generation nor
 
 test('adoption requires owned readable images and successful current-source jobs; rename and reorder remain valid', async () => {
   const shots = initial(),
-    shot = save([{ ...shots[0], imagePrompt: { zh: '门', en: 'Door' } }, shots[1]]).shots[0];
+    shot = save([{ ...shots[0], gridPrompt: { zh: '门', en: 'Door' } }, shots[1]]).shots[0];
   const job = service.generateImage(operation(shot)),
     current = board().shots[0],
-    image = await version(current.imageAssetId!);
+    image = await version(current.gridAssetId!);
   db.put('asset_version', image.id, { ...image, sourceJobId: job.id }, image.revision);
   expect(() => service.adopt({ ...operation(current), versionId: image.id })).toThrow(
     expect.objectContaining({ code: 'IMAGE_JOB_NOT_SUCCEEDED' }),
@@ -231,7 +232,7 @@ test('adoption requires owned readable images and successful current-source jobs
     expect.objectContaining({ code: 'INVALID_IMAGE_VERSION' }),
   );
   const file = db.put('file', randomUUID(), { mime: 'video/mp4' }).data,
-    invalid = assets.addFileVersion(current.imageAssetId!, file.id);
+    invalid = assets.addFileVersion(current.gridAssetId!, file.id);
   expect(() => service.adopt({ ...operation(current), versionId: invalid.id })).toThrow(
     expect.objectContaining({ code: 'INVALID_MEDIA' }),
   );
@@ -239,14 +240,14 @@ test('adoption requires owned readable images and successful current-source jobs
 
 test('failed queue submission rolls back frame creation and scopes references to the current video', async () => {
   const shots = initial(),
-    shot = save([{ ...shots[0], imagePrompt: { zh: '门', en: 'Door' } }, shots[1]]).shots[0];
+    shot = save([{ ...shots[0], gridPrompt: { zh: '门', en: 'Door' } }, shots[1]]).shots[0];
   jobs.generateAsset.mockImplementationOnce(() => {
     throw new Error('Unsupported references');
   });
   const before = revision();
   expect(() => service.generateImage(operation(shot))).toThrow('Unsupported references');
   expect(revision()).toBe(before);
-  expect(board().shots[0].imageAssetId).toBeUndefined();
+  expect(board().shots[0].gridAssetId).toBeUndefined();
   const other = projects.createVideo({ projectId: video.projectId, title: 'Other' }),
     asset = db.put(
       'asset',
@@ -366,14 +367,14 @@ test('storyboard image prompt context only sends narrative shot fields', async (
       ...shots[0],
       description: `@[Girl](${characterVersion.id}) opens the door`,
       referenceVersionIds: [characterVersion.id],
-      imagePrompt: { zh: '旧图片提示词', en: 'old image prompt' },
+      gridPrompt: { zh: '旧图片提示词', en: 'old image prompt' },
     },
     shots[1],
   ]).shots[0];
   const { values } = service.promptContext(operation(shot));
   const context = JSON.parse(String(values.context_json));
   // 重新生成时不应看到旧图片提示词、记录编号或 @ 引用的版本编号。
-  const narrativeFields = ['title', 'description', 'motionIntent', 'seconds', 'assetNames'];
+  const narrativeFields = ['title', 'description', 'shots', 'transition', 'seconds', 'assetNames'];
   expect(Object.keys(context.shot).filter((key) => !narrativeFields.includes(key))).toEqual([]);
   expect(context.shot.description).toBe('Girl（图1） opens the door');
   expect(String(values.context_json)).not.toContain('old image prompt');
@@ -387,8 +388,8 @@ test('bilingual prompt generation uses current-shot context and cannot overwrite
   const request = vi.spyOn(PromptTemplateService.prototype, 'request');
   llm.generate.mockResolvedValueOnce('{"zh":"女孩开门","en":"Girl opens door"}');
   const state = await service.generatePrompt(operation(shots[0]));
-  expect(state.shots[0].imagePrompt).toEqual({ zh: '女孩开门', en: 'Girl opens door' });
-  expect(request.mock.calls[0][0]).toBe('storyboardImage');
+  expect(state.shots[0].gridPrompt).toEqual({ zh: '女孩开门', en: 'Girl opens door' });
+  expect(request.mock.calls[0][0]).toBe('storyboardGrid');
   let resolve!: (text: string) => void;
   llm.generate.mockImplementationOnce(
     () =>
@@ -401,7 +402,7 @@ test('bilingual prompt generation uses current-shot context and cannot overwrite
   resolve('{"zh":"旧","en":"Old"}');
   await expect(pending).rejects.toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
   expect(board().shots[0].description).toBe('New edit');
-  expect(board().shots[0].imagePrompt.en).toBe('Girl opens door');
+  expect(board().shots[0].gridPrompt!.en).toBe('Girl opens door');
 });
 
 test('另一分镜段保存不会中断当前分镜图提示词生成', async () => {
@@ -418,7 +419,7 @@ test('另一分镜段保存不会中断当前分镜图提示词生成', async ()
   expect(changed.shots[0].revision).toBe(shots[0].revision);
   resolve('{"zh":"第一段图片","en":"First image"}');
   await pending;
-  expect(board().shots[0].imagePrompt.en).toBe('First image');
+  expect(board().shots[0].gridPrompt!.en).toBe('First image');
   expect(board().shots[1].description).toBe('第二段的新内容');
 });
 
@@ -590,7 +591,7 @@ test('clearAdoption removes only adoption, checks video revision, and retains im
   const stale = operation(shot),
     state = service.clearAdoption(stale),
     cleared = state.shots[0];
-  expect(cleared).toMatchObject({ imageAssetId: asset.id, imageNeedsReview: false });
+  expect(cleared).toMatchObject({ gridAssetId: asset.id, imageNeedsReview: false });
   expect(cleared.adoptedVersionId).toBeUndefined();
   expect(cleared.adoptedSourceSignature).toBeUndefined();
   expect(db.require('asset_version', image.id)).toEqual(image);
@@ -606,7 +607,7 @@ test('clearAdoption removes only adoption, checks video revision, and retains im
 });
 
 // 规划结果里的素材名每次出现都写成编辑器可显示的 @ 引用标签，长名称不被拆开，重新规划仍按原文匹配同一分镜段。
-test('规划分镜时把画面描述和动作说明里的素材名转成 @ 引用', async () => {
+test('imports planned shots as beats with mentions linked', async () => {
   const actor = assets.create({
     projectId: video.projectId,
     videoId: video.id,
@@ -628,7 +629,12 @@ test('规划分镜时把画面描述和动作说明里的素材名转成 @ 引�
   const planned = {
     title: 'Door',
     description: 'Girl stands on Forest path; Girl smiles',
-    motionIntent: '00-02s: Girl runs right',
+    shots: [
+      { start: 0, end: 2, text: 'Girl runs right' },
+      { start: 2, end: 5, text: 'Girl stops' },
+    ],
+    transition: 'next starts at the door',
+    ambience: '林间鸟鸣',
     seconds: 5,
     assetNames: ['Girl', 'Forest path', 'Unknown'],
   };
@@ -637,7 +643,15 @@ test('规划分镜时把画面描述和动作说明里的素材名转成 @ 引�
   expect(shot.description).toBe(
     `@[Girl](${girl.id}) stands on @[Forest path](${forest.id}); @[Girl](${girl.id}) smiles`,
   );
-  expect(shot.motionIntent).toBe(`00-02s: @[Girl](${girl.id}) runs right`);
+  expect(shot.shots[0]).toMatchObject({
+    start: 0,
+    end: 2,
+    text: `@[Girl](${girl.id}) runs right`,
+  });
+  expect(shot.shots[0].id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(shot.transition).toBe('next starts at the door');
+  expect(shot.ambience).toBe('林间鸟鸣');
+  expect(shot.shots[0]).not.toHaveProperty('sfx');
   stage([planned]);
   expect(board().shots[0]).toMatchObject({ id: shot.id, description: shot.description });
 });
@@ -732,7 +746,7 @@ test('explicit shared image references satisfy requested names without enabling 
   const shot = board().shots[0];
   expect(shot).toMatchObject({ referenceVersionIds: [], missingAssetNames: ['Shared girl'] });
   const selected = save([
-    { ...shot, referenceVersionIds: [v1.id], imagePrompt: { zh: '女孩', en: 'Girl' } },
+    { ...shot, referenceVersionIds: [v1.id], gridPrompt: { zh: '女孩', en: 'Girl' } },
   ]).shots[0];
   expect(selected.missingAssetNames).toEqual([]);
   const job = service.generateImage(operation(selected));
@@ -826,17 +840,25 @@ test.each(['save', 'adopt', 'clear', 'prompt', 'replan', 'remove'] as const)(
   },
 );
 
-const GRID_TIMELINE = '00-02s：女孩走到门前\n音效：脚步声\n02-05s：女孩推开门\n衔接：门内是森林';
+function beats(...items: [number, number, string][]): BoardShot['shots'] {
+  return items.map(([start, end, text]) => ({
+    id: randomUUID(),
+    start,
+    end,
+    text,
+  }));
+}
 
-/** 把第一个分镜段设为宫格模式：两格时间线与宫格提示词。 */
+const GRID_BEATS = () => beats([0, 2, '女孩走到门前'], [2, 5, '女孩推开门']);
+
 function gridShot(extra: Partial<BoardShot> = {}) {
   const shots = initial();
   return save([
     {
       ...shots[0],
-      motionIntent: GRID_TIMELINE,
+      shots: GRID_BEATS(),
+      transition: '门内是森林',
       seconds: 5,
-      imageKind: 'grid',
       gridPrompt: { zh: '黑白宫格', en: 'sketch grid' },
       ...extra,
     },
@@ -844,19 +866,18 @@ function gridShot(extra: Partial<BoardShot> = {}) {
   ]).shots[0];
 }
 
-test('grid image kind uses its own asset and prompt', () => {
+test('grid generation uses its own asset and prompt', () => {
   const shot = gridShot();
   service.generateImage(operation(shot));
   const saved = board().shots[0];
   const request = jobs.generateAsset.mock.calls.at(-1)![0];
   expect(saved.gridAssetId).toBeTruthy();
-  expect(saved.gridAssetId).not.toBe(saved.imageAssetId);
   expect(request.assetId).toBe(saved.gridAssetId);
   expect(request.parameters.boardImageKind).toBe('grid');
   expect(db.require<Asset>('asset', saved.gridAssetId!).prompt).toBe('sketch grid');
 });
 
-test('grid prompt context exposes panels and layout', async () => {
+test('grid prompt context exposes one panel per beat', async () => {
   const girl = assets.create({
     projectId: video.projectId,
     type: 'character',
@@ -866,10 +887,10 @@ test('grid prompt context exposes panels and layout', async () => {
   });
   const girlVersion = await version(girl.id);
   const shot = gridShot({
-    motionIntent: `00-02s：@[Girl](${girlVersion.id}) 走到门前\n02-05s：推门`,
+    shots: beats([0, 2, `@[Girl](${girlVersion.id}) 走到门前`], [2, 5, '推门']),
     referenceVersionIds: [girlVersion.id],
   });
-  const { values } = service.promptContext({ ...operation(shot), kind: 'grid' });
+  const { values } = service.promptContext(operation(shot));
   expect(values.panel_count).toBe(2);
   expect(values.grid_rows).toBe(1);
   expect(values.grid_cols).toBe(2);
@@ -883,7 +904,7 @@ test('grid prompt context exposes panels and layout', async () => {
   expect(JSON.parse(String(values.context_json)).grid).toEqual(grid);
 });
 
-test('frame and grid prompt generation attach reference images in reference order', async () => {
+test('grid prompt generation attaches reference images in reference order', async () => {
   const girl = assets.create({
     projectId: video.projectId,
     type: 'character',
@@ -900,11 +921,11 @@ test('frame and grid prompt generation attach reference images in reference orde
   });
   const girlVersion = await version(girl.id);
   const doorVersion = await version(door.id);
-  const expectedUrls = [girlVersion, doorVersion].map(() =>
-    expect.stringMatching(/^data:image\/png;base64,/),
-  );
   const shot = gridShot({
-    motionIntent: `00-02s：@[Girl](${girlVersion.id}) 走到门前\n02-05s：推开 @[Door](${doorVersion.id})`,
+    shots: beats(
+      [0, 2, `@[Girl](${girlVersion.id}) 走到门前`],
+      [2, 5, `推开 @[Door](${doorVersion.id})`],
+    ),
     referenceVersionIds: [girlVersion.id, doorVersion.id],
   });
   llm.generate.mockResolvedValue('{"zh":"宫格","en":"grid"}');
@@ -912,13 +933,11 @@ test('frame and grid prompt generation attach reference images in reference orde
   const gridMessages = llm.generate.mock.calls.at(-1)![2];
   expect(gridMessages[1].content[0].type).toBe('text');
   expect(gridMessages[1].content.slice(1)).toEqual(
-    expectedUrls.map((url) => ({ type: 'image_url', image_url: { url } })),
+    [girlVersion, doorVersion].map(() => ({
+      type: 'image_url',
+      image_url: { url: expect.stringMatching(/^data:image\/png;base64,/) },
+    })),
   );
-
-  const frame = save([{ ...board().shots[0], imageKind: 'frame' }, board().shots[1]]).shots[0];
-  await service.generatePrompt(operation(frame));
-  const frameMessages = llm.generate.mock.calls.at(-1)![2];
-  expect(frameMessages[1].content).toHaveLength(3);
 });
 
 test('prompt generation without references keeps a plain text request', async () => {
@@ -928,54 +947,101 @@ test('prompt generation without references keeps a plain text request', async ()
   expect(typeof llm.generate.mock.calls.at(-1)![2][1].content).toBe('string');
 });
 
-test('grid generation rejects an unparsable timeline', () => {
-  const shot = gridShot({ motionIntent: '随便写写' });
+test('grid generation rejects beats shorter than a panel', () => {
+  const shot = gridShot({ shots: beats([0, 1, '太短'], [1, 5, '够长']) });
   expect(() => service.generateImage(operation(shot))).toThrow(
     expect.objectContaining({ code: 'INVALID_PANELS' }),
   );
 });
 
-test('adopting a grid version sets adopted kind and survives frame prompt edits', async () => {
+test('rejects saves whose beats are not contiguous', () => {
+  const shots = initial();
+  expect(() =>
+    save([{ ...shots[0], shots: beats([0, 2, '一'], [3, 5, '二']), seconds: 5 }, shots[1]]),
+  ).toThrow(expect.objectContaining({ code: 'INVALID_SHOTS' }));
+});
+
+test('adopting a grid version only needs review after grid-relevant edits', async () => {
   const shot = gridShot();
-  const gridAsset = service.imageAsset({ ...operation(shot), kind: 'grid' });
+  const gridAsset = service.imageAsset(operation(shot));
   const gridVersion = await version(gridAsset.id);
   service.adopt({ ...operation(shot), versionId: gridVersion.id });
   expect(board().shots[0]).toMatchObject({
     adoptedVersionId: gridVersion.id,
-    adoptedImageKind: 'grid',
-    imageKind: 'grid',
     imageNeedsReview: false,
   });
-  save([{ ...board().shots[0], imagePrompt: { zh: '改起始帧', en: 'frame' } }, board().shots[1]]);
+  save([{ ...board().shots[0], title: '改名' }, board().shots[1]]);
   expect(board().shots[0].imageNeedsReview).toBe(false);
   save([{ ...board().shots[0], gridPrompt: { zh: '改宫格', en: 'grid 2' } }, board().shots[1]]);
   expect(board().shots[0].imageNeedsReview).toBe(true);
 });
 
-test('frame image asset stays separate while the shot is in grid mode', () => {
+test("editing one beat only flags that beat's keyframe for review", async () => {
   const shot = gridShot();
-  const frame = service.imageAsset({ ...operation(shot), kind: 'frame' });
-  const grid = service.imageAsset({ ...operation(shot), kind: 'grid' });
-  expect(board().shots[0]).toMatchObject({ imageAssetId: frame.id, gridAssetId: grid.id });
-  expect(frame.id).not.toBe(grid.id);
+  const keyframes = await Promise.all(
+    shot.shots.map(async (beat) => {
+      const asset = assets.create({
+        projectId: video.projectId,
+        videoId: video.id,
+        type: 'frame',
+        name: beat.text,
+        description: '',
+      });
+      return { beat, asset, version: await version(asset.id) };
+    }),
+  );
+  // 关键帧的采用只能由关键帧操作写入，这里直接写库构造已采用状态。
+  const stored = db.require<BoardShot>('board_shot', shot.id);
+  db.put(
+    'board_shot',
+    shot.id,
+    {
+      ...stored,
+      shots: stored.shots.map((beat, index) => ({
+        ...beat,
+        keyframe: {
+          assetId: keyframes[index].asset.id,
+          prompt: { zh: '', en: '' },
+          adoptedVersionId: keyframes[index].version.id,
+          adoptedSignature: keyframeSignature(stored, beat, video),
+          isFirstFrame: false,
+        },
+      })),
+    },
+    stored.revision,
+  );
+  const current = board().shots[0];
+  expect(current.shots.map((beat) => beat.keyframe?.needsReview)).toEqual([false, false]);
+  const edited = save([
+    {
+      ...current,
+      shots: current.shots.map((beat, index) => (index === 1 ? { ...beat, text: '改了' } : beat)),
+    },
+    board().shots[1],
+  ]).shots[0];
+  expect(edited.shots.map((beat) => beat.keyframe?.needsReview)).toEqual([false, true]);
+  const summary = save([{ ...edited, description: '新的简述' }, board().shots[1]]).shots[0];
+  expect(summary.shots.map((beat) => beat.keyframe?.needsReview)).toEqual([true, true]);
 });
 
-test('frame signature is unchanged for shots without a grid', () => {
-  const [shot] = initial();
-  const expected = createHash('sha256')
-    .update(
-      JSON.stringify({
-        description: shot.description,
-        motionIntent: shot.motionIntent,
-        seconds: shot.seconds,
-        imagePrompt: shot.imagePrompt,
-        references: shot.referenceVersionIds,
-        assetNames: shot.assetNames ?? [],
-        spec: video.spec,
-      }),
-    )
-    .digest('hex');
-  expect(storyboardSignature(shot, video)).toBe(expected);
+test('saves cannot attach or swap keyframe images', () => {
+  const shot = gridShot();
+  expect(() =>
+    save([
+      {
+        ...shot,
+        shots: shot.shots.map((beat, index) =>
+          index === 0
+            ? {
+                ...beat,
+                keyframe: { assetId: 'x', prompt: { zh: '', en: '' }, isFirstFrame: true },
+              }
+            : beat,
+        ),
+      },
+      board().shots[1],
+    ]),
+  ).toThrow(expect.objectContaining({ code: 'IMAGE_OPERATION_REQUIRED' }));
 });
 
 test('template preview renders the grid template with the shot layout', () => {
@@ -990,12 +1056,45 @@ test('template preview renders the grid template with the shot layout', () => {
   expect(preview.messages[1].content).toContain('排版：1 行 × 2 列，共 2 格');
 });
 
-test('image versions are listed per kind', async () => {
+test('grid image versions are listed per target', async () => {
   const shot = gridShot();
-  const frame = await version(service.imageAsset({ ...operation(shot), kind: 'frame' }).id);
-  const grid = await version(service.imageAsset({ ...operation(shot), kind: 'grid' }).id);
+  const grid = await version(service.imageAsset(operation(shot)).id);
   const workspace = projects.workspace(video.id);
   const saved = board().shots[0];
   expect(shotImageVersions(workspace, saved).map((item) => item.id)).toEqual([grid.id]);
-  expect(shotImageVersions(workspace, saved, 'frame').map((item) => item.id)).toEqual([frame.id]);
+  expect(
+    shotImageVersions(workspace, saved, { kind: 'keyframe', beatId: saved.shots[0].id }),
+  ).toEqual([]);
+});
+
+test('planned shots with slightly wrong times keep their text and are re-tiled', () => {
+  stage([
+    {
+      title: 'Slip',
+      description: '计时有误的规划',
+      seconds: 10,
+      shots: [
+        { start: 0, end: 3, text: '一' },
+        { start: 3.5, end: 6, text: '二' },
+        { start: 6, end: 9.5, text: '三' },
+      ],
+    },
+  ]);
+  const [shot] = board().shots;
+  expect(shot.shots.map((beat) => [beat.start, beat.end, beat.text])).toEqual([
+    [0, 3, '一'],
+    [3, 5.5, '二'],
+    [5.5, 10, '三'],
+  ]);
+});
+
+test('segments saved before the ambience field still load and save', () => {
+  const [shot] = initial();
+  const stored = db.require<BoardShot>('board_shot', shot.id);
+  const { ambience: _ambience, ...withoutAmbience } = stored;
+  db.put('board_shot', shot.id, withoutAmbience, stored.revision);
+  const loaded = board().shots[0];
+  expect(loaded.ambience).toBe('');
+  const saved = save([{ ...loaded, title: '改名' }, board().shots[1]]).shots[0];
+  expect(saved).toMatchObject({ title: '改名', ambience: '' });
 });

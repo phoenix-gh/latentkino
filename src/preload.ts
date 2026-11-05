@@ -25,6 +25,7 @@ api.desktop = {
     ipcRenderer.invoke('studio:desktop', 'respond', { id, value }),
   chooseFiles: (input: unknown) => ipcRenderer.invoke('studio:desktop', 'chooseFiles', input),
   readJson: (input: unknown) => ipcRenderer.invoke('studio:desktop', 'readJson', input),
+  copyImageAt: (input: unknown) => ipcRenderer.invoke('studio:desktop', 'copyImageAt', input),
   reload: () => ipcRenderer.invoke('studio:desktop', 'reload'),
   recover: () => ipcRenderer.invoke('studio:recover'),
   failure: () => ipcRenderer.invoke('studio:failure'),
