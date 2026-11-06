@@ -52,7 +52,7 @@ test('规划分镜后，本段简述和镜头文字里的素材名显示为 @ �
     const application = await launchDesktop(fixture.root);
     try {
       const page = await application.firstWindow();
-      await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+      await page.getByRole('button', { name: '视频创作', exact: true }).click();
       await page
         .getByRole('button', { name: /^编辑分镜 / })
         .first()

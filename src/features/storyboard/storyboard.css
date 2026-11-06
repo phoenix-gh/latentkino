@@ -1623,3 +1623,16 @@
 .shot-term-actions button:hover {
   background: var(--muted);
 }
+
+/* 首尾帧方式的段尾帧：在镜头列表下方单独一行，缩略图与镜头关键帧同样大小。 */
+.board-last-frame {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}

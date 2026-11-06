@@ -19,8 +19,8 @@ import {
 import type { Job, Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
 import { PromptTextEditor } from './PromptTextEditor';
-import type { BoardImageTarget, BoardShot } from './types';
-import { shotImageVersions, targetAdoptedVersionId } from './board-view';
+import { LAST_FRAME_ID, type BoardImageTarget, type BoardShot } from './types';
+import { keyframeAt, shotImageVersions, targetAdoptedVersionId } from './board-view';
 import { panelsFromBeats } from './panels';
 
 type PromptLanguage = 'zh' | 'en';
@@ -74,10 +74,13 @@ export function StoryboardImagePanel({
 }: StoryboardImagePanelProps) {
   const [previewVersionId, setPreviewVersionId] = useState('');
   const [language, setLanguage] = useState<PromptLanguage>('zh');
+  const editingLastFrame = target.kind === 'keyframe' && target.beatId === LAST_FRAME_ID;
   const beatIndex =
-    target.kind === 'keyframe' ? shot.shots.findIndex((beat) => beat.id === target.beatId) : -1;
+    target.kind === 'keyframe' && !editingLastFrame
+      ? shot.shots.findIndex((beat) => beat.id === target.beatId)
+      : -1;
   const beat = beatIndex >= 0 ? shot.shots[beatIndex] : undefined;
-  const keyframe = beat?.keyframe;
+  const keyframe = target.kind === 'keyframe' ? keyframeAt(shot, target.beatId) : undefined;
   const isGrid = target.kind === 'grid';
   const shotNumber = beatIndex + 1;
   const prompt = isGrid ? (shot.gridPrompt ?? EMPTY_PROMPT) : (keyframe?.prompt ?? EMPTY_PROMPT);
@@ -108,6 +111,10 @@ export function StoryboardImagePanel({
       onChange({ gridPrompt: next });
       return;
     }
+    if (editingLastFrame) {
+      if (shot.lastFrame) onChange({ lastFrame: { ...shot.lastFrame, prompt: next } });
+      return;
+    }
     if (!beat?.keyframe) return;
     onChange({
       shots: shot.shots.map((item) =>
@@ -123,9 +130,11 @@ export function StoryboardImagePanel({
 
   const purpose = isGrid
     ? '按镜头每个一格画一张黑白素描，采用后与参考素材一起参考生视频，只参考镜头设计。'
-    : keyframe?.isFirstFrame
-      ? 'Shot 1 的首帧：采用后作为视频开头的画面。'
-      : `Shot ${shotNumber} 的关键帧：采用后作为这个镜头的画面锚点提交。`;
+    : editingLastFrame
+      ? '段尾帧：采用后作为视频结尾的画面。'
+      : keyframe?.isFirstFrame
+        ? 'Shot 1 的首帧：采用后作为视频开头的画面。'
+        : `Shot ${shotNumber} 的关键帧：采用后作为这个镜头的画面锚点提交。`;
 
   return (
     <div className="board-image-content">
@@ -139,16 +148,22 @@ export function StoryboardImagePanel({
         >
           宫格故事板
         </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={!isGrid}
-          disabled={busy || !beat}
-          title={beat ? undefined : '在时间线中右键添加'}
-          onClick={() => beat && changeTarget({ kind: 'keyframe', beatId: beat.id })}
-        >
-          {beat ? `关键帧 · Shot ${shotNumber}` : '关键帧'}
-        </button>
+        {editingLastFrame ? (
+          <button type="button" role="tab" aria-selected disabled={busy}>
+            尾帧
+          </button>
+        ) : (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isGrid}
+            disabled={busy || !beat}
+            title={beat ? undefined : '在时间线中右键添加'}
+            onClick={() => beat && changeTarget({ kind: 'keyframe', beatId: beat.id })}
+          >
+            {beat ? `关键帧 · Shot ${shotNumber}` : '关键帧'}
+          </button>
+        )}
       </div>
       <p className="board-block-purpose">
         {!isGrid && !keyframe ? '在时间线中右键添加关键帧。' : purpose}

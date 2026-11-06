@@ -8,6 +8,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
+import { usesBoardShots } from '../../shared/production-flows';
 import {
   assert,
   type Asset,
@@ -58,6 +59,8 @@ export function boardSegmentSignature(shot: BoardShot, video: Video, mode: ShotM
             ? shot.referenceRetention
             : undefined,
         storyboard: mode === 'Reference' && adoptsGrid(shot) ? shot.adoptedVersionId : undefined,
+        // 尾帧只在首尾帧方式提交；其他方式不写入，切换方式后签名与旧段落一致。
+        lastFrame: mode === 'FL2VA' ? shot.lastFrame?.adoptedVersionId : undefined,
         mode,
         spec: video.spec,
       }),
@@ -111,18 +114,24 @@ function boardSegmentReferences(db: StudioDb, shot: BoardShot, mode: ShotMode): 
     role: keyframe.isFirstFrame ? 'first_frame' : 'keyframe',
     shotIndex: keyframe.beatIndex,
   }));
+  const firstFrame = keyframes.filter((keyframe) => keyframe.role === 'first_frame');
+  const lastFrame = shot.lastFrame?.adoptedVersionId
+    ? [{ assetVersionId: shot.lastFrame.adoptedVersionId, role: 'last_frame' }]
+    : [];
   const ordered: Omit<AssetRef, 'slot'>[] =
     mode === 'I2VA'
-      ? keyframes.filter((keyframe) => keyframe.role === 'first_frame')
-      : mode === 'Reference'
-        ? [
-            ...references,
-            ...keyframes,
-            ...(adoptsGrid(shot)
-              ? [{ assetVersionId: shot.adoptedVersionId!, role: 'storyboard' }]
-              : []),
-          ]
-        : references;
+      ? firstFrame
+      : mode === 'FL2VA'
+        ? [...firstFrame, ...lastFrame]
+        : mode === 'Reference'
+          ? [
+              ...references,
+              ...keyframes,
+              ...(adoptsGrid(shot)
+                ? [{ assetVersionId: shot.adoptedVersionId!, role: 'storyboard' }]
+                : []),
+            ]
+          : references;
   return ordered.map((reference, slot) => ({ ...reference, slot }));
 }
 
@@ -164,7 +173,7 @@ function ensureProductionShot(
 export function syncBoardSegments(db: StudioDb, videoId: string): void {
   db.transaction(() => {
     const video = db.require<Video>('video', videoId);
-    if ((video.productionMode ?? 'storyboard') !== 'storyboard') return;
+    if (!usesBoardShots(video)) return;
     const supportsReference = boardSupportsReference(db, video);
     const shots = db
       .list<BoardShot>('board_shot', videoId)

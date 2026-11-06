@@ -49,7 +49,7 @@ export function videoProgress(video: Video, segments: Segment[], compositions: C
       : continuous && active.some((s) => s.continuousPlanned || s.adoptedResultId)
         ? 'plan'
         : (unfinished ?? 'export');
-  // 生成阶段以全部段落已采用为完成；分镜制作中由“分镜与生成”承担。
+  // 生成阶段以全部段落已采用为完成；故事创作中由“视频创作”承担。
   const generationStage = continuous ? 'plan' : 'storyboard';
   const completedStages = complete
     ? [...flow.stages]

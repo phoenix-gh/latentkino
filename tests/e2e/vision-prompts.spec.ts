@@ -146,7 +146,7 @@ for (const apiType of ['chat-completions', 'responses'] as const)
       });
       const capturedEntries = async () =>
         (await Promise.all(consoleValues)).flat().filter(isLlmLogEntry);
-      await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+      await page.getByRole('button', { name: '视频创作', exact: true }).click();
       // 直接按自定义的“通用视频”写法编写。
       await page.getByRole('button', { name: '编写最终提示词', exact: true }).click();
       await expect(page.getByLabel('最终提示词 · English')).toHaveText('I can see both frames.');

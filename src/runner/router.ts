@@ -23,7 +23,7 @@ import {
   videoSchemeId,
   videoTemplatePath,
 } from '../features/prompts/scheme-templates';
-import type { ProductionMode } from '../shared/production-flows';
+import type { ProductionMode, ProjectProductionMode } from '../shared/production-flows';
 import { FrameService } from '../features/media/frame-service';
 import { ContinuousService } from '../features/continuous/service';
 import { ContinuousAuthoringService } from '../features/continuous/authoring';
@@ -258,9 +258,12 @@ export function createRouter(
       lastOpened: () => projects.lastOpened(),
       rememberOpened: (input: { projectId: string }) =>
         projects.rememberOpened(id(input.projectId)),
-      create: (input: { name: string; style?: string }) => projects.create(input),
+      create: (input: { name: string; style?: string; productionMode?: ProjectProductionMode }) =>
+        projects.create(input),
       list: () => projects.list(),
       save: (input: Project) => projects.save(input),
+      remove: (input: { projectId: string; expectedRevision: number }) =>
+        projects.removeProject({ ...input, projectId: id(input.projectId) }),
     },
     videos: {
       remove: (input: { videoId: string; expectedRevision: number }) =>
@@ -649,7 +652,7 @@ export function createRouter(
       filmstrip: (input: { fileId: string }) => media.filmstrip(input),
       waveform: (input: { fileId: string }) => media.waveform(input),
       preview: (input: Parameters<MediaService['preview']>[0]) => media.preview(input),
-      saveAs: (input: { fileId: string }) => ({ fileId: input.fileId }),
+      saveAs: (input: { fileId: string; defaultName?: string }) => ({ fileId: input.fileId }),
     },
     compositions: {
       preview: (input: Parameters<CompositionService['preview']>[0]) => compositions.preview(input),

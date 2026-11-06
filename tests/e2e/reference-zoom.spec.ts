@@ -1,5 +1,5 @@
 /**
- * 分镜与生成里的参考素材：点缩略图打开大图预览，关闭后回到原处；移除按钮仍是单独的按钮。
+ * 视频创作里的参考素材：点缩略图打开大图预览，关闭后回到原处；移除按钮仍是单独的按钮。
  * 本段简述和镜头文字里的素材标签，双击也打开同一张大图；右键卡片可以复制图片、设置参考方式（H3 保留等级）。
  */
 import { test, expect } from '@playwright/test';
@@ -40,7 +40,7 @@ test('点分镜段参考素材的缩略图查看大图', async () =>
     const app = await launchDesktop(fixture.root);
     try {
       const page = await app.firstWindow();
-      await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+      await page.getByRole('button', { name: '视频创作', exact: true }).click();
       const strip = page.getByRole('list', { name: '参考素材顺序', exact: true });
       await expect(
         strip.getByRole('button', { name: '移除参考素材 森林', exact: true }),

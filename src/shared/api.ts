@@ -55,7 +55,7 @@ export const API_METHODS = {
   ],
   editing: ['waveform', 'get', 'save', 'import', 'render', 'setInLibrary'],
   system: ['health', 'chooseMediaRoot'],
-  projects: ['create', 'list', 'save', 'lastOpened', 'rememberOpened'],
+  projects: ['create', 'list', 'save', 'lastOpened', 'rememberOpened', 'remove'],
   videos: ['remove', 'summaries', 'saveGenerationSettings', 'create', 'list', 'get', 'save'],
   promptTemplates: [
     'schemes',

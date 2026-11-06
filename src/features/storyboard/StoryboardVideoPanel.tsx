@@ -6,7 +6,9 @@
  * 中栏镜头列表可以请求播放某个镜头的时间区间：从开始时间播到结束时间后暂停。
  */
 import { useEffect, useRef, useState } from 'react';
-import { Check, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
+import { Check, Download, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
+import { toast } from 'sonner';
+import { segmentExportName } from '../../shared/export-name';
 import type {
   Mode,
   PromptPair,
@@ -16,7 +18,7 @@ import type {
   Workspace,
 } from '../../shared/domain';
 import type { ResolvedVideoTarget } from '../../shared/video-generation';
-import { Button, Status, mediaUrl } from '../../renderer/ui';
+import { Button, Status, mediaUrl, unwrap } from '../../renderer/ui';
 import { Badge } from '../../components/ui/badge';
 import { PromptTextEditor } from './PromptTextEditor';
 import { WorkflowWarning } from '../workflows/WorkflowWarning';
@@ -134,6 +136,23 @@ function SegmentVideo({
           ? '中英文内容可能不一致，可用翻译同步。'
           : undefined;
   const resultAdopted = !!result && result.id === segment.adoptedResultId;
+  const adoptedResult = results.find((item) => item.id === segment.adoptedResultId);
+
+  /** 不经过成片剪辑，把这一段的采用版本原样另存出去；取消对话框时不提示。 */
+  async function exportAdopted() {
+    if (!adoptedResult?.fileId) return;
+    try {
+      const saved = await unwrap(
+        window.studio.media.saveAs({
+          fileId: adoptedResult.fileId,
+          defaultName: segmentExportName(workspace.video.title, segment.title),
+        }),
+      );
+      if (saved) toast('已导出这一段', { duration: 3500 });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
   // 只显示最近 3 个和已采用的版本；更早的版本从“历史”里查看。
   const versions = visibleVideoVersions(
     results.map((item) => item.id),
@@ -203,6 +222,17 @@ function SegmentVideo({
             <Badge variant={status === '内容已改' ? 'warning' : 'success'}>
               {status === '内容已改' ? '已采用 · 内容已改' : '已采用'}
             </Badge>
+          )}
+          {adoptedResult?.fileId && (
+            <Button
+              small
+              disabled={busy}
+              title="把这一段的采用版本另存为视频文件"
+              onClick={() => void exportAdopted()}
+            >
+              <Download size={15} />
+              导出这一段
+            </Button>
           )}
         </div>
       </div>

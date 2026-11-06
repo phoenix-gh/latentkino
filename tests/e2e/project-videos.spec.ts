@@ -1,4 +1,3 @@
-import { selectOption } from './helpers/select';
 import { test, expect } from '@playwright/test';
 import {
   withContinuousFixture,
@@ -110,8 +109,8 @@ test('project library shows real covers, compact cards, filters and resumes the 
       await page.getByRole('button', { name: '外观设置' }).click();
       await page.getByRole('menuitemradio', { name: '深色', exact: true }).click();
       await page.screenshot({ path: 'docs/verification/screenshots/project-videos-dark.png' });
-      await selectOption(library.getByLabel('筛选制作方式'), 'storyboard');
-      await expect(library.locator('.library-card')).toHaveCount(2);
+      // 一个项目只有一种制作方式，列表不再提供制作方式筛选。
+      await expect(library.getByLabel('筛选制作方式')).toHaveCount(0);
       await library.getByLabel('搜索视频').fill('不存在');
       await expect(library.getByText('没有找到匹配的视频')).toBeVisible();
       await library.getByRole('button', { name: '清除筛选' }).click();

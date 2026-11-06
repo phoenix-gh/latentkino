@@ -8,7 +8,12 @@ import { videoSpecWithAspectRatio } from '../../shared/video-aspect-ratio';
 import { editSignature } from '../editing/service';
 import type { EditDocument, EditOutput } from '../editing/types';
 import { assertMode } from '../../shared/generation-modes';
-import { getProductionFlow, type ProductionMode } from '../../shared/production-flows';
+import {
+  getProductionFlow,
+  PROJECT_PRODUCTION_MODES,
+  type ProductionMode,
+  type ProjectProductionMode,
+} from '../../shared/production-flows';
 import { invalidateDescendants } from '../continuous/dependencies';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -25,6 +30,7 @@ import {
 } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
 import { assertScheme } from '../prompts/scheme-templates';
+import { removeProject, removeVideoTree } from './project-removal';
 const specSchema = z.object({
   aspectRatio: z.string().regex(/^\d+:\d+$/),
   width: z.number().int().min(64).max(8192),
@@ -34,19 +40,34 @@ const specSchema = z.object({
 });
 export class ProjectService {
   constructor(private db: StudioDb) {}
-  create(input: { name: string; style?: string; defaultSpec?: VideoSpec }): Project {
+  create(input: {
+    name: string;
+    style?: string;
+    defaultSpec?: VideoSpec;
+    productionMode?: ProjectProductionMode;
+  }): Project {
     assert(input.name.trim(), 'INVALID_NAME', '请输入项目名称。');
+    assert(
+      input.productionMode === undefined || PROJECT_PRODUCTION_MODES.includes(input.productionMode),
+      'INVALID_MODE',
+      '项目制作方式只能是自由创作或故事创作。',
+    );
     const p = {
       name: input.name.trim(),
       description: '',
       style: input.style ?? '',
       defaultSpec: input.defaultSpec ?? DEFAULT_SPEC,
       ratioLocked: false,
+      ...(input.productionMode ? { productionMode: input.productionMode } : {}),
     };
     return this.db.put('project', randomUUID(), p).data as Project;
   }
   list() {
     return this.db.list<Project>('project');
+  }
+  /** 彻底删除项目及其下全部内容，规则见 project-removal.ts。 */
+  removeProject(input: { projectId: string; expectedRevision: number }) {
+    return removeProject(this.db, input);
   }
   lastOpened() {
     const id = this.db.get<{ projectId: string }>('preference', 'last-opened-project')?.data
@@ -74,7 +95,9 @@ export class ProjectService {
       const old = this.db.require<Project>('project', input.id);
       if (input.creativeSchemeId && input.creativeSchemeId !== old.creativeSchemeId)
         assertScheme(input.creativeSchemeId, this.db);
-      const { mode: _legacyMode, ...value } = input;
+      // 制作方式创建后不可修改，保存时始终沿用库里的值。
+      const { mode: _legacyMode, productionMode: _mode, ...rest } = input;
+      const value = old.productionMode ? { ...rest, productionMode: old.productionMode } : rest;
       const saved = this.db.put('project', input.id, value, input.revision).data;
       if (
         input.ratioLocked &&
@@ -112,8 +135,10 @@ export class ProjectService {
     const p = this.db.require<Project>('project', input.projectId);
     assert(input.title.trim(), 'INVALID_NAME', '请输入视频名称。');
     if (input.creativeSchemeId) assertScheme(input.creativeSchemeId, this.db);
+    // 未显式指定时用项目的制作方式；显式指定只给脚本和旧流程测试使用，界面不再传。
+    const productionMode = input.productionMode ?? p.productionMode ?? 'storyboard';
     return this.db.transaction(() => {
-      getProductionFlow({ productionMode: input.productionMode });
+      getProductionFlow({ productionMode });
       const v = this.db.put(
         'video',
         randomUUID(),
@@ -123,9 +148,9 @@ export class ProjectService {
           brief: input.brief ?? '',
           spec: p.ratioLocked ? p.defaultSpec : (input.spec ?? p.defaultSpec),
           stageStates: { brief: 'editing' },
-          productionMode: input.productionMode ?? 'storyboard',
+          productionMode,
           ...(input.creativeSchemeId ? { creativeSchemeId: input.creativeSchemeId } : {}),
-          ...(input.productionMode === 'continuous'
+          ...(productionMode === 'continuous'
             ? { continuous: { firstMode: 'T2VA', motionIntent: '' } }
             : {}),
         },
@@ -191,8 +216,9 @@ export class ProjectService {
   listVideos(projectId: string) {
     return this.db.list<Video>('video', projectId).filter((v) => !v.deletedAt);
   }
+  /** 直接删除视频及其下全部内容，只属于它的文件一起删；项目素材保留。规则见 project-removal.ts。 */
   removeVideo(input: { videoId: string; expectedRevision: number }) {
-    return this.db.transaction(() => {
+    return removeVideoTree(this.db, input.videoId, () => {
       const video = this.db.require<Video>('video', input.videoId);
       assert(!video.deletedAt, 'NOT_FOUND', '视频已删除。');
       assert(
@@ -211,13 +237,6 @@ export class ProjectService {
         'VIDEO_BUSY',
         '视频仍有生成或导出任务，请等待任务结束后再删除。',
       );
-      this.db.put(
-        'video',
-        video.id,
-        { ...video, deletedAt: new Date().toISOString() },
-        video.revision,
-      );
-      return { videoId: video.id };
     });
   }
   videoSummaries(projectId: string) {

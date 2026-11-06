@@ -40,7 +40,7 @@ test('storyboard segment durations update the total, survive switching and sync 
   const app = await electron.launch({ args: [process.env.MK_STUDIO_TEST_APP ?? '.'], env });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await page.getByRole('button', { name: '编辑分镜 2：Second', exact: true }).click();
     const seconds = page.getByLabel('时长（秒）', { exact: true });
     await expect(seconds).toHaveValue('5');

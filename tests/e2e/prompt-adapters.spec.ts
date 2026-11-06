@@ -118,8 +118,8 @@ test('customizing the MiniMax H3 writing in settings is used by H3 workflows and
     await expect(list.getByRole('button', { name: /T2VA.*已修改/ })).toBeVisible();
     expect(requests).toHaveLength(0);
 
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '分镜与生成', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '视频创作', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '编写最终提示词' })).toHaveAttribute(
       'title',
       /写法：MiniMax H3/,

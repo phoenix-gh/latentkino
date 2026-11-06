@@ -12,7 +12,14 @@ import type { StoryboardService } from './service';
 import { keyframeSignature } from './signatures';
 import { shotTextForModel, withoutOffCamera } from './shot-text';
 import { promptShot } from '../prompts/context';
-import type { BoardShot, ShotBeat, ShotKeyframe, StoryboardState, VideoAsset } from './types';
+import {
+  LAST_FRAME_ID,
+  type BoardShot,
+  type ShotBeat,
+  type ShotKeyframe,
+  type StoryboardState,
+  type VideoAsset,
+} from './types';
 
 type KeyframeInput = { videoId: string; shotId: string; beatId: string; expectedRevision: number };
 
@@ -25,6 +32,9 @@ type FrameExtractor = {
 };
 
 const EMPTY_PROMPT = { zh: '', en: '' };
+
+const END_FRAME_NOTE =
+  '这张图是本段视频的最后一帧：画这个镜头结束时（动作完成后）的静态画面，不是镜头开始的一瞬间。';
 
 /**
  * 关键帧图片提示词看到的镜头：本段简述、该镜头文字（去掉镜头外的句子），
@@ -61,14 +71,20 @@ export class KeyframeService {
       input.shotId,
       input.expectedRevision,
     );
-    const beatIndex = shot.shots.findIndex((beat) => beat.id === input.beatId);
+    // 尾帧属于整个分镜段，但签名和提示词都按最后一个镜头的内容。
+    const lastFrame = input.beatId === LAST_FRAME_ID;
+    const beatIndex = lastFrame
+      ? shot.shots.length - 1
+      : shot.shots.findIndex((beat) => beat.id === input.beatId);
     assert(beatIndex >= 0, 'NOT_FOUND', '镜头不存在或已删除。');
-    return { video, shot, beatIndex, beat: shot.shots[beatIndex] };
+    const beat = shot.shots[beatIndex];
+    const keyframe = lastFrame ? shot.lastFrame : beat.keyframe;
+    return { video, shot, beatIndex, beat, keyframe, lastFrame };
   }
 
-  private requireKeyframe(beat: ShotBeat): ShotKeyframe {
-    assert(beat.keyframe, 'KEYFRAME_REQUIRED', '请先为这个镜头添加关键帧。');
-    return beat.keyframe;
+  private requireKeyframe(keyframe: ShotKeyframe | undefined): ShotKeyframe {
+    assert(keyframe, 'KEYFRAME_REQUIRED', '请先为这个镜头添加关键帧。');
+    return keyframe;
   }
 
   /** 改写一个镜头的关键帧并提交分镜段；patch 为 undefined 时移除关键帧。 */
@@ -78,6 +94,17 @@ export class KeyframeService {
     beatId: string,
     keyframe: ShotKeyframe | undefined,
   ): StoryboardState {
+    if (beatId === LAST_FRAME_ID) {
+      const { lastFrame: _old, ...rest } = shot;
+      this.db.put(
+        'board_shot',
+        shot.id,
+        keyframe ? { ...rest, lastFrame: keyframe } : rest,
+        shot.revision,
+      );
+      this.storyboard.commit(video);
+      return this.storyboard.get({ videoId: video.id });
+    }
     const shots = shot.shots.map((beat) => {
       if (beat.id !== beatId) return beat;
       const { keyframe: _old, ...rest } = beat;
@@ -90,16 +117,16 @@ export class KeyframeService {
 
   addKeyframe(input: KeyframeInput): StoryboardState {
     return this.db.transaction(() => {
-      const { video, shot, beat, beatIndex } = this.locate(input);
-      if (beat.keyframe) return this.storyboard.get({ videoId: video.id });
+      const { video, shot, beatIndex, keyframe, lastFrame } = this.locate(input);
+      if (keyframe) return this.storyboard.get({ videoId: video.id });
       const asset = this.assets.create({
         projectId: video.projectId,
         videoId: video.id,
         type: 'frame',
-        name: `${shot.title} · Shot ${beatIndex + 1}`,
+        name: lastFrame ? `${shot.title} · 尾帧` : `${shot.title} · Shot ${beatIndex + 1}`,
         description: shot.description,
       });
-      return this.writeKeyframe(video, shot, beat.id, {
+      return this.writeKeyframe(video, shot, input.beatId, {
         assetId: asset.id,
         prompt: { ...EMPTY_PROMPT },
         isFirstFrame: false,
@@ -110,27 +137,41 @@ export class KeyframeService {
   /** 移除关键帧只解除挂接，素材和版本保留，可以从素材中再选回来。 */
   removeKeyframe(input: KeyframeInput): StoryboardState {
     return this.db.transaction(() => {
-      const { video, shot, beat } = this.locate(input);
-      return this.writeKeyframe(video, shot, beat.id, undefined);
+      const { video, shot } = this.locate(input);
+      return this.writeKeyframe(video, shot, input.beatId, undefined);
     });
   }
 
   setFirstFrame(input: KeyframeInput & { enabled: boolean }): StoryboardState {
     return this.db.transaction(() => {
-      const { video, shot, beat, beatIndex } = this.locate(input);
-      assert(beatIndex === 0 || !input.enabled, 'FIRST_FRAME_ONLY', '只有第一个镜头可以设为首帧。');
-      const keyframe = this.requireKeyframe(beat);
-      return this.writeKeyframe(video, shot, beat.id, { ...keyframe, isFirstFrame: input.enabled });
+      const { video, shot, beatIndex, keyframe, lastFrame } = this.locate(input);
+      assert(
+        (beatIndex === 0 && !lastFrame) || !input.enabled,
+        'FIRST_FRAME_ONLY',
+        '只有第一个镜头可以设为首帧。',
+      );
+      return this.writeKeyframe(video, shot, input.beatId, {
+        ...this.requireKeyframe(keyframe),
+        isFirstFrame: input.enabled,
+      });
     });
   }
 
   /** 关键帧图片提示词的上下文，供“编写提示词”和模板预览使用。 */
   promptContext(input: Omit<KeyframeInput, 'expectedRevision'> & { expectedRevision?: number }) {
-    const { video, shot, beatIndex } = this.locate(input);
+    const { video, shot, beatIndex, lastFrame } = this.locate(input);
     const { workspace, references, values, style } = this.storyboard.baseContext(video, shot);
     const referenceIds = this.storyboard.submittedReferenceIds(shot);
     const text = (value: string) => shotTextForModel(value, referenceIds, true);
-    const keyframeShot = keyframePromptShot(shot, beatIndex, text);
+    // 段尾帧与最后一个镜头的关键帧共用镜头文字，要明确画的是镜头结束时的画面，
+    // 否则首尾两张图几乎一样，首尾帧生成的视频就没有动作。说明文字写进上下文，自定义模板也能读到。
+    const keyframeShot = lastFrame
+      ? {
+          ...keyframePromptShot(shot, beatIndex, text),
+          frame: 'end' as const,
+          frameNote: END_FRAME_NOTE,
+        }
+      : keyframePromptShot(shot, beatIndex, text);
     const modelShot = promptShot({ ...shot, referenceVersionIds: referenceIds }, true);
     values.segment = JSON.stringify(modelShot);
     values.shot_description = keyframeShot.beat;
@@ -158,16 +199,17 @@ export class KeyframeService {
         shot,
         workspace.project.revision,
       );
-      const { beat } = this.locate({ ...input, expectedRevision: undefined });
-      const keyframe = this.requireKeyframe(beat);
-      return this.writeKeyframe(latestVideo, shot, beat.id, { ...keyframe, prompt: parsed });
+      const located = this.locate({ ...input, expectedRevision: undefined });
+      const keyframe = this.requireKeyframe(located.keyframe);
+      return this.writeKeyframe(latestVideo, shot, input.beatId, { ...keyframe, prompt: parsed });
     });
   }
 
   generateKeyframeImage(input: KeyframeInput): Job {
     return this.db.transaction(() => {
-      const { video, shot, beat } = this.locate(input);
-      const keyframe = this.requireKeyframe(beat);
+      const located = this.locate(input);
+      const { video, shot, beat } = located;
+      const keyframe = this.requireKeyframe(located.keyframe);
       assert(keyframe.prompt.zh.trim() || keyframe.prompt.en.trim(), 'EMPTY_PROMPT');
       this.storyboard.assertReferencesReady(shot, video);
       const asset = this.db.require<VideoAsset>('asset', keyframe.assetId);
@@ -190,16 +232,17 @@ export class KeyframeService {
         references: this.storyboard.references(shot, video),
         signature,
         prompt: keyframe.prompt,
-        beatId: beat.id,
-        parameters: { boardSignature: signature, boardShotId: shot.id, beatId: beat.id },
+        beatId: input.beatId,
+        parameters: { boardSignature: signature, boardShotId: shot.id, beatId: input.beatId },
       });
     });
   }
 
   adoptKeyframe(input: KeyframeInput & { versionId: string }): StoryboardState {
     return this.db.transaction(() => {
-      const { video, shot, beat } = this.locate(input);
-      const keyframe = this.requireKeyframe(beat);
+      const located = this.locate(input);
+      const { video, shot, beat } = located;
+      const keyframe = this.requireKeyframe(located.keyframe);
       const version = this.db.require<AssetVersion>('asset_version', input.versionId);
       assert(
         version.assetId === keyframe.assetId && version.projectId === video.projectId,
@@ -208,8 +251,8 @@ export class KeyframeService {
       this.storyboard.assertImage(version.fileId);
       const signature = keyframeSignature(shot, beat, video);
       if (version.sourceJobId)
-        this.storyboard.assertJobSource(version, shot, video, signature, beat.id);
-      return this.writeKeyframe(video, shot, beat.id, {
+        this.storyboard.assertJobSource(version, shot, video, signature, input.beatId);
+      return this.writeKeyframe(video, shot, input.beatId, {
         ...keyframe,
         adoptedVersionId: version.id,
         adoptedSignature: signature,
@@ -219,13 +262,13 @@ export class KeyframeService {
 
   clearKeyframeAdoption(input: KeyframeInput): StoryboardState {
     return this.db.transaction(() => {
-      const { video, shot, beat } = this.locate(input);
+      const located = this.locate(input);
       const {
         adoptedVersionId: _version,
         adoptedSignature: _signature,
         ...keyframe
-      } = this.requireKeyframe(beat);
-      return this.writeKeyframe(video, shot, beat.id, keyframe);
+      } = this.requireKeyframe(located.keyframe);
+      return this.writeKeyframe(located.video, located.shot, input.beatId, keyframe);
     });
   }
 
@@ -247,10 +290,12 @@ export class KeyframeService {
     this.storyboard.assertImage(source.fileId);
     return this.db.transaction(() => {
       const added = this.addKeyframe({ ...input, expectedRevision: video.revision });
-      const beat = added.shots
-        .find((shot) => shot.id === input.shotId)!
-        .shots.find((item) => item.id === input.beatId)!;
-      const copy = this.assets.addFileVersion(beat.keyframe!.assetId, source.fileId);
+      const addedShot = added.shots.find((shot) => shot.id === input.shotId)!;
+      const keyframe =
+        input.beatId === LAST_FRAME_ID
+          ? addedShot.lastFrame
+          : addedShot.shots.find((item) => item.id === input.beatId)?.keyframe;
+      const copy = this.assets.addFileVersion(keyframe!.assetId, source.fileId);
       return this.adoptKeyframe({
         ...input,
         versionId: copy.id,

@@ -2,7 +2,7 @@
 import type { Asset, AssetVersion, Workspace } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { MentionChoice } from '../assets/reference-description';
-import type { BoardImageTarget, BoardShot } from './types';
+import { LAST_FRAME_ID, type BoardImageTarget, type BoardShot, type ShotKeyframe } from './types';
 import { unlinkShotMention } from './shot-text';
 
 export type BoardReference = {
@@ -20,12 +20,18 @@ export function boardAssets(workspace: Workspace) {
   );
 }
 
+/** 镜头关键帧或段尾帧（beatId 为 LAST_FRAME_ID）。 */
+export function keyframeAt(shot: BoardShot, beatId: string): ShotKeyframe | undefined {
+  if (beatId === LAST_FRAME_ID) return shot.lastFrame;
+  return shot.shots.find((beat) => beat.id === beatId)?.keyframe;
+}
+
 /**
  * 关键帧“从素材选择”可选的图片：本集的截取画面和其他关键帧图片（含已移除关键帧留下的图片），
  * 再加角色、场景、道具素材。当前关键帧自己的素材和宫格故事板不列出。
  */
 export function keyframeSourceAssets(workspace: Workspace, shot: BoardShot, beatId: string) {
-  const own = shot.shots.find((beat) => beat.id === beatId)?.keyframe?.assetId;
+  const own = keyframeAt(shot, beatId)?.assetId;
   const frames = workspace.assets.filter(
     (asset) =>
       asset.type === 'frame' &&
@@ -159,7 +165,7 @@ export function shotWithReferences(
 /** 分镜图栏编辑对象对应的 frame 素材：宫格挂在分镜段上，关键帧挂在各自的镜头上。 */
 export function targetAssetId(shot: BoardShot, target: BoardImageTarget): string | undefined {
   if (target.kind === 'grid') return shot.gridAssetId;
-  return shot.shots.find((beat) => beat.id === target.beatId)?.keyframe?.assetId;
+  return keyframeAt(shot, target.beatId)?.assetId;
 }
 
 /** 编辑对象当前采用的版本。 */
@@ -168,7 +174,7 @@ export function targetAdoptedVersionId(
   target: BoardImageTarget,
 ): string | undefined {
   if (target.kind === 'grid') return shot.adoptedVersionId;
-  return shot.shots.find((beat) => beat.id === target.beatId)?.keyframe?.adoptedVersionId;
+  return keyframeAt(shot, target.beatId)?.adoptedVersionId;
 }
 
 export function shotImageVersions(
@@ -230,10 +236,7 @@ export function shotImageStatus(
   shot: BoardShot,
   target: BoardImageTarget = { kind: 'grid' },
 ) {
-  const keyframe =
-    target.kind === 'keyframe'
-      ? shot.shots.find((beat) => beat.id === target.beatId)?.keyframe
-      : undefined;
+  const keyframe = target.kind === 'keyframe' ? keyframeAt(shot, target.beatId) : undefined;
   const needsReview = target.kind === 'grid' ? shot.imageNeedsReview : keyframe?.needsReview;
   if (needsReview) return '需复核';
   if (shotImageJobActive(workspace, shot, target)) return '生成中';

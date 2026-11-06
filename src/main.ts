@@ -395,12 +395,17 @@ const startup = app
           const source = await host!.request('_files.resolve', { id: input.fileId });
           if (!source.ok) return source;
           const extension = source.value.path.split('.').at(-1);
+          // 调用方可给默认文件名（如单段导出的「视频名-段标题」），扩展名始终按源文件。
+          const requestedName =
+            typeof input.defaultName === 'string' && input.defaultName.trim()
+              ? `${input.defaultName.trim().replace(/\.[^.]*$/, '')}.${extension}`
+              : undefined;
           const selected = await desktopDialogs!.chooseFiles({
             title: '导出媒体文件',
             kind: 'save',
             extensions: [extension],
             initialPath: app.getPath('videos'),
-            defaultName: `MK-Video-${Date.now()}.${extension}`,
+            defaultName: requestedName ?? `MK-Video-${Date.now()}.${extension}`,
           });
           if (!selected) return { ok: true, value: null };
           await files.exportFile(source.value.path, selected.paths[0], selected.overwrite);

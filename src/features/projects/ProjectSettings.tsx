@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clapperboard, FolderPen, Info, LockKeyhole, Palette, Save } from 'lucide-react';
+import { Clapperboard, FolderPen, Info, LockKeyhole, Palette, Save, Trash2 } from 'lucide-react';
+import { PRODUCTION_MODE_LABELS } from '../../shared/production-flows';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
@@ -29,6 +30,8 @@ type ProjectSettingsProps = ViewProps & {
   videos: Video[];
   setGuard?: (guard: ((next: () => void) => void) | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
+  /** 项目删除后由外层刷新项目列表并切到其他项目。 */
+  onRemoved?: (projectId: string) => Promise<void>;
 };
 
 /** 三个分类共用项目草稿；这里只编辑项目默认值，不覆盖单个视频的显式生成配置。 */
@@ -38,6 +41,7 @@ export function ProjectSettings({
   videos,
   setGuard,
   onDirtyChange,
+  onRemoved,
   ...view
 }: ProjectSettingsProps) {
   const [draft, setDraft] = useState(project);
@@ -152,6 +156,27 @@ export function ProjectSettings({
     });
   }
 
+  /** 彻底删除项目：记录与不再被其他项目使用的媒体文件一起删除，不能撤销，所以先确认。 */
+  function removeProject() {
+    return view.run(async () => {
+      const confirmed = await confirmAction(
+        `删除「${project.name}」及其中 ${videos.length} 个视频、全部素材和生成文件？删除后不能恢复。`,
+        { title: '删除项目', confirmLabel: '删除' },
+      );
+      if (!confirmed) return;
+      const result = await unwrap(
+        window.studio.projects.remove({
+          projectId: project.id,
+          expectedRevision: project.revision,
+        }),
+      );
+      // 记录已删除；个别文件正被占用时留在磁盘上，提示用户但不影响删除结果。
+      if (result.failedFiles.length)
+        setNotice(`项目已删除，${result.failedFiles.length} 个文件正被占用未能删除。`);
+      await onRemoved?.(project.id);
+    });
+  }
+
   return (
     <section className="project-settings-page" aria-label="项目设置">
       <NoticeToast message={notice} />
@@ -192,6 +217,13 @@ export function ProjectSettings({
                     onChange={(event) => patch({ name: event.target.value })}
                   />
                 </Field>
+                {/* 制作方式在新建项目时选定，之后只读显示；旧项目没有记录，按故事创作。 */}
+                <Field label="制作方式" hint="新建项目时选定，之后不能修改。">
+                  <Input
+                    readOnly
+                    value={PRODUCTION_MODE_LABELS[draft.productionMode ?? 'storyboard']}
+                  />
+                </Field>
                 <Field label="项目描述">
                   <Textarea
                     rows={4}
@@ -201,6 +233,16 @@ export function ProjectSettings({
                   />
                 </Field>
               </fieldset>
+              <div className="ps-danger">
+                <div>
+                  <strong>删除项目</strong>
+                  <p>删除项目下的全部视频、素材和生成文件，不能恢复。</p>
+                </div>
+                <Button className="ps-danger-button" disabled={view.busy} onClick={removeProject}>
+                  <Trash2 size={15} aria-hidden="true" />
+                  删除项目
+                </Button>
+              </div>
             </TabsContent>
             <TabsContent value="appearance">
               <div className="ps-section-heading">

@@ -117,8 +117,8 @@ test('project has no generation mode and each storyboard segment generates with 
     await page.setViewportSize({ width: 1672, height: 1000 });
     await page.getByRole('button', { name: '项目设置', exact: true }).first().click();
     await expect(page.getByLabel('生成方式', { exact: true })).toHaveCount(0);
-    // 分镜段在“分镜与生成”中逐段生成。
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    // 分镜段在“视频创作”中逐段生成。
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await page.getByRole('button', { name: '视频设置', exact: true }).click();
     const videoSettings = page.getByRole('dialog', { name: '视频设置', exact: true });
     await expect(videoSettings.getByRole('tab')).toHaveCount(0);
@@ -163,7 +163,7 @@ test('project has no generation mode and each storyboard segment generates with 
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.locator('.workbench-heading p')).toContainText('已保存');
     await page.reload();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await page.getByRole('button', { name: '编辑分镜 2：另一段未核对', exact: true }).click();
     await expect(page.getByRole('radio', { name: '文生视频', exact: true })).toBeChecked();
     await expect(page.getByRole('button', { name: '生成本段', exact: true })).toBeEnabled();

@@ -1,5 +1,5 @@
 /**
- * 分镜与生成：把脚本拆成分镜段，为每段确定内容、参考素材和生成方式，并在同一处生成视频。
+ * 视频创作（原“分镜与生成”）：把脚本拆成分镜段，为每段确定内容、参考素材和生成方式，并在同一处生成视频。自由创作没有脚本，分镜段手动添加。
  *
  * 一个分镜段对应一次视频生成（ADR-0002）。左栏为分镜段列表，中栏编辑分镜段内容，
  * 右栏以标签页切换视频与可选的分镜图。分镜段保存后由服务端同步视频段落；
@@ -43,8 +43,10 @@ import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
 import { GenerationDialog, type GenerationChoice } from '../jobs/GenerationDialog';
 import { HistoryDrawer } from '../history/HistoryDrawer';
 import { EpisodeAssetsWorkbench } from './EpisodeAssetsWorkbench';
-import type { BoardImageTarget, BoardShot, ShotBeat } from './types';
+import { mergeShotDrafts } from './shot-drafts';
+import { LAST_FRAME_ID, type BoardImageTarget, type BoardShot, type ShotBeat } from './types';
 import {
+  keyframeAt,
   keyframeReviewText,
   shotImageStatus,
   shotThumbnail,
@@ -106,59 +108,6 @@ function editableContent(shots: BoardShot[]) {
   );
 }
 
-/** 后台结果只更新未被本地再次编辑的字段，避免覆盖其他分镜段的草稿。 */
-function mergeShotDrafts(fresh: BoardShot[], base: BoardShot[], local: BoardShot[]): BoardShot[] {
-  const baseById = new Map(base.map((shot) => [shot.id, shot]));
-  const freshById = new Map(fresh.map((shot) => [shot.id, shot]));
-  const localById = new Map(local.map((shot) => [shot.id, shot]));
-  const localOrder = local.map((shot) => shot.id);
-  const baseOrder = base.map((shot) => shot.id);
-  const ordered =
-    JSON.stringify(localOrder) === JSON.stringify(baseOrder)
-      ? fresh.map((shot) => shot.id)
-      : [
-          ...localOrder,
-          ...fresh
-            .filter((shot) => !baseById.has(shot.id) && !localById.has(shot.id))
-            .map((shot) => shot.id),
-        ];
-  const editableKeys = [
-    'title',
-    'description',
-    'shots',
-    'transition',
-    'ambience',
-    'seconds',
-    'referenceVersionIds',
-    'referenceRetention',
-    'assetNames',
-    'gridPrompt',
-    'generationMode',
-    'active',
-  ] as const;
-  return ordered
-    .flatMap((id) => {
-      const current = localById.get(id);
-      const previous = baseById.get(id);
-      const remote = freshById.get(id);
-      if (!current) return previous ? [] : remote ? [remote] : [];
-      if (!previous || !remote) return [current];
-      const merged = { ...remote };
-      for (const key of editableKeys) {
-        if (JSON.stringify(current[key]) !== JSON.stringify(previous[key])) {
-          if (
-            JSON.stringify(remote[key]) !== JSON.stringify(previous[key]) &&
-            JSON.stringify(remote[key]) !== JSON.stringify(current[key])
-          )
-            throw new Error('分镜内容已在其他操作中修改，请先核对当前草稿。');
-          Object.assign(merged, { [key]: current[key] });
-        }
-      }
-      return [merged];
-    })
-    .map((shot, order) => ({ ...shot, order }));
-}
-
 /** 界面偏好只存在本机浏览器存储中，读取失败时使用默认值。 */
 function readPreference(key: string) {
   try {
@@ -189,6 +138,8 @@ function BoardSession({
   onDirtyChange,
   setGuard,
 }: Props) {
+  // 自由创作没有脚本：不显示规划分镜，分镜段全部手动添加。
+  const freeCreation = workspace.video.productionMode === 'free';
   const [shots, setShots] = useState<BoardShot[]>([]);
   const [savedContent, setSavedContent] = useState('[]');
   const [promptDrafts, setPromptDrafts] = useState<PromptDrafts>({});
@@ -274,8 +225,7 @@ function BoardSession({
   // 宫格和每个关键帧的任务挂在各自的素材上，只显示分镜图栏当前对象的进度。
   const storedTarget = current ? imageTargets[current.id] : undefined;
   const imageTarget: BoardImageTarget =
-    storedTarget?.kind === 'keyframe' &&
-    current?.shots.some((beat) => beat.id === storedTarget.beatId && beat.keyframe)
+    storedTarget?.kind === 'keyframe' && current && keyframeAt(current, storedTarget.beatId)
       ? storedTarget
       : GRID_TARGET;
   const selectedBeatId = imageTarget.kind === 'keyframe' ? imageTarget.beatId : undefined;
@@ -657,17 +607,18 @@ function BoardSession({
         setProductionCollapsed(false);
       } else if (action === 'remove') {
         // 已有图片的关键帧移除前确认；图片保留在本集画面中，可从素材选择找回。
-        const beat = current.shots.find((item) => item.id === beatId);
+        const keyframe = keyframeAt(current, beatId);
         const number = current.shots.findIndex((item) => item.id === beatId) + 1;
+        const name = beatId === LAST_FRAME_ID ? '尾帧' : ` Shot ${number} 的关键帧`;
         const hasImages =
-          !!beat?.keyframe &&
-          workspace.assetVersions.some((version) => version.assetId === beat.keyframe!.assetId);
+          !!keyframe &&
+          workspace.assetVersions.some((version) => version.assetId === keyframe.assetId);
         if (
           hasImages &&
-          !(await confirmAction(
-            `移除 Shot ${number} 的关键帧？已有图片保留在本集画面中，之后可以从素材选择找回。`,
-            { title: '移除关键帧', confirmLabel: '移除' },
-          ))
+          !(await confirmAction(`移除${name}？已有图片保留在本集画面中，之后可以从素材选择找回。`, {
+            title: beatId === LAST_FRAME_ID ? '移除尾帧' : '移除关键帧',
+            confirmLabel: '移除',
+          }))
         )
           return;
         await keyframeOperation('removeKeyframe', beatId);
@@ -966,7 +917,7 @@ function BoardSession({
     <div className="workbench storyboard-workbench">
       <div className="workbench-heading">
         <div>
-          <h1>分镜与生成</h1>
+          <h1>视频创作</h1>
           <p>
             {shots.length} 个分镜段 · {totalSeconds} 秒 · 已采用 {adoptedCount}/{shots.length} ·{' '}
             {dirty ? '有未保存修改' : '已保存'}
@@ -992,14 +943,16 @@ function BoardSession({
             <Settings2 size={16} />
             视频设置
           </Button>
-          <Button
-            disabled={globalBusy || anyShotBusy || !ready}
-            loading={pending === 'plan'}
-            onClick={() => void planStoryboard()}
-          >
-            <Sparkles size={16} />
-            {shots.length ? '重新规划' : '规划分镜'}
-          </Button>
+          {!freeCreation && (
+            <Button
+              disabled={globalBusy || anyShotBusy || !ready}
+              loading={pending === 'plan'}
+              onClick={() => void planStoryboard()}
+            >
+              <Sparkles size={16} />
+              {shots.length ? '重新规划' : '规划分镜'}
+            </Button>
+          )}
           <Button
             disabled={globalBusy || !dirty}
             loading={pending === 'save'}
@@ -1032,12 +985,16 @@ function BoardSession({
         <p>正在载入分镜…</p>
       ) : !shots.length ? (
         <Empty
-          title="把故事变成分镜段"
-          description="根据脚本规划分镜段，每段确定画面、参考素材和生成方式后生成一段视频。"
+          title={freeCreation ? '添加一段开始创作' : '把故事变成分镜段'}
+          description={
+            freeCreation
+              ? '添加一段，写好内容和参考素材后生成视频。'
+              : '根据脚本规划分镜段，每段确定画面、参考素材和生成方式后生成一段视频。'
+          }
         >
           <Button primary disabled={busy} onClick={addShot}>
             <Plus size={16} />
-            手动添加分镜段
+            {freeCreation ? '添加一段' : '手动添加分镜段'}
           </Button>
         </Empty>
       ) : overview ? (
@@ -1182,7 +1139,11 @@ function BoardSession({
           shots={shots}
           shot={current}
           source={keyframeSource}
-          shotNumber={current.shots.findIndex((beat) => beat.id === imageTarget.beatId) + 1}
+          shotNumber={
+            imageTarget.beatId === LAST_FRAME_ID
+              ? current.shots.length
+              : current.shots.findIndex((beat) => beat.id === imageTarget.beatId) + 1
+          }
           beatId={imageTarget.beatId}
           onPick={pickKeyframe}
           onClose={() => setKeyframeSource(undefined)}

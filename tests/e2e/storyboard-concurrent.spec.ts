@@ -100,7 +100,7 @@ test('分镜段可以并行编写且不会丢失另一段的草稿', async () =>
     });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const first = page.getByRole('button', { name: '编辑分镜 1：第一段' });
     const second = page.getByRole('button', { name: '编辑分镜 2：第二段' });
     await first.click();

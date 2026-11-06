@@ -1,19 +1,29 @@
 /**
  * 分镜镜头的视频生成方式。
  *
- * 分镜阶段只在三种方式间选择：文生视频、以 Shot 1 的关键帧为首帧、按参考素材和关键帧生成。
+ * 故事创作在三种方式间选择：文生视频、以 Shot 1 的关键帧为首帧、按参考素材和关键帧生成；
+ * 自由创作另有首尾帧（Shot 1 首帧 + 段尾帧），只能手动指定。
  * 未手动指定时按素材自动判断，规划视频段落和界面展示共用同一套规则。
  */
 import type { Mode } from '../../shared/domain';
+import type { ProductionMode } from '../../shared/production-flows';
 
-export const SHOT_MODES = ['T2VA', 'I2VA', 'Reference'] as const;
+export const SHOT_MODES = ['T2VA', 'I2VA', 'FL2VA', 'Reference'] as const;
 export type ShotMode = (typeof SHOT_MODES)[number];
 
 export const SHOT_MODE_LABELS: Record<ShotMode, string> = {
   T2VA: '文生视频',
   I2VA: '首帧生视频',
+  FL2VA: '首尾帧生视频',
   Reference: '参考生视频',
 };
+
+const STORY_SHOT_MODES: ShotMode[] = ['T2VA', 'I2VA', 'Reference'];
+
+/** 当前制作方式可选的生成方式：首尾帧只对自由创作开放。 */
+export function shotModesFor(productionMode: ProductionMode | undefined): ShotMode[] {
+  return productionMode === 'free' ? [...SHOT_MODES] : STORY_SHOT_MODES;
+}
 
 export type ShotModeSource = {
   generationMode?: ShotMode;
@@ -21,6 +31,7 @@ export type ShotModeSource = {
   adoptedVersionId?: string;
   referenceVersionIds: string[];
   shots: readonly { keyframe?: { adoptedVersionId?: string; isFirstFrame: boolean } }[];
+  lastFrame?: { adoptedVersionId?: string };
 };
 
 /** 已采用版本的关键帧；添加了但还没采用的关键帧不提交，也不影响生成方式。 */
@@ -80,9 +91,15 @@ export function shotModeIssue(
 ): string | undefined {
   if (adoptsGrid(shot)) {
     if (mode === 'I2VA') return '宫格故事板不能作为首帧，请改为参考生视频。';
+    if (mode === 'FL2VA') return '宫格故事板不能作为首尾帧，请改为参考生视频。';
     if (mode === 'Reference' && !supportsReference) return '宫格故事板需要支持参考生视频的模型。';
     return;
   }
+  if (
+    mode === 'FL2VA' &&
+    (!adoptedKeyframes(shot)[0]?.isFirstFrame || !shot.lastFrame?.adoptedVersionId)
+  )
+    return '首尾帧生成需要 Shot 1 首帧和尾帧。';
   if (mode === 'I2VA' && !adoptedKeyframes(shot)[0]?.isFirstFrame)
     return '首帧生视频需要在 Shot 1 采用关键帧并设为首帧。';
   if (mode === 'Reference' && !shot.referenceVersionIds.length && !adoptedKeyframes(shot).length)

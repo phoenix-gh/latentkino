@@ -197,7 +197,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
     // 本场景为纯文生视频，模型返回空素材清单，仍应允许继续规划分镜。
     await expect(page.getByRole('button', { name: '前往分镜', exact: true })).toBeEnabled();
     await page.getByRole('button', { name: '前往分镜', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '分镜与生成', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '视频创作', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '规划分镜', exact: true }).click();
     // 分镜段规划后直接在同一工作台编写提示词、生成和采用，无需“规划段落”。
     await expect(page.getByLabel('最终提示词 · English')).toHaveText('');

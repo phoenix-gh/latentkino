@@ -89,7 +89,7 @@ test('confirmed layout remains readable with real reference assets at desktop an
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1672, height: 941 });
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await page.getByRole('button', { name: '编辑分镜 2：推门进入', exact: true }).click();
     await expect(page.getByLabel('最终提示词 · English')).toHaveText(/A young explorer/);
     await page.waitForTimeout(300);

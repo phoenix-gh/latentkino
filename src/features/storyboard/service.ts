@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { accessSync, constants, statSync } from 'node:fs';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
+import { usesBoardShots } from '../../shared/production-flows';
 import {
   assert,
   type AssetRef,
@@ -23,13 +24,25 @@ import { attachVisionInputs } from '../authoring/vision-inputs';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import type { PromptValues } from '../prompts/template-runtime';
 import { authoringValues, promptAssetSummary, promptShot } from '../prompts/context';
-import type { BoardShot, ShotBeat, StoryboardSource, StoryboardState, VideoAsset } from './types';
+import type {
+  BoardShot,
+  ShotBeat,
+  ShotKeyframe,
+  StoryboardSource,
+  StoryboardState,
+  VideoAsset,
+} from './types';
 import { syncBoardSegments } from './plan-source';
 import { RETENTION_LEVELS } from '../../shared/reference-retention';
 import { SHOT_MODES } from './shot-mode';
 import { gridLayout, panelsFromBeats, type StoryboardPanel } from './panels';
 import { beatsIssue, normalizeBeats, withTotalSeconds } from './shot-beats';
-import { keyframeNeedsReview, storyboardImageNeedsReview, storyboardSignature } from './signatures';
+import {
+  keyframeNeedsReview,
+  lastFrameNeedsReview,
+  storyboardImageNeedsReview,
+  storyboardSignature,
+} from './signatures';
 
 export {
   keyframeNeedsReview,
@@ -37,6 +50,15 @@ export {
   storyboardImageNeedsReview,
   storyboardSignature,
 } from './signatures';
+
+// 镜头关键帧与段尾帧的存储结构；提示词草稿随分镜段保存，图片与采用只能经关键帧操作改变。
+const keyframeFields = z.object({
+  assetId: z.string(),
+  prompt: z.object({ zh: z.string(), en: z.string() }),
+  adoptedVersionId: z.string().optional(),
+  adoptedSignature: z.string().optional(),
+  isFirstFrame: z.boolean(),
+});
 
 const fields = z.object({
   id: z.uuid(),
@@ -50,15 +72,7 @@ const fields = z.object({
       start: z.number().nonnegative(),
       end: z.number().positive(),
       text: z.string(),
-      keyframe: z
-        .object({
-          assetId: z.string(),
-          prompt: z.object({ zh: z.string(), en: z.string() }),
-          adoptedVersionId: z.string().optional(),
-          adoptedSignature: z.string().optional(),
-          isFirstFrame: z.boolean(),
-        })
-        .optional(),
+      keyframe: keyframeFields.optional(),
     }),
   ),
   transition: z.string(),
@@ -75,6 +89,7 @@ const fields = z.object({
   assetNames: z.array(z.string()).optional(),
   gridPrompt: z.object({ zh: z.string(), en: z.string() }).optional(),
   generationMode: z.enum(SHOT_MODES).optional(),
+  lastFrame: keyframeFields.optional(),
   active: z.boolean(),
 });
 type ShotInput = { videoId: string; shotId: string; expectedRevision: number };
@@ -128,6 +143,13 @@ function sameBeats(left: ShotBeat[], right: ShotBeat[]): boolean {
   return content(left) === content(right);
 }
 
+/** 派生字段不落库：保存前去掉段尾帧的复核状态。 */
+function storedKeyframe(keyframe: ShotKeyframe | undefined): ShotKeyframe | undefined {
+  if (!keyframe) return undefined;
+  const { needsReview: _needsReview, ...stored } = keyframe;
+  return stored;
+}
+
 /** 派生字段不落库：保存前去掉关键帧的复核状态。 */
 function storedBeats(beats: ShotBeat[]): ShotBeat[] {
   return beats.map(({ keyframe, ...beat }) => {
@@ -150,7 +172,7 @@ export class StoryboardService {
   private video(videoId: string, expectedRevision?: number): Video {
     const video = this.db.require<Video>('video', videoId);
     assert(!video.deletedAt, 'NOT_FOUND');
-    assert((video.productionMode ?? 'storyboard') === 'storyboard', 'INVALID_PRODUCTION_MODE');
+    assert(usesBoardShots(video), 'INVALID_PRODUCTION_MODE');
     if (expectedRevision !== undefined)
       assert(video.revision === expectedRevision, 'REVISION_CONFLICT', '视频已修改，请重新载入。');
     return video;
@@ -388,6 +410,9 @@ export class StoryboardService {
                 }
               : beat,
           ),
+          ...(s.lastFrame
+            ? { lastFrame: { ...s.lastFrame, needsReview: lastFrameNeedsReview(s, video) } }
+            : {}),
           missingAssetNames: this.missingNames(s, video),
           imageNeedsReview: storyboardImageNeedsReview(s, video),
         })),
@@ -428,7 +453,11 @@ export class StoryboardService {
       this.get(input);
       assert(new Set(input.shots.map((s) => s.id)).size === input.shots.length, 'DUPLICATE_SHOT');
       for (const [order, raw] of input.shots.entries()) {
-        const parsed = fields.parse({ ...raw, shots: storedBeats(raw.shots ?? []) });
+        const parsed = fields.parse({
+          ...raw,
+          shots: storedBeats(raw.shots ?? []),
+          lastFrame: storedKeyframe(raw.lastFrame),
+        });
         const value = { ...parsed, shots: normalizeBeats(parsed.shots) };
         assert(value.videoId === video.id, 'VIDEO_MISMATCH');
         const issue = beatsIssue(value.shots, value.seconds);
@@ -444,8 +473,14 @@ export class StoryboardService {
         assert(
           raw.gridAssetId === old?.gridAssetId &&
             raw.adoptedVersionId === old?.adoptedVersionId &&
-            this.keyframeImagesUnchanged(value.shots, old?.shots ?? []),
+            this.keyframeImagesUnchanged(value.shots, old?.shots ?? []) &&
+            this.lastFrameUnchanged(raw.lastFrame, old?.lastFrame),
           'IMAGE_OPERATION_REQUIRED',
+        );
+        assert(
+          value.generationMode !== 'FL2VA' || video.productionMode === 'free',
+          'INVALID_MODE',
+          '首尾帧只在自由创作中可用。',
         );
         assert(
           !value.referenceVersionIds.some((id) => this.isOwnImageVersion(old, id)),
@@ -472,6 +507,16 @@ export class StoryboardService {
       return this.get(input);
     });
   }
+  /** 段尾帧同关键帧：只能经关键帧操作改变；保存时带上的尾帧必须与库里一致（不带表示沿用）。 */
+  private lastFrameUnchanged(next: BoardShot['lastFrame'], previous: BoardShot['lastFrame']) {
+    if (!next) return true;
+    return (
+      !!previous &&
+      previous.assetId === next.assetId &&
+      previous.adoptedVersionId === next.adoptedVersionId &&
+      previous.adoptedSignature === next.adoptedSignature
+    );
+  }
   /** 关键帧的素材、采用版本与签名不能由保存改动；镜头可以删除、调整顺序，也可以移除关键帧。 */
   private keyframeImagesUnchanged(next: ShotBeat[], previous: ShotBeat[]): boolean {
     return next.every((beat) => {
@@ -497,7 +542,11 @@ export class StoryboardService {
     if (!shot) return false;
     const version = this.db.get<AssetVersion>('asset_version', versionId)?.data;
     if (!version) return false;
-    const ownAssets = [shot.gridAssetId, ...shot.shots.map((beat) => beat.keyframe?.assetId)];
+    const ownAssets = [
+      shot.gridAssetId,
+      shot.lastFrame?.assetId,
+      ...shot.shots.map((beat) => beat.keyframe?.assetId),
+    ];
     return ownAssets.includes(version.assetId);
   }
   /** 实际提交的参考版本；误存的自身图片在这里排除，图片编号按剩余顺序计算。 */

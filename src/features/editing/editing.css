@@ -734,6 +734,24 @@
     font-size: 10px;
     font-variant-numeric: tabular-nums;
   }
+  /* 组件默认刻度区 32px、轨道区上方再空 10px，刻度线和格子线之间会断开一截；
+     把这 10px 并进刻度区，总高度不变（与左侧 42px 的时间格对齐），刻度线直接接上格子线。 */
+  .edit-timeline-body .timeline-editor-time-area {
+    height: 42px;
+  }
+  .edit-timeline-body .timeline-editor-edit-area {
+    margin-top: 0;
+  }
+  .edit-timeline-body .timeline-editor-cursor {
+    top: 42px;
+    height: calc(100% - 42px);
+  }
+  /* 轨道区高度按轨道数算好，不需要纵向滚动；横向滚动条出现时会占掉几像素高度，
+     组件默认的 overflow 会因此出现轻微的上下滚动，这里只保留横向滚动。 */
+  .edit-timeline-body .timeline-editor-edit-area .ReactVirtualized__Grid {
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+  }
   .edit-timeline-body .timeline-editor-time-unit {
     border-color: var(--border);
   }

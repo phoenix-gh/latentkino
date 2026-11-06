@@ -20,6 +20,12 @@ export interface ShotKeyframe {
   needsReview?: boolean;
 }
 
+/**
+ * 段尾帧在关键帧操作中使用的保留 id：尾帧属于整个分镜段（不属于某个镜头），
+ * 但生成、采用、选择、截帧都与镜头关键帧相同，因此用这个 id 复用同一套操作。
+ */
+export const LAST_FRAME_ID = 'last-frame';
+
 /** 分镜段里的一个镜头：时间首尾相接，文字带 @ 引用，可挂一张关键帧。 */
 export interface ShotBeat {
   /** 稳定 id，关键帧和界面列表靠它对应。 */
@@ -52,6 +58,8 @@ export interface BoardShot extends Entity {
   missingAssetNames?: string[];
   /** 手动指定的视频生成方式；未指定时按关键帧和参考素材自动判断。 */
   generationMode?: ShotMode;
+  /** 段尾帧（仅自由创作的首尾帧方式提交），界面上显示在最后一个镜头下方。 */
+  lastFrame?: ShotKeyframe;
   /** 宫格故事板的图片提示词。 */
   gridPrompt?: { zh: string; en: string };
   /** 宫格故事板的版本挂在这个 frame 素材下。 */

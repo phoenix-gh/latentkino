@@ -219,6 +219,24 @@ export function EditingWorkbench({
     writeEditingPreference(`editing-selected-clip:${w.video.id}`, selectedId);
     writeEditingPreference(`editing-position:${w.video.id}`, String(time));
   }, [doc, state, selectedId, time, w.video.id]);
+  // 时间轴只有横向内容，普通鼠标滚轮（纵向）在这里改为左右滚动；触控板横扫和 Shift+滚轮
+  // 本身就是横向，交给浏览器处理。需要非被动监听才能阻止外层页面跟着上下滚动。
+  const timelineReady = Boolean(doc && state);
+  useEffect(() => {
+    const body = timelineBody.current;
+    if (!timelineReady || !body) return;
+    const scrollTimelineByWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+      event.preventDefault();
+      // 滚轮按行滚动时 deltaY 是行数，换算成像素。
+      const pixels =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 40 : event.deltaY;
+      const scrollLeft = Math.max(0, timelineScrollLeft.current + pixels);
+      timeline.current?.setScrollLeft(scrollLeft);
+    };
+    body.addEventListener('wheel', scrollTimelineByWheel, { passive: false });
+    return () => body.removeEventListener('wheel', scrollTimelineByWheel);
+  }, [timelineReady]);
   useEffect(() => {
     timeline.current?.setTime(Math.min(time, duration));
     if (time > duration) setTime(duration);

@@ -45,7 +45,7 @@ test('storyboard segments show their grid layout and switch the storyboard image
   const app = await launchDesktop(data);
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const badge = page.getByTestId('board-panel-badge');
     await expect(badge).toHaveText('2 格 · 1×2');
     await page.getByRole('button', { name: '编辑分镜 2：Second', exact: true }).click();

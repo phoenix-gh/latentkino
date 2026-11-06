@@ -21,7 +21,7 @@ test('a manually added storyboard segment keeps its content and opens history on
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await expect(page.getByText('把故事变成分镜段', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '手动添加分镜段', exact: true }).click();
     const description = page.getByRole('textbox', { name: '本段简述', exact: true });

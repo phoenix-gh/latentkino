@@ -75,7 +75,7 @@ test('视频版本只显示最近 3 个和已采用的', async () => {
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const buttons = page.getByRole('button', { name: /^预览视频版本/ });
     await expect(buttons).toHaveText(['v2', 'v4', 'v5', 'v6']);
     // 默认预览已采用的版本。

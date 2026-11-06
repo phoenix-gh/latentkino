@@ -3,6 +3,7 @@ import {
   adoptedKeyframes,
   autoShotMode,
   shotModeIssue,
+  shotModesFor,
   type ShotModeSource,
 } from '../../src/features/storyboard/shot-mode';
 import type { ShotBeat } from '../../src/features/storyboard/types';
@@ -76,4 +77,36 @@ test('without reference support an adopted first frame still uses first-frame ge
   );
   expect(autoShotMode(shot, false)).toBe('I2VA');
   expect(autoShotMode(source([beat('a', { adoptedVersionId: 'v1' })]), false)).toBe('T2VA');
+});
+
+test('首尾帧只对自由创作开放', () => {
+  expect(shotModesFor('free')).toEqual(['T2VA', 'I2VA', 'FL2VA', 'Reference']);
+  expect(shotModesFor('storyboard')).toEqual(['T2VA', 'I2VA', 'Reference']);
+  expect(shotModesFor(undefined)).toEqual(['T2VA', 'I2VA', 'Reference']);
+});
+
+test('首尾帧需要 Shot 1 首帧和尾帧', () => {
+  const withFirst: ShotModeSource = {
+    referenceVersionIds: [],
+    shots: [beat('a', { adoptedVersionId: 'first', isFirstFrame: true })],
+  };
+  expect(shotModeIssue('FL2VA', withFirst)).toBe('首尾帧生成需要 Shot 1 首帧和尾帧。');
+  expect(
+    shotModeIssue('FL2VA', { ...withFirst, lastFrame: { adoptedVersionId: 'last' } }),
+  ).toBeUndefined();
+  const onlyLast: ShotModeSource = {
+    referenceVersionIds: [],
+    shots: [beat('a')],
+    lastFrame: { adoptedVersionId: 'last' },
+  };
+  expect(shotModeIssue('FL2VA', onlyLast)).toBe('首尾帧生成需要 Shot 1 首帧和尾帧。');
+});
+
+test('自动判断不会选首尾帧', () => {
+  const shot: ShotModeSource = {
+    referenceVersionIds: [],
+    shots: [beat('a', { adoptedVersionId: 'first', isFirstFrame: true })],
+    lastFrame: { adoptedVersionId: 'last' },
+  };
+  expect(autoShotMode(shot, false)).toBe('I2VA');
 });

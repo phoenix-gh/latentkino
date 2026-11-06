@@ -314,10 +314,6 @@
     background: var(--primary);
     color: var(--primary-foreground);
   }
-  .step-check {
-    margin-left: auto;
-    color: var(--primary);
-  }
   .main-workspace {
     padding: 23px 24px 26px;
     overflow-y: auto;

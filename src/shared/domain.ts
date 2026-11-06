@@ -1,4 +1,4 @@
-import type { ProductionMode } from './production-flows';
+import type { ProductionMode, ProjectProductionMode } from './production-flows';
 import type {
   AssetPromptFormat,
   AssetTemplateAssetType,
@@ -97,6 +97,8 @@ export interface Project extends Entity, VideoGenerationSettings {
   assetTemplateDefaults?: Partial<Record<AssetTemplateAssetType, AssetTemplateSelection>>;
   /** 新建视频默认使用的创作方案；视频创建后固定所选版本，修改这里只影响之后新建的视频。 */
   creativeSchemeId?: string;
+  /** 项目的制作方式，新建项目时选定、之后不可改；旧项目没有该字段，按故事创作处理。 */
+  productionMode?: ProjectProductionMode;
 }
 export interface Video extends Entity, VideoGenerationSettings {
   visualStyle?: VideoVisualStyle;

@@ -102,10 +102,60 @@ export function openDatabase(path: string) {
       return true;
     });
   }
+  /**
+   * 一条记录及其全部子孙记录（沿 parent_id 递归），供整体删除项目或视频时一次收集。
+   * owner 给出时，data 里 owner.field 指向根的记录（可限定类型 owner.kind）连同其子孙也算在内：
+   * 项目用 projectId 收集未挂父记录的项目数据；视频用 videoId 收集挂在项目下的视频专属素材。
+   * data 为原始 JSON 文本，调用方据此找出引用的文件。
+   */
+  function subtree(
+    rootId: string,
+    owner?: { field: string; kind?: string },
+  ): { kind: string; id: string; data: string }[] {
+    if (owner && !/^[A-Za-z]+$/.test(owner.field))
+      throw new StudioError('INVALID_FIELD', '字段名无效。');
+    // 未限定类型时 kind=kind 恒成立。
+    const roots = owner
+      ? `SELECT id FROM records WHERE id=? OR (json_extract(data,'$.${owner.field}')=?
+          AND kind=coalesce(?,kind))`
+      : 'SELECT id FROM records WHERE id=? OR (id=? AND ? IS NULL)';
+    return sql
+      .prepare(
+        `WITH RECURSIVE tree(id) AS (
+          ${roots}
+          UNION SELECT r.id FROM records r JOIN tree t ON r.parent_id=t.id
+        )
+        SELECT kind,id,data FROM records WHERE id IN (SELECT id FROM tree)`,
+      )
+      .all(rootId, rootId, owner?.kind ?? null)
+      .map((row: any) => ({ kind: row.kind, id: row.id, data: row.data }));
+  }
+  /** 一次删除多条记录；同一条语句内删除父子记录，外键在语句结束时检查。 */
+  function removeAll(ids: string[]): void {
+    sql
+      .prepare('DELETE FROM records WHERE id IN (SELECT value FROM json_each(?))')
+      .run(JSON.stringify(ids));
+  }
+  /**
+   * 除 exceptId 这条记录和 ignoredKinds 类型的记录外，是否还有记录在 id 或内容中提到这段文字。
+   * 用于判断文件是否仍被引用：文件记录本身的内容里也有自己的 id，需要排除；
+   * 缩略图等派生缓存只是附属于文件，不算作使用者。
+   */
+  function mentioned(text: string, exceptId: string, ignoredKinds: string[] = []): boolean {
+    return !!sql
+      .prepare(
+        `SELECT 1 FROM records WHERE id<>? AND kind NOT IN (SELECT value FROM json_each(?))
+          AND (instr(id,?)>0 OR instr(data,?)>0) LIMIT 1`,
+      )
+      .get(exceptId, JSON.stringify(ignoredKinds), text, text);
+  }
   const db = {
     get,
     put,
     remove,
+    subtree,
+    removeAll,
+    mentioned,
     require<T>(kind: string, id: string): T {
       const row = get<T>(kind, id);
       if (!row) throw new StudioError('NOT_FOUND', '记录不存在或已不可用。');

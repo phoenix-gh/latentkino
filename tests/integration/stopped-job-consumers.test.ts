@@ -88,7 +88,7 @@ test('stopped unknown jobs release video deletion and continuous planning', asyn
       error: originalError,
     }).data;
     const input = { videoId: fixture.video.id, expectedRevision: fixture.video.revision };
-    expect(() => fixture.projects.removeVideo(input)).toThrow(
+    await expect(fixture.projects.removeVideo(input)).rejects.toThrow(
       expect.objectContaining({ code: 'VIDEO_BUSY' }),
     );
     expect(() => assertPlanEditable(fixture.projects.workspace(fixture.video.id))).toThrow(
@@ -96,7 +96,9 @@ test('stopped unknown jobs release video deletion and continuous planning', asyn
     );
     fixture.db.put('job', job.id, { ...job, followUpStoppedAt: stoppedAt }, job.revision);
     expect(() => assertPlanEditable(fixture.projects.workspace(fixture.video.id))).not.toThrow();
-    expect(fixture.projects.removeVideo(input)).toEqual({ videoId: fixture.video.id });
+    await expect(fixture.projects.removeVideo(input)).resolves.toMatchObject({
+      videoId: fixture.video.id,
+    });
   }));
 
 test('stopped unknown jobs release continuous draft removal', async () =>

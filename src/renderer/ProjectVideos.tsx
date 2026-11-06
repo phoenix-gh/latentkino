@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Clapperboard, Film, Plus, Search, Trash2 } from 'lucide-react';
 import type { Project, Video, Stage } from '../shared/domain';
 import type { ProjectService } from '../features/projects/service';
-import { getProductionFlow } from '../shared/production-flows';
+import { getProductionFlow, PRODUCTION_MODE_LABELS } from '../shared/production-flows';
 import { Card, CardHeader, CardTitle, CardDescription, CardFooter } from '../components/ui/card';
 import { Input } from '../components/ui/input';
 import { NativeSelect } from '../components/ui/native-select';
@@ -72,7 +72,6 @@ export function ProjectVideos({
     [deleteError, setDeleteError] = useState(''),
     [removing, setRemoving] = useState(false);
   const [query, setQuery] = useState(''),
-    [mode, setMode] = useState('all'),
     [sort, setSort] = useState('updated'),
     [summaries, setSummaries] = useState<Summary[]>([]),
     [error, setError] = useState('');
@@ -94,10 +93,8 @@ export function ProjectVideos({
     };
   }, [project?.id, videos]);
   const visible = videos
-    .filter(
-      (v) =>
-        (mode === 'all' || (v.productionMode ?? 'storyboard') === mode) &&
-        `${v.title} ${v.brief}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+    .filter((v) =>
+      `${v.title} ${v.brief}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
     )
     .sort((a, b) =>
       sort === 'title'
@@ -147,15 +144,6 @@ export function ProjectVideos({
               />
             </label>
             <NativeSelect
-              aria-label="筛选制作方式"
-              value={mode}
-              onChange={(e) => setMode(e.target.value)}
-            >
-              <option value="all">全部制作方式</option>
-              <option value="continuous">持续镜头</option>
-              <option value="storyboard">分镜制作</option>
-            </NativeSelect>
-            <NativeSelect
               aria-label="视频排序"
               value={sort}
               onChange={(e) => setSort(e.target.value)}
@@ -195,7 +183,7 @@ export function ProjectVideos({
                       <Cover summary={summary} title={video.title} />
                       <span className="library-mode">
                         <Film size={13} />
-                        {flow.mode === 'continuous' ? '持续镜头' : '分镜制作'}
+                        {PRODUCTION_MODE_LABELS[flow.mode]}
                       </span>
                       <span className="library-spec">
                         {video.spec.aspectRatio} · 目标{' '}
@@ -272,7 +260,6 @@ export function ProjectVideos({
               <Button
                 onClick={() => {
                   setQuery('');
-                  setMode('all');
                 }}
               >
                 清除筛选
@@ -288,8 +275,11 @@ export function ProjectVideos({
             if (!removing) setDeleting(undefined);
           }}
         >
-          <p>确定删除“{deleting.title}”吗？删除后，该视频将从项目视频列表中移除。</p>
-          <p className="muted">项目共享素材和已导出的文件不会被删除。</p>
+          <p>
+            确定删除“{deleting.title}
+            ”吗？视频的分段、生成结果、剪辑和本视频专属素材会一起删除，不能恢复。
+          </p>
+          <p className="muted">项目共享素材和另存到其他位置的文件不会被删除。</p>
           {deleteError && (
             <p role="alert" className="inline-error">
               {deleteError}

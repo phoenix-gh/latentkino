@@ -7,7 +7,7 @@ import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 
 // 中间的分镜内容很长时，页面滚动只移动中间栏，左侧分镜段列表和右侧制作栏固定在原位。
-test('分镜与生成页滚动时，左侧分镜段列表和右侧制作栏保持固定', async () => {
+test('视频创作页滚动时，左侧分镜段列表和右侧制作栏保持固定', async () => {
   const data = mkdtempSync(join(tmpdir(), 'mk-sticky-'));
   const db = openDatabase(join(data, 'studio.sqlite'));
   const projects = new ProjectService(db);
@@ -45,7 +45,7 @@ test('分镜与生成页滚动时，左侧分镜段列表和右侧制作栏保�
   const app = await electron.launch({ args: [process.env.MK_STUDIO_TEST_APP ?? '.'], env });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const rail = page.getByRole('complementary', { name: '分镜段列表', exact: true });
     const production = page.getByRole('complementary', { name: '分镜段制作', exact: true });
     await expect(rail).toBeVisible();

@@ -76,7 +76,7 @@ test('重启后恢复最后的视频、制作步骤和选中的分镜段', async
   try {
     let page = await app.firstWindow();
     await page.getByRole('button', { name: '继续编辑的视频', exact: true }).click();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await page.getByRole('button', { name: '编辑分镜 2：第二段', exact: true }).click();
     await page.getByRole('tab', { name: /分镜图/ }).click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
@@ -84,7 +84,7 @@ test('重启后恢复最后的视频、制作步骤和选中的分镜段', async
     app = await electron.launch(options);
     page = await app.firstWindow();
     await expect(page.locator('.breadcrumb')).toContainText('继续编辑的视频');
-    await expect(page.getByRole('heading', { name: '分镜与生成', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: '视频创作', exact: true })).toBeVisible();
     await expect(page.getByLabel('分镜段名称')).toHaveValue('第二段');
     await expect(page.getByRole('tab', { name: /分镜图/ })).toHaveAttribute(
       'aria-selected',

@@ -54,7 +54,7 @@ test('镜头列表改时间后自动顺延，可插入删除、拖动排序，�
   const app = await electron.launch({ args: [process.env.MK_STUDIO_TEST_APP ?? '.'], env });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const list = page.getByRole('list', { name: '镜头列表', exact: true });
     const rows = list.getByRole('listitem');
     await expect(rows).toHaveCount(3);

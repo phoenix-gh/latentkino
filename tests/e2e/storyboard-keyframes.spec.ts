@@ -76,7 +76,7 @@ async function launch(data: string) {
 }
 
 async function openSecondShot(page: Page) {
-  await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+  await page.getByRole('button', { name: '视频创作', exact: true }).click();
   await page.getByRole('button', { name: '编辑分镜 2：跃出崖沿', exact: true }).click();
   return page.getByRole('list', { name: '镜头列表', exact: true });
 }

@@ -68,7 +68,7 @@ test('从上一分镜段已采用的视频截取一帧，加入当前分镜段�
   });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await page.getByRole('button', { name: '编辑分镜 2：下一段', exact: true }).click();
     await page.getByRole('button', { name: '选择素材', exact: true }).click();
     const picker = page.getByRole('dialog', { name: '选择分镜引用素材', exact: true });

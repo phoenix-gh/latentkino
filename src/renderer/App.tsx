@@ -5,7 +5,6 @@ import { TaskDrawer } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
 import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
 import { StoryboardWorkbench } from '../features/storyboard/StoryboardWorkbench';
-import { videoProgress } from '../shared/video-progress';
 import { EditingWorkbench } from '../features/editing/EditingWorkbench';
 import { ProjectVideos } from './ProjectVideos';
 import { Input } from '../components/ui/input';
@@ -13,7 +12,12 @@ import { NativeSelect } from '../components/ui/native-select';
 import { ThemeToggle } from './theme';
 import { Toaster } from '../components/ui/sonner';
 import { toast as notify } from 'sonner';
-import { flowPageStage, getProductionFlow, type ProductionMode } from '../shared/production-flows';
+import {
+  flowPageStage,
+  getProductionFlow,
+  PRODUCTION_MODE_LABELS,
+  type ProjectProductionMode,
+} from '../shared/production-flows';
 import { ContinuousWorkbench } from './workbench/ContinuousWorkbench';
 import type { SchemeOption } from '../features/prompts/scheme-templates';
 import { writeLlmConsole } from '../shared/console-log';
@@ -25,7 +29,6 @@ import {
   Workflow,
   Settings2,
   Plus,
-  Check,
   FolderOpen,
   Save,
   CheckCircle2,
@@ -55,7 +58,8 @@ export default function App() {
   useEffect(() => {
     document.querySelector('.main-workspace')?.scrollTo({ top: 0 });
   }, [page]);
-  const [productionMode, setProductionMode] = useState<ProductionMode>('continuous'),
+  // 新建项目时选的制作方式；新建视频统一沿用所属项目的方式。
+  const [productionMode, setProductionMode] = useState<ProjectProductionMode>('storyboard'),
     [creativeSchemeId, setCreativeSchemeId] = useState(''),
     [schemes, setSchemes] = useState<SchemeOption[]>([]);
   useEffect(() => {
@@ -72,7 +76,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [modal, productionMode, projects, projectId]);
+  }, [modal, projects, projectId]);
   const [sessionReady, setSessionReady] = useState(false);
   const [hasUnsaved, setHasUnsaved] = useState(false);
   useEffect(() => {
@@ -116,6 +120,23 @@ export default function App() {
       setPage('videos');
     }
     await unwrap(window.studio.projects.rememberOpened({ projectId: id }));
+  }
+  /** 当前项目被删除后：打开剩下的第一个项目，一个都不剩时回到项目列表。 */
+  async function openRemainingProject() {
+    guard.current = null;
+    setHasUnsaved(false);
+    const list = await unwrap(window.studio.projects.list());
+    setProjects(list);
+    if (list.length) {
+      await openProject(list[0].id);
+      return;
+    }
+    currentProject.current = '';
+    currentVideo.current = '';
+    setProjectId('');
+    setVideos([]);
+    setWorkspace(undefined);
+    setPage('projects');
   }
   async function refresh() {
     const list = await unwrap(window.studio.projects.list());
@@ -185,12 +206,13 @@ export default function App() {
   const add = (kind: 'project' | 'video') =>
     navigate(() => {
       setName('');
+      setProductionMode('storyboard');
       setModal(kind);
     });
   const saveNew = () =>
     void run(async () => {
       if (modal === 'project') {
-        const p = await unwrap(window.studio.projects.create({ name }));
+        const p = await unwrap(window.studio.projects.create({ name, productionMode }));
         await refresh();
         setModal(null);
         await openProject(p.id);
@@ -199,7 +221,6 @@ export default function App() {
           window.studio.videos.create({
             projectId,
             title: name,
-            productionMode,
             creativeSchemeId: creativeSchemeId || undefined,
           }),
         );
@@ -211,12 +232,6 @@ export default function App() {
   const props = { busy, run, refresh };
   // 分镜制作的创意阶段并入“创意与脚本”页面，导航高亮和工作台都按实际页面阶段处理。
   const pageStage = workspace ? flowPageStage(workspace.video, stage) : stage;
-  const completedStages = workspace
-    ? (
-        workspace.progress ??
-        videoProgress(workspace.video, workspace.segments, workspace.compositions)
-      ).completedStages
-    : [];
   return (
     <div className="application">
       <header className="app-header">
@@ -350,11 +365,8 @@ export default function App() {
               }
             >
               <span className="step-number">{i + 1}</span>
+              {/* 步骤可以随意跳转，确认状态不代表进度，这里不显示完成钩子；需要处理的问题在各页提示。 */}
               <span>{getProductionFlow(workspace?.video ?? {}).labels[i]}</span>
-              {completedStages.includes(s) &&
-                !(s === 'export' && stage === 'export' && page === 'workspace' && hasUnsaved) && (
-                  <Check className="step-check" size={15} />
-                )}
             </button>
           ))}
         </nav>
@@ -461,6 +473,7 @@ export default function App() {
                 guard.current = handler;
               }}
               onDirtyChange={setHasUnsaved}
+              onRemoved={openRemainingProject}
               {...props}
             />
           ) : (
@@ -567,17 +580,19 @@ export default function App() {
                 placeholder={modal === 'project' ? '例如：森林奇遇' : '例如：发光的门'}
               />
             </Field>
+            {modal === 'project' && (
+              <Field label="制作方式" hint="创建后不能修改。">
+                <NativeSelect
+                  value={productionMode}
+                  onChange={(e) => setProductionMode(e.target.value as ProjectProductionMode)}
+                >
+                  <option value="storyboard">{PRODUCTION_MODE_LABELS.storyboard}</option>
+                  <option value="free">{PRODUCTION_MODE_LABELS.free}</option>
+                </NativeSelect>
+              </Field>
+            )}
             {modal === 'video' && (
               <>
-                <Field label="制作方式">
-                  <NativeSelect
-                    value={productionMode}
-                    onChange={(e) => setProductionMode(e.target.value as ProductionMode)}
-                  >
-                    <option value="continuous">持续镜头</option>
-                    <option value="storyboard">分镜制作</option>
-                  </NativeSelect>
-                </Field>
                 <Field label="创作方案">
                   <NativeSelect
                     value={creativeSchemeId}

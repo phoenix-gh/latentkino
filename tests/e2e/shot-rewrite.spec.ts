@@ -97,7 +97,7 @@ test('改了本段简述后按简述重写镜头，可以取消，重写结果�
       } as never);
       if (!result.ok) throw Error(result.error.message);
     }, baseUrl);
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
 
     const description = page.getByRole('textbox', { name: '本段简述', exact: true });
     await description.fill('女孩推开门，被窜出来的猫吓了一跳');

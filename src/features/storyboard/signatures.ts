@@ -51,6 +51,16 @@ export function keyframeSignature(shot: BoardShot, beat: ShotBeat, video: Video)
     .digest('hex');
 }
 
+/** 段尾帧按最后一个镜头算签名：改了本段简述、最后一个镜头文字、参考素材或画幅就需要复核。 */
+export function lastFrameNeedsReview(shot: BoardShot, video: Video): boolean {
+  const lastBeat = shot.shots.at(-1);
+  return (
+    !!lastBeat &&
+    !!shot.lastFrame?.adoptedVersionId &&
+    shot.lastFrame.adoptedSignature !== keyframeSignature(shot, lastBeat, video)
+  );
+}
+
 export function keyframeNeedsReview(shot: BoardShot, beat: ShotBeat, video: Video): boolean {
   const keyframe = beat.keyframe;
   return (

@@ -47,9 +47,6 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       page.on('pageerror', (e) => errors.push(e.message));
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
       await expect(page.getByRole('heading', { name: '成片剪辑', exact: true })).toBeVisible();
-      await expect(
-        page.getByRole('button', { name: '成片剪辑', exact: true }).locator('.step-check'),
-      ).toHaveCount(0);
       await expect(page.locator('.timeline-editor')).toBeVisible();
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(1);
       const handle = page.locator('.timeline-editor-action-right-stretch').first(),
@@ -102,9 +99,6 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
           { timeout: 30000 },
         )
         .toBeGreaterThanOrEqual(2);
-      await expect(
-        page.getByRole('button', { name: '成片剪辑', exact: true }).locator('.step-check'),
-      ).toHaveCount(0);
       for (const width of [1672, 1280]) {
         await page.setViewportSize({ width, height: 950 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -119,9 +113,6 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await page.getByRole('button', { name: '导出成片', exact: true }).click();
       await expect.poll(() => existsSync(exportPath), { timeout: 30000 }).toBe(true);
       expect((await probeMedia(exportPath)).durationSeconds).toBeCloseTo(0.75, 1);
-      await expect(
-        page.getByRole('button', { name: '成片剪辑', exact: true }).locator('.step-check'),
-      ).toHaveCount(1);
       const secondExport = join(f.root, 'edited-again.mp4');
       await queueSaveDialog(app, { path: secondExport });
       await page.getByRole('button', { name: '导出成片', exact: true }).click();
@@ -132,9 +123,6 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(2);
       await expect(page.locator('.edit-timeline-clip.sfx')).toHaveCount(1);
       await page.getByLabel('素材出点（秒）').fill('0.7');
-      await expect(
-        page.getByRole('button', { name: '成片剪辑', exact: true }).locator('.step-check'),
-      ).toHaveCount(0);
       await page.evaluate(async (videoId) => {
         const before = await window.studio.editing.get({ videoId });
         if (!before.ok) throw Error(before.error.message);
@@ -153,9 +141,6 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
         return s.value.document.clips[0].volume;
       }, f.video.id);
       expect(preserved).toBe(0.2);
-      await expect(
-        page.getByRole('button', { name: '成片剪辑', exact: true }).locator('.step-check'),
-      ).toHaveCount(0);
       expect(errors).toEqual([]);
     } finally {
       await app.close();
@@ -206,6 +191,26 @@ test('long editing timeline scrolls and the preview fits desktop and compact win
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(5);
+      // 时间轴超出宽度出现横向滚动条时，轨道区不能因滚动条占位而可以上下滚动。
+      const editGrid = page
+        .locator('.edit-timeline-body .timeline-editor-edit-area .ReactVirtualized__Grid')
+        .first();
+      expect(await editGrid.evaluate((grid) => grid.scrollWidth > grid.clientWidth)).toBe(true);
+      expect(await editGrid.evaluate((grid) => getComputedStyle(grid).overflowY)).toBe('hidden');
+      // 普通鼠标滚轮（纵向滚动）在时间轴上改为左右滚动。
+      await page.locator('.edit-timeline-clip.video').first().hover();
+      await page.mouse.wheel(0, 300);
+      await expect.poll(() => editGrid.evaluate((grid) => grid.scrollLeft)).toBeGreaterThan(0);
+      await page.mouse.wheel(0, -300);
+      await expect.poll(() => editGrid.evaluate((grid) => grid.scrollLeft)).toBe(0);
+      // 刻度线与轨道格子线之间不能有断层：刻度区下沿紧贴轨道区上沿。
+      const timeArea = (await page
+        .locator('.edit-timeline-body .timeline-editor-time-area')
+        .boundingBox())!;
+      const editArea = (await page
+        .locator('.edit-timeline-body .timeline-editor-edit-area')
+        .boundingBox())!;
+      expect(Math.abs(editArea.y - (timeArea.y + timeArea.height))).toBeLessThan(1);
       // 打开时会同时探测多段素材；曾因读取进程输出不完整而误报「素材无法播放」（提示约在 1 秒内出现）。
       await page.waitForTimeout(1500);
       await expect(page.getByText('素材无法播放', { exact: false })).toHaveCount(0);

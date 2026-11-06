@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import type { ShotAction } from './ShotTermPicker';
 import { Input } from '../../components/ui/input';
 import { ReferenceDescriptionEditor } from '../assets/ReferenceDescriptionEditor';
-import type { BoardShot } from './types';
+import { LAST_FRAME_ID, type BoardShot } from './types';
 import {
   boardReferences,
   missingReferenceNames,
@@ -24,8 +24,8 @@ import {
   adoptsGrid,
   autoShotMode,
   SHOT_MODE_LABELS,
-  SHOT_MODES,
   shotModeIssue,
+  shotModesFor,
   type ShotMode,
 } from './shot-mode';
 import { panelsFromBeats } from './panels';
@@ -264,6 +264,17 @@ export function ShotContentPanel({
             onMentionOpen={openMention}
             onPlay={onPlayBeat}
           />
+          {shot.generationMode === 'FL2VA' && (
+            <LastFrameSlot
+              shot={shot}
+              busy={busy}
+              aspectRatio={workspace.video.spec.aspectRatio}
+              selected={selectedBeatId === LAST_FRAME_ID}
+              thumbnail={keyframeThumbnail}
+              onSelect={() => onSelectKeyframe(LAST_FRAME_ID)}
+              onAction={(action) => onKeyframeAction(LAST_FRAME_ID, action)}
+            />
+          )}
         </div>
       </BoardBlock>
 
@@ -271,6 +282,7 @@ export function ShotContentPanel({
         <ShotModePicker
           shot={shot}
           busy={busy}
+          modes={shotModesFor(workspace.video.productionMode)}
           supportsReference={supportsReference}
           onChange={(generationMode) => onChange({ generationMode })}
         />
@@ -534,9 +546,70 @@ function PanelBadge({ shot }: { shot: BoardShot }) {
   );
 }
 
+/**
+ * 首尾帧方式下的段尾帧：显示在最后一个镜头下方，添加后在右侧分镜图栏生成或选择图片。
+ * 缩略图沿用镜头关键帧的取法，传入一个以保留 id 挂着段尾帧的镜头。
+ */
+function LastFrameSlot({
+  shot,
+  busy,
+  aspectRatio,
+  selected,
+  thumbnail,
+  onSelect,
+  onAction,
+}: {
+  shot: BoardShot;
+  busy: boolean;
+  aspectRatio: string;
+  selected: boolean;
+  thumbnail: ShotContentPanelProps['keyframeThumbnail'];
+  onSelect: () => void;
+  onAction: (action: 'add' | 'remove') => void;
+}) {
+  const lastBeat = shot.shots.at(-1);
+  if (!shot.lastFrame || !lastBeat)
+    return (
+      <div className="board-last-frame">
+        <span>尾帧</span>
+        <Button small disabled={busy || !lastBeat} onClick={() => onAction('add')}>
+          <Plus size={14} />
+          添加尾帧
+        </Button>
+      </div>
+    );
+  const image = thumbnail({ ...lastBeat, id: LAST_FRAME_ID, keyframe: shot.lastFrame });
+  return (
+    <div className="board-last-frame">
+      <span>尾帧</span>
+      <button
+        type="button"
+        className="shot-timeline-keyframe"
+        style={{ aspectRatio: aspectRatio.replace(':', '/') }}
+        aria-label="编辑尾帧"
+        aria-pressed={selected}
+        title="在右侧分镜图栏编辑段尾帧"
+        disabled={busy}
+        onClick={onSelect}
+      >
+        <MediaImage fileId={image?.fileId} alt="尾帧" />
+        {image && (
+          <span className="shot-timeline-keyframe-badges">
+            <span>{image.status}</span>
+          </span>
+        )}
+      </button>
+      <Button small disabled={busy} aria-label="移除尾帧" onClick={() => onAction('remove')}>
+        <X size={14} />
+      </Button>
+    </div>
+  );
+}
+
 const MODE_EXPLANATIONS: Record<ShotMode, (shot: BoardShot) => string> = {
   T2VA: () => '只根据文字生成视频，不提交图片。',
   I2VA: () => '以 Shot 1 的首帧作为视频开头的画面；参考素材保留在段落中，之后可切换使用。',
+  FL2VA: () => '以 Shot 1 的首帧开头、段尾帧收尾，生成两帧之间的过程；参考素材不提交。',
   Reference: (shot) => {
     const keyframes = adoptedKeyframes(shot).length;
     const parts = [
@@ -554,11 +627,14 @@ const MODE_EXPLANATIONS: Record<ShotMode, (shot: BoardShot) => string> = {
 function ShotModePicker({
   shot,
   busy,
+  modes,
   supportsReference,
   onChange,
 }: {
   shot: BoardShot;
   busy: boolean;
+  /** 当前制作方式可选的方式（首尾帧只对自由创作开放）。 */
+  modes: ShotMode[];
   supportsReference: boolean;
   onChange: (mode: ShotMode | undefined) => void;
 }) {
@@ -598,7 +674,7 @@ function ShotModePicker({
           />
           自动（{SHOT_MODE_LABELS[autoMode]}）
         </label>
-        {SHOT_MODES.map((option) => (
+        {modes.map((option) => (
           <label
             key={option}
             className={shot.generationMode === option ? 'is-checked' : ''}

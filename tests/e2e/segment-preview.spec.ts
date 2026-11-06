@@ -70,7 +70,7 @@ test('the video tab plays the adopted result by default and switches between ver
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const assertAligned = async () => {
       const tops = await page
         .locator('.board-rail, .board-content, .board-production')

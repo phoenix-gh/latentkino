@@ -50,7 +50,9 @@ export function writeEditingSession(session: EditingSession) {
 
 export function restoredStage(video: Video, stage: Stage): Stage {
   const visibleStage = flowPageStage(video, stage);
-  return getProductionFlow(video).stages.includes(visibleStage) ? visibleStage : 'brief';
+  // 记住的阶段不在当前流程里时回到流程第一步（自由创作没有创意阶段）。
+  const flow = getProductionFlow(video);
+  return flow.stages.includes(visibleStage) ? visibleStage : flow.stages[0];
 }
 
 /** 编辑器内部的选中项与视图位置按内容所属的视频或项目分别保存。 */

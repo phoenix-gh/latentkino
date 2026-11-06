@@ -85,7 +85,7 @@ test('点击镜头时间下方的播放按钮，视频预览只播放这个镜�
   try {
     const page = await app.firstWindow();
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     // 先停在分镜图栏，播放时应切回视频栏。
     await page.getByRole('tab', { name: /分镜图/ }).click();
     const play = page.getByRole('button', { name: '播放镜头 2', exact: true });

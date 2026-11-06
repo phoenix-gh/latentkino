@@ -105,7 +105,7 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
         await expect(button).not.toHaveAttribute('aria-busy', 'true');
         await expect(button.locator('.button-spinner')).toHaveCount(0);
       };
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await expect(page.getByRole('button', { name: '编辑翻译模板', exact: true })).toHaveCount(0);
     // 编写最终提示词时按钮保持加载。
     const write = page.getByRole('button', { name: '编写最终提示词', exact: true });

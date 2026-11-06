@@ -110,6 +110,8 @@ function EpisodeAssetsSession({
   setGuard,
   busy: externalBusy = false,
 }: Props) {
+  // 自由创作没有脚本，不显示从脚本提取和返回脚本的入口，其余素材操作相同。
+  const freeCreation = workspace.video.productionMode === 'free';
   const latest = workspace.stages.filter((s) => s.stage === 'assets').at(-1);
   const [rows, setRows] = useState(() => suggestions(latest?.content));
   const [baseRows, setBaseRows] = useState(() => JSON.stringify(suggestions(latest?.content)));
@@ -546,15 +548,19 @@ function EpisodeAssetsSession({
     <div className={`episode-assets-workbench${selected ? ' ea-focused' : ''}`}>
       <header className="ea-heading">
         <div>
-          <p className="ea-eyebrow">故事脚本 / 素材准备 / 分镜设计</p>
+          <p className="ea-eyebrow">
+            {freeCreation ? '素材准备 / 视频创作' : '故事脚本 / 素材准备 / 视频创作'}
+          </p>
           <h1>素材准备</h1>
           <p className="muted">为本集准备角色、场景和道具。图片可随时补充，不影响开始分镜。</p>
         </div>
         <div className="ea-actions">
-          <Button disabled={busy} onClick={() => navigate('script')}>
-            <ArrowLeft size={16} />
-            故事脚本
-          </Button>
+          {!freeCreation && (
+            <Button disabled={busy} onClick={() => navigate('script')}>
+              <ArrowLeft size={16} />
+              故事脚本
+            </Button>
+          )}
           <Button disabled={busy || !settings} onClick={() => setSettingsOpen(true)}>
             <Settings2 size={16} />
             视频设置
@@ -605,38 +611,40 @@ function EpisodeAssetsSession({
             </Button>
           </div>
           <div className="ea-actions">
-            <Button
-              disabled={busy}
-              loading={pending === 'extract'}
-              onClick={() =>
-                action('extract', async () => {
-                  if (
-                    (rowsDirty || rows.length) &&
-                    !(await confirmAction(
-                      '重新提取将替换当前建议清单，已有素材和图片会保留。继续？',
-                    ))
-                  )
-                    return;
-                  const result = await unwrap(
-                    window.studio.authoring.generate({
-                      videoId: workspace.video.id,
-                      stage: 'assets',
-                    }),
-                  );
-                  if (mounted.current) {
-                    const next = suggestions(result.content);
-                    seenStage.current = result.id;
-                    setRows(next);
-                    setBaseRows(JSON.stringify(next));
-                    setShowList(true);
-                  }
-                  await refresh();
-                })
-              }
-            >
-              <Sparkles size={16} />
-              从脚本提取
-            </Button>
+            {!freeCreation && (
+              <Button
+                disabled={busy}
+                loading={pending === 'extract'}
+                onClick={() =>
+                  action('extract', async () => {
+                    if (
+                      (rowsDirty || rows.length) &&
+                      !(await confirmAction(
+                        '重新提取将替换当前建议清单，已有素材和图片会保留。继续？',
+                      ))
+                    )
+                      return;
+                    const result = await unwrap(
+                      window.studio.authoring.generate({
+                        videoId: workspace.video.id,
+                        stage: 'assets',
+                      }),
+                    );
+                    if (mounted.current) {
+                      const next = suggestions(result.content);
+                      seenStage.current = result.id;
+                      setRows(next);
+                      setBaseRows(JSON.stringify(next));
+                      setShowList(true);
+                    }
+                    await refresh();
+                  })
+                }
+              >
+                <Sparkles size={16} />
+                从脚本提取
+              </Button>
+            )}
             <Button
               disabled={busy}
               onClick={() => {

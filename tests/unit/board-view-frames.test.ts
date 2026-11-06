@@ -1,12 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import type { Workspace } from '../../src/shared/domain';
-import type { BoardShot } from '../../src/features/storyboard/types';
+import { LAST_FRAME_ID, type BoardShot } from '../../src/features/storyboard/types';
 import {
   boardReferences,
   capturedFrames,
   frameCaptureSources,
+  keyframeAt,
   keyframeSourceAssets,
   shotWithReferences,
+  targetAdoptedVersionId,
+  targetAssetId,
 } from '../../src/features/storyboard/board-view';
 
 const framePoint = { index: 12, ptsUs: 500_000, endUs: 541_666 };
@@ -111,4 +114,22 @@ describe('关键帧的图片来源', () => {
       'character',
     ]);
   });
+});
+
+test('段尾帧用保留 id 查找，素材和采用版本与镜头关键帧一致', () => {
+  const lastFrame = {
+    assetId: 'last-asset',
+    prompt: { zh: '', en: '' },
+    adoptedVersionId: 'last-version',
+    isFirstFrame: false,
+  };
+  const shot = {
+    shots: [{ id: 'b1', start: 0, end: 5, text: '' }],
+    lastFrame,
+  } as unknown as BoardShot;
+  const target = { kind: 'keyframe', beatId: LAST_FRAME_ID } as const;
+  expect(keyframeAt(shot, LAST_FRAME_ID)).toBe(lastFrame);
+  expect(keyframeAt(shot, 'b1')).toBeUndefined();
+  expect(targetAssetId(shot, target)).toBe('last-asset');
+  expect(targetAdoptedVersionId(shot, target)).toBe('last-version');
 });

@@ -74,7 +74,7 @@ test('storyboard generation uses the configured global setting for its generatio
       const page = await application.firstWindow();
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.getByRole('button', { name: video.title, exact: true }).click();
-      await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+      await page.getByRole('button', { name: '视频创作', exact: true }).click();
       await page.getByRole('button', { name: '生成本段', exact: true }).click();
       await expect
         .poll(async () => {

@@ -43,7 +43,7 @@ test('分镜段列表条目很多时不被压缩，相邻条目和状态行互�
   const app = await electron.launch({ args: [process.env.MK_STUDIO_TEST_APP ?? '.'], env });
   try {
     const page = await app.firstWindow();
-    await page.getByRole('button', { name: '分镜与生成', exact: true }).click();
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
     const rail = page.getByRole('complementary', { name: '分镜段列表', exact: true });
     await expect(rail.getByRole('button', { name: /^编辑分镜 / })).toHaveCount(22);
     const boxes = await rail.locator('.board-rail-item').evaluateAll((items) =>

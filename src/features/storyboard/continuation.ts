@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
+import { usesBoardShots } from '../../shared/production-flows';
 import { assert, type Segment, type Video, type GenerationResult } from '../../shared/domain';
 import type { ProjectService } from '../projects/service';
 import type { AssetService } from '../assets/service';
@@ -55,7 +56,7 @@ export function storyboardSourceSignature(parent: Segment, point: FramePoint) {
 
 export function assertStoryboardSource(db: StudioDb, segment: Segment): void {
   const video = db.require<Video>('video', segment.videoId);
-  if ((video.productionMode ?? 'storyboard') !== 'storyboard') return;
+  if (!usesBoardShots(video)) return;
   let current = segment;
   const seen = new Set<string>();
   while (current.continuationSource) {
@@ -145,7 +146,7 @@ export class StoryboardContinuation {
     const video = this.db.require<Video>('video', input.videoId),
       s = this.db.require<Segment>('segment', input.segmentId);
     assert(s.videoId === video.id && s.active, 'VIDEO_MISMATCH');
-    if ((video.productionMode ?? 'storyboard') !== 'storyboard') return s;
+    if (!usesBoardShots(video)) return s;
     if (!isPart(s) || manualFrame(s)) {
       if (!s.continuationSource) return s;
       return this.db.put(

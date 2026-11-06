@@ -1,4 +1,5 @@
 import type { StudioDb } from '../../storage/database';
+import { usesBoardShots } from '../../shared/production-flows';
 import type { ProjectService } from '../projects/service';
 import type { ContinuousService } from '../continuous/service';
 import { assertStoryboardSource, invalidateStoryboardDependents } from '../storyboard/continuation';
@@ -54,7 +55,7 @@ export class HistoryService {
       '结果不属于当前视频段落。',
     );
     assert(j.status === 'succeeded', 'JOB_INCOMPLETE', '任务尚未全部完成，请等待成功后采用结果。');
-    const storyboard = (v.productionMode ?? 'storyboard') === 'storyboard';
+    const storyboard = usesBoardShots(v);
     if (storyboard) assertBoardPlanSource(this.db, s);
     if (storyboard && s.continuationSource) {
       assertStoryboardSource(this.db, s);
