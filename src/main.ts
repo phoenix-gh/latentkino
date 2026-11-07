@@ -382,6 +382,15 @@ const startup = app
         if (!selection) return { ok: true, value: null };
         input = { videoId: input.videoId, kind: input.kind, path: selection.paths[0] };
       }
+      if (method === 'subtitles.chooseModel') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '选择 whisper.cpp 模型文件',
+          kind: 'open',
+          extensions: ['bin'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = { path: selection.paths[0] };
+      }
       if (method === 'system.chooseMediaRoot') {
         const selection = await desktopDialogs!.chooseFiles({
           title: '选择媒体存储目录',

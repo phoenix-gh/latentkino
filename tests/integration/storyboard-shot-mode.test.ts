@@ -391,6 +391,74 @@ test('the rewrite request carries the summary, the ambience and the keyframe lis
     });
   }));
 
+/** 准备一个只输出引用清单的改写模板，返回“改写一次并取出交给改写模型的引用清单”的函数。 */
+function referenceListWriter(f: Fixture, videoId: string) {
+  saveAdapterTemplate(f.db, {
+    adapterId: BUILTIN_ADAPTER_IDS.genericVideo,
+    mode: 'Reference',
+    systemPrompt: 'guide',
+    taskPrompt: '{{reference_assets}}',
+  });
+  const generate = vi.fn(async (..._args: any[]) => JSON.stringify({ zh: '中', en: 'en' }));
+  const settings = new SettingsService(f.db, f.assets.media.root, {
+    get: () => '',
+    set: () => {},
+  });
+  settings.saveProvider({
+    name: 'mock',
+    baseUrl: 'http://localhost/v1',
+    headers: [],
+    enabled: true,
+    models: [{ id: 'm', name: 'm', model: 'mock', timeoutMs: 1000 }],
+  });
+  const author = new AuthoringService(f.db, f.projects, settings, { generate } as any);
+  return async () => {
+    const [first] = f.projects.workspace(videoId).segments;
+    await author.generatePrompts({ videoId, segmentId: first.id, step: 'adapt', direct: true });
+    const task = generate.mock.calls
+      .at(-1)![2]
+      .filter((message: any) => message.role === 'user')
+      .flatMap((message: any) =>
+        Array.isArray(message.content)
+          ? message.content
+              .filter((part: any) => part.type === 'text')
+              .map((part: any) => part.text)
+          : [message.content],
+      )
+      .join('\n');
+    // 任务提示词之后系统还会追加输出要求，引用清单只取第一行。
+    return JSON.parse(task.split('\n')[0]);
+  };
+}
+
+test('视频提示词的引用清单里角色只带角色特点，外貌交给参考图，不带简单描述', () =>
+  withContinuousFixture(async (f) => {
+    const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);
+    const character = f.projects
+      .workspace(context.video.id)
+      .assets.find((asset) => asset.name === '林夏')!;
+    f.db.put(
+      'asset',
+      character.id,
+      { ...character, brief: '穿黄色雨衣的短发女孩' },
+      character.revision,
+    );
+    const adaptedReferences = referenceListWriter(f, context.video.id);
+    const withoutTraits = await adaptedReferences();
+    expect(withoutTraits[0]).toMatchObject({ name: '林夏', type: 'character' });
+    expect(JSON.stringify(withoutTraits[0])).not.toContain('黄色雨衣');
+
+    const current = f.db.require<any>('asset', character.id);
+    f.assets.updateTraits({
+      assetId: character.id,
+      expectedRevision: current.revision,
+      traits: '性格：胆小又好奇；声音：清脆的女童声',
+    });
+    const withTraits = await adaptedReferences();
+    expect(withTraits[0]).toMatchObject({ traits: '性格：胆小又好奇；声音：清脆的女童声' });
+    expect(JSON.stringify(withTraits[0])).not.toContain('黄色雨衣');
+  }));
+
 test('a segment with shots but no summary can still be written', () =>
   withContinuousFixture(async (f) => {
     const context = await setup(f, ['T2VA', 'I2VA', 'Reference']);

@@ -47,7 +47,7 @@ test('多轨：添加视频轨、拖到 V2、右键删除并撤销、删除空�
         .dragTo(rows.first(), { targetPosition: { x: 60, y: 30 } });
       await expect(overlayClips).toHaveCount(1);
       await expect(page.getByLabel('上层片段开始时间（秒）')).toBeVisible();
-      await expect(page.locator('.edit-properties')).toContainText('音量 · 0%');
+      await expect(page.locator('.edit-property-volume')).toContainText('0%');
       await expect(page.getByRole('button', { name: '前移', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '删除视频轨 V2' })).toBeDisabled();
 
@@ -78,7 +78,7 @@ test('多轨：添加视频轨、拖到 V2、右键删除并撤销、删除空�
         .dragTo(rows.first(), { targetPosition: { x: 60, y: 30 } });
       await expect(trackLabels).toHaveCount(4);
       await expect(overlayClips).toHaveCount(1);
-      await expect(page.locator('.edit-properties')).toContainText('音量 · 0%');
+      await expect(page.locator('.edit-property-volume')).toContainText('0%');
 
       // 菜单打开时按 Delete 删除、再撤销，之后左键点片段不应再弹出菜单。
       const clipMenu = page.getByRole('menu', { name: '剪辑片段操作' });

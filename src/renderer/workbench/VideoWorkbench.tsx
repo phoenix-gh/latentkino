@@ -23,6 +23,7 @@ import { Button, Modal, Status, Empty, unwrap, type ViewProps, mediaUrl } from '
 import { AssetPicker, AssetLibrary } from '../../features/assets/AssetLibrary';
 import { HistoryDrawer, PreviewModal } from '../../features/history/HistoryDrawer';
 import { StageEditor } from '../../features/authoring/StageEditor';
+import { useStreamingGeneration } from '../../features/authoring/useStreamingGeneration';
 import { getProductionFlow } from '../../shared/production-flows';
 import { videoSpecWithAspectRatio } from '../../shared/video-aspect-ratio';
 function textOf(content: unknown) {
@@ -66,6 +67,7 @@ export function VideoWorkbench({
   const [templateKey, setTemplateKey] = useState<PromptOperation>(),
     [templateDirty, setTemplateDirty] = useState(false);
   const [generationRequest, setGenerationRequest] = useState<'current' | 'batch' | null>(null);
+  const scriptGeneration = useStreamingGeneration();
   const latest = w.stages.filter((r) => r.stage === stage).at(-1),
     selected = w.segments.find((s) => s.id === activeId) ?? w.segments[0],
     isEditor = stage === 'plan' || stage === 'review';
@@ -179,7 +181,17 @@ export function VideoWorkbench({
       return;
     }
     await save();
-    const r = await unwrap(window.studio.authoring.generate({ videoId: w.video.id, stage }));
+    // 脚本以流式生成，边写边显示，可取消；取消时脚本保持生成前的内容。
+    const r =
+      stage === 'script'
+        ? await scriptGeneration.run((requestId) =>
+            unwrap(window.studio.authoring.generate({ videoId: w.video.id, stage, requestId })),
+          )
+        : await unwrap(window.studio.authoring.generate({ videoId: w.video.id, stage }));
+    if (!r) {
+      setNotice('已取消生成，脚本保持原样。');
+      return;
+    }
     setText(textOf(r.content));
     await view.refresh();
   }
@@ -462,8 +474,12 @@ export function VideoWorkbench({
             video={videoDraft}
             onVideoChange={setVideoDraft}
             ratioLocked={w.project.ratioLocked}
-            onGenerate={stage === 'script' ? () => view.run(generate) : undefined}
+            // 不把进行中的 Promise 交给按钮，否则按钮在生成期间不响应“取消生成”。
+            onGenerate={stage === 'script' ? () => void view.run(generate) : undefined}
             generateDisabled={view.busy}
+            streaming={scriptGeneration.streaming}
+            streamingRef={scriptGeneration.outputRef}
+            onCancelGenerate={() => void scriptGeneration.cancel()}
           />
           {stage === 'assets' && (
             <AssetLibrary project={w.project} workspace={w} embedded {...view} />

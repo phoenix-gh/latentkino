@@ -152,7 +152,7 @@ test('project has no generation mode and each storyboard segment generates with 
     await expect(page.getByRole('button', { name: '生成本段', exact: true })).toBeDisabled();
 
     // 批量生成同样按段校验，存在问题时不能提交。
-    await page.getByRole('button', { name: /^生成 \d+ 个待生成段$/ }).click();
+    await page.getByRole('button', { name: /^一键生成 \d+ 段$/ }).click();
     const batchDialog = page.getByRole('dialog', { name: '本次视频生成', exact: true });
     await expect(batchDialog.getByLabel('本次执行位置', { exact: true })).toHaveCount(0);
     await expect(batchDialog.getByRole('button', { name: '确认生成', exact: true })).toBeDisabled();

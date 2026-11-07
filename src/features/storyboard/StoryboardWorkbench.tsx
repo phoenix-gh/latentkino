@@ -59,7 +59,7 @@ import {
   activeSegmentJob,
   boardSegments,
   durationIssue,
-  pendingGenerationSegments,
+  oneClickSegments,
   segmentResults,
   shotProductionStatus,
 } from './board-production';
@@ -166,6 +166,8 @@ function BoardSession({
   const [imageTargets, setImageTargets] = useState<Record<string, BoardImageTarget>>({});
   const [keyframeSource, setKeyframeSource] = useState<KeyframeSource>();
   const [batchOpen, setBatchOpen] = useState(false);
+  // 一键生成写提示词的进度：done 是已处理的段数，total 是需要写提示词的段数。
+  const [oneClickProgress, setOneClickProgress] = useState<{ done: number; total: number }>();
   const [historySegment, setHistorySegment] = useState<Segment>();
   // 中栏请求播放的镜头区间，只对发出请求的分镜段有效。
   const [beatPlayback, setBeatPlayback] = useState<BeatPlayback & { shotId: string }>();
@@ -179,6 +181,8 @@ function BoardSession({
   const shotLocks = useRef(new Map<string, string>());
   const promptRequests = useRef(new Map<string, string>());
   const cancelledPrompts = useRef(new Set<string>());
+  // 正在进行的一键生成；取消时标记 cancelled 并中止当前提示词请求。
+  const oneClickRun = useRef<{ cancelled: boolean; requestId?: string }>(undefined);
   const savedShotsRef = useRef<BoardShot[] | null>(null);
   const syncQueue = useRef<Promise<unknown>>(Promise.resolve());
   const selectedIdRef = useRef(selectedId);
@@ -218,7 +222,9 @@ function BoardSession({
   ).resolvedTarget;
   const supportsReference = workflowSupportsReference(referenceGeneration);
   const productionWorkspace = { ...workspace, segments };
-  const pendingSegments = pendingGenerationSegments(productionWorkspace);
+  // 一键生成的对象：已有提示词的直接提交，没有的先写提示词再提交。
+  const oneClick = oneClickSegments(productionWorkspace);
+  const oneClickCount = oneClick.ready.length + oneClick.needsPrompt.length;
   const adoptedCount = shots.filter(
     (shot) => shotProductionStatus(productionWorkspace, shot.id) === '已采用',
   ).length;
@@ -832,25 +838,93 @@ function BoardSession({
   }
 
   /** 批量生成：只提交已写好提示词、尚未生成过的段落。 */
-  function generateBatch(choice: GenerationChoice) {
+  async function submitSegments(segmentIds: string[], choice: GenerationChoice) {
+    await unwrap(
+      window.studio.authoring.confirm({ videoId: workspace.video.id, stage: 'plan', segmentIds }),
+    );
+    await unwrap(
+      window.studio.jobs.enqueue({ videoId: workspace.video.id, segmentIds, ...choice }),
+    );
+  }
+
+  /**
+   * 一键生成：已有提示词的段落先一起提交；没有提示词的段落逐段按所选视频方案编写提示词，
+   * 写好一段立即提交一段，视频生成和后续编写同时进行。某段失败时跳过继续，最后汇总。
+   * 编写在页面里进行，离开本页后剩余段落不再编写，已提交的任务不受影响。
+   */
+  function generateOneClick(choice: GenerationChoice) {
     return action('batch', async () => {
       await save();
       const latest = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
-      const segmentIds = pendingGenerationSegments(latest).map((segment) => segment.id);
+      const { ready, needsPrompt } = oneClickSegments(latest);
       setBatchOpen(false);
-      if (!segmentIds.length) {
+      if (!ready.length && !needsPrompt.length) {
         toast.info('没有需要生成的段落。');
         return;
       }
-      await unwrap(
-        window.studio.authoring.confirm({ videoId: workspace.video.id, stage: 'plan', segmentIds }),
-      );
-      await unwrap(
-        window.studio.jobs.enqueue({ videoId: workspace.video.id, segmentIds, ...choice }),
-      );
+      const run: { cancelled: boolean; requestId?: string } = { cancelled: false };
+      oneClickRun.current = run;
+      let submitted = 0;
+      const failed: string[] = [];
+      try {
+        if (ready.length) {
+          await submitSegments(
+            ready.map((segment) => segment.id),
+            choice,
+          );
+          submitted += ready.length;
+          await reload();
+        }
+        for (const [index, segment] of needsPrompt.entries()) {
+          if (run.cancelled || !live.current) break;
+          setOneClickProgress({ done: index, total: needsPrompt.length });
+          const mode = segment.generationMode ?? 'T2VA';
+          run.requestId = crypto.randomUUID();
+          try {
+            await unwrap(
+              window.studio.authoring.generatePrompts({
+                videoId: workspace.video.id,
+                segmentId: segment.id,
+                step: 'adapt',
+                direct: true,
+                videoGeneration: choice.videoGenerations[mode] ?? choice.videoGeneration,
+                requestId: run.requestId,
+              }),
+            );
+            if (run.cancelled) break;
+            await submitSegments([segment.id], choice);
+            submitted += 1;
+          } catch {
+            if (run.cancelled) break;
+            failed.push(segment.title);
+          }
+          await reload();
+        }
+      } finally {
+        oneClickRun.current = undefined;
+        if (live.current) setOneClickProgress(undefined);
+      }
+      if (!live.current) return;
       await reload();
-      toast.success(`已提交 ${segmentIds.length} 个段落的生成任务。`, { duration: 3500 });
+      const summary = [
+        submitted ? `已提交 ${submitted} 段` : '没有提交任何段落',
+        failed.length ? `${failed.length} 段写提示词失败：${failed.join('、')}` : '',
+        run.cancelled ? '其余段落已停止' : '',
+      ]
+        .filter(Boolean)
+        .join('；');
+      if (failed.length) toast.error(`${summary}。`);
+      else toast.success(`${summary}。`, { duration: 3500 });
     });
+  }
+
+  /** 停止一键生成：不再编写后面的段落；已提交的生成任务照常进行。 */
+  async function cancelOneClick() {
+    const run = oneClickRun.current;
+    if (!run || !(await confirmAction('停止一键生成？已提交的段落会继续生成。'))) return;
+    if (oneClickRun.current !== run) return;
+    run.cancelled = true;
+    if (run.requestId) await unwrap(window.studio.authoring.cancel({ requestId: run.requestId }));
   }
 
   function adoptVideo(segment: Segment, resultId: string) {
@@ -961,15 +1035,26 @@ function BoardSession({
             <Save size={16} />
             保存修改
           </Button>
-          <Button
-            disabled={globalBusy || anyShotBusy || !pendingSegments.length}
-            loading={pending === 'batch'}
-            title="提交已写好提示词、尚未生成过的段落"
-            onClick={() => setBatchOpen(true)}
-          >
-            <Play size={16} />
-            {pendingSegments.length ? `生成 ${pendingSegments.length} 个待生成段` : '批量生成'}
-          </Button>
+          {oneClickProgress ? (
+            <Button
+              loading
+              cancelable
+              title="停止编写后面的段落，已提交的继续生成"
+              onClick={() => cancelOneClick()}
+            >
+              写提示词 {oneClickProgress.done + 1}/{oneClickProgress.total} · 停止
+            </Button>
+          ) : (
+            <Button
+              disabled={globalBusy || anyShotBusy || !oneClickCount}
+              loading={pending === 'batch'}
+              title="还没生成过的段落：没有提示词的先写提示词，再提交视频生成"
+              onClick={() => setBatchOpen(true)}
+            >
+              <Play size={16} />
+              {oneClickCount ? `一键生成 ${oneClickCount} 段` : '一键生成'}
+            </Button>
+          )}
           <Button
             primary
             disabled={globalBusy || anyShotBusy || !shots.length}
@@ -1163,12 +1248,17 @@ function BoardSession({
       )}
       {batchOpen && (
         <GenerationDialog
-          workspace={{ ...workspace, segments: pendingSegments }}
+          workspace={{ ...workspace, segments: [...oneClick.ready, ...oneClick.needsPrompt] }}
           settings={settings}
           scope="batch"
+          note={
+            oneClick.needsPrompt.length
+              ? `其中 ${oneClick.needsPrompt.length} 段还没有提示词，会按所选视频方案逐段编写，写好一段提交一段。`
+              : undefined
+          }
           busy={busy}
           onClose={() => setBatchOpen(false)}
-          onSubmit={(choice) => void generateBatch(choice)}
+          onSubmit={(choice) => void generateOneClick(choice)}
         />
       )}
       {historySegment && run && (

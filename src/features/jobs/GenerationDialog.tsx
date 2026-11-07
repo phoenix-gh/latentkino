@@ -21,6 +21,7 @@ export function GenerationDialog({
   settings,
   scope,
   segmentId,
+  note,
   busy,
   onClose,
   onSubmit,
@@ -29,6 +30,8 @@ export function GenerationDialog({
   settings?: Settings;
   scope: 'current' | 'batch';
   segmentId?: string;
+  /** 补充说明本次提交还会做什么，例如一键生成会先为没有提示词的段落编写提示词。 */
+  note?: string;
   busy: boolean;
   onClose: () => void;
   onSubmit: (choice: GenerationChoice) => void;
@@ -93,6 +96,7 @@ export function GenerationDialog({
         {scope === 'current' ? '生成当前段落' : '生成全部需要更新的段落'}
         。使用各段落已保存的生成类型，切换类型请返回段落编辑区。
       </p>
+      {note && <p className="muted">{note}</p>}
       {modes.map((mode) => {
         const selected = selectedTarget(mode);
         return (

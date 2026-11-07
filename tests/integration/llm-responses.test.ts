@@ -82,21 +82,26 @@ test('Responses maps multimodal input, token limits and ordered output without r
     });
     expect(requests[0].body.messages).toBeUndefined();
     expect(requests[0].body.max_completion_tokens).toBeUndefined();
-    for (const bad of [
-      {
-        status: 'incomplete',
-        output: [{ type: 'message', content: [{ type: 'output_text', text: '截断' }] }],
-      },
-      { status: 'failed', error: { message: 'failure' } },
-      {
-        status: 'completed',
-        output: [{ type: 'message', content: [{ type: 'refusal', refusal: '拒绝' }] }],
-      },
-    ]) {
+    // 截断的输出说明截断原因；其余无可用文字的回复仍按无效响应处理。
+    for (const [bad, code] of [
+      [
+        {
+          status: 'incomplete',
+          output: [{ type: 'message', content: [{ type: 'output_text', text: '截断' }] }],
+        },
+        'LLM_OUTPUT_TRUNCATED',
+      ],
+      [{ status: 'failed', error: { message: 'failure' } }, 'LLM_INVALID_RESPONSE'],
+      [
+        {
+          status: 'completed',
+          output: [{ type: 'message', content: [{ type: 'refusal', refusal: '拒绝' }] }],
+        },
+        'LLM_INVALID_RESPONSE',
+      ],
+    ] as const) {
       reply = bad;
-      await expect(client.generate(provider, model, [])).rejects.toMatchObject({
-        code: 'LLM_INVALID_RESPONSE',
-      });
+      await expect(client.generate(provider, model, [])).rejects.toMatchObject({ code });
     }
     expect(requests).toHaveLength(4);
     expect(events[0]).toMatchObject({

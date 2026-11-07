@@ -1,4 +1,5 @@
 import type { Entity, VideoSpec } from '../../shared/domain';
+import type { EditSubtitle } from './subtitles';
 // 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
 export type EditTrack = 'video' | 'video2' | 'video3' | 'music' | 'sfx';
 export const VIDEO_TRACKS = ['video', 'video2', 'video3'] as const;
@@ -45,6 +46,8 @@ export interface EditDocument extends Entity {
   sourceSignature: string;
   // 视频轨数量（1–3），用于记住空的上层轨道；缺省为 1。
   videoTrackCount?: number;
+  // 字幕轨（成片时间轴上的时间）；没有字幕时不写这个字段，保持旧数据形态。
+  subtitles?: EditSubtitle[];
 }
 export interface EditOutput extends Entity {
   videoId: string;
@@ -78,10 +81,13 @@ export function positionedClips(clips: EditClip[]) {
     return next;
   });
 }
-// 只有一条视频轨时保持旧格式，已有工程的签名和预览缓存不变。
-export function editContent(doc: Pick<EditDocument, 'clips' | 'spec' | 'videoTrackCount'>) {
+// 只有一条视频轨、没有字幕时保持旧格式，已有工程的签名和预览缓存不变。
+export function editContent(
+  doc: Pick<EditDocument, 'clips' | 'spec' | 'videoTrackCount' | 'subtitles'>,
+) {
   const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
   if ((doc.videoTrackCount ?? 1) > 1) content.videoTrackCount = doc.videoTrackCount;
+  if (doc.subtitles?.length) content.subtitles = doc.subtitles;
   return JSON.stringify(content);
 }
 // 保留素材入点（含可变帧率时间戳），把视频片段时长取整到输出帧，拼接与声音才能对齐；

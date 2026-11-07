@@ -25,6 +25,9 @@ export function StageEditor({
   ratioLocked = false,
   onGenerate,
   generateDisabled = false,
+  streaming = false,
+  streamingRef,
+  onCancelGenerate,
 }: {
   stage: Stage;
   text: string;
@@ -33,8 +36,12 @@ export function StageEditor({
   onVideoChange: (video: Video) => void;
   ratioLocked?: boolean;
   /** 创意与脚本页：在创意描述框右下角生成故事脚本。 */
-  onGenerate?: () => Promise<void>;
+  onGenerate?: () => void;
   generateDisabled?: boolean;
+  /** 正在流式生成脚本；生成期间的输出框交给 streamingRef，由它直接追加文字。 */
+  streaming?: boolean;
+  streamingRef?: React.Ref<HTMLTextAreaElement>;
+  onCancelGenerate?: () => void;
 }) {
   const briefId = React.useId();
   let data: any[] = [];
@@ -146,12 +153,14 @@ export function StageEditor({
                   primary
                   small
                   className="creative-composer-generate"
-                  disabled={generateDisabled}
-                  title="根据创意描述生成故事脚本"
-                  onClick={onGenerate}
+                  loading={streaming}
+                  cancelable={streaming}
+                  disabled={!streaming && generateDisabled}
+                  title={streaming ? '停止生成，脚本保持生成前的内容' : '根据创意描述生成故事脚本'}
+                  onClick={streaming ? onCancelGenerate : onGenerate}
                 >
-                  <Sparkles size={15} />
-                  LLM 生成
+                  {!streaming && <Sparkles size={15} />}
+                  {streaming ? '取消生成' : 'LLM 生成'}
                 </Button>
               )}
             </div>
@@ -167,13 +176,29 @@ export function StageEditor({
               编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。
             </p>
           </div>
-          <Textarea
-            aria-label="故事脚本"
-            className="script-input flex-1 text-base leading-loose md:text-base"
-            value={text}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder="可以直接编写脚本，也可以点击左侧创意描述框里的「LLM 生成」。"
-          />
+          {/* 生成期间换成只读输出框，新文字直接追加到末尾，不由 React 整段赋值；
+              取消后回到原来的脚本，完成后显示保存的完整脚本。 */}
+          {streaming ? (
+            <Textarea
+              key="streaming"
+              ref={streamingRef}
+              aria-label="故事脚本"
+              className="script-input flex-1 text-base leading-loose md:text-base"
+              defaultValue=""
+              readOnly
+              aria-busy
+              placeholder="正在生成脚本…"
+            />
+          ) : (
+            <Textarea
+              key="script"
+              aria-label="故事脚本"
+              className="script-input flex-1 text-base leading-loose md:text-base"
+              value={text}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder="可以直接编写脚本，也可以点击左侧创意描述框里的「LLM 生成」。"
+            />
+          )}
         </section>
       </div>
     );

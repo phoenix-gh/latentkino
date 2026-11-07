@@ -12,7 +12,7 @@
 ## 目录
 
 ```
-schemes/<方案>/            创作方案：各制作环节的创作模板（general 通用、ad 产品广告、anime-series 动画单元剧、adventure-serial 冒险追逐连续剧）
+schemes/<方案>/            创作方案：各制作环节的创作模板（general 通用、ad 产品广告、anime-series 动画单元剧、adventure-serial 冒险追逐连续剧、english-sitcom 英语情景剧）
   _scheme.md               方案名称与说明（只有元信息）
   script.md                故事脚本
   storyboard.md            分镜设计

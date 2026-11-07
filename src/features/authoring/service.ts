@@ -1,4 +1,4 @@
-import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
+import { assetSummary, assetSummaryFields, videoReferenceText } from '../../shared/asset-content';
 import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
@@ -41,6 +41,7 @@ import {
   authoringValues,
   characterInfoJson,
   promptAssetSummary,
+  scriptAssetSummary,
   promptShot,
 } from '../prompts/context';
 import { randomUUID } from 'node:crypto';
@@ -48,7 +49,7 @@ import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { ProjectService } from '../projects/service';
 import type { SettingsService } from '../settings/service';
-import { LlmClient } from './llm-client';
+import { LlmClient, type LlmGenerateOptions } from './llm-client';
 import {
   STAGES,
   assert,
@@ -314,14 +315,18 @@ export class AuthoringService {
     });
   }
   /** assets 默认为工作区全部可用素材；段落提示词只传本段涉及的素材。 */
-  private context(w: Workspace, assets = this.availableAssets(w)) {
+  private context(
+    w: Workspace,
+    assets = this.availableAssets(w),
+    summarize: (asset: Asset) => object = promptAssetSummary,
+  ) {
     return authoringValues({
       creative: w.video.brief,
       spec: w.video.spec,
       style: resolveVisualStyle(w.video, w.project),
       script: this.latest(w.video.id, 'script')?.content,
       storyboard: this.latest(w.video.id, 'storyboard')?.content,
-      assets: assets.map(promptAssetSummary),
+      assets: assets.map(summarize),
       projectName: w.project.name,
       videoTitle: w.video.title,
     });
@@ -361,7 +366,12 @@ export class AuthoringService {
         ? this.availableAssets(workspace).filter((asset) => !asset.videoId)
         : undefined;
     const values = {
-      ...this.context(workspace, assets),
+      // 写脚本只需要素材名称、类型和角色特点，见 scriptAssetSummary。
+      ...this.context(
+        workspace,
+        assets,
+        stage === 'script' ? scriptAssetSummary : promptAssetSummary,
+      ),
       workflow_limits: generation
         ? JSON.stringify({
             maxSeconds: generation.maxSeconds,
@@ -476,7 +486,14 @@ export class AuthoringService {
       ],
     };
   }
-  async generate(input: { videoId: string; stage: Stage }): Promise<StageRevision> {
+  /**
+   * 生成脚本、分镜或素材方案。options.onText 提供时以流式请求，把到目前为止的全文交给它；
+   * 结果只在完整生成后保存，中途取消或失败时已有内容保持不变。
+   */
+  async generate(
+    input: { videoId: string; stage: Stage },
+    options: LlmGenerateOptions = {},
+  ): Promise<StageRevision> {
     const w = this.projects.workspace(input.videoId),
       index = STAGES.indexOf(input.stage);
     assert(index > 0 && index < 5 && input.stage !== 'plan', 'INVALID_STAGE');
@@ -495,14 +512,20 @@ export class AuthoringService {
       videoId: w.video.id,
       values,
     });
-    const text = await this.llm.generate(provider, model, request.messages, {
-      stage: request.template.label,
-      projectId: w.project.id,
-      projectName: w.project.name,
-      videoId: w.video.id,
-      videoTitle: w.video.title,
-      template: request.template,
-    });
+    const text = await this.llm.generate(
+      provider,
+      model,
+      request.messages,
+      {
+        stage: request.template.label,
+        projectId: w.project.id,
+        projectName: w.project.name,
+        videoId: w.video.id,
+        videoTitle: w.video.title,
+        template: request.template,
+      },
+      options,
+    );
     assert(
       this.db.require<Video>('video', w.video.id).revision === beforeRevision,
       'REVISION_CONFLICT',
@@ -668,7 +691,7 @@ export class AuthoringService {
         type: asset.type,
         // 关键帧标明所属镜头（从 1 起），提示词只在那个镜头引用它。
         ...(ref.shotIndex === undefined ? {} : { shot: ref.shotIndex + 1 }),
-        ...assetSummaryFields(asset.type, assetSummary(asset)),
+        ...videoReferenceText(asset),
         // 参考生视频里作为主体的素材，带上分镜段设置的参考方式（H3 保留等级和说明）。
         ...(mode === 'Reference' && ref.shotIndex === undefined
           ? {
@@ -921,6 +944,7 @@ export class AuthoringService {
           ? { retention: reference.retention }
           : {}),
         summary:
+          ('traits' in reference ? reference.traits : undefined) ??
           ('brief' in reference ? reference.brief : undefined) ??
           ('description' in reference ? reference.description : undefined) ??
           '',

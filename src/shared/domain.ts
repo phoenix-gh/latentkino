@@ -178,6 +178,11 @@ export interface Asset extends Entity {
   /** 角色内容字段；场景、道具及镜头画面使用 description。 */
   brief?: string;
   description?: string;
+  /**
+   * 角色特点：参考图表达不了的身份年龄、身高参照、性格、声音和习惯动作。
+   * 只有角色有；生成视频时代替外貌描述交给视频模型，不影响出图，所以不走草稿与采纳。
+   */
+  traits?: string;
   prompt: string;
   /** 美术设定与图片提示词独立保存，编辑其中一项不覆盖另一项。 */
   design?: string;
@@ -242,7 +247,7 @@ export interface Provider extends Entity {
   enabled: boolean;
   models: ModelConfig[];
 }
-export type ModelCapability = 'text' | 'image' | 'video';
+export type ModelCapability = 'text' | 'image' | 'video' | 'speech';
 export interface ModelConfig {
   capabilities?: ModelCapability[];
   /** 旧模型未标记用途时仍按文字模型处理。 */

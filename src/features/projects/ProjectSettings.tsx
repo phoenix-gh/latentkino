@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Clapperboard, FolderPen, Info, LockKeyhole, Palette, Save, Trash2 } from 'lucide-react';
-import { PRODUCTION_MODE_LABELS } from '../../shared/production-flows';
+import {
+  PRODUCTION_MODE_LABELS,
+  PROJECT_PRODUCTION_MODES,
+  type ProjectProductionMode,
+} from '../../shared/production-flows';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
@@ -217,13 +221,32 @@ export function ProjectSettings({
                     onChange={(event) => patch({ name: event.target.value })}
                   />
                 </Field>
-                {/* 制作方式在新建项目时选定，之后只读显示；旧项目没有记录，按故事创作。 */}
-                <Field label="制作方式" hint="新建项目时选定，之后不能修改。">
-                  <Input
-                    readOnly
-                    value={PRODUCTION_MODE_LABELS[draft.productionMode ?? 'storyboard']}
-                  />
-                </Field>
+                {/* 制作方式决定视频的步骤，项目里有视频后只读；旧项目没有记录，按故事创作。 */}
+                {videos.length === 0 ? (
+                  <Field label="制作方式" hint="项目里有视频后不能再修改。">
+                    <NativeSelect
+                      aria-label="制作方式"
+                      value={draft.productionMode ?? 'storyboard'}
+                      onChange={(event) =>
+                        patch({ productionMode: event.target.value as ProjectProductionMode })
+                      }
+                    >
+                      {PROJECT_PRODUCTION_MODES.map((mode) => (
+                        <option key={mode} value={mode}>
+                          {PRODUCTION_MODE_LABELS[mode]}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </Field>
+                ) : (
+                  <Field label="制作方式" hint="项目里已有视频，不能修改。">
+                    <Input
+                      readOnly
+                      aria-label="制作方式"
+                      value={PRODUCTION_MODE_LABELS[draft.productionMode ?? 'storyboard']}
+                    />
+                  </Field>
+                )}
                 <Field label="项目描述">
                   <Textarea
                     rows={4}

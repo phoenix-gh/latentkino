@@ -495,6 +495,24 @@
     inset: 0;
     background: #000;
   }
+  /* 字幕字号按画面宽度（cqw）换算，需要画面区域作为尺寸容器。 */
+  .edit-program-stage {
+    container-type: inline-size;
+  }
+  .edit-program-subtitle {
+    position: absolute;
+    inset-inline: 0;
+    z-index: 10;
+    color: #fff;
+    font-family: Arial, sans-serif;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    white-space: pre-wrap;
+    -webkit-text-stroke-color: #000;
+    paint-order: stroke fill;
+    pointer-events: none;
+  }
   .edit-preview-placeholder {
     position: absolute;
     inset: 0;
@@ -555,8 +573,19 @@
     gap: 6px;
     align-items: center;
   }
-  .edit-properties input {
+  .edit-properties input,
+  .edit-properties textarea {
     width: 100%;
+  }
+  .edit-properties textarea {
+    resize: vertical;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--background);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 13px;
   }
   .edit-properties input[type='range'] {
     accent-color: var(--primary);
@@ -566,19 +595,94 @@
     display: flex;
     gap: 8px;
   }
+  /* 标题右侧的轨道标记（V1、配乐、字幕轨）。 */
+  .edit-property-track {
+    padding: 1px 8px;
+    border-radius: 5px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .edit-properties .edit-property-name {
+    margin: 0 0 4px;
+    font-size: 12px;
+    color: var(--foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* 一组设置：小标题 + 内容，组之间用细线分开。 */
+  .edit-property-section {
+    padding: 12px 0;
+    border-top: 1px solid var(--border);
+  }
+  .edit-property-section:first-of-type {
+    border-top: 0;
+    padding-top: 4px;
+  }
+  .edit-property-section h4 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted-foreground);
+    letter-spacing: 0.02em;
+  }
+  /* 成对的字段（入点 / 出点、开始 / 结束）并排；面板很窄时自动换成一列。 */
+  .edit-property-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 8px;
+  }
+  .edit-properties .edit-property-field {
+    margin-bottom: 10px;
+  }
+  .edit-property-grid .edit-property-field {
+    margin-bottom: 0;
+  }
+  .edit-property-field input[type='number'] {
+    font-variant-numeric: tabular-nums;
+  }
+  .edit-property-volume strong {
+    margin-left: auto;
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  /* 只读信息：左侧说明，右侧数值。 */
+  .edit-property-fact {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .edit-property-fact strong {
+    color: var(--foreground);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+  .edit-property-section .edit-property-actions {
+    margin-top: 10px;
+  }
   .edit-properties p {
     font-size: 11px;
     line-height: 1.7;
   }
-  .edit-source-notice {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px;
-    background: var(--selection);
-    font-size: 12px;
-    border-radius: 8px;
-    flex-shrink: 0;
+  /* 段落有更新时工具栏里的「更新视频轨」：右上角小圆点提醒，不占编辑区。 */
+  .edit-update-track {
+    position: relative;
+  }
+  .edit-update-track::after {
+    content: '';
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--primary);
   }
   .edit-timeline-panel {
     border: 1px solid var(--border);
@@ -690,6 +794,9 @@
   }
   .edit-track-chip.audio {
     background: #54896a;
+  }
+  .edit-track-chip.subtitle {
+    background: #9a7b4f;
   }
   /* 删除空视频轨的按钮只在鼠标移到标签上或键盘聚焦时出现。 */
   /* 浮在标签右上角，不占布局宽度。 */
@@ -834,6 +941,20 @@
   .edit-timeline-clip.sfx {
     background-color: #5d9a72;
     border-color: #467a58;
+  }
+  /* 字幕块直接显示文字，从顶部开始，最多三行。 */
+  .edit-timeline-clip.subtitle {
+    background-color: #b08d57;
+    border-color: #8c6d3f;
+  }
+  .edit-timeline-clip.subtitle .edit-clip-name {
+    top: 0;
+    bottom: auto;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    line-height: 1.35;
   }
   .edit-timeline-clip.selected {
     outline: 2px solid #ffd166;

@@ -25,6 +25,8 @@ interface Props {
   busy: boolean;
   previewSourceId: string;
   onPreview: (source: EditSource) => void;
+  // 双击视频素材：按默认区间插到时间轴上选中的视频片段之后（没有选中时追加到末尾）。
+  onInsert: (source: EditSource) => void;
   onImport: (kind: EditSource['kind']) => void;
   onCollapse: () => void;
   onThumbnail: (sourceId: string, fileId: string) => void;
@@ -52,6 +54,7 @@ export function EditingSourceLibrary({
   busy,
   previewSourceId,
   onPreview,
+  onInsert,
   onImport,
   onCollapse,
   onThumbnail,
@@ -102,10 +105,11 @@ export function EditingSourceLibrary({
           draggable={!busy}
           onDragStart={(event) => startDrag(event, source)}
           onClick={() => onPreview(source)}
+          onDoubleClick={() => onInsert(source)}
           aria-label={`预览素材：${label}`}
           aria-pressed={previewSourceId === source.id}
           title={`${group?.label ?? label}
-单击在监视器中预览截取，拖到时间轴添加整段`}
+单击在监视器中预览截取，双击插到选中片段之后，拖到时间轴添加整段`}
         >
           <span className="edit-source-image">
             <SourceThumbnail source={source} onImage={onThumbnail} />

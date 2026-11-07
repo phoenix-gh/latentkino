@@ -214,6 +214,22 @@ export class AssetService {
       assetId,
     ).data;
   }
+  /** 角色特点不影响出图，直接写入正式素材，不需要重新生成或采纳图片。 */
+  updateTraits(input: { assetId: string; expectedRevision: number; traits: string }): Asset {
+    return this.db.transaction(() => {
+      const asset = this.db.require<Asset>('asset', input.assetId);
+      assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
+      assert(asset.type === 'character', 'INVALID_ASSET_TYPE', '只有角色可以填写角色特点。');
+      assert(
+        asset.revision === input.expectedRevision,
+        'REVISION_CONFLICT',
+        '素材已更新，请刷新后再保存角色特点。',
+      );
+      const traits = input.traits.trim() ? input.traits : undefined;
+      return this.db.put('asset', asset.id, { ...asset, traits }, asset.revision).data;
+    });
+  }
+
   share(input: { assetId: string; expectedRevision: number }): Asset {
     return this.db.transaction(() => {
       const source = this.db.require<Asset>('asset', input.assetId);

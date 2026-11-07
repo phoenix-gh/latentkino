@@ -58,12 +58,15 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       const dragged = Number(await page.getByLabel('素材出点（秒）').inputValue());
       expect(dragged).toBeGreaterThan(0.6);
       expect(dragged).toBeLessThan(0.9);
-      expect(Math.abs(dragged * 24 - Math.round(dragged * 24))).toBeLessThan(0.0001);
+      // 属性面板只显示到 0.01 秒；拖动结果与最近的帧相差不超过半个显示单位。
+      expect(await page.getByLabel('素材出点（秒）').inputValue()).toMatch(/^\d+\.\d{2}$/);
+      expect(Math.abs(dragged * 24 - Math.round(dragged * 24))).toBeLessThan(0.005 * 24 + 0.0001);
       await page.getByRole('button', { name: '撤销剪辑' }).click();
       await page.getByLabel('素材出点（秒）').fill('0.75');
+      await page.getByLabel('素材出点（秒）').press('Enter');
       await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeEnabled();
       await page.getByRole('button', { name: '撤销剪辑' }).click();
-      await expect(page.getByLabel('素材出点（秒）')).toHaveValue('1');
+      await expect(page.getByLabel('素材出点（秒）')).toHaveValue('1.00');
       await page.getByRole('button', { name: '重做剪辑' }).click();
       await expect(page.getByLabel('素材出点（秒）')).toHaveValue('0.75');
       const ruler = page.locator('.timeline-editor-time-area-interact');
@@ -86,6 +89,7 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
         });
       await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await page.getByLabel('音频开始时间（秒）').fill('0');
+      await page.getByLabel('音频开始时间（秒）').press('Enter');
       await selectOption(page.getByLabel('音轨', { exact: true }), 'sfx');
       await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
@@ -123,6 +127,7 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(2);
       await expect(page.locator('.edit-timeline-clip.sfx')).toHaveCount(1);
       await page.getByLabel('素材出点（秒）').fill('0.7');
+      await page.getByLabel('素材出点（秒）').press('Enter');
       await page.evaluate(async (videoId) => {
         const before = await window.studio.editing.get({ videoId });
         if (!before.ok) throw Error(before.error.message);

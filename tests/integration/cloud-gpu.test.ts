@@ -49,6 +49,10 @@ test('cloud startup, task submission and shutdown respect asynchronous state and
         return void res.end(JSON.stringify({ code: 0, success: true }));
       }
       expect(req.headers.authorization ?? '').not.toContain('secret-cloud');
+      if (path === '/system_stats') {
+        res.statusCode = ready ? 200 : 503;
+        return void res.end(JSON.stringify({ system: {} }));
+      }
       if (path === '/object_info') {
         res.statusCode = ready ? 200 : 503;
         return void res.end(JSON.stringify({ SaveVideo: {} }));

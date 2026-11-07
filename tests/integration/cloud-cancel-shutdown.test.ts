@@ -18,6 +18,7 @@ async function setup(f: any) {
   const events: string[] = [];
   const server = createServer(async (req, res) => {
     if (req.url === '/object_info') return void res.end('{}');
+    if (req.url === '/system_stats') return void res.end(JSON.stringify({ system: {} }));
     if (req.url === '/queue' && req.method === 'GET')
       return void res.end(
         JSON.stringify({

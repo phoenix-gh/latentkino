@@ -3,8 +3,7 @@ import { confirmAction } from '../../renderer/dialogs';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
-  ArrowLeft,
-  ArrowRight,
+  Captions,
   Download,
   Maximize2,
   Plus,
@@ -12,12 +11,12 @@ import {
   Pause,
   Play,
   Redo2,
+  RefreshCw,
   Save,
   SkipBack,
   SkipForward,
   Trash2,
   Undo2,
-  Volume2,
   VolumeX,
 } from 'lucide-react';
 import type { Workspace, Stage } from '../../shared/domain';
@@ -36,8 +35,6 @@ import {
   type EditSource,
 } from './types';
 import { Button, mediaUrl, unwrap, type ViewProps } from '../../renderer/ui';
-import { Input } from '../../components/ui/input';
-import { NativeSelect } from '../../components/ui/native-select';
 import { EditingSourceLibrary } from './EditingSourceLibrary';
 import { rulerLabel, rulerStepSeconds } from './timeline-ruler';
 import { SourceMonitor } from './SourceMonitor';
@@ -63,6 +60,9 @@ import {
   type TimelinePlacement,
 } from './timeline-tracks';
 import { ActionMenu, type MenuAction } from '../../components/action-menu/ActionMenu';
+import { MIN_SUBTITLE_US, subtitleAt, type EditSubtitle } from './subtitles';
+import { SubtitleProperties } from './SubtitleProperties';
+import { ClipProperties } from './ClipProperties';
 
 type State = ReturnType<EditingService['get']>;
 type Props = ViewProps & {
@@ -84,6 +84,8 @@ const trackLabels: Record<EditClip['track'], string> = {
   sfx: '音效',
 };
 const TIMELINE_HINT = 'V1 自动紧接 · 上层视频与音轨可自由移动 · 右键片段可换轨、分割、删除';
+// 字幕轨在时间轴最下方，不属于 EditTrack：字幕不是素材片段，单独存在 EditDocument.subtitles。
+const SUBTITLE_ROW = 'subtitle';
 const MIN_ZOOM = 20;
 const MAX_ZOOM = 200;
 // 时间轴刻度起点距左侧的像素，与 Timeline 的 startLeft 保持一致。
@@ -139,6 +141,10 @@ export function EditingWorkbench({
     top: number;
     height: number;
   }>();
+  // 自动生成字幕的进度（已识别片段数 / V1 片段数），显示在生成按钮上。
+  const [subtitleProgress, setSubtitleProgress] = useState<{ done: number; total: number }>();
+  // 识别是否在进行：进度事件可能比识别结果晚到，结束后到达的进度不能再把按钮设回识别中。
+  const subtitleRunning = useRef(false);
   documentRef.current = doc;
   const workspaceStamp = JSON.stringify({
     spec: w.video.spec,
@@ -162,6 +168,23 @@ export function EditingWorkbench({
     (item) => item.id === previewSourceId && item.kind === 'video',
   );
   const showSourceMonitor = monitorMode === 'source' && !!previewSource;
+  // 生成段落有更新、剪辑仍用旧段落时，在时间轴工具栏提示可更新视频轨。
+  const sourceUpdated =
+    !!state?.sourceChanged && !!doc && doc.sourceSignature !== state.sourceSignature;
+  const subtitles = doc?.subtitles ?? [];
+  // 选中的可能是素材片段，也可能是字幕；两者共用 selectedId。
+  const selectedSubtitle = subtitles.find((item) => item.id === selectedId);
+  const currentSubtitle = subtitleAt(subtitles, Math.round(time * 1e6));
+  const mainClips = clips.filter((clip) => clip.track === 'video');
+  // 属性面板标题按选中对象区分：字幕、视频片段或音频片段，右侧标出所在轨道。
+  const propertiesTitle = selectedSubtitle
+    ? '字幕'
+    : selected
+      ? isVideoTrack(selected.track)
+        ? '视频片段'
+        : '音频片段'
+      : '属性';
+  const propertiesTrack = selectedSubtitle ? '字幕轨' : selected ? trackLabels[selected.track] : '';
   const videoTrackCount = doc?.videoTrackCount ?? 1;
   // 时间轴从上到下的轨道（V3、V2、V1、配乐、音效），拖放时按行序号找轨道。
   const trackRows = useMemo(() => timelineRows(videoTrackCount), [videoTrackCount]);
@@ -196,6 +219,12 @@ export function EditingWorkbench({
       window.studio.subscribe((event) => {
         if (event.type === 'editing.updated' && event.payload?.videoId === w.video.id)
           void load().catch((e) => setError(e.message));
+        if (
+          event.type === 'editing.subtitles' &&
+          event.payload?.videoId === w.video.id &&
+          subtitleRunning.current
+        )
+          setSubtitleProgress({ done: event.payload.done, total: event.payload.total });
       }),
     [w.video.id],
   );
@@ -332,6 +361,11 @@ export function EditingWorkbench({
     setTime(bounded);
     timeline.current?.setTime(bounded);
   }
+  // 在时间轴上点击、拖动播放头时，监视器切回成片，看到的就是时间轴上这一刻的画面。
+  function seekOnTimeline(next: number) {
+    setMonitorMode('program');
+    seek(next);
+  }
   // 当前播放头时刻：播放中取每帧回报的值，暂停时取界面时间。
   function playhead() {
     return playing ? playheadSeconds.current : time;
@@ -370,6 +404,11 @@ export function EditingWorkbench({
   }
   function remove() {
     setClipMenu(undefined);
+    if (doc && selectedSubtitle) {
+      edit({ ...doc, subtitles: subtitles.filter((item) => item.id !== selectedSubtitle.id) });
+      setSelectedId('');
+      return;
+    }
     if (doc && selected) {
       edit({ ...doc, clips: doc.clips.filter((c) => c.id !== selected.id) });
       setSelectedId('');
@@ -409,6 +448,66 @@ export function EditingWorkbench({
     if (target < 0 || target >= video.length) return;
     [video[index], video[target]] = [video[target], video[index]];
     edit({ ...doc, clips: [...video, ...doc.clips.filter((c) => c.track !== 'video')] });
+  }
+  function patchSubtitle(patch: Partial<EditSubtitle>) {
+    if (!doc || !selectedSubtitle) return;
+    const next = { ...selectedSubtitle, ...patch };
+    if (next.endUs - next.startUs < MIN_SUBTITLE_US) return;
+    edit({
+      ...doc,
+      subtitles: subtitles.map((item) => (item.id === next.id ? next : item)),
+    });
+  }
+  /**
+   * 自动生成字幕：后台逐段识别 V1 片段的原声，结果整体替换字幕轨（可撤销）。
+   * 已有字幕时先确认；识别失败的片段跳过，用浮动提示汇总。
+   */
+  function generateSubtitles() {
+    return action(async () => {
+      if (!doc) return;
+      if (
+        subtitles.length &&
+        !(await confirmAction('重新生成会替换字幕轨上的全部字幕（可撤销），继续吗？'))
+      )
+        return;
+      subtitleRunning.current = true;
+      setSubtitleProgress({ done: 0, total: clips.filter((c) => c.track === 'video').length });
+      try {
+        const result = await unwrap(
+          window.studio.editing.transcribe({ videoId: w.video.id, clips: doc.clips }),
+        );
+        if (!mounted.current) return;
+        // 识别期间 busy 为真，edit() 会忽略修改，这里直接写入文档和撤销历史。
+        const current = documentRef.current ?? doc;
+        const nextDocument = { ...current, subtitles: result.subtitles };
+        if (editContent(nextDocument) !== editContent(current)) {
+          setPast((p) => [...p.slice(-99), current]);
+          setFuture([]);
+          setDoc(nextDocument);
+        }
+        setNotice(`已生成 ${result.subtitles.length} 条字幕。`);
+        // 失败原因（如服务不支持语音识别）需要看清楚，放进可手动关闭的错误条，同样的原因只写一次。
+        if (result.failures.length) {
+          const titles = result.failures.map((item) => item.title).join('、');
+          const reasons = [...new Set(result.failures.map((item) => item.message))].join('；');
+          setError(`${result.failures.length} 段识别失败（${titles}）：${reasons}`);
+        }
+      } finally {
+        subtitleRunning.current = false;
+        if (mounted.current) setSubtitleProgress(undefined);
+      }
+    });
+  }
+  // 生成段落有更新（重新采用、重新生成）时，可用最新采用段落替换 V1；配乐、音效和字幕保留。
+  async function updateVideoTrack() {
+    if (!doc || !state) return;
+    if (!(await confirmAction('使用最新采用段落替换视频轨？配乐与音效会保留，可撤销。'))) return;
+    edit({
+      ...doc,
+      spec: w.video.spec,
+      sourceSignature: state.sourceSignature,
+      clips: [...state.initialClips, ...doc.clips.filter((c) => c.track !== 'video')],
+    });
   }
   // 素材栏标记是独立于剪辑工程的显示状态，立即落库，不进入撤销历史和未保存状态。
   function changeLibrary(sourceIds: string[], inLibrary: boolean) {
@@ -465,6 +564,8 @@ export function EditingWorkbench({
     // 上层视频轨只由用户通过「+」添加；拖到最上方轨道之上（刻度区）不是有效落点。
     const aboveRows = !!rows.length && event.clientY < rows[0].getBoundingClientRect().top;
     if (aboveRows) return;
+    // 最下方的字幕轨不接收素材。
+    if (rowIndex >= trackRows.length) return;
     const rowTrack: EditClip['track'] = trackRows[rowIndex] ?? 'music';
     const track: EditClip['track'] =
       kind === 'audio'
@@ -624,19 +725,30 @@ export function EditingWorkbench({
   }, [doc, past, future, selectedId, dirty, busy, time, playing, duration, showSourceMonitor]);
   const rows = useMemo(
     () =>
-      trackRows.map((track) => ({
-        id: track,
-        actions: clips
-          .filter((c) => c.track === track)
-          .map((c) => ({
-            id: c.id,
-            start: c.startUs / 1e6,
-            end: (c.startUs + c.outUs - c.inUs) / 1e6,
-            effectId: track,
-            selected: c.id === selectedId,
+      trackRows
+        .map<TimelineEditor['editorData'][number]>((track) => ({
+          id: track,
+          actions: clips
+            .filter((c) => c.track === track)
+            .map((c) => ({
+              id: c.id,
+              start: c.startUs / 1e6,
+              end: (c.startUs + c.outUs - c.inUs) / 1e6,
+              effectId: track,
+              selected: c.id === selectedId,
+            })),
+        }))
+        .concat({
+          id: SUBTITLE_ROW,
+          actions: subtitles.map((item) => ({
+            id: item.id,
+            start: item.startUs / 1e6,
+            end: item.endUs / 1e6,
+            effectId: SUBTITLE_ROW,
+            selected: item.id === selectedId,
           })),
-      })),
-    [clips, selectedId, trackRows],
+        }),
+    [clips, subtitles, selectedId, trackRows],
   );
   // 指针下方是哪条可换入的轨道：视频片段只能换到已有的视频轨，音频片段只能在配乐、音效之间换；
   // 原轨道、不兼容的轨道或轨道之外返回 undefined（拖动换轨不会新建轨道）。
@@ -682,7 +794,17 @@ export function EditingWorkbench({
     if (!doc || !state || busy) return false;
     const crossTrack = crossTrackDrag.current;
     const placements: TimelinePlacement[] = [];
-    for (const row of next)
+    // 字幕可以自由拖动和拉伸，时间取到毫秒，不能早于 0、短于最短显示时长。
+    const subtitleRow = next.find((row) => row.id === SUBTITLE_ROW);
+    const nextSubtitles = subtitles.map((item) => {
+      const placed = subtitleRow?.actions.find((a) => a.id === item.id);
+      if (!placed) return item;
+      const startUs = Math.max(0, Math.round(placed.start * 1000) * 1000);
+      const endUs = Math.round(placed.end * 1000) * 1000;
+      return endUs - startUs >= MIN_SUBTITLE_US ? { ...item, startUs, endUs } : item;
+    });
+    for (const row of next) {
+      if (row.id === SUBTITLE_ROW) continue;
       for (const a of row.actions) {
         const c = clips.find((c) => c.id === a.id),
           s = state.sources.find((s) => s.id === c?.sourceId);
@@ -704,8 +826,9 @@ export function EditingWorkbench({
           outUs: Math.min(outUs, s.durationUs),
         });
       }
+    }
     const moved = applyTimelineMove(doc.clips, placements, state.sources);
-    if (moved) edit({ ...doc, clips: moved });
+    edit({ ...doc, clips: moved ?? doc.clips, subtitles: nextSubtitles });
     return false;
   }
   // 刻度尺：标签间隔随缩放变化；每个间隔仍按帧细分，拖动片段时继续吸附到帧。
@@ -792,26 +915,6 @@ export function EditingWorkbench({
           </button>
         </div>
       )}
-      {state.sourceChanged && doc.sourceSignature !== state.sourceSignature && (
-        <div className="edit-source-notice">
-          生成段落有更新，已有剪辑已保留。
-          <Button
-            small
-            disabled={busy}
-            onClick={async () => {
-              if (await confirmAction('使用最新采用段落替换视频轨？配乐与音效会保留，可撤销。'))
-                edit({
-                  ...doc,
-                  spec: w.video.spec,
-                  sourceSignature: state.sourceSignature,
-                  clips: [...state.initialClips, ...doc.clips.filter((c) => c.track !== 'video')],
-                });
-            }}
-          >
-            更新视频轨
-          </Button>
-        </div>
-      )}
       <div className={`edit-upper ${collapsed ? 'edit-upper-collapsed' : ''}`}>
         {!collapsed && (
           <EditingSourceLibrary
@@ -821,6 +924,13 @@ export function EditingWorkbench({
             busy={busy}
             previewSourceId={showSourceMonitor ? previewSourceId : ''}
             onPreview={previewInMonitor}
+            onInsert={(source) =>
+              insertVideoRange({
+                sourceId: source.id,
+                inUs: source.defaultInUs,
+                outUs: source.defaultOutUs,
+              })
+            }
             onImport={(kind) => action(() => importMedia(kind))}
             onCollapse={() => setCollapsed(true)}
             onThumbnail={(sourceId, fileId) =>
@@ -877,6 +987,7 @@ export function EditingWorkbench({
                   fps={doc.spec.fps}
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
+                  subtitle={currentSubtitle?.text}
                   onTime={handlePlaybackTime}
                   onEnded={() => stopPlayback(duration)}
                   onError={setNotice}
@@ -896,139 +1007,29 @@ export function EditingWorkbench({
         </section>
         <aside className="edit-properties">
           <div className="edit-panel-title">
-            <strong>片段属性</strong>
+            <strong>{propertiesTitle}</strong>
+            {propertiesTrack && <span className="edit-property-track">{propertiesTrack}</span>}
           </div>
-          {selected && source ? (
-            <>
-              <h3 title={sourceLabel(source)}>{sourceLabel(source)}</h3>
-              <label>
-                素材入点（秒）
-                <Input
-                  aria-label="素材入点（秒）"
-                  type="number"
-                  min={0}
-                  max={selected.outUs / 1e6 - 0.01}
-                  step={1 / doc.spec.fps}
-                  disabled={busy}
-                  value={selected.inUs / 1e6}
-                  onChange={(e) => {
-                    const v = Math.round(Number(e.target.value) * 1e6);
-                    if (v >= 0 && v < selected.outUs) patchClip({ inUs: v });
-                  }}
-                />
-              </label>
-              <label>
-                素材出点（秒）
-                <Input
-                  aria-label="素材出点（秒）"
-                  type="number"
-                  min={selected.inUs / 1e6 + 0.01}
-                  max={source.durationUs / 1e6}
-                  step={1 / doc.spec.fps}
-                  disabled={busy}
-                  value={selected.outUs / 1e6}
-                  onChange={(e) => {
-                    const v = Math.round(Number(e.target.value) * 1e6);
-                    if (v > selected.inUs && v <= source.durationUs) patchClip({ outUs: v });
-                  }}
-                />
-              </label>
-              {isOverlayTrack(selected.track) && (
-                <label>
-                  开始时间（秒）
-                  <Input
-                    aria-label="上层片段开始时间（秒）"
-                    type="number"
-                    min={0}
-                    step={1 / doc.spec.fps}
-                    disabled={busy}
-                    value={selected.startUs / 1e6}
-                    onChange={(e) =>
-                      patchClip({
-                        startUs: Math.max(0, Math.round(Number(e.target.value) * 1e6)),
-                      })
-                    }
-                  />
-                </label>
-              )}
-              {!isVideoTrack(selected.track) && (
-                <>
-                  <label>
-                    开始时间（秒）
-                    <Input
-                      aria-label="音频开始时间（秒）"
-                      type="number"
-                      min={0}
-                      step={0.1}
-                      disabled={busy}
-                      value={selected.startUs / 1e6}
-                      onChange={(e) =>
-                        patchClip({
-                          startUs: Math.max(0, Math.round(Number(e.target.value) * 1e6)),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    音轨
-                    <NativeSelect
-                      aria-label="音轨"
-                      disabled={busy}
-                      value={selected.track}
-                      onChange={(e) => patchClip({ track: e.target.value as 'music' | 'sfx' })}
-                    >
-                      <option value="music">配乐</option>
-                      <option value="sfx">音效</option>
-                    </NativeSelect>
-                  </label>
-                </>
-              )}
-              <label>
-                <span>
-                  <Volume2 size={14} />
-                  音量 · {Math.round(selected.volume * 100)}%
-                </span>
-                <input
-                  aria-label="片段音量"
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  disabled={busy}
-                  value={selected.volume}
-                  onChange={(e) => patchClip({ volume: Number(e.target.value) })}
-                />
-              </label>
-              <p className="muted">
-                片段时长 {((selected.outUs - selected.inUs) / 1e6).toFixed(2)} 秒
-              </p>
-              {selected.track === 'video' && (
-                <div className="edit-property-actions">
-                  <Button
-                    small
-                    disabled={
-                      busy || clips.filter((c) => c.track === 'video')[0]?.id === selected.id
-                    }
-                    onClick={() => move(-1)}
-                  >
-                    <ArrowLeft size={14} />
-                    前移
-                  </Button>
-                  <Button
-                    small
-                    disabled={
-                      busy || clips.filter((c) => c.track === 'video').at(-1)?.id === selected.id
-                    }
-                    onClick={() => move(1)}
-                  >
-                    后移
-                    <ArrowRight size={14} />
-                  </Button>
-                </div>
-              )}
-            </>
+          {selectedSubtitle ? (
+            <SubtitleProperties
+              key={selectedSubtitle.id}
+              subtitle={selectedSubtitle}
+              busy={busy}
+              onChange={patchSubtitle}
+              onRemove={remove}
+            />
+          ) : selected && source ? (
+            <ClipProperties
+              clip={selected}
+              source={source}
+              busy={busy}
+              isFirstMain={mainClips[0]?.id === selected.id}
+              isLastMain={mainClips.at(-1)?.id === selected.id}
+              onPatch={patchClip}
+              onMove={move}
+            />
           ) : (
-            <p className="muted">选择时间轴上的片段，调整裁剪区间和音量。</p>
+            <p className="muted">选择时间轴上的片段或字幕，调整时间、文字和音量。</p>
           )}
         </aside>
       </div>
@@ -1044,6 +1045,30 @@ export function EditingWorkbench({
             >
               <Plus size={16} />
             </Button>
+            <Button
+              small
+              title="识别 V1 片段里的台词，生成字幕轨（需要先在设置里准备字幕识别模型）"
+              loading={!!subtitleProgress}
+              disabled={busy || !clips.some((c) => c.track === 'video')}
+              onClick={generateSubtitles}
+            >
+              <Captions size={15} />
+              {subtitleProgress
+                ? `识别字幕 ${Math.min(subtitleProgress.done + 1, subtitleProgress.total)}/${subtitleProgress.total}`
+                : '自动生成字幕'}
+            </Button>
+            {sourceUpdated && (
+              <Button
+                small
+                className="edit-update-track"
+                title="生成段落有更新，已有剪辑已保留。点击用最新采用的段落替换视频轨（可撤销）"
+                disabled={busy}
+                onClick={updateVideoTrack}
+              >
+                <RefreshCw size={14} />
+                更新视频轨
+              </Button>
+            )}
           </div>
           <div className="edit-timeline-transport">
             <Button
@@ -1130,6 +1155,9 @@ export function EditingWorkbench({
                 )}
               </div>
             ))}
+            <div data-subtitle-track>
+              <span className="edit-track-chip subtitle">字幕</span>
+            </div>
           </div>
           <Timeline
             ref={timeline}
@@ -1140,9 +1168,10 @@ export function EditingWorkbench({
               video3: { id: 'video3', name: 'V3 视频' },
               music: { id: 'music', name: '配乐' },
               sfx: { id: 'sfx', name: '音效' },
+              [SUBTITLE_ROW]: { id: SUBTITLE_ROW, name: '字幕' },
             }}
-            // 刻度区 42px、每条轨道 64px，另留滚动条空间。
-            style={{ width: '100%', height: 68 + trackRows.length * 64 }}
+            // 刻度区 42px、每条轨道 64px（含最下方的字幕轨），另留滚动条空间。
+            style={{ width: '100%', height: 68 + (trackRows.length + 1) * 64 }}
             rowHeight={64}
             scale={rulerStep}
             scaleWidth={zoom * rulerStep}
@@ -1155,7 +1184,9 @@ export function EditingWorkbench({
             autoScroll
             autoReRender={false}
             disableDrag={busy}
-            onActionResizing={({ action, start, end }) => {
+            onActionResizing={({ action, row, start, end }) => {
+              if (row.id === SUBTITLE_ROW)
+                return start >= 0 && (end - start) * 1e6 >= MIN_SUBTITLE_US;
               const c = clips.find((c) => c.id === action.id),
                 s = state.sources.find((s) => s.id === c?.sourceId);
               if (!c || !s) return false;
@@ -1167,23 +1198,46 @@ export function EditingWorkbench({
                 output - input >= (s.kind === 'video' ? 1e6 / doc.spec.fps : 1000) - 1
               );
             }}
-            onActionMoveStart={({ action }) => startCrossTrackDrag(action.id)}
+            onActionMoveStart={({ action, row }) => {
+              if (row.id !== SUBTITLE_ROW) startCrossTrackDrag(action.id);
+            }}
             onChange={timelineChange}
             onClickActionOnly={(_e, p) => {
               setSelectedId(p.action.id);
-              setMonitorMode('program');
-              seek(p.time);
+              seekOnTimeline(p.time);
+            }}
+            // 点在轨道空白处才定位；点在片段上（含拖动结束）由 onClickActionOnly 处理，
+            // 避免拖完片段播放头跳到松手位置。
+            onClickRow={(event, p) => {
+              if ((event.target as HTMLElement).closest('.timeline-editor-action')) return;
+              seekOnTimeline(p.time);
             }}
             onClickTimeArea={(t) => {
-              seek(t);
+              seekOnTimeline(t);
               return true;
             }}
-            onCursorDrag={seek}
+            onCursorDrag={seekOnTimeline}
             onScroll={({ scrollLeft }) => {
               timelineScrollLeft.current = scrollLeft;
             }}
             getScaleRender={(t) => <span>{rulerLabel(t)}</span>}
             getActionRender={(action, row) => {
+              if (row.id === SUBTITLE_ROW) {
+                const subtitle = subtitles.find((item) => item.id === action.id);
+                return (
+                  <div
+                    className={`edit-timeline-clip subtitle ${selectedId === action.id ? 'selected' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`选择字幕：${subtitle?.text ?? ''}`}
+                    aria-pressed={selectedId === action.id}
+                    title={subtitle?.text}
+                    onContextMenu={(event) => openClipMenu(event, action.id)}
+                  >
+                    <span className="edit-clip-name">{subtitle?.text}</span>
+                  </div>
+                );
+              }
               const c = clips.find((c) => c.id === action.id),
                 s = state.sources.find((s) => s.id === c?.sourceId);
               return (
@@ -1229,7 +1283,7 @@ export function EditingWorkbench({
           </div>
         )}
       </section>
-      {clipMenu && selected?.id === clipMenu.clipId && (
+      {clipMenu && (selected ?? selectedSubtitle)?.id === clipMenu.clipId && (
         <ActionMenu
           left={clipMenu.left}
           top={clipMenu.top}

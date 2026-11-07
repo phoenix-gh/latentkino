@@ -1,12 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
-import { mkdir, unlink } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import type { ProjectService } from '../projects/service';
 import { assert, type GenerationResult } from '../../shared/domain';
-import { probeMedia, resolveToolPath, runMediaTool } from '../media/process';
+import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
+import { buildAss, placeTranscript, type EditSubtitle, type TranscriptCue } from './subtitles';
+import type { SubtitleRecognizer } from './subtitle-model';
 import {
   editContent,
   editDuration,
@@ -22,8 +24,9 @@ import {
   type EditOutput,
   type EditSource,
 } from './types';
-export const editSignature = (doc: Pick<EditDocument, 'clips' | 'spec'>) =>
-  createHash('sha256').update(editContent(doc)).digest('hex');
+export const editSignature = (
+  doc: Pick<EditDocument, 'clips' | 'spec' | 'videoTrackCount' | 'subtitles'>,
+) => createHash('sha256').update(editContent(doc)).digest('hex');
 /**
  * 同一段落的生成结果按生成时间编号（第 1 版、第 2 版…），供素材栏区分多次生成。
  * 生成时间相同时保持结果列表原有顺序（稳定排序）。
@@ -52,6 +55,20 @@ const clipSchema = z.object({
   startUs: micros,
   volume: z.number().min(0).max(2),
 });
+const subtitleSchema = z.object({
+  id: z.string().min(1),
+  startUs: micros,
+  endUs: micros,
+  text: z.string().max(500),
+});
+// 识别结果缓存的版本：时间修正规则变化后旧缓存不再使用。
+const TRANSCRIPT_CACHE_VERSION = 3;
+/** 字幕识别：每次识别前按设置取当前识别方式（本地 whisper 或 API）；测试可替换成假的识别。 */
+export interface SubtitleRecognition {
+  recognizer: () => SubtitleRecognizer;
+  /** 字幕前后留出的毫秒数；识别缓存不含它，改设置后重新生成即可生效。 */
+  paddingMs?: () => number;
+}
 export class EditingService {
   private waveforms = new Map<string, Promise<{ fileId: string }>>();
   constructor(
@@ -59,6 +76,7 @@ export class EditingService {
     private projects: ProjectService,
     private media: MediaStore,
     private notify: (event: unknown) => void,
+    private recognition?: SubtitleRecognition,
   ) {
     for (const o of db.list<EditOutput>('edit_output'))
       if (o.status === 'running')
@@ -247,15 +265,17 @@ export class EditingService {
       'INVALID_DURATION',
       '剪辑时长超出支持范围。',
     );
+    const subtitles = this.validSubtitles(input.subtitles);
     // 规格只能是已有快照或当前项目规格（前面已校验）。
-    // 只有一条视频轨时不写 videoTrackCount，保持旧数据形态。
-    const { videoTrackCount: _previousCount, ...oldFields } = old;
+    // 只有一条视频轨时不写 videoTrackCount、没有字幕时不写 subtitles，保持旧数据形态。
+    const { videoTrackCount: _previousCount, subtitles: _previousSubtitles, ...oldFields } = old;
     const saved = this.db.put(
       'edit',
       old.id,
       {
         ...oldFields,
         ...(videoTrackCount > 1 ? { videoTrackCount } : {}),
+        ...(subtitles.length ? { subtitles } : {}),
         spec: input.spec,
         clips: normalized,
         sourceSignature:
@@ -265,6 +285,94 @@ export class EditingService {
     ).data;
     this.notify({ type: 'editing.updated', payload: { videoId: old.videoId } });
     return saved;
+  }
+  /** 字幕必须有正向时长、id 不重复，时间不超过剪辑支持的最长时长。 */
+  private validSubtitles(input: unknown): EditSubtitle[] {
+    if (input === undefined) return [];
+    const parsed = z.array(subtitleSchema).max(5000).safeParse(input);
+    assert(parsed.success, 'INVALID_SUBTITLE', '字幕内容无效。');
+    const ids = new Set<string>();
+    for (const subtitle of parsed.data) {
+      assert(
+        subtitle.endUs > subtitle.startUs && subtitle.endUs <= 6 * 3600 * 1e6,
+        'INVALID_SUBTITLE',
+        '字幕的结束时间必须晚于开始时间。',
+      );
+      assert(!ids.has(subtitle.id), 'INVALID_SUBTITLE', '字幕 id 重复。');
+      ids.add(subtitle.id);
+    }
+    return parsed.data;
+  }
+  /**
+   * 自动生成字幕：逐个识别 V1 片段裁剪范围内的原声，再按片段在时间轴上的位置放置。
+   * 用界面上当前（可能未保存）的片段排列，结果交回界面写进字幕轨，可撤销。
+   * 识别结果按「素材文件 + 裁剪范围 + 识别模型」缓存；某一段失败时跳过它，最后汇总。
+   * 上层视频轨和音轨不参与识别：配乐和音效不是台词。
+   */
+  async transcribe(input: { videoId: string; clips: EditClip[] }) {
+    const workspace = this.projects.workspace(input.videoId);
+    assert(
+      this.recognition,
+      'SUBTITLE_MODEL_MISSING',
+      '还没有字幕识别模型，请先在“设置 → 字幕识别”中下载或选择模型文件。',
+    );
+    const recognizer = this.recognition.recognizer();
+    const paddingMs = this.recognition.paddingMs?.() ?? 0;
+    const clips = z.array(clipSchema).max(1000).parse(input.clips);
+    const sources = this.db.list<EditSource>('edit_source', input.videoId);
+    const mainClips = positionedClips(clips).filter((clip) => clip.track === 'video');
+    const subtitles: EditSubtitle[] = [];
+    const failures: { title: string; message: string }[] = [];
+    const progress = (done: number) =>
+      this.notify({
+        type: 'editing.subtitles',
+        payload: { videoId: input.videoId, done, total: mainClips.length },
+      });
+    progress(0);
+    for (const [index, clip] of mainClips.entries()) {
+      const source = sources.find((item) => item.id === clip.sourceId);
+      assert(source, 'INVALID_SOURCE', '素材不属于当前视频。');
+      if (source.hasAudio) {
+        const cacheId = createHash('sha256')
+          .update(
+            JSON.stringify([
+              source.fileId,
+              clip.inUs,
+              clip.outUs,
+              recognizer.cacheKey,
+              TRANSCRIPT_CACHE_VERSION,
+            ]),
+          )
+          .digest('hex');
+        let cues = this.db.get<{ cues: TranscriptCue[] }>('subtitle_transcript', cacheId)?.data
+          .cues;
+        if (!cues) {
+          try {
+            cues = await recognizer.transcribe({
+              path: this.media.resolve(source.fileId),
+              inUs: clip.inUs,
+              outUs: clip.outUs,
+              logContext: {
+                videoId: input.videoId,
+                videoTitle: workspace.video.title,
+                segmentId: source.segmentId,
+                segmentTitle: source.title,
+              },
+            });
+            this.db.put('subtitle_transcript', cacheId, { cues });
+          } catch (error) {
+            failures.push({
+              title: source.title,
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }
+        for (const placed of placeTranscript(clip, cues ?? [], paddingMs))
+          subtitles.push({ id: randomUUID(), ...placed });
+      }
+      progress(index + 1);
+    }
+    return { subtitles, failures };
   }
   /** 版本选择弹窗加入素材栏，或把手动加入的素材移出素材栏；只改显示标记，不删除生成结果。 */
   setInLibrary(input: { videoId: string; sourceIds: string[]; inLibrary: boolean }) {
@@ -425,6 +533,7 @@ export class EditingService {
       this.notify({ type: 'editing.updated', payload: { videoId: doc.videoId } });
     };
     let path = '';
+    let subtitleFile = '';
     try {
       // 成片时长包含超出 V1 结尾的上层片段；V1 之后用黑场和静音补齐，上层画面叠在黑场上。
       const duration = programDuration(doc.clips) / 1e6,
@@ -514,12 +623,20 @@ export class EditingService {
           `amix=inputs=${mixInputs.length + audio.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[audio]`,
       );
       await mkdir(this.media.root, { recursive: true });
+      // 字幕最后烧进合成好的画面，盖在所有视频轨之上。
+      let videoLabel = '[video]';
+      if (doc.subtitles?.length) {
+        subtitleFile = join(this.media.root, randomUUID() + '.ass');
+        await writeFile(subtitleFile, buildAss(doc.subtitles, { width, height }), 'utf8');
+        filters.push(`[video]subtitles=filename=${ffmpegFilterPath(subtitleFile)}[subtitled]`);
+        videoLabel = '[subtitled]';
+      }
       path = join(this.media.root, randomUUID() + '.mp4');
       args.push(
         '-filter_complex',
         filters.join(';'),
         '-map',
-        '[video]',
+        videoLabel,
         '-map',
         '[audio]',
         '-t',
@@ -552,6 +669,7 @@ export class EditingService {
       throw error;
     } finally {
       if (path) await unlink(path).catch(() => {});
+      if (subtitleFile) await unlink(subtitleFile).catch(() => {});
     }
   }
 }

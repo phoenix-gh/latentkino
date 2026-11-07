@@ -40,10 +40,41 @@ test('旧项目没有制作方式时新建故事创作视频', () => {
   );
 });
 
-test('保存项目不能改变制作方式', () => {
+test('项目里还没有视频时可以修改制作方式，新建的视频用新方式', () => {
   const project = projects.create({ name: 'F', productionMode: 'free' });
   const saved = projects.save({ ...project, productionMode: 'storyboard' });
-  expect(saved.productionMode).toBe('free');
+  expect(saved.productionMode).toBe('storyboard');
+  expect(projects.createVideo({ projectId: project.id, title: 'A' }).productionMode).toBe(
+    'storyboard',
+  );
+});
+
+test('项目里已有视频时不能修改制作方式，其他设置照常保存', () => {
+  const project = projects.create({ name: 'F', productionMode: 'free' });
+  projects.createVideo({ projectId: project.id, title: 'A' });
+  const current = db.require<typeof project>('project', project.id);
+  expect(() => projects.save({ ...current, productionMode: 'storyboard' })).toThrow(
+    '项目里已有视频，不能修改制作方式。',
+  );
+  const renamed = projects.save({ ...current, name: '改名' });
+  expect(renamed).toMatchObject({ name: '改名', productionMode: 'free' });
+});
+
+test('删除项目里全部视频后又可以修改制作方式', async () => {
+  const project = projects.create({ name: 'F', productionMode: 'free' });
+  const video = projects.createVideo({ projectId: project.id, title: 'A' });
+  await projects.removeVideo({ videoId: video.id, expectedRevision: video.revision });
+  const current = db.require<typeof project>('project', project.id);
+  expect(projects.save({ ...current, productionMode: 'storyboard' }).productionMode).toBe(
+    'storyboard',
+  );
+});
+
+test('修改制作方式也只能是自由创作或故事创作', () => {
+  const project = projects.create({ name: 'F', productionMode: 'free' });
+  expect(() =>
+    projects.save({ ...project, productionMode: 'continuous' as unknown as 'free' }),
+  ).toThrow();
 });
 
 test('项目制作方式只能是自由创作或故事创作', () => {

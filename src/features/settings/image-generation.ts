@@ -67,10 +67,13 @@ export function validateImageModelOptions(provider: Pick<Provider, 'models'>) {
           model.capabilities.length > 0 &&
           model.capabilities.every(
             (capability) =>
-              capability === 'text' || capability === 'image' || capability === 'video',
+              capability === 'text' ||
+              capability === 'image' ||
+              capability === 'video' ||
+              capability === 'speech',
           )),
       'INVALID_MODEL_CAPABILITIES',
-      '请至少选择一种模型用途：文本、图像或视频模型。',
+      '请至少选择一种模型用途：文本、图像、视频或语音识别模型。',
     );
     assert(
       model.kind === undefined || model.kind === 'text' || model.kind === 'image',

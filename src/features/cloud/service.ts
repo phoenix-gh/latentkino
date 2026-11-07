@@ -307,7 +307,7 @@ export class CloudService {
         message = '等待实例运行';
       if (runtime.instance?.status === 'running') {
         try {
-          await new ComfyClient(this.settings.resolveComfyForManagement(serviceId)).check();
+          await new ComfyClient(this.settings.resolveComfyForManagement(serviceId)).ping();
           ready = true;
           message = 'ComfyUI 已就绪';
         } catch {
@@ -713,7 +713,7 @@ export class CloudService {
         '实例当前不可运行，请在云 GPU 中查看状态。',
       );
       try {
-        await new ComfyClient(service).check();
+        await new ComfyClient(service).ping();
         this.db.put('cloud_health', `cloud-health:${serviceId}`, {
           serviceId,
           ready: true,

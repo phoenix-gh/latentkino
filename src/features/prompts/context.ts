@@ -9,7 +9,21 @@ export function promptAssetSummary(asset: Asset) {
     name: asset.name,
     type: asset.type,
     ...assetSummaryFields(asset.type, assetSummary(asset)),
+    // 写剧本和分镜的文字模型既要知道外貌（编得出相关的戏），也要知道性格和声音。
+    ...(asset.type === 'character' && asset.traits ? { traits: asset.traits } : {}),
     scope: asset.videoId ? 'episode' : 'shared',
+  };
+}
+
+/**
+ * 写故事脚本时的已有素材：只需要知道有哪些角色、场景和道具可用。
+ * 外貌由参考图负责，id 和素材范围只供后续的素材提取使用；角色带上角色特点，写戏要用到性格和声音。
+ */
+export function scriptAssetSummary(asset: Asset) {
+  return {
+    name: asset.name,
+    type: asset.type,
+    ...(asset.type === 'character' && asset.traits ? { traits: asset.traits } : {}),
   };
 }
 

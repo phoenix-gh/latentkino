@@ -50,6 +50,38 @@ test('新建自由创作项目与视频，步骤为素材、视频创作、成�
   }
 });
 
+test('项目里还没有视频时可以在项目设置里修改制作方式，有视频后只读', async () => {
+  test.setTimeout(120000);
+  const { app, data } = await launchEmpty();
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole('button', { name: '新建项目' }).first().click();
+    await page.getByLabel('项目名称').fill('改方式项目');
+    await selectOption(page.getByLabel('制作方式'), 'storyboard');
+    await page.getByRole('button', { name: '创建并打开' }).click();
+
+    await page.getByRole('button', { name: '项目设置', exact: true }).click();
+    const settings = page.getByRole('region', { name: '项目设置', exact: true });
+    await selectOption(settings.getByLabel('制作方式', { exact: true }), 'free');
+    await settings.getByRole('button', { name: '保存修改', exact: true }).click();
+    await expect(settings.getByText('设置已保存', { exact: true })).toBeVisible();
+
+    await page.getByRole('button', { name: '新建视频' }).first().click();
+    await page.getByLabel('视频名称').fill('第一支');
+    await page.getByRole('button', { name: '创建并打开' }).click();
+    for (const label of ['素材', '视频创作', '成片剪辑'])
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '创意与脚本', exact: true })).toHaveCount(0);
+
+    await page.getByRole('button', { name: '项目设置', exact: true }).click();
+    const locked = settings.getByLabel('制作方式', { exact: true });
+    await expect(locked).toHaveValue('自由创作');
+    await expect(locked).toHaveAttribute('readonly', '');
+  } finally {
+    await cleanup(app, data);
+  }
+});
+
 test('自由创作的素材页没有脚本入口，视频创作页手动添加分镜段', async () => {
   test.setTimeout(120000);
   const { app, data } = await launchEmpty();

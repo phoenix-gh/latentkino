@@ -95,9 +95,24 @@ export class ProjectService {
       const old = this.db.require<Project>('project', input.id);
       if (input.creativeSchemeId && input.creativeSchemeId !== old.creativeSchemeId)
         assertScheme(input.creativeSchemeId, this.db);
-      // 制作方式创建后不可修改，保存时始终沿用库里的值。
-      const { mode: _legacyMode, productionMode: _mode, ...rest } = input;
-      const value = old.productionMode ? { ...rest, productionMode: old.productionMode } : rest;
+      // 制作方式决定视频的步骤和数据结构，已有视频不能跟着切换；项目里没有视频时才允许修改。
+      const { mode: _legacyMode, productionMode: requestedMode, ...rest } = input;
+      const modeChanged =
+        requestedMode !== undefined && requestedMode !== (old.productionMode ?? 'storyboard');
+      if (modeChanged) {
+        assert(
+          PROJECT_PRODUCTION_MODES.includes(requestedMode),
+          'INVALID_PRODUCTION_MODE',
+          '制作方式只能是自由创作或故事创作。',
+        );
+        assert(
+          this.listVideos(old.id).length === 0,
+          'PRODUCTION_MODE_LOCKED',
+          '项目里已有视频，不能修改制作方式。',
+        );
+      }
+      const productionMode = modeChanged ? requestedMode : old.productionMode;
+      const value = productionMode ? { ...rest, productionMode } : rest;
       const saved = this.db.put('project', input.id, value, input.revision).data;
       if (
         input.ratioLocked &&

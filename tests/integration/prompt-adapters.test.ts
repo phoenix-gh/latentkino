@@ -255,6 +255,12 @@ test('固定 H3 参考模式将森林定义为场景并保留角色和图片编�
     name: '小夏',
     brief: '穿黄色雨衣的女孩',
   });
+  // 角色外貌由参考图给出，视频提示词只带角色特点。
+  assets.updateTraits({
+    assetId: character.id,
+    expectedRevision: character.revision,
+    traits: '胆小又好奇的 8 岁女孩',
+  });
   // 真实导入图片版本，覆盖素材类型和简述经上下文传入固定适配器的完整路径。
   const { writeFile } = await import('node:fs/promises');
   const imagePath = join(root, 'reference.png');
@@ -290,7 +296,10 @@ test('固定 H3 参考模式将森林定义为场景并保留角色和图片编�
   expect(adapted.prompts.zh).toContain(
     '<Subject 1> 是 <Picture 1> 中的场景“森林”：高大的松树围绕蜿蜒小路，阳光穿过树冠。',
   );
-  expect(adapted.prompts.zh).toContain('<Subject 2> 是 <Picture 2> 中的小夏：穿黄色雨衣的女孩。');
+  expect(adapted.prompts.zh).toContain(
+    '<Subject 2> 是 <Picture 2> 中的小夏：胆小又好奇的 8 岁女孩。',
+  );
+  expect(adapted.prompts.zh).not.toContain('黄色雨衣');
   expect(adapted.prompts.zh).toContain('[Shot 1] <Subject 2>沿着<Subject 1>的小路行走。');
   expect(adapted.prompts.zh).toContain(
     '<Subject 1> (appears in [Shot 1]): fully_preserved - 保留参考图中的环境、地貌、材质和光线；机位、构图和景别按各镜头的描述。',

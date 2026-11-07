@@ -36,6 +36,7 @@ import { ImageCreationEditorFrame } from './ImageCreationEditorFrame';
 import { promptWithReferenceLabels } from './reference-description';
 import { ImageDescriptionComposer } from './ImageDescriptionComposer';
 import { ImageTemplateTools } from './ImageTemplateTools';
+import { CharacterTraitsField } from './CharacterTraitsField';
 import './asset-image-creation.css';
 import { ImageViewer } from '../../renderer/ImageViewer';
 
@@ -297,6 +298,9 @@ export function AssetImageCreationEditor({
           !draft.name.trim() || !draft.design?.trim() || !connection.valid || !!activeJob
         }
       />
+      {asset.type === 'character' && (
+        <CharacterTraitsField asset={asset} disabled={!ready} onSaved={onRefresh} />
+      )}
       <ImageCreationDraftNote />
     </>
   );

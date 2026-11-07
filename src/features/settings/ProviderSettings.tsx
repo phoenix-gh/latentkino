@@ -119,6 +119,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                 const supportsText = supportsModelCapability(model, 'text');
                 const supportsImage = supportsModelCapability(model, 'image');
                 const supportsVideo = supportsModelCapability(model, 'video');
+                const supportsSpeech = supportsModelCapability(model, 'speech');
                 const isDefault =
                   supportsText &&
                   settings.defaultModelRef?.providerId === provider.id &&
@@ -131,6 +132,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                         {supportsText && <Badge variant="secondary">文本模型</Badge>}
                         {supportsImage && <Badge variant="secondary">图像模型</Badge>}
                         {supportsVideo && <Badge variant="secondary">视频模型</Badge>}
+                        {supportsSpeech && <Badge variant="secondary">语音识别</Badge>}
                       </strong>
                       <small>{model.model}</small>
                     </div>

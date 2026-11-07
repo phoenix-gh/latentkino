@@ -6721,7 +6721,7 @@ description 写本段故事的一两句简述。shots 是本段按时间顺序�
   "translate": {
     "messages": [
       {
-        "content": "将视频提示词翻译为英文，保留镜头、动作、音效、参考图编号和约束，只返回译文。",
+        "content": "将视频提示词翻译为英文，保留镜头、动作、音效、参考图编号和约束，只返回译文。引号里的台词保留原文语言和用词，不翻译。",
         "role": "system",
       },
       {
@@ -7920,7 +7920,7 @@ description 写本段故事的一两句简述。shots 是本段按时间顺序�
   },
   "translate": {
     "defaults": {
-      "systemPrompt": "将视频提示词翻译为{{target_language}}，保留镜头、动作、音效、参考图编号和约束，只返回译文。",
+      "systemPrompt": "将视频提示词翻译为{{target_language}}，保留镜头、动作、音效、参考图编号和约束，只返回译文。引号里的台词保留原文语言和用词，不翻译。",
       "taskPrompt": "{{source_prompt}}",
     },
     "label": "提示词翻译",
@@ -8329,6 +8329,57 @@ exports[`环节定义数据 > 默认模板与输出约定 > templateCatalog 1`] 
           "label": "分镜设计",
           "operation": "storyboard",
           "path": "schemes/anime-series/storyboard.md",
+        },
+      ],
+    },
+    {
+      "assets": [
+        {
+          "label": "角色设定",
+          "path": "schemes/english-sitcom/asset-character-design.md",
+        },
+        {
+          "label": "角色参考图",
+          "path": "schemes/english-sitcom/asset-character-image-prompt.md",
+        },
+        {
+          "label": "道具设定",
+          "path": "schemes/english-sitcom/asset-prop-design.md",
+        },
+        {
+          "label": "道具参考图",
+          "path": "schemes/english-sitcom/asset-prop-image-prompt.md",
+        },
+        {
+          "label": "场景设定",
+          "path": "schemes/english-sitcom/asset-scene-design.md",
+        },
+        {
+          "label": "场景参考图",
+          "path": "schemes/english-sitcom/asset-scene-image-prompt.md",
+        },
+      ],
+      "description": "固定原创家庭角色的英语学习情景剧：英文台词、每集 3–4 个目标表达，一镜一人说话、台词原文交给能出人声的视频模型；字幕、词汇卡和配乐在后期加。",
+      "id": "builtin:scheme:english-sitcom",
+      "name": "英语情景剧",
+      "operations": [
+        {
+          "family": "storyboard",
+          "label": "素材方案",
+          "operation": "assets",
+          "path": "schemes/english-sitcom/assets.md",
+        },
+        {
+          "family": "storyboard",
+          "label": "故事脚本",
+          "operation": "script",
+          "path": "schemes/english-sitcom/script.md",
+        },
+        {
+          "family": "storyboard",
+          "label": "分镜设计",
+          "operation": "storyboard",
+          "path": "schemes/english-sitcom/storyboard.md",
         },
       ],
     },

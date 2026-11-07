@@ -83,14 +83,19 @@ export function generationIssue(
 }
 
 /**
- * 批量生成的对象：已有提示词、尚未生成过的段落。
- * 内容已改的段落提示词可能仍按旧内容编写，需逐段核对后单独生成。
+ * 一键生成的对象：尚未生成过的段落。ready 已有提交语言的提示词，可以直接提交；
+ * needsPrompt 还要先写提示词。内容已改的段落和批量生成一样留给用户逐段核对。
  */
-export function pendingGenerationSegments(workspace: Workspace) {
-  return workspace.segments.filter(
-    (segment) =>
-      !!segment.planSource?.boardShotId && segmentStatus(workspace, segment) === '待生成',
-  );
+export function oneClickSegments(workspace: Workspace) {
+  const ready: Segment[] = [];
+  const needsPrompt: Segment[] = [];
+  for (const segment of workspace.segments) {
+    if (!segment.planSource?.boardShotId) continue;
+    const status = segmentStatus(workspace, segment);
+    if (status === '待生成') ready.push(segment);
+    if (status === '待写提示词') needsPrompt.push(segment);
+  }
+  return { ready, needsPrompt };
 }
 
 /** 视频版本按钮显示的最近版本数；更早的版本从“历史”里查看。 */

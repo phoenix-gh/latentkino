@@ -124,3 +124,15 @@ export async function probeMedia(path: string): Promise<MediaInfo> {
     audioStartSeconds: Number(audio?.start_time ?? 0),
   };
 }
+
+/**
+ * 把文件路径写进 ffmpeg 滤镜参数（如 subtitles、whisper 的文件名）：
+ * 先按选项值转义冒号、引号和反斜杠，再按滤镜图转义方括号、逗号和分号。
+ * Windows 路径统一换成正斜杠，盘符后的冒号也会被转义。
+ */
+export function ffmpegFilterPath(path: string) {
+  return path
+    .replace(/\\/g, '/')
+    .replace(/[\\':]/g, (character) => '\\' + character)
+    .replace(/[\\'[\],;]/g, (character) => '\\' + character);
+}

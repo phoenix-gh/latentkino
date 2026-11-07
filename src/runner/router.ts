@@ -10,6 +10,7 @@ import { KeyframeService } from '../features/storyboard/keyframe-service';
 import { StoryboardContinuation } from '../features/storyboard/continuation';
 import { ConsoleLlmLogger } from '../features/logs/console';
 import { EditingService } from '../features/editing/service';
+import { SubtitleModelService } from '../features/editing/subtitle-model';
 import { PromptTemplateService } from '../features/prompts/service';
 import { AssetTemplateService } from '../features/prompts/asset-template-service';
 import { AssetCompositionService } from '../features/assets/compositions';
@@ -29,6 +30,7 @@ import { ContinuousService } from '../features/continuous/service';
 import { ContinuousAuthoringService } from '../features/continuous/authoring';
 import { assertContinuationSource } from '../features/continuous/dependencies';
 import { WorkflowAutoBinder } from '../features/workflows/auto-bind';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { StudioDb } from '../storage/database';
 import { ProjectService } from '../features/projects/service';
@@ -40,6 +42,7 @@ import type { Project, Video, Segment, Asset, Provider, ComfyService } from '../
 import { assert, type Workflow, type Stage, type Job } from '../shared/domain';
 import { LlmClient } from '../features/authoring/llm-client';
 import { AuthoringService } from '../features/authoring/service';
+import { createTextProgress } from '../features/authoring/text-progress';
 import { WorkflowService } from '../features/workflows/service';
 import { deleteWorkflowConfiguration } from '../features/workflows/deletion';
 import { ComfyClient } from '../features/jobs/comfy-client';
@@ -54,6 +57,8 @@ export function createRouter(
   mediaRoot: string,
   key: Buffer,
   notify: (event: unknown) => void,
+  // 应用数据目录（数据库所在目录），字幕识别模型下载到其中的 models 文件夹。
+  dataDir = join(mediaRoot, '..'),
 ) {
   const projects = new ProjectService(db),
     assets = new AssetService(db, mediaRoot),
@@ -108,7 +113,23 @@ export function createRouter(
   const storyboard = new StoryboardService(db, projects, assets, settings, llm, jobs),
     keyframes = new KeyframeService(db, storyboard, assets, frames),
     storyboardContinuation = new StoryboardContinuation(db, projects, assets);
-  const editing = new EditingService(db, projects, assets.media, notify);
+  const subtitleModel = new SubtitleModelService(db, join(dataDir, 'models'), notify, {
+    // API 识别用 LLM 提供商里标为“语音识别”的模型，凭据按提供商解析。
+    resolveSpeechModel: (ref) => {
+      const provider = settings.resolveProvider(ref.providerId);
+      const model = provider.models.find(
+        (item) =>
+          item.id === ref.modelId && supportsModelCapability(item, 'speech') && item.model.trim(),
+      );
+      assert(model, 'SPEECH_MODEL_UNAVAILABLE', '所选语音识别模型不可用，请在设置中重新选择。');
+      return { provider, model };
+    },
+    logs,
+  });
+  const editing = new EditingService(db, projects, assets.media, notify, {
+    recognizer: () => subtitleModel.recognizer(),
+    paddingMs: () => subtitleModel.status().paddingMs,
+  });
   const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
   const styles = new StylePresetService(db);
   const routes = {
@@ -245,6 +266,18 @@ export function createRouter(
       setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>
         editing.setInLibrary({ ...input, videoId: id(input.videoId) }),
       render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
+      transcribe: (input: Parameters<EditingService['transcribe']>[0]) =>
+        editing.transcribe({ ...input, videoId: id(input.videoId) }),
+    },
+    subtitles: {
+      modelStatus: () => subtitleModel.status(),
+      downloadModel: () => subtitleModel.download(),
+      cancelModelDownload: () => subtitleModel.cancelDownload(),
+      chooseModel: (input?: { path?: string }) => subtitleModel.choose({ path: input?.path }),
+      setEngine: (input: Parameters<SubtitleModelService['setEngine']>[0]) =>
+        subtitleModel.setEngine(input),
+      setPadding: (input: Parameters<SubtitleModelService['setPadding']>[0]) =>
+        subtitleModel.setPadding(input),
     },
     system: {
       health: () => ({ dbReady: true, runnerReady: true }),
@@ -413,6 +446,12 @@ export function createRouter(
         assets.previousTailFrame(input),
       create: (input: Parameters<AssetService['create']>[0]) => assets.create(input),
       save: (input: Asset) => assets.save(input),
+      updateTraits: (input: Parameters<AssetService['updateTraits']>[0]) => {
+        assert(typeof input.traits === 'string', 'INVALID_INPUT', '角色特点必须是文字。');
+        const result = assets.updateTraits({ ...input, assetId: id(input.assetId) });
+        notify({ type: 'asset.updated', entityId: result.id });
+        return result;
+      },
       getDraft: (input: Parameters<AssetDraftService['get']>[0]) =>
         assetDrafts.get({ ...input, assetId: id(input.assetId) }),
       saveDraft: (input: Parameters<AssetDraftService['save']>[0]) =>
@@ -599,7 +638,28 @@ export function createRouter(
           authoring.rewriteBoardShots({ videoId: input.videoId, shotId: input.shotId }),
         ),
       save: (input: { videoId: string; stage: Stage; content: unknown }) => authoring.save(input),
-      generate: (input: { videoId: string; stage: Stage }) => authoring.generate(input),
+      // 带 requestId 时可取消，并把模型写出的文字以 authoring.progress 事件逐段推给界面，界面追加到末尾。
+      generate: (input: { videoId: string; stage: Stage; requestId?: string }) => {
+        const { requestId, ...request } = input;
+        if (!requestId) return authoring.generate(request);
+        const progress = createTextProgress((delta) =>
+          notify({ type: 'authoring.progress', requestId, delta }),
+        );
+        return llm
+          .withCancellation(requestId, () =>
+            authoring.generate(request, { onText: (text) => progress.push(text) }),
+          )
+          .then(
+            (saved) => {
+              progress.flush();
+              return saved;
+            },
+            (error) => {
+              progress.stop();
+              throw error;
+            },
+          );
+      },
       confirm: (input: Parameters<AuthoringService['confirm']>[0]) =>
         authoring.confirm(input, (assetId) =>
           jobs.generateAsset({ assetId, videoId: input.videoId }),
@@ -671,6 +731,7 @@ export function createRouter(
     dispose: () => {
       images.dispose();
       cloud.dispose();
+      subtitleModel.dispose();
       jobs.stop();
       stopMediaTools();
       db.close();

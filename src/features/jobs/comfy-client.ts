@@ -81,6 +81,18 @@ export class ComfyClient {
     }
     throw new StudioError('CLOUD_REMOTE_BUSY', '任务仍在停止中，暂未关机，请稍后重试。');
   }
+  /**
+   * 轻量就绪检查：只确认 ComfyUI 已在应答。/system_stats 只有几百字节；
+   * 完整节点列表可能有几 MB，云实例网络慢时会超过请求超时，留给“测试连接”使用。
+   */
+  async ping() {
+    const stats = await this.json('/system_stats');
+    assert(
+      stats && typeof stats === 'object' && 'system' in stats,
+      'COMFY_INVALID_RESPONSE',
+      'ComfyUI 未返回有效的系统信息。',
+    );
+  }
   async check() {
     const info = await this.json('/object_info');
     assert(
@@ -160,20 +172,30 @@ export class ComfyClient {
       )
         return id;
   }
-  async query(
-    id: string,
-  ): Promise<{ state: 'queued' | 'running' | 'completed' | 'failed' | 'unknown'; history?: any }> {
-    const history = await this.json('/history/' + encodeURIComponent(id)),
-      item = history[id];
-    if (item) {
-      if (item.status?.status_str === 'error') return { state: 'failed', history: item };
-      if (item.status?.completed || item.status?.status_str === 'success')
-        return { state: 'completed', history: item };
-    }
+  /**
+   * 查询已提交任务的状态。missing 表示服务正常应答，但队列和历史里都没有这个任务：
+   * ComfyUI 的历史只存在内存里，服务重启后已提交的任务就再也查不到。
+   * 查完队列后再查一次历史，避免任务恰好在两次查询之间完成而被误判为丢失。
+   */
+  async query(id: string): Promise<{
+    state: 'queued' | 'running' | 'completed' | 'failed' | 'unknown' | 'missing';
+    history?: any;
+  }> {
+    const fromHistory = async () => {
+      const item = (await this.json('/history/' + encodeURIComponent(id)))[id];
+      if (item?.status?.status_str === 'error') return { state: 'failed' as const, history: item };
+      if (item?.status?.completed || item?.status?.status_str === 'success')
+        return { state: 'completed' as const, history: item };
+      return item ? { state: 'unknown' as const } : undefined;
+    };
+    const first = await fromHistory();
+    if (first && first.state !== 'unknown') return first;
     const queue = await this.json('/queue');
     if (queue.queue_running?.some((x: any) => x[1] === id)) return { state: 'running' };
     if (queue.queue_pending?.some((x: any) => x[1] === id)) return { state: 'queued' };
-    return { state: 'unknown' };
+    const second = await fromHistory();
+    if (second) return second;
+    return { state: first ? 'unknown' : 'missing' };
   }
   outputs(history: any, nodeIds: string[]): RemoteOutput[] {
     return nodeIds.flatMap((nodeId) => {

@@ -1,6 +1,14 @@
 import { confirmAction } from '../../renderer/dialogs';
 import { useEffect, useRef, useState } from 'react';
-import { BrainCircuit, HardDrive, Image, MessageSquareText, Palette, Video } from 'lucide-react';
+import {
+  BrainCircuit,
+  Captions,
+  HardDrive,
+  Image,
+  MessageSquareText,
+  Palette,
+  Video,
+} from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import type { Settings } from '../../shared/domain';
 import { NoticeToast } from '../../renderer/NoticeToast';
@@ -8,6 +16,7 @@ import type { ViewProps } from '../../renderer/ui';
 import { PromptSettings } from '../prompts/PromptSettings';
 import { StylePresets } from '../styles/StylePresets';
 import { MediaStorageSettings } from './MediaStorageSettings';
+import { SubtitleModelSettings } from './SubtitleModelSettings';
 import { ProviderSettings } from './ProviderSettings';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { ImageGenerationSettings } from './ImageGenerationSettings';
@@ -21,6 +30,7 @@ const SETTINGS_CATEGORIES = [
   { key: 'videos', label: '视频生成', icon: Video },
   { key: 'prompts', label: '提示词模板', icon: MessageSquareText },
   { key: 'styles', label: '视频风格', icon: Palette },
+  { key: 'subtitles', label: '字幕识别', icon: Captions },
   { key: 'storage', label: '存储', icon: HardDrive },
 ] as const;
 
@@ -144,6 +154,9 @@ export function SettingsPage({
               onDirtyChange={setHasUnsavedChanges}
               {...view}
             />
+          </TabsContent>
+          <TabsContent value="subtitles" className="settings-panel">
+            <SubtitleModelSettings settings={settings} onNotice={showNotice} {...view} />
           </TabsContent>
           <TabsContent value="storage" className="settings-panel">
             <MediaStorageSettings mediaRoot={settings.mediaRoot} onNotice={showNotice} {...view} />

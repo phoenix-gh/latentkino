@@ -6,6 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { unwrap } from '../../renderer/ui';
 import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
+import { subtitleStyle } from './subtitles';
 import {
   programDuration,
   VIDEO_TRACKS,
@@ -22,6 +23,8 @@ interface Props {
   fps: number;
   timeUs: number;
   playing: boolean;
+  // 当前时刻的字幕文字；与导出时烧进画面的样式比例一致。
+  subtitle?: string;
   // 播放中每帧回报当前时刻（微秒）。
   onTime: (timeUs: number) => void;
   onEnded: () => void;
@@ -264,6 +267,7 @@ export function ProgramMonitor(props: Props) {
   return (
     <div className="edit-monitor">
       <div className="edit-program-stage" style={{ aspectRatio: `${width} / ${height}` }}>
+        {props.subtitle && <ProgramSubtitle text={props.subtitle} width={width} height={height} />}
         {ALL_TRACKS.map((track) =>
           [0, 1].map((index) =>
             isVideoElement(track) ? (
@@ -289,6 +293,28 @@ export function ProgramMonitor(props: Props) {
           ),
         )}
       </div>
+    </div>
+  );
+}
+
+/**
+ * 监视器上的字幕叠层：字号、底边距、左右留白都按画面宽度的百分比（cqw）换算，
+ * 监视器缩放时与导出的 ASS 字幕保持相同比例。
+ */
+function ProgramSubtitle({ text, width, height }: { text: string; width: number; height: number }) {
+  const style = subtitleStyle({ width, height });
+  const toWidth = (pixels: number) => `${(pixels / width) * 100}cqw`;
+  return (
+    <div
+      className="edit-program-subtitle"
+      style={{
+        fontSize: toWidth(style.fontSize),
+        bottom: `${(style.marginV / height) * 100}%`,
+        paddingInline: toWidth(style.marginH),
+        WebkitTextStrokeWidth: toWidth(style.outline * 2),
+      }}
+    >
+      {text}
     </div>
   );
 }

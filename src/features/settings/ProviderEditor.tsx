@@ -316,6 +316,7 @@ function ProviderModelEditor({
   const supportsText = supportsModelCapability(model, 'text');
   const supportsImage = supportsModelCapability(model, 'image');
   const supportsVideo = supportsModelCapability(model, 'video');
+  const supportsSpeech = supportsModelCapability(model, 'speech');
 
   function changeCapability(capability: ModelCapability, enabled: boolean) {
     const nextCapabilities = enabled
@@ -382,11 +383,39 @@ function ProviderModelEditor({
               />
               <span>视频模型</span>
             </label>
+            <label
+              className="check-row"
+              title="OpenAI 兼容的 /audio/transcriptions 接口，用于成片剪辑自动生成字幕"
+            >
+              <input
+                type="checkbox"
+                checked={supportsSpeech}
+                disabled={supportsSpeech && capabilities.length === 1}
+                onChange={(event) => changeCapability('speech', event.target.checked)}
+              />
+              <span>语音识别模型</span>
+            </label>
           </div>
         </fieldset>
       </div>
       {supportsImage && <ImageModelOptionsEditor model={model} onChange={onChange} />}
       {supportsVideo && <VideoModelOptionsEditor model={model} onChange={onChange} />}
+      {supportsSpeech && !supportsText && (
+        <details>
+          <summary>调用参数</summary>
+          <div className="form-grid three">
+            <Field label="识别超时（秒）">
+              <Input
+                type="number"
+                min={1}
+                max={600}
+                value={model.timeoutMs / 1000}
+                onChange={(event) => onChange({ timeoutMs: Number(event.target.value) * 1000 })}
+              />
+            </Field>
+          </div>
+        </details>
+      )}
       {supportsText && (
         <details>
           <summary>调用参数</summary>

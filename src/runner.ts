@@ -19,6 +19,7 @@ port.on('message', async ({ data }: any) => {
         data.mediaRoot,
         Buffer.from(data.key, 'hex'),
         (event) => port.postMessage({ type: 'event', event }),
+        dirname(data.dbPath),
       );
       try {
         appendFileSync(

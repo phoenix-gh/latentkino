@@ -211,6 +211,35 @@ test('冒险追逐连续剧方案使用自己的剧本、分镜与资产模板�
       ).toBe(true);
 });
 
+test('英语情景剧方案使用自己的剧本、分镜与资产模板，宫格和起始帧回退到通用模板', () => {
+  const schemeId = 'builtin:scheme:english-sitcom';
+  expect(schemeOptions(db).map((scheme) => scheme.id)).toContain(schemeId);
+  for (const [operation, file] of [
+    ['script', 'script'],
+    ['storyboard', 'storyboard'],
+    ['assets', 'assets'],
+  ])
+    expect(schemeTemplatePath(schemeId, operation, db)).toBe(`schemes/english-sitcom/${file}.md`);
+  expect(schemeTemplatePath(schemeId, 'storyboardGrid', db)).toBe(
+    'schemes/general/storyboard-grid.md',
+  );
+  expect(schemeTemplatePath(schemeId, 'storyboardImage', db)).toBe(
+    'schemes/general/storyboard-image.md',
+  );
+  const assetTemplates = schemeAssetTemplates(schemeId, db);
+  for (const assetType of ['character', 'scene', 'prop'])
+    for (const stage of ['design', 'imagePrompt'])
+      expect(
+        assetTemplates.some(
+          (item) =>
+            item.assetType === assetType &&
+            item.stage === stage &&
+            item.base &&
+            item.templateId === `builtin-english:asset:${assetType}:${stage}`,
+        ),
+      ).toBe(true);
+});
+
 test('动画单元剧方案使用自己的分镜、宫格与资产模板，持续镜头回退到通用模板', () => {
   const schemeId = 'builtin:scheme:anime-series';
   expect(schemeOptions(db).map((scheme) => scheme.id)).toContain(schemeId);

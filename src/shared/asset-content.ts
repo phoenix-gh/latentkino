@@ -7,6 +7,15 @@ export function assetSummary(asset: AssetContent): string {
     : (asset.description ?? asset.brief ?? '');
 }
 
+/**
+ * 生成视频时引用清单里素材附带的文字。角色的外貌由参考图给出，只带角色特点（性格、声音等），
+ * 没填就不带文字；场景和道具仍带简述。
+ */
+export function videoReferenceText(asset: AssetContent & { traits?: string }) {
+  if (asset.type === 'character') return asset.traits ? { traits: asset.traits } : {};
+  return assetSummaryFields(asset.type, assetSummary(asset));
+}
+
 export function assetSummaryFields(type: string | undefined, summary: string) {
   return type === 'character'
     ? { brief: summary, description: undefined }

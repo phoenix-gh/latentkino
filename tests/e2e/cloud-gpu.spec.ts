@@ -14,6 +14,7 @@ test('cloud account UI saves credentials and workflow inspection only warns besi
     let submissions = 0;
     const server = createServer((req, res) => {
       res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/system_stats') return void res.end(JSON.stringify({ system: {} }));
       if (req.url === '/object_info')
         return void res.end(
           JSON.stringify({

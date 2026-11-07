@@ -217,6 +217,22 @@ test('内置模板的举例不取自正在测试的作品，避免模型照搬',
     '林间出口',
     '鳄鱼',
     '树根',
+    // 英语情景剧试做的第一集：一家四口给妈妈做生日蛋糕。
+    // Max、Sam 会误命中 MiniMax、Sample 这类词，不列入。
+    'Lily',
+    'Emma',
+    '蛋糕',
+    '食谱',
+    'pinch',
+    '面粉',
+    '烤箱',
+    '料理岛',
+    '泡打粉',
+    '恐龙',
+    '发夹',
+    '开衫',
+    '缺牙',
+    '雀斑',
   ];
   for (const file of BUILTIN_FILES) {
     const text = JSON.stringify(file);
@@ -246,6 +262,72 @@ test('系列角色先设计后写剧本：提取素材只挑系列角色，没�
     expect(design, scheme).toContain('素材范围是“本集素材”');
     expect(design, scheme).not.toContain('这两项写“无”');
   }
+});
+
+test('英语情景剧：剧本用英文台词嵌入目标表达，分镜一镜一人说话、台词写原文并按语速给时长', () => {
+  const file = (path: string) =>
+    JSON.stringify(BUILTIN_FILES.find((item) => item.path.endsWith(path))!.template);
+  const script = file('english-sitcom/script.md');
+  expect(script).toContain('目标表达');
+  expect(script).toContain('台词用英文');
+  expect(script).toContain('词汇卡');
+  const storyboard = file('english-sitcom/storyboard.md');
+  expect(storyboard).toContain('一个镜头只有一个人说话');
+  expect(storyboard).toContain('台词原文照抄');
+  expect(storyboard).toContain('每秒约 2 个英文单词');
+  expect(storyboard).toContain('不出现字幕');
+  // 带声音的模型每段重新选声音，每段第一次开口时带上角色特点里的声音描述。
+  expect(storyboard).toContain('角色特点（traits）里的声音描述');
+  // 角色设定只写看得见的部分，性格和声音写在角色特点里，不进入出图提示词。
+  const design = file('english-sitcom/asset-character-design.md');
+  expect(design).toContain('锁定特征');
+  expect(design).not.toContain('声音：');
+  expect(design).not.toContain('性格：');
+});
+
+test('英语情景剧按行业分工：剧本按场景写、不定镜头和时长，分镜负责拆镜头并照抄台词', () => {
+  const file = (path: string) =>
+    JSON.stringify(BUILTIN_FILES.find((item) => item.path.endsWith(path))!.template);
+  const script = file('english-sitcom/script.md');
+  // 剧本：场景标题、动作、角色名和台词；景别、机位、时长留给分镜。
+  expect(script).toContain('场景标题');
+  expect(script).toContain('不写景别');
+  expect(script).not.toMatch(/\[\d{2}-\d{2}s\]/);
+  const storyboard = file('english-sitcom/storyboard.md');
+  // 分镜：拆镜头、定景别和时长，标明对应剧本第几场，台词和剧情不改。
+  expect(storyboard).toContain('把剧本的每一场拆成镜头');
+  expect(storyboard).toContain('对应剧本第几场');
+  expect(storyboard).toContain('不改剧情和台词');
+});
+
+test('英语情景剧剧本优先用已有场景，剧情需要时可以写新地点和客串角色，由素材方案补建', () => {
+  const script = JSON.stringify(
+    BUILTIN_FILES.find((item) => item.path.endsWith('english-sitcom/script.md'))!.template,
+  );
+  expect(script).toContain('优先使用已有场景');
+  expect(script).toContain('剧情需要时可以写新地点');
+  expect(script).toContain('素材方案');
+  expect(script).not.toContain('名称与已有场景素材一致');
+  expect(script).not.toContain('本集需要新角色时只加一个');
+});
+
+test('视频改写模板从角色特点（traits）取角色的尺寸与表演信息，不再读简述', () => {
+  for (const path of [
+    'adapters/generic-video/rewrite.md',
+    'adapters/minimax-h3/rewrite.md',
+    'adapters/minimax-h3/Reference.md',
+  ]) {
+    const text = JSON.stringify(BUILTIN_FILES.find((item) => item.path === path)!.template);
+    expect(text, path).toContain('角色特点（traits）');
+    expect(text, path).not.toContain('该素材简述写明的尺寸');
+  }
+});
+
+test('视频提示词改写和翻译保留台词原文，不把英文台词译成中文', () => {
+  const file = (path: string) =>
+    JSON.stringify(BUILTIN_FILES.find((item) => item.path === path)!.template);
+  expect(file('adapters/generic-video/rewrite.md')).toContain('引号里的台词保留原文');
+  expect(file('tools/translate.md')).toContain('引号里的台词保留原文');
 });
 
 test('原创只指不照搬现有作品，真实动物照实写物种，描述里不写“原创”', () => {

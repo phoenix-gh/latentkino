@@ -937,6 +937,15 @@ export class GenerationService {
       });
       return;
     }
+    if (remote.state === 'missing') {
+      // 服务能连上，但队列和历史里都没有：多半是 ComfyUI 重启过。任务无法再核实，
+      // 标记失败并放开同一服务的队列；不自动重新提交，避免重复付费。
+      this.update(job, {
+        status: 'failed',
+        error: 'ComfyUI 的队列和历史里都找不到这个任务（服务可能重启过），请重新生成本段。',
+      });
+      return;
+    }
     if (remote.state !== 'completed') {
       this.update(job, {
         status: remote.state === 'unknown' ? 'unknown' : remote.state,
