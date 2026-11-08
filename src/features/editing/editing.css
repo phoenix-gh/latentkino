@@ -15,17 +15,41 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /*
+   * 上半区：素材栏 | 预览 | 属性。预览宽度按 16:9 由可用高度算出（扣掉预览顶栏），
+   * 剩下的宽度都给属性栏；窗口太窄时预览让出宽度，保证属性栏至少 --edit-properties-min。
+   * 上半区作为尺寸容器，预览用 cqh / cqw 读它的高宽。
+   */
   .edit-upper {
+    --edit-library-width: 340px;
+    --edit-properties-min: 240px;
+    /* 预览顶栏 40px + 预览框上下边框各 1px。 */
+    --edit-preview-head: 42px;
+    --edit-upper-gap: 12px;
+    container-type: size;
     display: grid;
-    /* 素材栏放两列卡片，比属性栏宽。 */
-    grid-template-columns: 340px minmax(0, 1fr) 220px;
-    gap: 12px;
+    grid-template-columns: var(--edit-library-width) auto minmax(var(--edit-properties-min), 1fr);
+    gap: var(--edit-upper-gap);
     flex: 1;
     min-height: 260px;
     max-height: 620px;
   }
   .edit-upper-collapsed {
-    grid-template-columns: minmax(0, 1fr) 220px;
+    grid-template-columns: auto minmax(var(--edit-properties-min), 1fr);
+  }
+  .edit-upper > .edit-preview {
+    width: min(
+      calc((100cqh - var(--edit-preview-head)) * 16 / 9),
+      calc(
+        100cqw - var(--edit-library-width) - var(--edit-properties-min) - 2 * var(--edit-upper-gap)
+      )
+    );
+  }
+  .edit-upper-collapsed > .edit-preview {
+    width: min(
+      calc((100cqh - var(--edit-preview-head)) * 16 / 9),
+      calc(100cqw - var(--edit-properties-min) - var(--edit-upper-gap))
+    );
   }
   .edit-library,
   .edit-properties {
@@ -465,7 +489,10 @@
     color: var(--muted-foreground);
     font-size: 11px;
     gap: 10px;
-    min-height: 32px;
+    /* 固定高度：预览按 16:9 算宽度时要扣掉它（见 --edit-preview-head）。 */
+    box-sizing: border-box;
+    height: 40px;
+    flex-shrink: 0;
   }
   .edit-monitor {
     flex: 1;
@@ -498,6 +525,49 @@
   /* 字幕字号按画面宽度（cqw）换算，需要画面区域作为尺寸容器。 */
   .edit-program-stage {
     container-type: inline-size;
+  }
+  /* 图文叠层：盖在字幕上面；挂载时淡入并从小放大到原尺寸，时长与导出的 ASS 动画相同。 */
+  .edit-program-graphic {
+    position: absolute;
+    z-index: 11;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: Arial, 'Microsoft YaHei', sans-serif;
+    font-weight: 700;
+    line-height: 1.25;
+    text-align: center;
+    white-space: pre;
+    -webkit-text-stroke-color: #000;
+    paint-order: stroke fill;
+    pointer-events: none;
+    animation:
+      edit-graphic-fade var(--graphic-fade-ms) linear both,
+      edit-graphic-pop var(--graphic-pop-ms) ease-out both;
+  }
+  @keyframes edit-graphic-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  /* 图片图文（logo 等）：在文字图文下面，按设定的不透明度淡入。 */
+  .edit-program-image {
+    position: absolute;
+    z-index: 10;
+    object-fit: contain;
+    opacity: var(--graphic-opacity);
+    pointer-events: none;
+    animation: edit-image-fade var(--graphic-fade-ms) linear both;
+  }
+  @keyframes edit-image-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes edit-graphic-pop {
+    from {
+      transform: scale(var(--graphic-pop-from));
+    }
   }
   .edit-program-subtitle {
     position: absolute;
@@ -594,6 +664,646 @@
   .edit-property-actions {
     display: flex;
     gap: 8px;
+  }
+  /* 素材栏顶部的「视频音频 / 图文」页签，收起按钮靠右。 */
+  .edit-library-tabs {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-bottom: 8px;
+  }
+  .edit-library-tabs [role='tab'] {
+    border: 0;
+    background: transparent;
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--muted-foreground);
+  }
+  .edit-library-tabs [role='tab'][aria-selected='true'] {
+    background: var(--muted);
+    color: var(--foreground);
+    font-weight: 600;
+  }
+  .edit-library-tabs .edit-library-collapse {
+    margin-left: auto;
+  }
+  /* 图文素材：缩略样式在上，模板名和出处在下；悬停时右上角出现删除按钮。 */
+  .edit-graphic-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .edit-graphic-asset {
+    position: relative;
+  }
+  .edit-graphic-asset-preview {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    cursor: grab;
+  }
+  .edit-graphic-thumb {
+    height: 64px;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 3px;
+    padding: 6px;
+    border-radius: 8px;
+    border: 2px solid transparent;
+    background: #2a2f38;
+    overflow: hidden;
+  }
+  .edit-graphic-asset.selected .edit-graphic-thumb {
+    border-color: var(--primary);
+  }
+  .edit-graphic-thumb.corner {
+    align-items: flex-start;
+    justify-content: flex-start;
+  }
+  .edit-graphic-thumb.title {
+    align-items: center;
+  }
+  .edit-graphic-thumb.image {
+    align-items: center;
+    background: repeating-conic-gradient(#3a3f48 0% 25%, #2a2f38 0% 50%) 50% / 12px 12px;
+  }
+  .edit-graphic-thumb.image img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+  }
+  .edit-graphic-thumb-line {
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: #fff;
+  }
+  .edit-graphic-thumb.corner .edit-graphic-thumb-line {
+    background: rgb(0 0 0 / 0.7);
+  }
+  .edit-graphic-thumb.title .edit-graphic-thumb-line {
+    font-size: 12px;
+  }
+  .edit-graphic-asset-name {
+    display: block;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .edit-graphic-asset-name strong {
+    margin-right: 4px;
+    color: var(--foreground);
+  }
+  .edit-graphic-asset-remove {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: inline-flex;
+    padding: 2px;
+    border: 0;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 0.6);
+    color: #fff;
+    opacity: 0;
+  }
+  .edit-graphic-asset:hover .edit-graphic-asset-remove,
+  .edit-graphic-asset-remove:focus-visible {
+    opacity: 1;
+  }
+  /*
+   * 图文编辑（属性面板）：迷你画面兼位置选择器在最上面，下面依次是样式、文字行、显示时间。
+   * 整个面板只有迷你画面是醒目的，其余控件保持安静、紧凑。
+   */
+  /* 只有一列且不被内容撑宽：面板很窄时各控件跟着收窄，不出现横向溢出。 */
+  .graphic-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  /* 迷你画面：按画幅比例的深色画面，三分线作参考；图文用真实版式叠在上面。 */
+  .graphic-stage {
+    position: relative;
+    width: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    background:
+      linear-gradient(
+        to right,
+        transparent calc(33.33% - 0.5px),
+        rgb(255 255 255 / 0.07) calc(33.33% - 0.5px) calc(33.33% + 0.5px),
+        transparent calc(33.33% + 0.5px) calc(66.67% - 0.5px),
+        rgb(255 255 255 / 0.07) calc(66.67% - 0.5px) calc(66.67% + 0.5px),
+        transparent calc(66.67% + 0.5px)
+      ),
+      linear-gradient(
+        to bottom,
+        transparent calc(33.33% - 0.5px),
+        rgb(255 255 255 / 0.07) calc(33.33% - 0.5px) calc(33.33% + 0.5px),
+        transparent calc(33.33% + 0.5px) calc(66.67% - 0.5px),
+        rgb(255 255 255 / 0.07) calc(66.67% - 0.5px) calc(66.67% + 0.5px),
+        transparent calc(66.67% + 0.5px)
+      ),
+      radial-gradient(120% 90% at 50% 40%, #2b313c, #161a20);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.06);
+  }
+  /* 画面自成一层，落点盖在图文上面，选中的位置始终看得见。 */
+  .graphic-stage-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    container-type: inline-size;
+    pointer-events: none;
+  }
+  /* 预览里不播放进场动画，改样式时画面直接变化。 */
+  .graphic-stage-canvas > * {
+    animation: none !important;
+  }
+  .graphic-stage-spots {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-template-rows: repeat(3, 1fr);
+  }
+  .graphic-stage-spot {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+  }
+  .graphic-stage-spot > span {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1.5px solid rgb(255 255 255 / 0.45);
+    background: rgb(0 0 0 / 0.35);
+    /* 只给悬停放大做过渡；选中颜色立即切换，点了就看得到。 */
+    transition: transform 120ms ease-out;
+  }
+  .graphic-stage-spot:hover > span,
+  .graphic-stage-spot:focus-visible > span {
+    transform: scale(1.35);
+    border-color: #fff;
+  }
+  .graphic-stage-spot[aria-checked='true'] > span {
+    background: var(--primary);
+    border-color: #fff;
+    box-shadow: 0 0 0 3px rgb(255 255 255 / 0.18);
+  }
+  .graphic-stage-spot:focus-visible {
+    outline: none;
+  }
+  .graphic-stage-spot:disabled {
+    cursor: default;
+  }
+
+  /* 样式行：模板分段按钮 + 底色色块。 */
+  .graphic-editor-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  /* 分段按钮平分整行，窄面板里一起收窄。 */
+  .graphic-segments {
+    display: flex;
+    flex: 1 1 100%;
+    min-width: 0;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--muted);
+  }
+  .graphic-segments button {
+    display: inline-flex;
+    flex: 1 1 0;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 0;
+    padding: 5px 6px;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .graphic-segments button[aria-checked='true'] {
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  }
+  .graphic-segments button:focus-visible,
+  .graphic-swatches button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+  .graphic-swatches {
+    display: inline-flex;
+    gap: 8px;
+  }
+  .graphic-swatches button {
+    width: 20px;
+    height: 20px;
+    flex: 0 0 20px;
+    padding: 0;
+    border-radius: 50%;
+    /* 白色色块在浅色主题下也要看得见。 */
+    border: 1px solid var(--border);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  }
+  .graphic-swatches button[aria-checked='true'] {
+    box-shadow:
+      0 0 0 2px var(--card),
+      0 0 0 4px var(--foreground);
+  }
+
+  /*
+   * 字幕文字：按成片里的样子显示——画面底部的深色带上，白色粗体、黑描边、居中，
+   * 高度随内容变化。下面一行是词数和语速，偏快时变成提醒色。
+   */
+  .edit-properties .subtitle-text {
+    width: 100%;
+    min-height: 64px;
+    padding: 14px 12px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: linear-gradient(to bottom, #2a2f38, #12151a);
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1.45;
+    text-align: center;
+    -webkit-text-stroke: 0.7px #000;
+    paint-order: stroke fill;
+    resize: none;
+    field-sizing: content;
+  }
+  .edit-properties .subtitle-text:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
+  .subtitle-pace {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: -6px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    font-variant-numeric: tabular-nums;
+  }
+  .subtitle-pace strong {
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: color-mix(in srgb, #e5a50a 22%, transparent);
+    color: #e5a50a;
+    font-weight: 600;
+  }
+  /* 文字卡背景：底色色块（含自定义）、文字颜色、背景不透明度。 */
+  .graphic-background {
+    display: grid;
+    gap: 10px;
+  }
+  .graphic-background-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 24px;
+  }
+  .graphic-background-label {
+    width: 2.5em;
+    flex-shrink: 0;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .graphic-background-hint {
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  /* 自定义底色：没选过时是色环，选过后显示所选颜色。 */
+  .graphic-swatches .graphic-swatch-custom {
+    background: conic-gradient(#ff5f5f, #ffd84d, #6be07a, #4dc4ff, #8a6bff, #ff5fd2, #ff5f5f);
+  }
+  .graphic-text-swatch {
+    width: 30px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .graphic-text-swatch:focus-visible,
+  .graphic-text-auto:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 1px;
+  }
+  .graphic-text-auto {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--primary);
+    font-size: 11px;
+  }
+  /* 系统取色器的输入框不显示，由色块按钮打开。 */
+  .edit-properties .graphic-color-input {
+    position: absolute;
+    width: 0;
+    height: 0;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+  /* 文字行：左侧出现时刻小标签，右侧是按这行外观显示的输入框，悬停时出现删除。 */
+  .graphic-lines {
+    display: grid;
+    gap: 8px;
+  }
+  .graphic-line {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+  }
+  .edit-properties .graphic-line-cue {
+    flex-direction: row;
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    height: 26px;
+    padding: 0 6px;
+    border-radius: 13px;
+    background: var(--muted);
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .graphic-line-cue i {
+    font-style: normal;
+  }
+  .edit-properties .graphic-line-cue input {
+    /* 数字贴着前面的“+”，宽度够放“12.5”。 */
+    width: 2.4em;
+    height: 22px;
+    padding: 0 1px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--foreground);
+    font-size: 11px;
+    text-align: left;
+    outline: none;
+    -moz-appearance: textfield;
+  }
+  .graphic-line-cue input::-webkit-inner-spin-button,
+  .graphic-line-cue input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+  }
+  .graphic-line-cue:focus-within {
+    outline: 2px solid var(--primary);
+  }
+  .edit-properties .graphic-line-text {
+    width: 100%;
+    min-height: 34px;
+    padding: 7px 30px 7px 12px;
+    border: 1px solid transparent;
+    border-radius: 17px;
+    background: rgb(0 0 0 / 0.55);
+    color: #fff;
+    font: inherit;
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 1.45;
+    resize: none;
+    field-sizing: content;
+  }
+  .edit-properties .graphic-line-text.title {
+    border-radius: 6px;
+    background: transparent;
+    border-color: var(--border);
+    font-size: 16px;
+    -webkit-text-stroke: 0.6px #000;
+    paint-order: stroke fill;
+  }
+  .edit-properties .graphic-line-text:focus {
+    outline: none;
+    border-color: var(--primary);
+  }
+  .graphic-line-remove {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: inline-flex;
+    padding: 3px;
+    border: 0;
+    border-radius: 50%;
+    background: rgb(0 0 0 / 0.45);
+    color: #fff;
+    opacity: 0;
+  }
+  .graphic-line:hover .graphic-line-remove,
+  .graphic-line-remove:focus-visible {
+    opacity: 1;
+  }
+  .graphic-line-add {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 32px;
+    border: 1px dashed var(--border);
+    border-radius: 17px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .graphic-line-add:hover:not(:disabled) {
+    color: var(--foreground);
+    border-color: var(--muted-foreground);
+  }
+
+  /* 图片：大小、不透明度两个滑块并排。 */
+  .graphic-image-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .edit-properties .graphic-slider {
+    margin: 0;
+    display: grid;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .graphic-slider span {
+    display: flex;
+    justify-content: space-between;
+  }
+  .graphic-slider strong {
+    color: var(--foreground);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .graphic-slider input {
+    accent-color: var(--primary);
+  }
+
+  /*
+   * 显示时间条：开始 ──→ 结束 │ 时长，放在一个浅底圆角条里。数字就是输入框，平时无边框，
+   * 编辑时整格高亮；标签在数字下面，开始、结束旁有“设为播放头位置”按钮。
+   */
+  .graphic-timing {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr) minmax(0, 0.9fr);
+    align-items: stretch;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--muted);
+  }
+  .graphic-time-cell {
+    display: grid;
+    gap: 1px;
+    padding: 5px 8px 4px;
+    border-radius: 7px;
+    min-width: 0;
+  }
+  .graphic-time-cell:focus-within {
+    background: var(--card);
+    box-shadow: inset 0 0 0 1.5px var(--primary);
+  }
+  .graphic-time-cell.length {
+    margin-left: 4px;
+    position: relative;
+  }
+  /* 时长前的竖分隔线：时长是结果，和开始、结束分开看。 */
+  .graphic-time-cell.length::before {
+    content: '';
+    position: absolute;
+    left: -4px;
+    top: 8px;
+    bottom: 8px;
+    width: 1px;
+    background: var(--border);
+  }
+  .edit-properties .graphic-time-value {
+    display: flex;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 3px;
+    margin: 0;
+    color: var(--foreground);
+  }
+  /* 数字框按内容宽度，“秒”紧跟在数字后面；编辑时也不会超出格子。 */
+  .edit-properties .graphic-time-value input {
+    field-sizing: content;
+    width: auto;
+    min-width: 3ch;
+    max-width: 100%;
+    height: 22px;
+    line-height: 22px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 15px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+    outline: none;
+    -moz-appearance: textfield;
+  }
+  .graphic-time-value input::-webkit-inner-spin-button,
+  .graphic-time-value input::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .graphic-time-value i {
+    flex-shrink: 0;
+    font-style: normal;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .graphic-time-caption {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 16px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .graphic-time-caption button {
+    display: inline-flex;
+    padding: 2px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+  .graphic-time-caption button:hover:not(:disabled),
+  .graphic-time-caption button:focus-visible {
+    color: var(--primary);
+    background: var(--card);
+    outline: none;
+  }
+  /* 开始与结束之间的细线和箭头头部，表示一段时间。 */
+  .graphic-timing-span {
+    position: relative;
+    align-self: start;
+    margin-top: 17px;
+    height: 1px;
+    background: var(--muted-foreground);
+    opacity: 0.6;
+  }
+  .graphic-timing-span::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    top: -3px;
+    border-left: 5px solid var(--muted-foreground);
+    border-top: 3.5px solid transparent;
+    border-bottom: 3.5px solid transparent;
+  }
+  .graphic-remove {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .graphic-remove:hover:not(:disabled) {
+    color: var(--destructive, #e5484d);
   }
   /* 标题右侧的轨道标记（V1、配乐、字幕轨）。 */
   .edit-property-track {
@@ -795,6 +1505,9 @@
   .edit-track-chip.audio {
     background: #54896a;
   }
+  .edit-track-chip.graphic {
+    background: #8a5cb8;
+  }
   .edit-track-chip.subtitle {
     background: #9a7b4f;
   }
@@ -947,6 +1660,11 @@
     background-color: #b08d57;
     border-color: #8c6d3f;
   }
+  .edit-timeline-clip.graphic {
+    background-color: #8a5cb8;
+    border-color: #6c4494;
+  }
+  .edit-timeline-clip.graphic .edit-clip-name,
   .edit-timeline-clip.subtitle .edit-clip-name {
     top: 0;
     bottom: auto;
@@ -966,11 +1684,10 @@
     color: var(--muted-foreground);
   }
   @media (max-width: 1400px) {
+    /* 窄窗口：素材栏和属性栏都收窄，列宽规则不变。 */
     .edit-upper {
-      grid-template-columns: 300px minmax(0, 1fr) 180px;
-    }
-    .edit-upper-collapsed {
-      grid-template-columns: minmax(0, 1fr) 180px;
+      --edit-library-width: 300px;
+      --edit-properties-min: 200px;
     }
     .editing-workbench .workbench-heading p {
       max-width: 360px;

@@ -7,6 +7,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { unwrap } from '../../renderer/ui';
 import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
 import { subtitleStyle } from './subtitles';
+import { ProgramGraphics } from './ProgramGraphics';
+import type { EditGraphic } from './graphics';
 import {
   programDuration,
   VIDEO_TRACKS,
@@ -25,6 +27,8 @@ interface Props {
   playing: boolean;
   // 当前时刻的字幕文字；与导出时烧进画面的样式比例一致。
   subtitle?: string;
+  // 当前时刻正在显示的图文；逐行出现时刻按 timeUs 判断。
+  graphics?: EditGraphic[];
   // 播放中每帧回报当前时刻（微秒）。
   onTime: (timeUs: number) => void;
   onEnded: () => void;
@@ -268,6 +272,14 @@ export function ProgramMonitor(props: Props) {
     <div className="edit-monitor">
       <div className="edit-program-stage" style={{ aspectRatio: `${width} / ${height}` }}>
         {props.subtitle && <ProgramSubtitle text={props.subtitle} width={width} height={height} />}
+        {!!props.graphics?.length && (
+          <ProgramGraphics
+            graphics={props.graphics}
+            timeUs={timeUs}
+            width={width}
+            height={height}
+          />
+        )}
         {ALL_TRACKS.map((track) =>
           [0, 1].map((index) =>
             isVideoElement(track) ? (

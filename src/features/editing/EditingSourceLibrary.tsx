@@ -32,6 +32,11 @@ interface Props {
   onThumbnail: (sourceId: string, fileId: string) => void;
   // 加入或移出素材栏；加入后返回的 Promise 结束时素材列表已刷新。
   onLibraryChange: (sourceIds: string[], inLibrary: boolean) => Promise<void>;
+  // 页签：视频音频素材或图文素材；图文页的内容由工作台提供（GraphicLibrary）。
+  tab: 'media' | 'graphics';
+  onTabChange: (tab: 'media' | 'graphics') => void;
+  graphicsPanel: React.ReactNode;
+  graphicCount: number;
 }
 
 // 版本选择弹窗的打开状态；segmentId 为空表示从顶部按钮打开。
@@ -59,6 +64,10 @@ export function EditingSourceLibrary({
   onCollapse,
   onThumbnail,
   onLibraryChange,
+  tab,
+  onTabChange,
+  graphicsPanel,
+  graphicCount,
 }: Props) {
   const [versionDialog, setVersionDialog] = useState<VersionDialogState>();
   // 「导入」菜单的位置（视口坐标）；视频和音频走各自的文件对话框。
@@ -195,27 +204,16 @@ export function EditingSourceLibrary({
   // 参考常见剪辑软件的素材面板：顶部一行小工具按钮，视频、音乐与音效平铺在同一个网格里。
   return (
     <aside className="edit-library">
-      <div className="edit-library-toolbar">
-        <button
-          className="edit-library-tool"
-          disabled={busy}
-          onClick={openImportMenu}
-          aria-label="导入素材"
-          aria-haspopup="menu"
-        >
-          <Plus size={13} />
-          导入
-          <ChevronDown size={12} />
+      <div className="edit-library-tabs" role="tablist" aria-label="素材类型">
+        <button role="tab" aria-selected={tab === 'media'} onClick={() => onTabChange('media')}>
+          视频音频
         </button>
         <button
-          className="edit-library-tool"
-          disabled={busy}
-          onClick={() => setVersionDialog({})}
-          aria-label="选择生成版本"
-          title="从分镜的生成版本中挑选放进素材栏"
+          role="tab"
+          aria-selected={tab === 'graphics'}
+          onClick={() => onTabChange('graphics')}
         >
-          <Layers size={13} />
-          版本
+          图文{graphicCount ? ` ${graphicCount}` : ''}
         </button>
         <button
           className="edit-library-tool edit-library-collapse"
@@ -226,17 +224,46 @@ export function EditingSourceLibrary({
           <PanelLeftClose size={14} />
         </button>
       </div>
-      <div className="edit-source-list">
-        <span className="edit-source-list-title">全部</span>
-        {hasSource ? (
-          <div className="edit-source-grid">
-            {renderVideoCards()}
-            {renderAudioCards()}
+      {tab === 'graphics' ? (
+        graphicsPanel
+      ) : (
+        <>
+          <div className="edit-library-toolbar">
+            <button
+              className="edit-library-tool"
+              disabled={busy}
+              onClick={openImportMenu}
+              aria-label="导入素材"
+              aria-haspopup="menu"
+            >
+              <Plus size={13} />
+              导入
+              <ChevronDown size={12} />
+            </button>
+            <button
+              className="edit-library-tool"
+              disabled={busy}
+              onClick={() => setVersionDialog({})}
+              aria-label="选择生成版本"
+              title="从分镜的生成版本中挑选放进素材栏"
+            >
+              <Layers size={13} />
+              版本
+            </button>
           </div>
-        ) : (
-          <p className="muted">采用生成结果、选择生成版本，或导入本地视频和音频。</p>
-        )}
-      </div>
+          <div className="edit-source-list">
+            <span className="edit-source-list-title">全部</span>
+            {hasSource ? (
+              <div className="edit-source-grid">
+                {renderVideoCards()}
+                {renderAudioCards()}
+              </div>
+            ) : (
+              <p className="muted">采用生成结果、选择生成版本，或导入本地视频和音频。</p>
+            )}
+          </div>
+        </>
+      )}
       {importMenu && (
         <ActionMenu
           left={importMenu.left}

@@ -30,6 +30,8 @@ import {
   positionedClips,
   quantizedClips,
   VIDEO_TRACKS,
+  AUDIO_TRACKS,
+  type AudioTrack,
   type EditClip,
   type EditDocument,
   type EditSource,
@@ -53,7 +55,9 @@ import {
 } from './source-library';
 import {
   applyTimelineMove,
+  canRemoveAudioTrack,
   canRemoveVideoTrack,
+  visibleAudioTracks,
   dropClip,
   moveClipToTrack,
   timelineRows,
@@ -62,6 +66,19 @@ import {
 import { ActionMenu, type MenuAction } from '../../components/action-menu/ActionMenu';
 import { MIN_SUBTITLE_US, subtitleAt, type EditSubtitle } from './subtitles';
 import { SubtitleProperties } from './SubtitleProperties';
+import { GraphicProperties } from './GraphicProperties';
+import { GRAPHIC_DRAG_TYPE, GraphicLibrary } from './GraphicLibrary';
+import {
+  GRAPHIC_TEMPLATES,
+  MAX_GRAPHIC_TRACKS,
+  MIN_GRAPHIC_US,
+  graphicFromAsset,
+  graphicsAt,
+  type EditGraphic,
+  type GraphicAsset,
+  type GraphicTemplate,
+} from './graphics';
+import { measureGraphic } from './graphics-measure';
 import { ClipProperties } from './ClipProperties';
 
 type State = ReturnType<EditingService['get']>;
@@ -86,6 +103,12 @@ const trackLabels: Record<EditClip['track'], string> = {
 const TIMELINE_HINT = 'V1 自动紧接 · 上层视频与音轨可自由移动 · 右键片段可换轨、分割、删除';
 // 字幕轨在时间轴最下方，不属于 EditTrack：字幕不是素材片段，单独存在 EditDocument.subtitles。
 const SUBTITLE_ROW = 'subtitle';
+// 图文轨（可有多条）在字幕轨上方，同样不属于 EditTrack，单独存在 EditDocument.graphics；
+// 行 id 为 graphic-1、graphic-2…，数字即图文所在的 track。
+const GRAPHIC_ROW_PREFIX = 'graphic-';
+const graphicRowId = (track: number) => GRAPHIC_ROW_PREFIX + track;
+const graphicRowTrack = (rowId: string) =>
+  rowId.startsWith(GRAPHIC_ROW_PREFIX) ? Number(rowId.slice(GRAPHIC_ROW_PREFIX.length)) : 0;
 const MIN_ZOOM = 20;
 const MAX_ZOOM = 200;
 // 时间轴刻度起点距左侧的像素，与 Timeline 的 startLeft 保持一致。
@@ -115,11 +138,14 @@ export function EditingWorkbench({
   const [monitorMode, setMonitorMode] = useState<'program' | 'source'>('program');
   const [previewSourceId, setPreviewSourceId] = useState('');
   // 素材拖到时间轴上方时的落点指示线（相对时间轴区域左侧的像素位置）。
-  const [dropIndicator, setDropIndicator] = useState<{ left: number; track: EditClip['track'] }>();
+  // track 为轨道名（视频、音轨）或 graphic（图文素材），决定指示线颜色。
+  const [dropIndicator, setDropIndicator] = useState<{ left: number; track: string }>();
   // 时间轴片段右键菜单的位置（视口坐标）。
   const [clipMenu, setClipMenu] = useState<{ clipId: string; left: number; top: number }>();
   // 时间轴顶栏「+」菜单的位置（视口坐标）。
   const [trackMenu, setTrackMenu] = useState<{ left: number; top: number }>();
+  // 素材栏页签：视频音频素材或图文素材。
+  const [libraryTab, setLibraryTab] = useState<'media' | 'graphics'>('media');
   const timelineBody = useRef<HTMLDivElement>(null);
   // 时间轴组件不提供读取横向滚动的方法，通过 onScroll 记录，用于换算拖放落点。
   const timelineScrollLeft = useRef(0);
@@ -172,22 +198,54 @@ export function EditingWorkbench({
   const sourceUpdated =
     !!state?.sourceChanged && !!doc && doc.sourceSignature !== state.sourceSignature;
   const subtitles = doc?.subtitles ?? [];
-  // 选中的可能是素材片段，也可能是字幕；两者共用 selectedId。
+  const graphics = doc?.graphics ?? [];
+  const graphicLibrary = doc?.graphicLibrary ?? [];
+  const graphicTrackCount = doc?.graphicTrackCount ?? 1;
+  // 选中的可能是素材片段、字幕、图文或素材栏里的图文素材；共用 selectedId。
   const selectedSubtitle = subtitles.find((item) => item.id === selectedId);
+  const selectedGraphic = graphics.find((item) => item.id === selectedId);
+  const selectedAsset = graphicLibrary.find((item) => item.id === selectedId);
   const currentSubtitle = subtitleAt(subtitles, Math.round(time * 1e6));
+  const currentGraphics = graphicsAt(graphics, Math.round(time * 1e6));
   const mainClips = clips.filter((clip) => clip.track === 'video');
-  // 属性面板标题按选中对象区分：字幕、视频片段或音频片段，右侧标出所在轨道。
-  const propertiesTitle = selectedSubtitle
-    ? '字幕'
-    : selected
-      ? isVideoTrack(selected.track)
-        ? '视频片段'
-        : '音频片段'
-      : '属性';
-  const propertiesTrack = selectedSubtitle ? '字幕轨' : selected ? trackLabels[selected.track] : '';
+  // 属性面板标题按选中对象区分：图文素材、图文、字幕、视频片段或音频片段，右侧标出所在位置。
+  const selectedLook = selectedGraphic ?? selectedAsset;
+  const propertiesTitle = selectedLook
+    ? GRAPHIC_TEMPLATES[selectedLook.template].label
+    : selectedSubtitle
+      ? '字幕'
+      : selected
+        ? isVideoTrack(selected.track)
+          ? '视频片段'
+          : '音频片段'
+        : '属性';
+  const propertiesTrack = selectedAsset
+    ? '图文素材'
+    : selectedGraphic
+      ? `图文 ${selectedGraphic.track ?? 1}`
+      : selectedSubtitle
+        ? '字幕轨'
+        : selected
+          ? trackLabels[selected.track]
+          : '';
   const videoTrackCount = doc?.videoTrackCount ?? 1;
   // 时间轴从上到下的轨道（V3、V2、V1、配乐、音效），拖放时按行序号找轨道。
-  const trackRows = useMemo(() => timelineRows(videoTrackCount), [videoTrackCount]);
+  // 要显示的音轨：有片段的总会显示，空的只在手动添加后显示。
+  const audioTracks = useMemo(
+    () => visibleAudioTracks({ clips: doc?.clips ?? [], audioTracks: doc?.audioTracks }),
+    [doc?.clips, doc?.audioTracks],
+  );
+  const trackRows = useMemo(
+    () => timelineRows(videoTrackCount, audioTracks),
+    [videoTrackCount, audioTracks],
+  );
+  // 图文轨编号，最上面一条在最前（如 [2, 1]）。
+  const graphicTracks = useMemo(
+    () => Array.from({ length: graphicTrackCount }, (_, index) => graphicTrackCount - index),
+    [graphicTrackCount],
+  );
+  // 时间轴全部行的 id，顺序与界面一致：素材轨道、图文轨、字幕轨。
+  const timelineRowIds: string[] = [...trackRows, ...graphicTracks.map(graphicRowId), SUBTITLE_ROW];
   const load = async () => {
     const next = await unwrap(window.studio.editing.get({ videoId: w.video.id }));
     if (mounted.current) {
@@ -299,9 +357,20 @@ export function EditingWorkbench({
       if (mounted.current) setBusy(false);
     }
   }
-  function edit(next: EditDocument) {
+  /**
+   * removedAudioTrack：这次修改是删除这条音轨。除此之外，删除或移走片段后变空的音轨
+   * 留在时间轴上（记进 audioTracks），轨道不会在编辑中途消失，要用轨道标签上的删除按钮去掉。
+   */
+  function edit(next: EditDocument, removedAudioTrack?: AudioTrack) {
+    if (!doc) return;
+    const emptied = visibleAudioTracks(doc).filter(
+      (track) =>
+        track !== removedAudioTrack &&
+        !next.clips.some((clip) => clip.track === track) &&
+        !next.audioTracks?.includes(track),
+    );
+    if (emptied.length) next = { ...next, audioTracks: [...(next.audioTracks ?? []), ...emptied] };
     if (
-      !doc ||
       busy ||
       (editContent(next) === editContent(doc) && next.sourceSignature === doc.sourceSignature)
     )
@@ -404,6 +473,19 @@ export function EditingWorkbench({
   }
   function remove() {
     setClipMenu(undefined);
+    if (doc && selectedAsset) {
+      edit({
+        ...doc,
+        graphicLibrary: graphicLibrary.filter((item) => item.id !== selectedAsset.id),
+      });
+      setSelectedId('');
+      return;
+    }
+    if (doc && selectedGraphic) {
+      edit({ ...doc, graphics: graphics.filter((item) => item.id !== selectedGraphic.id) });
+      setSelectedId('');
+      return;
+    }
     if (doc && selectedSubtitle) {
       edit({ ...doc, subtitles: subtitles.filter((item) => item.id !== selectedSubtitle.id) });
       setSelectedId('');
@@ -456,6 +538,146 @@ export function EditingWorkbench({
     edit({
       ...doc,
       subtitles: subtitles.map((item) => (item.id === next.id ? next : item)),
+    });
+  }
+  // 修改时间轴上的图文后按当前画面重新量字，导出才能画出包住文字的色块。
+  function patchGraphic(next: EditGraphic) {
+    if (!doc) return;
+    if (next.endUs - next.startUs < MIN_GRAPHIC_US) return;
+    if (next.lines.some((line) => line.atUs >= next.endUs - next.startUs)) return;
+    const measured = measureGraphic(next, doc.spec);
+    edit({
+      ...doc,
+      graphics: graphics.map((item) => (item.id === measured.id ? measured : item)),
+    });
+  }
+  // 修改素材栏里的图文素材；不影响已经放到时间轴上的图文。
+  function patchAsset(next: GraphicAsset) {
+    if (!doc) return;
+    const measured = measureGraphic(next, doc.spec);
+    edit({
+      ...doc,
+      graphicLibrary: graphicLibrary.map((item) => (item.id === measured.id ? measured : item)),
+    });
+  }
+  function addAssets(assets: GraphicAsset[], replaceScript = false) {
+    if (!doc) return;
+    const kept = replaceScript
+      ? graphicLibrary.filter((item) => item.origin !== 'script')
+      : graphicLibrary;
+    const measured = assets.map((asset) => measureGraphic(asset, doc.spec));
+    edit({ ...doc, graphicLibrary: [...kept, ...measured] });
+    return measured;
+  }
+  /** 新建文字图文素材：文字先用占位内容，选中后在属性面板里修改。 */
+  function createAsset(template: Exclude<GraphicTemplate, 'image'>) {
+    const placeholder: Record<typeof template, string[]> = {
+      card: ['要点', '说明文字'],
+      corner: ['角标文字'],
+      title: ['标题'],
+    };
+    const [asset] =
+      addAssets([
+        {
+          id: crypto.randomUUID(),
+          origin: 'manual',
+          template,
+          lines: placeholder[template].map((text, index) => ({
+            id: crypto.randomUUID(),
+            text,
+            atUs: template === 'card' ? index * 1_000_000 : 0,
+          })),
+        },
+      ]) ?? [];
+    if (asset) setSelectedId(asset.id);
+  }
+  /** 导入图片（logo、徽章等）作为图片图文素材，默认放右下角。 */
+  function importImageAsset() {
+    return action(async () => {
+      const image = await unwrap(window.studio.editing.importGraphicImage({ videoId: w.video.id }));
+      if (!image || !mounted.current) return;
+      // 导入期间 busy 为真，edit() 会忽略修改，这里直接写入文档和撤销历史。
+      const current = documentRef.current;
+      if (!current) return;
+      const asset: GraphicAsset = {
+        id: crypto.randomUUID(),
+        origin: 'manual',
+        template: 'image',
+        lines: [],
+        image,
+      };
+      setPast((p) => [...p.slice(-99), current]);
+      setFuture([]);
+      setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), asset] });
+      setSelectedId(asset.id);
+    });
+  }
+  /**
+   * 从剧本提取图文素材：剧本里每个【图文：…】标记成为「图文」页里的一个素材，附出处提示。
+   * 替换之前从剧本提取的素材（先确认，可撤销）；手动新建的和已放到时间轴上的图文不受影响。
+   */
+  function extractScriptAssets() {
+    return action(async () => {
+      if (!doc) return;
+      const previous = graphicLibrary.filter((item) => item.origin === 'script');
+      if (
+        previous.length &&
+        !(await confirmAction(
+          `重新提取会替换之前从剧本提取的 ${previous.length} 个图文素材（可撤销），继续吗？`,
+        ))
+      )
+        return;
+      const result = await unwrap(
+        window.studio.editing.scriptGraphicAssets({ videoId: w.video.id }),
+      );
+      if (!mounted.current) return;
+      if (!result.assets.length) {
+        setNotice('剧本里没有图文标记。在剧本里单独一行写【图文：文字卡｜第一行｜第二行】。');
+        return;
+      }
+      const current = documentRef.current ?? doc;
+      const measured = result.assets.map((asset) => measureGraphic(asset, current.spec));
+      setPast((p) => [...p.slice(-99), current]);
+      setFuture([]);
+      setDoc({
+        ...current,
+        graphicLibrary: [
+          ...(current.graphicLibrary ?? []).filter((item) => item.origin !== 'script'),
+          ...measured,
+        ],
+      });
+      setNotice(`已从剧本提取 ${measured.length} 个图文素材，拖到图文轨上使用。`);
+    });
+  }
+  /** 把图文素材放到时间轴上（素材的副本），并选中它。 */
+  function placeAsset(asset: GraphicAsset, startUs: number, track: number) {
+    if (!doc) return;
+    const graphic = measureGraphic(
+      graphicFromAsset(asset, { id: crypto.randomUUID(), startUs, track }),
+      doc.spec,
+    );
+    edit({ ...doc, graphics: [...graphics, graphic] });
+    setSelectedId(graphic.id);
+    setMonitorMode('program');
+  }
+  function addGraphicTrack() {
+    if (!doc || graphicTrackCount >= MAX_GRAPHIC_TRACKS) return;
+    edit({ ...doc, graphicTrackCount: graphicTrackCount + 1 });
+  }
+  // 只能删除最上面一条空的图文轨，避免轨道编号错位。
+  const canRemoveGraphicTrack =
+    graphicTrackCount > 1 && !graphics.some((item) => (item.track ?? 1) === graphicTrackCount);
+  function removeTopGraphicTrack() {
+    if (!doc || !canRemoveGraphicTrack) return;
+    edit({ ...doc, graphicTrackCount: graphicTrackCount - 1 });
+  }
+  function moveGraphicToTrack(track: number) {
+    if (!doc || !selectedGraphic) return;
+    edit({
+      ...doc,
+      graphics: graphics.map((item) =>
+        item.id === selectedGraphic.id ? { ...item, track } : item,
+      ),
     });
   }
   /**
@@ -564,8 +786,9 @@ export function EditingWorkbench({
     // 上层视频轨只由用户通过「+」添加；拖到最上方轨道之上（刻度区）不是有效落点。
     const aboveRows = !!rows.length && event.clientY < rows[0].getBoundingClientRect().top;
     if (aboveRows) return;
-    // 最下方的字幕轨不接收素材。
-    if (rowIndex >= trackRows.length) return;
+    // 最下方的图文轨、字幕轨不接收视频；音频拖到那里（或还没有音轨时拖到任何地方）放进配乐轨，
+    // 配乐轨随之出现。
+    if (rowIndex >= trackRows.length && kind !== 'audio') return;
     const rowTrack: EditClip['track'] = trackRows[rowIndex] ?? 'music';
     const track: EditClip['track'] =
       kind === 'audio'
@@ -592,7 +815,46 @@ export function EditingWorkbench({
       timelineScrollLeft.current;
     return { rowTrack, track, pointerUs, indicatorLeft };
   }
+  /**
+   * 图文素材拖到时间轴的落点：指针在某条图文轨上就放进那条轨，在其他行上放进图文 1；
+   * 开始时间取指针所在时刻。指针在刻度区之上时不是有效落点。
+   */
+  function resolveGraphicDrop(event: React.DragEvent) {
+    const body = timelineBody.current;
+    const area = body?.querySelector('.timeline-editor-edit-area');
+    if (!doc || !body || !area) return undefined;
+    const rows = [...area.querySelectorAll('.timeline-editor-edit-row')];
+    if (rows.length && event.clientY < rows[0].getBoundingClientRect().top) return undefined;
+    const rowIndex = rows.findIndex((row) => {
+      const box = row.getBoundingClientRect();
+      return event.clientY >= box.top && event.clientY < box.bottom;
+    });
+    const track = graphicRowTrack(timelineRowIds[rowIndex] ?? '') || 1;
+    const areaBox = area.getBoundingClientRect();
+    const bodyBox = body.getBoundingClientRect();
+    const pointerSeconds = Math.max(
+      0,
+      (event.clientX - areaBox.left + timelineScrollLeft.current - TIMELINE_START_LEFT) / zoom,
+    );
+    const startUs = Math.round(pointerSeconds * 1000) * 1000;
+    const indicatorLeft =
+      areaBox.left -
+      bodyBox.left +
+      TIMELINE_START_LEFT +
+      pointerSeconds * zoom -
+      timelineScrollLeft.current;
+    return { track, startUs, indicatorLeft };
+  }
   function handleTimelineDragOver(event: React.DragEvent) {
+    if (event.dataTransfer.types.includes(GRAPHIC_DRAG_TYPE)) {
+      if (busy) return;
+      const target = resolveGraphicDrop(event);
+      setDropIndicator(target ? { left: target.indicatorLeft, track: 'graphic' } : undefined);
+      if (!target) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      return;
+    }
     const kind = draggedSourceKind(event.dataTransfer.types);
     if (!kind || busy) return;
     const target = resolveDropTarget(event, kind);
@@ -609,6 +871,16 @@ export function EditingWorkbench({
   // 拖入的素材按默认区间（采用选段或整条）添加；需要截取时在素材监视器里操作。
   function handleTimelineDrop(event: React.DragEvent) {
     setDropIndicator(undefined);
+    if (event.dataTransfer.types.includes(GRAPHIC_DRAG_TYPE)) {
+      if (busy || !doc) return;
+      event.preventDefault();
+      const asset = graphicLibrary.find(
+        (item) => item.id === event.dataTransfer.getData(GRAPHIC_DRAG_TYPE),
+      );
+      const target = resolveGraphicDrop(event);
+      if (asset && target) placeAsset(asset, target.startUs, target.track);
+      return;
+    }
     const kind = draggedSourceKind(event.dataTransfer.types);
     if (!kind || busy || !doc) return;
     event.preventDefault();
@@ -634,6 +906,29 @@ export function EditingWorkbench({
   function removeTopVideoTrack() {
     if (!doc || !canRemoveVideoTrack(doc.clips, videoTrackCount)) return;
     edit({ ...doc, videoTrackCount: videoTrackCount - 1 });
+  }
+  function addAudioTrack(track: AudioTrack) {
+    if (!doc || audioTracks.includes(track)) return;
+    edit({ ...doc, audioTracks: [...(doc.audioTracks ?? []), track] });
+  }
+  function removeAudioTrack(track: AudioTrack) {
+    if (!doc || !canRemoveAudioTrack(doc, track)) return;
+    edit({ ...doc, audioTracks: (doc.audioTracks ?? []).filter((item) => item !== track) }, track);
+  }
+  // 「+」菜单：还能加的视频轨，以及没显示的配乐、音效轨。
+  function trackMenuActions(): MenuAction[] {
+    const actions: MenuAction[] = [];
+    if (videoTrackCount < MAX_VIDEO_TRACKS)
+      actions.push({ label: '添加视频轨', onSelect: addVideoTrack });
+    for (const track of AUDIO_TRACKS)
+      if (!audioTracks.includes(track))
+        actions.push({
+          label: `添加${trackLabels[track]}轨`,
+          onSelect: () => addAudioTrack(track),
+        });
+    if (graphicTrackCount < MAX_GRAPHIC_TRACKS)
+      actions.push({ label: '添加图文轨', onSelect: addGraphicTrack });
+    return actions;
   }
   // ActionMenu 依赖 onClose 注册全局监听，保持引用稳定。
   const closeClipMenu = useCallback(() => setClipMenu(undefined), []);
@@ -676,6 +971,11 @@ export function EditingWorkbench({
             onSelect: () => moveSelectedToTrack(track),
           });
     }
+    // 图文换轨：时间轴组件不能跨行拖动，用菜单换到别的图文轨（决定叠放上下）。
+    if (selectedGraphic)
+      for (const track of graphicTracks)
+        if (track !== (selectedGraphic.track ?? 1))
+          actions.push({ label: `移到图文 ${track}`, onSelect: () => moveGraphicToTrack(track) });
     actions.push({ label: '删除', onSelect: remove });
     return actions;
   }
@@ -738,17 +1038,32 @@ export function EditingWorkbench({
               selected: c.id === selectedId,
             })),
         }))
-        .concat({
-          id: SUBTITLE_ROW,
-          actions: subtitles.map((item) => ({
-            id: item.id,
-            start: item.startUs / 1e6,
-            end: item.endUs / 1e6,
-            effectId: SUBTITLE_ROW,
-            selected: item.id === selectedId,
+        .concat(
+          // 图文轨：最上面一条在最前，和视频轨一样上层在上。
+          graphicTracks.map((track) => ({
+            id: graphicRowId(track),
+            actions: graphics
+              .filter((item) => (item.track ?? 1) === track)
+              .map((item) => ({
+                id: item.id,
+                start: item.startUs / 1e6,
+                end: item.endUs / 1e6,
+                effectId: 'graphic',
+                selected: item.id === selectedId,
+              })),
           })),
-        }),
-    [clips, subtitles, selectedId, trackRows],
+          {
+            id: SUBTITLE_ROW,
+            actions: subtitles.map((item) => ({
+              id: item.id,
+              start: item.startUs / 1e6,
+              end: item.endUs / 1e6,
+              effectId: SUBTITLE_ROW,
+              selected: item.id === selectedId,
+            })),
+          },
+        ),
+    [clips, subtitles, graphics, graphicTracks, selectedId, trackRows],
   );
   // 指针下方是哪条可换入的轨道：视频片段只能换到已有的视频轨，音频片段只能在配乐、音效之间换；
   // 原轨道、不兼容的轨道或轨道之外返回 undefined（拖动换轨不会新建轨道）。
@@ -803,8 +1118,23 @@ export function EditingWorkbench({
       const endUs = Math.round(placed.end * 1000) * 1000;
       return endUs - startUs >= MIN_SUBTITLE_US ? { ...item, startUs, endUs } : item;
     });
+    // 图文同样自由拖动和拉伸；各行的出现时刻相对图文开始，拖动时跟着走，
+    // 拉伸到比最晚出现的那一行还短时不接受。
+    const graphicActions = next
+      .filter((row) => graphicRowTrack(row.id))
+      .flatMap((row) => row.actions);
+    const nextGraphics = graphics.map((item) => {
+      const placed = graphicActions.find((a) => a.id === item.id);
+      if (!placed) return item;
+      const startUs = Math.max(0, Math.round(placed.start * 1000) * 1000);
+      const endUs = Math.round(placed.end * 1000) * 1000;
+      const latestLineUs = Math.max(0, ...item.lines.map((line) => line.atUs));
+      return endUs - startUs >= MIN_GRAPHIC_US && endUs - startUs > latestLineUs
+        ? { ...item, startUs, endUs }
+        : item;
+    });
     for (const row of next) {
-      if (row.id === SUBTITLE_ROW) continue;
+      if (row.id === SUBTITLE_ROW || graphicRowTrack(row.id)) continue;
       for (const a of row.actions) {
         const c = clips.find((c) => c.id === a.id),
           s = state.sources.find((s) => s.id === c?.sourceId);
@@ -828,7 +1158,7 @@ export function EditingWorkbench({
       }
     }
     const moved = applyTimelineMove(doc.clips, placements, state.sources);
-    edit({ ...doc, clips: moved ?? doc.clips, subtitles: nextSubtitles });
+    edit({ ...doc, clips: moved ?? doc.clips, subtitles: nextSubtitles, graphics: nextGraphics });
     return false;
   }
   // 刻度尺：标签间隔随缩放变化；每个间隔仍按帧细分，拖动片段时继续吸附到帧。
@@ -937,6 +1267,28 @@ export function EditingWorkbench({
               setThumbs((current) => ({ ...current, [sourceId]: fileId }))
             }
             onLibraryChange={changeLibrary}
+            tab={libraryTab}
+            onTabChange={setLibraryTab}
+            graphicCount={graphicLibrary.length}
+            graphicsPanel={
+              <GraphicLibrary
+                assets={graphicLibrary}
+                selectedId={selectedId}
+                busy={busy}
+                onExtract={() => void extractScriptAssets()}
+                onCreate={createAsset}
+                onImportImage={() => void importImageAsset()}
+                onSelect={(asset) => setSelectedId(asset.id)}
+                onInsert={(asset) => placeAsset(asset, Math.round(playhead() * 1e6), 1)}
+                onRemove={(asset) =>
+                  doc &&
+                  edit({
+                    ...doc,
+                    graphicLibrary: graphicLibrary.filter((item) => item.id !== asset.id),
+                  })
+                }
+              />
+            }
           />
         )}
         <NoticeToast message={notice} />
@@ -988,6 +1340,7 @@ export function EditingWorkbench({
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
                   subtitle={currentSubtitle?.text}
+                  graphics={currentGraphics}
                   onTime={handlePlaybackTime}
                   onEnded={() => stopPlayback(duration)}
                   onError={setNotice}
@@ -1010,11 +1363,33 @@ export function EditingWorkbench({
             <strong>{propertiesTitle}</strong>
             {propertiesTrack && <span className="edit-property-track">{propertiesTrack}</span>}
           </div>
-          {selectedSubtitle ? (
+          {selectedAsset ? (
+            <GraphicProperties
+              key={selectedAsset.id}
+              graphic={selectedAsset}
+              busy={busy}
+              onChange={patchAsset}
+              onRemove={remove}
+              frame={doc.spec}
+              removeLabel="删除素材"
+            />
+          ) : selectedGraphic ? (
+            <GraphicProperties
+              key={selectedGraphic.id}
+              graphic={selectedGraphic}
+              busy={busy}
+              onChange={patchGraphic}
+              onRemove={remove}
+              frame={doc.spec}
+              removeLabel="删除图文"
+              playheadUs={Math.round(time * 1e6)}
+            />
+          ) : selectedSubtitle ? (
             <SubtitleProperties
               key={selectedSubtitle.id}
               subtitle={selectedSubtitle}
               busy={busy}
+              playheadUs={Math.round(time * 1e6)}
               onChange={patchSubtitle}
               onRemove={remove}
             />
@@ -1029,7 +1404,7 @@ export function EditingWorkbench({
               onMove={move}
             />
           ) : (
-            <p className="muted">选择时间轴上的片段或字幕，调整时间、文字和音量。</p>
+            <p className="muted">选择时间轴上的片段、图文或字幕，调整时间、文字和音量。</p>
           )}
         </aside>
       </div>
@@ -1040,7 +1415,7 @@ export function EditingWorkbench({
               small
               aria-label="添加轨道"
               title={TIMELINE_HINT}
-              disabled={busy || videoTrackCount >= MAX_VIDEO_TRACKS}
+              disabled={busy || !trackMenuActions().length}
               onClick={openTrackMenu}
             >
               <Plus size={16} />
@@ -1153,6 +1528,39 @@ export function EditingWorkbench({
                     <Trash2 size={13} />
                   </button>
                 )}
+                {(track === 'music' || track === 'sfx') && (
+                  <button
+                    className="edit-track-remove"
+                    disabled={busy || !canRemoveAudioTrack(doc, track)}
+                    onClick={() => removeAudioTrack(track)}
+                    aria-label={`删除${trackLabels[track]}轨`}
+                    title={
+                      canRemoveAudioTrack(doc, track)
+                        ? `删除这条空的${trackLabels[track]}轨`
+                        : '轨道上还有片段，删掉或移走后才能删除'
+                    }
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+            ))}
+            {graphicTracks.map((track, index) => (
+              <div key={track} data-graphic-track={track}>
+                <span className="edit-track-chip graphic">
+                  {graphicTrackCount > 1 ? `图文 ${track}` : '图文'}
+                </span>
+                {index === 0 && track > 1 && (
+                  <button
+                    className="edit-track-remove"
+                    disabled={busy || !canRemoveGraphicTrack}
+                    onClick={removeTopGraphicTrack}
+                    aria-label={`删除图文轨 ${track}`}
+                    title="删除这条空图文轨"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
               </div>
             ))}
             <div data-subtitle-track>
@@ -1168,10 +1576,11 @@ export function EditingWorkbench({
               video3: { id: 'video3', name: 'V3 视频' },
               music: { id: 'music', name: '配乐' },
               sfx: { id: 'sfx', name: '音效' },
+              graphic: { id: 'graphic', name: '图文' },
               [SUBTITLE_ROW]: { id: SUBTITLE_ROW, name: '字幕' },
             }}
-            // 刻度区 42px、每条轨道 64px（含最下方的字幕轨），另留滚动条空间。
-            style={{ width: '100%', height: 68 + (trackRows.length + 1) * 64 }}
+            // 刻度区 42px、每条轨道 64px（含下方的图文轨和字幕轨），另留滚动条空间。
+            style={{ width: '100%', height: 68 + timelineRowIds.length * 64 }}
             rowHeight={64}
             scale={rulerStep}
             scaleWidth={zoom * rulerStep}
@@ -1187,6 +1596,12 @@ export function EditingWorkbench({
             onActionResizing={({ action, row, start, end }) => {
               if (row.id === SUBTITLE_ROW)
                 return start >= 0 && (end - start) * 1e6 >= MIN_SUBTITLE_US;
+              if (graphicRowTrack(row.id)) {
+                const graphic = graphics.find((item) => item.id === action.id);
+                const latestLineUs = Math.max(0, ...(graphic?.lines ?? []).map((l) => l.atUs));
+                const lengthUs = (end - start) * 1e6;
+                return start >= 0 && lengthUs >= MIN_GRAPHIC_US && lengthUs > latestLineUs;
+              }
               const c = clips.find((c) => c.id === action.id),
                 s = state.sources.find((s) => s.id === c?.sourceId);
               if (!c || !s) return false;
@@ -1199,7 +1614,8 @@ export function EditingWorkbench({
               );
             }}
             onActionMoveStart={({ action, row }) => {
-              if (row.id !== SUBTITLE_ROW) startCrossTrackDrag(action.id);
+              if (row.id !== SUBTITLE_ROW && !graphicRowTrack(row.id))
+                startCrossTrackDrag(action.id);
             }}
             onChange={timelineChange}
             onClickActionOnly={(_e, p) => {
@@ -1222,6 +1638,29 @@ export function EditingWorkbench({
             }}
             getScaleRender={(t) => <span>{rulerLabel(t)}</span>}
             getActionRender={(action, row) => {
+              if (graphicRowTrack(row.id)) {
+                const graphic = graphics.find((item) => item.id === action.id);
+                const text =
+                  graphic?.template === 'image'
+                    ? (graphic.image?.name ?? '图片')
+                    : (graphic?.lines.map((line) => line.text).join(' / ') ?? '');
+                return (
+                  <div
+                    className={`edit-timeline-clip graphic ${selectedId === action.id ? 'selected' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`选择图文：${text}`}
+                    aria-pressed={selectedId === action.id}
+                    title={text}
+                    onContextMenu={(event) => openClipMenu(event, action.id)}
+                  >
+                    <span className="edit-clip-name">
+                      <strong>{graphic ? GRAPHIC_TEMPLATES[graphic.template].label : ''}</strong>{' '}
+                      {text}
+                    </span>
+                  </div>
+                );
+              }
               if (row.id === SUBTITLE_ROW) {
                 const subtitle = subtitles.find((item) => item.id === action.id);
                 return (
@@ -1283,7 +1722,7 @@ export function EditingWorkbench({
           </div>
         )}
       </section>
-      {clipMenu && (selected ?? selectedSubtitle)?.id === clipMenu.clipId && (
+      {clipMenu && (selected ?? selectedSubtitle ?? selectedGraphic)?.id === clipMenu.clipId && (
         <ActionMenu
           left={clipMenu.left}
           top={clipMenu.top}
@@ -1297,7 +1736,7 @@ export function EditingWorkbench({
           left={trackMenu.left}
           top={trackMenu.top}
           label="添加轨道"
-          actions={[{ label: '添加视频轨', onSelect: addVideoTrack }]}
+          actions={trackMenuActions()}
           onClose={closeTrackMenu}
         />
       )}

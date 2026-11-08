@@ -1,25 +1,33 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
-import { Button } from '../../renderer/ui';
-import { PropertyFact, PropertySection, SecondsField } from './PropertyFields';
+import { TimeRangeBar } from './TimeRangeBar';
 import { MIN_SUBTITLE_US, type EditSubtitle } from './subtitles';
 
+// 每秒超过这么多个词，观众（尤其是学英语的观众）读不完，提示偏快。
+const FAST_WORDS_PER_SECOND = 3;
+
 /**
- * 属性面板里的字幕：文字和显示时间。文字在失去焦点时提交，一次修改只占一步撤销；
- * 时间显示到 0.01 秒，开始、结束之间不能短于最短显示时长。
+ * 属性面板里的字幕：上面是按成片里的样子显示的文字（深色底、白色粗体描边、居中），
+ * 下面一行是词数和语速，最后是显示时间条。
+ * 文字在回车或失去焦点时提交，Shift+回车换行；一次修改只占一步撤销。
  */
 export function SubtitleProperties({
   subtitle,
   busy,
+  playheadUs,
   onChange,
   onRemove,
 }: {
   subtitle: EditSubtitle;
   busy: boolean;
+  playheadUs?: number;
   onChange: (patch: Partial<EditSubtitle>) => void;
   onRemove: () => void;
 }) {
   const [draft, setDraft] = useState(subtitle.text);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // 撤销、重做或重新识别后文字变了，草稿跟着更新。
+  useEffect(() => setDraft(subtitle.text), [subtitle.text]);
 
   function commitText() {
     const text = draft.trim();
@@ -30,53 +38,57 @@ export function SubtitleProperties({
     if (text !== subtitle.text) onChange({ text });
   }
 
+  // 语速按正在编辑的文字算，改字时立刻看到变化。
+  const words = draft.trim() ? draft.trim().split(/\s+/).length : 0;
+  const seconds = (subtitle.endUs - subtitle.startUs) / 1e6;
+  const wordsPerSecond = seconds > 0 ? words / seconds : 0;
+  const fast = wordsPerSecond > FAST_WORDS_PER_SECOND;
+
   return (
-    <>
-      <PropertySection title="文字">
-        <textarea
-          aria-label="字幕文字"
-          rows={3}
-          disabled={busy}
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commitText}
-        />
-      </PropertySection>
-      <PropertySection title="显示时间">
-        <div className="edit-property-grid">
-          <SecondsField
-            label="开始（秒）"
-            ariaLabel="字幕开始时间（秒）"
-            valueUs={subtitle.startUs}
-            disabled={busy}
-            onCommit={(startUs) => {
-              if (subtitle.endUs - startUs < MIN_SUBTITLE_US) return false;
-              onChange({ startUs });
-            }}
-          />
-          <SecondsField
-            label="结束（秒）"
-            ariaLabel="字幕结束时间（秒）"
-            valueUs={subtitle.endUs}
-            disabled={busy}
-            onCommit={(endUs) => {
-              if (endUs - subtitle.startUs < MIN_SUBTITLE_US) return false;
-              onChange({ endUs });
-            }}
-          />
-        </div>
-        <PropertyFact
-          label="显示时长"
-          value={`${((subtitle.endUs - subtitle.startUs) / 1e6).toFixed(2)} 秒`}
-        />
-        <p className="muted">也可以在时间轴上拖动字幕块，或拉伸两端调整时间。</p>
-      </PropertySection>
-      <div className="edit-property-actions">
-        <Button small disabled={busy} onClick={onRemove}>
-          <Trash2 size={14} />
-          删除字幕
-        </Button>
+    <div className="graphic-editor subtitle-editor">
+      <textarea
+        ref={field}
+        className="subtitle-text"
+        aria-label="字幕文字"
+        rows={2}
+        disabled={busy}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onKeyDown={(event) => {
+          // 回车提交，Shift+回车换行（字幕可以分两行）；Esc 放弃这次输入。
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            field.current?.blur();
+          }
+          if (event.key === 'Escape') setDraft(subtitle.text);
+        }}
+        onBlur={commitText}
+      />
+      <div className={`subtitle-pace ${fast ? 'fast' : ''}`}>
+        <span>{words} 词</span>
+        <span>每秒 {wordsPerSecond.toFixed(1)} 词</span>
+        {fast && (
+          <strong
+            title={`每秒超过 ${FAST_WORDS_PER_SECOND} 个词不容易读完，可以拉长显示时间或拆成两条`}
+          >
+            偏快
+          </strong>
+        )}
       </div>
-    </>
+      <TimeRangeBar
+        startUs={subtitle.startUs}
+        endUs={subtitle.endUs}
+        playheadUs={playheadUs}
+        disabled={busy}
+        labelPrefix="字幕"
+        hint="也可以在时间轴上拖动字幕块，或拉伸两端调整时间"
+        canUse={(range) => range.endUs - range.startUs >= MIN_SUBTITLE_US}
+        onChange={(range) => onChange(range)}
+      />
+      <button type="button" className="graphic-remove" disabled={busy} onClick={onRemove}>
+        <Trash2 size={13} aria-hidden="true" />
+        删除字幕
+      </button>
+    </div>
   );
 }

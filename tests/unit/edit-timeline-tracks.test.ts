@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'vitest';
 import {
   applyTimelineMove,
+  canRemoveAudioTrack,
   canRemoveVideoTrack,
+  visibleAudioTracks,
   dropClip,
   moveClipToTrack,
   timelineRows,
@@ -47,6 +49,27 @@ describe('timelineRows', () => {
     expect(timelineRows(1)).toEqual(['video', 'music', 'sfx']);
     expect(timelineRows(2)).toEqual(['video2', 'video', 'music', 'sfx']);
     expect(timelineRows(3)).toEqual(['video3', 'video2', 'video', 'music', 'sfx']);
+  });
+
+  test('只列出给定的音轨', () => {
+    expect(timelineRows(1, [])).toEqual(['video']);
+    expect(timelineRows(2, ['sfx'])).toEqual(['video2', 'video', 'sfx']);
+  });
+});
+
+describe('visibleAudioTracks', () => {
+  test('有片段的音轨总会显示，空音轨只在手动添加后显示', () => {
+    expect(visibleAudioTracks({ clips: [] })).toEqual([]);
+    expect(visibleAudioTracks({ clips: [makeClip('m', 'sfx')] })).toEqual(['sfx']);
+    expect(visibleAudioTracks({ clips: [makeClip('m', 'sfx')], audioTracks: ['music'] })).toEqual([
+      'music',
+      'sfx',
+    ]);
+  });
+
+  test('只能删除没有片段的音轨', () => {
+    expect(canRemoveAudioTrack({ clips: [makeClip('m', 'music')] }, 'music')).toBe(false);
+    expect(canRemoveAudioTrack({ clips: [makeClip('m', 'music')] }, 'sfx')).toBe(true);
   });
 });
 

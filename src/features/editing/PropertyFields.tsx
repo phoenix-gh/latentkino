@@ -21,15 +21,29 @@ export function SecondsField({
   valueUs,
   disabled,
   onCommit,
+  className = 'edit-property-field',
+  prefix,
+  suffix,
+  digits = 2,
 }: {
   label: string;
   ariaLabel: string;
   valueUs: number;
   disabled?: boolean;
+  /** 外层样式；紧凑场景（图文的出现时刻、显示时间）换成各自的样式。 */
+  className?: string;
+  /** 输入框前后的小字，如“+”“秒”。 */
+  prefix?: string;
+  suffix?: string;
+  /** 显示的小数位数。 */
+  digits?: number;
   /** 返回 false 表示数值不可用（如超出素材范围），输入框恢复原值。 */
   onCommit: (valueUs: number) => boolean | void;
 }) {
-  const formatted = (valueUs / 1e6).toFixed(2);
+  const formatted = (valueUs / 1e6).toFixed(digits);
+  // 默认用带统一外观的输入框；自定义外层样式时用原生输入框，外观完全交给那里的 CSS
+  // （Input 自带的工具类在 utilities 层，优先级高于剪辑页 components 层的样式，盖不过）。
+  const Field = className === 'edit-property-field' ? Input : 'input';
   const [draft, setDraft] = useState(formatted);
   useEffect(() => setDraft(formatted), [formatted]);
 
@@ -48,13 +62,14 @@ export function SecondsField({
   }
 
   return (
-    <label className="edit-property-field">
-      <span>{label}</span>
-      <Input
+    <label className={className}>
+      {label && <span>{label}</span>}
+      {prefix && <i aria-hidden="true">{prefix}</i>}
+      <Field
         aria-label={ariaLabel}
         type="number"
         min={0}
-        step={0.01}
+        step={digits >= 2 ? 0.01 : 0.1}
         disabled={disabled}
         value={draft}
         onChange={(event) => setDraft(event.target.value)}
@@ -65,6 +80,7 @@ export function SecondsField({
           if (event.key === 'Escape') setDraft(formatted);
         }}
       />
+      {suffix && <i aria-hidden="true">{suffix}</i>}
     </label>
   );
 }

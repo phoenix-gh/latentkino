@@ -5,8 +5,19 @@ import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import type { ProjectService } from '../projects/service';
-import { assert, type GenerationResult } from '../../shared/domain';
+import { assert, type GenerationResult, type StageRevision } from '../../shared/domain';
 import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
+import {
+  MAX_GRAPHIC_TRACKS,
+  GRAPHIC_FADE_IN_MS,
+  GRAPHIC_FADE_OUT_MS,
+  MIN_GRAPHIC_US,
+  imageLayout,
+  parseScriptGraphicMarkers,
+  type EditGraphic,
+  type GraphicAsset,
+  type GraphicContent,
+} from './graphics';
 import { buildAss, placeTranscript, type EditSubtitle, type TranscriptCue } from './subtitles';
 import type { SubtitleRecognizer } from './subtitle-model';
 import {
@@ -25,7 +36,17 @@ import {
   type EditSource,
 } from './types';
 export const editSignature = (
-  doc: Pick<EditDocument, 'clips' | 'spec' | 'videoTrackCount' | 'subtitles'>,
+  doc: Pick<
+    EditDocument,
+    | 'clips'
+    | 'spec'
+    | 'videoTrackCount'
+    | 'subtitles'
+    | 'graphics'
+    | 'audioTracks'
+    | 'graphicTrackCount'
+    | 'graphicLibrary'
+  >,
 ) => createHash('sha256').update(editContent(doc)).digest('hex');
 /**
  * 同一段落的生成结果按生成时间编号（第 1 版、第 2 版…），供素材栏区分多次生成。
@@ -60,6 +81,57 @@ const subtitleSchema = z.object({
   startUs: micros,
   endUs: micros,
   text: z.string().max(500),
+});
+// 图文的外观（素材和时间轴上的图文共用）：文字图文至少一行，图片图文必须带图片。
+const graphicContentShape = {
+  template: z.enum(['card', 'corner', 'title', 'image']),
+  color: z.enum(['yellow', 'white', 'purple', 'custom']).optional(),
+  background: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  textColor: z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .optional(),
+  backgroundOpacity: z.number().min(0).max(1).optional(),
+  position: z
+    .enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'left', 'center', 'right'])
+    .optional(),
+  scale: z.number().min(0.05).max(1).optional(),
+  opacity: z.number().min(0.1).max(1).optional(),
+  image: z
+    .object({
+      fileId: z.string().min(1),
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+      name: z.string().max(200).optional(),
+    })
+    .optional(),
+  lines: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().max(300),
+        atUs: micros,
+        rows: z.array(z.string().max(300)).max(20).optional(),
+        widthEm: z.number().positive().max(200).optional(),
+      }),
+    )
+    .max(12),
+};
+const graphicSchema = z.object({
+  id: z.string().min(1),
+  startUs: micros,
+  endUs: micros,
+  track: z.number().int().min(1).max(MAX_GRAPHIC_TRACKS).optional(),
+  ...graphicContentShape,
+});
+const graphicAssetSchema = z.object({
+  id: z.string().min(1),
+  origin: z.enum(['script', 'manual']),
+  hint: z.string().max(200).optional(),
+  ...graphicContentShape,
 });
 // 识别结果缓存的版本：时间修正规则变化后旧缓存不再使用。
 const TRANSCRIPT_CACHE_VERSION = 3;
@@ -266,9 +338,37 @@ export class EditingService {
       '剪辑时长超出支持范围。',
     );
     const subtitles = this.validSubtitles(input.subtitles);
+    const graphicTrackCount = input.graphicTrackCount ?? 1;
+    assert(
+      Number.isInteger(graphicTrackCount) &&
+        graphicTrackCount >= 1 &&
+        graphicTrackCount <= MAX_GRAPHIC_TRACKS,
+      'INVALID_TRACK_COUNT',
+      '图文轨数量超出范围。',
+    );
+    const graphics = this.validGraphics(input.graphics, graphicTrackCount);
+    const graphicLibrary = this.validGraphicLibrary(input.graphicLibrary);
+    // 手动添加的空音轨：只接受配乐、音效，去重；有片段的音轨本来就会显示，不必记录。
+    const audioTracksParsed = z
+      .array(z.enum(['music', 'sfx']))
+      .max(2)
+      .optional()
+      .safeParse(input.audioTracks);
+    assert(audioTracksParsed.success, 'INVALID_TRACK', '音轨设置无效。');
+    const audioTracks = [...new Set(audioTracksParsed.data ?? [])].filter(
+      (track) => !clips.some((clip) => clip.track === track),
+    );
     // 规格只能是已有快照或当前项目规格（前面已校验）。
-    // 只有一条视频轨时不写 videoTrackCount、没有字幕时不写 subtitles，保持旧数据形态。
-    const { videoTrackCount: _previousCount, subtitles: _previousSubtitles, ...oldFields } = old;
+    // 只有一条视频轨时不写 videoTrackCount、没有字幕或图文时不写对应字段，保持旧数据形态。
+    const {
+      videoTrackCount: _previousCount,
+      subtitles: _previousSubtitles,
+      graphics: _previousGraphics,
+      audioTracks: _previousAudioTracks,
+      graphicTrackCount: _previousGraphicTrackCount,
+      graphicLibrary: _previousGraphicLibrary,
+      ...oldFields
+    } = old;
     const saved = this.db.put(
       'edit',
       old.id,
@@ -276,6 +376,10 @@ export class EditingService {
         ...oldFields,
         ...(videoTrackCount > 1 ? { videoTrackCount } : {}),
         ...(subtitles.length ? { subtitles } : {}),
+        ...(graphics.length ? { graphics } : {}),
+        ...(audioTracks.length ? { audioTracks } : {}),
+        ...(graphicTrackCount > 1 ? { graphicTrackCount } : {}),
+        ...(graphicLibrary.length ? { graphicLibrary } : {}),
         spec: input.spec,
         clips: normalized,
         sourceSignature:
@@ -285,6 +389,55 @@ export class EditingService {
     ).data;
     this.notify({ type: 'editing.updated', payload: { videoId: old.videoId } });
     return saved;
+  }
+  /** 图文：模板和颜色是已知值，时长不短于最短显示时长，每行出现时刻落在图文时长内。 */
+  private validGraphics(input: unknown, graphicTrackCount: number): EditGraphic[] {
+    if (input === undefined) return [];
+    const parsed = z.array(graphicSchema).max(2000).safeParse(input);
+    assert(parsed.success, 'INVALID_GRAPHIC', '图文内容无效。');
+    const ids = new Set<string>();
+    for (const graphic of parsed.data) {
+      this.assertGraphicContent(graphic);
+      assert(
+        graphic.endUs - graphic.startUs >= MIN_GRAPHIC_US && graphic.endUs <= 6 * 3600 * 1e6,
+        'INVALID_GRAPHIC',
+        '图文的显示时长太短。',
+      );
+      assert(
+        graphic.lines.every((line) => line.atUs < graphic.endUs - graphic.startUs),
+        'INVALID_GRAPHIC',
+        '图文的文字要在图文结束前出现。',
+      );
+      assert((graphic.track ?? 1) <= graphicTrackCount, 'INVALID_TRACK', '图文所在的轨道不存在。');
+      assert(!ids.has(graphic.id), 'INVALID_GRAPHIC', '图文 id 重复。');
+      ids.add(graphic.id);
+    }
+    return parsed.data as EditGraphic[];
+  }
+  /** 图文素材：外观规则与时间轴上的图文相同，id 不重复。 */
+  private validGraphicLibrary(input: unknown): GraphicAsset[] {
+    if (input === undefined) return [];
+    const parsed = z.array(graphicAssetSchema).max(500).safeParse(input);
+    assert(parsed.success, 'INVALID_GRAPHIC', '图文素材无效。');
+    const ids = new Set<string>();
+    for (const asset of parsed.data) {
+      this.assertGraphicContent(asset);
+      assert(!ids.has(asset.id), 'INVALID_GRAPHIC', '图文素材 id 重复。');
+      ids.add(asset.id);
+    }
+    return parsed.data as GraphicAsset[];
+  }
+  // 文字图文至少有一行文字；图片图文必须引用一个存在的图片文件。
+  private assertGraphicContent(content: GraphicContent) {
+    if (content.template === 'image') {
+      assert(content.image, 'INVALID_GRAPHIC', '图片图文缺少图片。');
+      this.media.resolve(content.image.fileId);
+    } else
+      assert(
+        content.lines.some((line) => line.text.trim()),
+        'INVALID_GRAPHIC',
+        '图文至少要有一行文字。',
+      );
   }
   /** 字幕必须有正向时长、id 不重复，时间不超过剪辑支持的最长时长。 */
   private validSubtitles(input: unknown): EditSubtitle[] {
@@ -373,6 +526,49 @@ export class EditingService {
       progress(index + 1);
     }
     return { subtitles, failures };
+  }
+  /**
+   * 从剧本提取图文素材：读出最新剧本里的图文标记（写法见 parseScriptGraphicMarkers），
+   * 每个标记变成素材栏「图文」页里的一个素材，附出处提示；不放到时间轴上，由用户拖入。
+   * 结果交回界面合并进素材库（替换之前从剧本提取的素材），保存后生效。
+   */
+  scriptGraphicAssets(input: { videoId: string }): { assets: GraphicAsset[] } {
+    this.projects.workspace(input.videoId);
+    const script = this.db
+      .list<StageRevision>('stage', input.videoId)
+      .filter((revision) => revision.stage === 'script')
+      .at(-1)?.content;
+    assert(
+      typeof script === 'string' && script.trim(),
+      'SCRIPT_MISSING',
+      '这个视频还没有剧本，无法从剧本提取图文。',
+    );
+    const assets = parseScriptGraphicMarkers(script).map((marker) => ({
+      id: randomUUID(),
+      origin: 'script' as const,
+      hint: marker.hint || undefined,
+      template: marker.template,
+      lines: marker.lines.map((text, index) => ({
+        id: randomUUID(),
+        text,
+        // 文字卡的第二行起，每行比上一行晚 1 秒出现，和样片的逐条弹出一致。
+        atUs: marker.template === 'card' ? index * 1_000_000 : 0,
+      })),
+    }));
+    return { assets };
+  }
+  /** 导入图片（logo、徽章等）作为图片图文素材：复制进媒体库，记下原始尺寸。 */
+  async importGraphicImage(input: { videoId: string; path?: string }) {
+    this.projects.workspace(input.videoId);
+    assert(input.path, 'INVALID_PATH');
+    const info = await probeMedia(input.path).catch(() => undefined);
+    assert(
+      info && info.width > 0 && info.height > 0,
+      'INVALID_MEDIA',
+      '无法读取图片，请选择 PNG、JPG 或 WebP 图片。',
+    );
+    const file = await this.media.importFile(input.path);
+    return { fileId: file.id, width: info.width, height: info.height, name: basename(input.path) };
   }
   /** 版本选择弹窗加入素材栏，或把手动加入的素材移出素材栏；只改显示标记，不删除生成结果。 */
   setInLibrary(input: { videoId: string; sourceIds: string[]; inLibrary: boolean }) {
@@ -623,12 +819,46 @@ export class EditingService {
           `amix=inputs=${mixInputs.length + audio.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[audio]`,
       );
       await mkdir(this.media.root, { recursive: true });
-      // 字幕最后烧进合成好的画面，盖在所有视频轨之上。
+      // 图片图文（logo 等）：每张图作为循环的静止画面输入，按位置缩放、设透明度，
+      // 只在自己的时段叠加并淡入淡出；按图文轨从下到上叠，文字图文和字幕再盖在上面。
       let videoLabel = '[video]';
-      if (doc.subtitles?.length) {
+      const images = (doc.graphics ?? [])
+        .filter((graphic) => graphic.template === 'image' && graphic.image)
+        .filter((graphic) => graphic.startUs / 1e6 < duration)
+        .sort(
+          (left, right) => (left.track ?? 1) - (right.track ?? 1) || left.startUs - right.startUs,
+        );
+      images.forEach((graphic, index) => {
+        const input = media.length + index;
+        const layout = imageLayout(graphic, { width, height });
+        const start = graphic.startUs / 1e6;
+        const end = Math.min(graphic.endUs / 1e6, duration);
+        const fadeIn = GRAPHIC_FADE_IN_MS / 500;
+        const fadeOut = GRAPHIC_FADE_OUT_MS / 1000;
+        args.push('-loop', '1', '-framerate', String(fps), '-t', String(end), '-i');
+        args.push(this.media.resolve(graphic.image!.fileId));
+        const output = `[img${index}]`;
+        filters.push(
+          `[${input}:v]format=rgba,scale=${layout.width}:${layout.height},` +
+            `colorchannelmixer=aa=${layout.opacity},` +
+            `fade=t=in:st=${start}:d=${fadeIn}:alpha=1,` +
+            `fade=t=out:st=${Math.max(start, end - fadeOut)}:d=${fadeOut}:alpha=1[image${index}]`,
+          `${videoLabel}[image${index}]overlay=${layout.left}:${layout.top}:` +
+            `enable='between(t,${start},${end})':eof_action=pass${output}`,
+        );
+        videoLabel = output;
+      });
+      // 字幕和文字图文最后烧进合成好的画面，盖在所有视频轨和图片之上。
+      if (doc.subtitles?.length || doc.graphics?.some((graphic) => graphic.template !== 'image')) {
         subtitleFile = join(this.media.root, randomUUID() + '.ass');
-        await writeFile(subtitleFile, buildAss(doc.subtitles, { width, height }), 'utf8');
-        filters.push(`[video]subtitles=filename=${ffmpegFilterPath(subtitleFile)}[subtitled]`);
+        await writeFile(
+          subtitleFile,
+          buildAss(doc.subtitles ?? [], { width, height }, doc.graphics ?? []),
+          'utf8',
+        );
+        filters.push(
+          `${videoLabel}subtitles=filename=${ffmpegFilterPath(subtitleFile)}[subtitled]`,
+        );
         videoLabel = '[subtitled]';
       }
       path = join(this.media.root, randomUUID() + '.mp4');

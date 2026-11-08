@@ -5,6 +5,8 @@ import {
   seedResult,
 } from '../helpers/continuous-fixture';
 import { EditingService } from '../../src/features/editing/service';
+import { join } from 'node:path';
+import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 import { launchDesktop } from './helpers/desktop';
 
 test('生成段落有更新时，时间轴工具栏出现“更新视频轨”，不在编辑区插入提示条', async () =>
@@ -144,6 +146,80 @@ test('在素材监视器预览时，点击时间轴刻度或轨道空白处切�
         .nth(1)
         .click({ position: { x: 300, y: 30 } });
       await expect(programMode).toHaveAttribute('aria-pressed', 'true');
+    } finally {
+      await app.close();
+    }
+  }));
+
+test('配乐、音效轨：空的不显示，用「+」添加、标签上删除；删到空的轨道保留到手动删除', async () =>
+  withContinuousFixture(async (f) => {
+    test.setTimeout(120000);
+    const segment = f.projects.workspace(f.video.id).segments[0];
+    const adopted = await seedResult(
+      f,
+      segment.id,
+      await createFrameFixture({ directory: f.root, kind: 'cfr', audio: false }),
+    );
+    f.db.put(
+      'segment',
+      segment.id,
+      {
+        ...segment,
+        title: '开场',
+        adoptedResultId: adopted.id,
+        adoptedSelection: { resultId: adopted.id, inUs: 0, outUs: 1000000 },
+        continuityState: 'confirmed',
+      },
+      segment.revision,
+    );
+    const music = join(f.root, 'music.wav');
+    await runMediaTool(resolveToolPath('ffmpeg'), [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'sine=frequency=660:duration=1',
+      music,
+    ]);
+    const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+    editor.get(f.video.id);
+    await editor.import({ videoId: f.video.id, path: music, kind: 'audio' });
+    const app = await launchDesktop(f.root);
+    try {
+      const page = await app.firstWindow();
+      await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      const musicLabel = page.locator('.edit-track-labels [data-track="music"]');
+      const sfxLabel = page.locator('.edit-track-labels [data-track="sfx"]');
+      await expect(page.locator('.edit-track-labels [data-track]')).toHaveCount(1);
+      await expect(musicLabel).toHaveCount(0);
+
+      // 没有音轨时把音频拖到时间轴，自动放进配乐轨。
+      await page
+        .getByLabel('音频素材：music.wav', { exact: true })
+        .dragTo(page.locator('.timeline-editor-edit-row').nth(1), {
+          targetPosition: { x: 20, y: 30 },
+        });
+      await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
+      await expect(musicLabel).toHaveText('配乐');
+      await expect(page.getByRole('button', { name: '删除配乐轨' })).toBeDisabled();
+
+      // 删掉最后一个片段，配乐轨留着，可以手动删除。
+      await expect(page.locator('.edit-timeline-clip.music')).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await page.keyboard.press('Delete');
+      await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(0);
+      await expect(musicLabel).toHaveCount(1);
+      await musicLabel.hover();
+      await page.getByRole('button', { name: '删除配乐轨' }).click();
+      await expect(musicLabel).toHaveCount(0);
+
+      await page.getByRole('button', { name: '添加轨道', exact: true }).click();
+      await page.getByRole('menuitem', { name: '添加音效轨', exact: true }).click();
+      await expect(sfxLabel).toHaveText('音效');
+      await page.getByRole('button', { name: '撤销剪辑' }).click();
+      await expect(sfxLabel).toHaveCount(0);
     } finally {
       await app.close();
     }

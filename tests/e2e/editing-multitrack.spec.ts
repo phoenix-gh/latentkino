@@ -34,12 +34,12 @@ test('多轨：添加视频轨、拖到 V2、右键删除并撤销、删除空�
       // 时间轴组件会多渲染一行占位，轨道数按左侧轨道标签计。
       const trackLabels = page.locator('.edit-track-labels [data-track]');
       const overlayClips = page.locator('.edit-timeline-clip.video2');
-      await expect(trackLabels).toHaveCount(3);
+      await expect(trackLabels).toHaveCount(1);
 
       await page.getByRole('button', { name: '添加轨道', exact: true }).click();
       await page.getByRole('menuitem', { name: '添加视频轨', exact: true }).click();
       await expect(page.locator('.edit-track-labels [data-track="video2"]')).toHaveText('V2');
-      await expect(trackLabels).toHaveCount(4);
+      await expect(trackLabels).toHaveCount(2);
 
       // V2 在最上面一行。
       await page
@@ -63,20 +63,20 @@ test('多轨：添加视频轨、拖到 V2、右键删除并撤销、删除空�
       await overlayClips.first().click({ button: 'right' });
       await page.getByRole('menuitem', { name: '删除', exact: true }).click();
       await page.getByRole('button', { name: '删除视频轨 V2' }).click();
-      await expect(trackLabels).toHaveCount(3);
+      await expect(trackLabels).toHaveCount(1);
 
       // 上层视频轨只能用「+」添加：拖到时间刻度区不会新建轨道，也不会放下片段。
       await page
         .getByRole('button', { name: '预览素材：开场 · 第 1 版' })
         .dragTo(page.locator('.timeline-editor-time-area'), { targetPosition: { x: 60, y: 10 } });
-      await expect(trackLabels).toHaveCount(3);
+      await expect(trackLabels).toHaveCount(1);
       await expect(page.locator('.edit-timeline-clip')).toHaveCount(1);
       await page.getByRole('button', { name: '添加轨道', exact: true }).click();
       await page.getByRole('menuitem', { name: '添加视频轨', exact: true }).click();
       await page
         .getByRole('button', { name: '预览素材：开场 · 第 1 版' })
         .dragTo(rows.first(), { targetPosition: { x: 60, y: 30 } });
-      await expect(trackLabels).toHaveCount(4);
+      await expect(trackLabels).toHaveCount(2);
       await expect(overlayClips).toHaveCount(1);
       await expect(page.locator('.edit-property-volume')).toContainText('0%');
 
@@ -123,7 +123,7 @@ test('多轨：添加视频轨、拖到 V2、右键删除并撤销、删除空�
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: '添加轨道', exact: true }).click();
       await page.getByRole('menuitem', { name: '添加视频轨', exact: true }).click();
-      await expect(trackLabels).toHaveCount(5);
+      await expect(trackLabels).toHaveCount(3);
       const topRowBox = await rows.first().boundingBox();
       if (!topRowBox) throw new Error('V3 轨道不可见');
       await dragClipTo(mainClips.first(), topRowBox.x + 30, topRowBox.y + 30);

@@ -3,6 +3,7 @@
  * 查找某一时刻的字幕、生成导出用的 ASS 字幕文件。实时预览和导出共用同一套样式比例，
  * 保证监视器里看到的字号、位置与烧进成片的一致。
  */
+import { graphicAssEvents, graphicAssStyle, type EditGraphic } from './graphics';
 
 /** 字幕轨上的一条字幕，时间是成片时间轴上的微秒。 */
 export interface EditSubtitle {
@@ -226,7 +227,11 @@ function assText(text: string) {
 }
 
 /** 导出时烧进画面的 ASS 字幕：画布尺寸等于成片尺寸，样式见 subtitleStyle。 */
-export function buildAss(subtitles: EditSubtitle[], frame: { width: number; height: number }) {
+export function buildAss(
+  subtitles: EditSubtitle[],
+  frame: { width: number; height: number },
+  graphics: EditGraphic[] = [],
+) {
   const style = subtitleStyle(frame);
   const events = [...subtitles]
     .sort((left, right) => left.startUs - right.startUs)
@@ -245,10 +250,13 @@ export function buildAss(subtitles: EditSubtitle[], frame: { width: number; heig
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Default,Arial,${style.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${style.outline},0,2,${style.marginH},${style.marginH},${style.marginV},1`,
+    graphicAssStyle(),
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
     ...events,
+    // 图文（词汇卡、角标、标题等）和字幕写在同一个文件里，层级更高，盖在字幕上面。
+    ...graphicAssEvents(graphics, frame),
     '',
   ].join('\n');
 }

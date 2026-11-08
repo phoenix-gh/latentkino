@@ -266,6 +266,10 @@ export function createRouter(
       setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>
         editing.setInLibrary({ ...input, videoId: id(input.videoId) }),
       render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
+      scriptGraphicAssets: (input: { videoId: string }) =>
+        editing.scriptGraphicAssets({ videoId: id(input.videoId) }),
+      importGraphicImage: (input: { videoId: string; path?: string }) =>
+        editing.importGraphicImage({ videoId: id(input.videoId), path: input.path }),
       transcribe: (input: Parameters<EditingService['transcribe']>[0]) =>
         editing.transcribe({ ...input, videoId: id(input.videoId) }),
     },

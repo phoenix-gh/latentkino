@@ -53,7 +53,17 @@ export const API_METHODS = {
     'clearKeyframeAdoption',
     'ensureTail',
   ],
-  editing: ['waveform', 'get', 'save', 'import', 'render', 'setInLibrary', 'transcribe'],
+  editing: [
+    'waveform',
+    'get',
+    'save',
+    'import',
+    'render',
+    'setInLibrary',
+    'transcribe',
+    'scriptGraphicAssets',
+    'importGraphicImage',
+  ],
   subtitles: [
     'modelStatus',
     'downloadModel',

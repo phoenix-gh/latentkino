@@ -7,6 +7,8 @@ import {
   positionedClips,
   videoTrackNumber,
   VIDEO_TRACKS,
+  AUDIO_TRACKS,
+  type AudioTrack,
   type EditClip,
   type EditDocument,
   type EditSource,
@@ -35,10 +37,28 @@ export interface TimelinePlacement {
   outUs: number;
 }
 
-/** 时间轴从上到下的轨道：上层视频轨在 V1 上方，最高的一条在最前。 */
-export function timelineRows(videoTrackCount: number): EditTrack[] {
+/** 时间轴从上到下的轨道：上层视频轨在 V1 上方，最高的一条在最前；音轨只列出要显示的。 */
+export function timelineRows(
+  videoTrackCount: number,
+  audioTracks: readonly AudioTrack[] = AUDIO_TRACKS,
+): EditTrack[] {
   const videoRows = VIDEO_TRACKS.slice(0, videoTrackCount).reverse();
-  return [...videoRows, 'music', 'sfx'];
+  return [...videoRows, ...AUDIO_TRACKS.filter((track) => audioTracks.includes(track))];
+}
+
+/**
+ * 要显示的音轨：有片段的配乐、音效轨总会显示；没有片段的只在手动添加后显示（audioTracks），
+ * 用不到时不占时间轴空间。
+ */
+export function visibleAudioTracks(doc: Pick<EditDocument, 'clips' | 'audioTracks'>) {
+  return AUDIO_TRACKS.filter(
+    (track) => doc.audioTracks?.includes(track) || doc.clips.some((clip) => clip.track === track),
+  );
+}
+
+/** 只能删除没有片段的音轨；有片段时先删掉或移走片段。 */
+export function canRemoveAudioTrack(doc: Pick<EditDocument, 'clips'>, track: AudioTrack) {
+  return !doc.clips.some((clip) => clip.track === track);
 }
 
 /** 只能删除最上层且没有片段的上层轨道，避免删除后轨道编号错位。 */

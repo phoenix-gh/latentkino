@@ -63,6 +63,16 @@ test('字幕轨：选中字幕修改文字，监视器叠加当前字幕；没�
       await expect(subtitleBlocks.first()).toContainText('Good morning!');
       await expect(page.locator('.edit-program-subtitle')).toHaveText('Good morning!');
       await expect(page.locator('.workbench-heading')).toContainText('有未保存修改');
+      // 字幕 0.6 秒内两个词：每秒 3.3 词，提示偏快；拉长到 1 秒后不再偏快。
+      const pace = page.locator('.subtitle-pace');
+      await expect(pace).toContainText('2 词');
+      await expect(pace).toContainText('偏快');
+      const length = page.getByLabel('字幕显示时长（秒）');
+      await length.fill('1');
+      await length.press('Enter');
+      await expect(page.getByLabel('字幕结束时间（秒）')).toHaveValue('1.00');
+      await expect(pace).not.toContainText('偏快');
+      await page.getByRole('button', { name: '撤销剪辑' }).click();
 
       await page.getByRole('button', { name: '撤销剪辑' }).click();
       await expect(subtitleBlocks.first()).toContainText('Hello there');

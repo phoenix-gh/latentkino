@@ -109,7 +109,8 @@ test('整片监视器按时间轴实时播放，不生成预览文件', async ()
       await expect(page.getByRole('button', { name: '分割', exact: true })).toHaveCount(0);
       await expect(page.getByRole('button', { name: '删除', exact: true })).toHaveCount(0);
       await expect(page.locator('.edit-track-labels [data-track="video"]')).toHaveText('V1');
-      await expect(page.locator('.edit-track-labels [data-track="music"]')).toHaveText('配乐');
+      // 没有音频片段时不显示空的配乐、音效轨。
+      await expect(page.locator('.edit-track-labels [data-track="music"]')).toHaveCount(0);
       await page.getByRole('button', { name: '添加轨道', exact: true }).click();
       await page
         .getByRole('menu', { name: '添加轨道' })
