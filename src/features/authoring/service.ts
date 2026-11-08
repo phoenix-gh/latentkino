@@ -11,7 +11,10 @@ import { extractedAssetsSchema, applyExtractedAssets } from '../assets/extractio
 import { resolveSharedPicks, type AssetResolution } from '../../shared/asset-extraction';
 import { AssetService } from '../assets/service';
 import { AssetDraftService } from '../assets/draft-service';
-import { StoryboardService } from '../storyboard/service';
+import { StoryboardService, type BRollDraft } from '../storyboard/service';
+import { parseBRollMarkers } from '../b-roll/markers';
+import { clampNoteDuration } from '../editing/note-clips';
+import type { EditNote } from '../editing/types';
 import { resolveStoredVideoSettings } from '../settings/video-settings';
 import { mergeWrittenPrompts, parseGeneratedPrompts } from './parse-prompts';
 import { attachVisionInputs } from './vision-inputs';
@@ -73,7 +76,7 @@ import { KeyframeService } from '../storyboard/keyframe-service';
 import { beatsToTimelineText } from '../storyboard/shot-beats';
 import { plainShotText } from '../storyboard/shot-text';
 import { resolveReferenceRetention } from '../../shared/reference-retention';
-import type { BoardShot, ShotBeat } from '../storyboard/types';
+import type { BoardShot, ShotBeat, StoryboardState } from '../storyboard/types';
 const shots = z
   .array(
     z.object({
@@ -114,6 +117,38 @@ const rewrittenShotsSchema = z.object({
   ),
   ambience: z.string().optional(),
 });
+// “B-roll 设计”环节的模型返回：每条剧本标记一个分镜段。
+const bRollReplySchema = z.array(
+  z.object({
+    index: z.number().int(),
+    title: z.string().min(1),
+    description: z.string().default(''),
+    shots: z.array(z.object({ start: z.number(), end: z.number(), text: z.string() })).min(1),
+    seconds: z.number().positive(),
+    ambience: z.string().optional(),
+    assetNames: z.array(z.string()).optional(),
+    graphic: z
+      .object({
+        template: z.enum(['card', 'corner', 'title']),
+        lines: z.array(z.string().min(1)).min(1),
+      })
+      .optional(),
+  }),
+);
+// “剪辑要点分析”环节的模型返回：每项一个剪辑占位。
+const editNotesReplySchema = z.array(
+  z.object({
+    kind: z.string().min(1).max(40),
+    title: z.string().max(200),
+    hint: z.string().max(1000).default(''),
+    placement: z.enum(['start', 'end', 'none']).catch('none'),
+    seconds: z.number().positive().catch(2),
+    suggestions: z
+      .array(z.object({ segment: z.number().int(), start: z.number(), end: z.number() }))
+      .max(10)
+      .optional(),
+  }),
+);
 const imageCreationStageSchema = z
   .object({
     projectId: z.string().min(1),
@@ -550,6 +585,185 @@ export class AuthoringService {
     const saved = this.save({ ...input, content });
     return saved;
   }
+  /**
+   * 生成 B-roll：读出剧本里的【B-roll】标记（含插入的原句），交给“B-roll 设计”环节的 LLM，
+   * 每条标记设计一个分镜段，写成排在主线之后的 B-roll 分镜段。
+   * 模型返回不合法时整体报错、分镜段不变；漏掉的标记列在 missing 里，已有的对应分镜段保持原样。
+   */
+  async generateBRoll(input: {
+    videoId: string;
+  }): Promise<StoryboardState & { generated: number; missing: string[] }> {
+    const storyboard = new StoryboardService(
+      this.db,
+      this.projects,
+      new AssetService(this.db, ''),
+      this.settings,
+      this.llm,
+      {} as any,
+    );
+    const workspace = this.projects.workspace(input.videoId);
+    const script = String(this.latest(workspace.video.id, 'script')?.content ?? '');
+    const markers = parseBRollMarkers(script);
+    assert(
+      markers.length > 0,
+      'NO_B_ROLL',
+      '剧本里没有 B-roll 设计，请先在剧本里写【B-roll】标记。',
+    );
+    // 主线分镜段（不含已生成的 B-roll）连同镜头文字交给模型，让角色声音和场景保持一致。
+    const mainBoard = storyboard
+      .get({ videoId: workspace.video.id })
+      .shots.filter((shot) => !shot.bRollKey);
+    const values: PromptValues = {
+      ...this.stagePromptValues(workspace, 'storyboard'),
+      b_roll_designs: JSON.stringify(
+        markers.map(({ index, kind, design, scene, sourceLine }) => ({
+          index,
+          kind,
+          design,
+          scene,
+          sourceLine,
+        })),
+      ),
+      board_outline: mainBoardText(mainBoard),
+    };
+    const request = resolvePrompt(this.db, {
+      operation: 'bRoll',
+      videoId: workspace.video.id,
+      values,
+    });
+    const { provider, model } = this.model(workspace.project);
+    const text = await this.llm.generate(provider, model, request.messages, {
+      stage: request.template.label,
+      projectId: workspace.project.id,
+      projectName: workspace.project.name,
+      videoId: workspace.video.id,
+      videoTitle: workspace.video.title,
+      template: request.template,
+    });
+    let raw: unknown;
+    try {
+      raw = JSON.parse(
+        text
+          .trim()
+          .replace(/^```(?:json)?\s*/, '')
+          .replace(/\s*```$/, ''),
+      );
+    } catch {
+      raw = undefined;
+    }
+    const parsed = bRollReplySchema.safeParse(raw);
+    assert(
+      parsed.success,
+      'INVALID_B_ROLL',
+      '模型返回的内容不是 B-roll 列表，分镜段保持不变，请重试。',
+    );
+    const indexes = parsed.data.map((item) => item.index);
+    assert(
+      new Set(indexes).size === indexes.length &&
+        indexes.every((index) => index >= 0 && index < markers.length),
+      'INVALID_B_ROLL',
+      '模型返回的 B-roll 序号与剧本里的设计对不上，分镜段保持不变，请重试。',
+    );
+    assert(
+      parsed.data.every((item) => item.shots.some((beat) => beat.text.trim())),
+      'EMPTY_B_ROLL',
+      '模型返回的 B-roll 里有空镜头，分镜段保持不变，请重试。',
+    );
+    const drafts: BRollDraft[] = parsed.data.map((item) => ({
+      marker: markers[item.index],
+      title: item.title.trim(),
+      description: item.description.trim(),
+      shots: item.shots,
+      seconds: item.seconds,
+      ambience: item.ambience?.trim() ?? '',
+      assetNames: [...new Set(item.assetNames ?? [])],
+      ...(item.graphic ? { graphic: item.graphic } : {}),
+    }));
+    const state = storyboard.applyBRoll({
+      videoId: workspace.video.id,
+      drafts,
+      markerKeys: markers.map((marker) => marker.key),
+    });
+    const missing = markers.filter((marker) => !indexes.includes(marker.index)).map((m) => m.key);
+    return { ...state, generated: drafts.length, missing };
+  }
+
+  /**
+   * 剪辑要点分析：把剧本（去掉 B-roll 标记）和本集主线视频段清单交给“剪辑要点分析”环节，
+   * 读出剪辑占位（如冷开场）。结果只返回给剪辑页，由界面并入剪辑工程后照常保存。
+   * 推荐素材不合法（段序号不在清单里、起止超出该段时长）时丢掉，占位本身保留。
+   */
+  async analyzeEditNotes(input: { videoId: string }): Promise<{ notes: EditNote[] }> {
+    const workspace = this.projects.workspace(input.videoId);
+    const script = String(this.latest(workspace.video.id, 'script')?.content ?? '');
+    assert(script.trim(), 'SCRIPT_MISSING', '这个视频还没有剧本，无法分析剪辑要点。');
+    const segments = editSegmentList(this.db, workspace);
+    const values: PromptValues = {
+      ...this.stagePromptValues(workspace, 'storyboard'),
+      edit_segments: JSON.stringify(
+        segments.map((item, index) => ({
+          index: index + 1,
+          title: item.title,
+          seconds: item.seconds,
+          adopted: item.adopted,
+          shots: item.shots,
+        })),
+      ),
+    };
+    const request = resolvePrompt(this.db, {
+      operation: 'editNotes',
+      videoId: workspace.video.id,
+      values,
+    });
+    const { provider, model } = this.model(workspace.project);
+    const text = await this.llm.generate(provider, model, request.messages, {
+      stage: request.template.label,
+      projectId: workspace.project.id,
+      projectName: workspace.project.name,
+      videoId: workspace.video.id,
+      videoTitle: workspace.video.title,
+      template: request.template,
+    });
+    let raw: unknown;
+    try {
+      raw = JSON.parse(
+        text
+          .trim()
+          .replace(/^```(?:json)?\s*/, '')
+          .replace(/\s*```$/, ''),
+      );
+    } catch {
+      raw = undefined;
+    }
+    const parsed = editNotesReplySchema.safeParse(raw);
+    assert(parsed.success, 'INVALID_EDIT_NOTES', '模型返回的内容不是剪辑占位列表，请重试。');
+    const notes: EditNote[] = parsed.data.map((item) => ({
+      id: randomUUID(),
+      kind: item.kind.trim(),
+      title: item.title.trim(),
+      hint: item.hint.trim(),
+      placement: item.placement,
+      durationUs: clampNoteDuration(item.seconds * 1e6),
+      suggestions: (item.suggestions ?? []).flatMap((suggestion) => {
+        const segment = segments[suggestion.segment - 1];
+        const valid =
+          !!segment &&
+          suggestion.start >= 0 &&
+          suggestion.end > suggestion.start &&
+          suggestion.end <= segment.seconds + 0.001;
+        if (!valid) return [];
+        return [
+          {
+            segmentId: segment.id,
+            inUs: Math.round(suggestion.start * 1e6),
+            outUs: Math.round(Math.min(suggestion.end, segment.seconds) * 1e6),
+          },
+        ];
+      }),
+    }));
+    return { notes };
+  }
+
   /**
    * 按用户改写的本段简述，重写一个分镜段的镜头和环境声。
    * 写镜头的规矩沿用当前方案“分镜设计”模板的系统提示词，整集的输出要求换成只输出本段；
@@ -1302,6 +1516,47 @@ function boardOutlineText(board: BoardShot[], currentId: string): string {
     .map(
       (item, index) =>
         `${index + 1}. ${item.title}：${plainShotText(item.description)}${item.id === currentId ? '（本段）' : ''}`,
+    )
+    .join('\n');
+}
+
+/**
+ * 剪辑可用的主线视频段：按段落顺序，跳过 B-roll。时长取采用视频的时长，还没采用时取计划时长；
+ * 镜头取对应分镜段的镜头（引用标签还原成名称）。
+ */
+function editSegmentList(db: StudioDb, workspace: Workspace) {
+  return workspace.segments
+    .filter((segment) => {
+      const shot = boardShotForSegment(db, segment);
+      return shot?.roll !== 'b-roll';
+    })
+    .map((segment) => {
+      const shot = boardShotForSegment(db, segment);
+      const adopted = workspace.results.find((result) => result.id === segment.adoptedResultId);
+      const seconds =
+        adopted?.info?.durationSeconds ?? shot?.seconds ?? segment.plannedSeconds ?? 0;
+      return {
+        id: segment.id,
+        title: segment.title,
+        seconds: Math.round(seconds * 100) / 100,
+        adopted: !!adopted,
+        shots: (shot?.shots ?? []).map((beat) => ({
+          start: beat.start,
+          end: beat.end,
+          text: plainShotText(beat.text),
+        })),
+      };
+    });
+}
+
+/** 主线分镜段连同镜头文字，生成 B-roll 时用来保持角色声音和场景一致。 */
+function mainBoardText(board: BoardShot[]): string {
+  return board
+    .map((item, index) =>
+      [
+        `${index + 1}. ${item.title}：${plainShotText(item.description)}`,
+        ...item.shots.map((beat) => `   - ${plainShotText(beat.text)}`),
+      ].join('\n'),
     )
     .join('\n');
 }

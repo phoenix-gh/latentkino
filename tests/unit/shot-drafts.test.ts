@@ -30,3 +30,23 @@ test('其他操作完成后重新读取分镜，本地未保存的尾帧提示�
   const fresh = [boardShot('a', { lastFrame, revision: 2 })];
   expect(mergeShotDrafts(fresh, base, local)[0].lastFrame?.prompt.zh).toBe('刺猬回头');
 });
+
+test('重新读取分镜时，本地改过的剪辑用途和插入点保留', () => {
+  const base = [boardShot('a', { roll: 'b-roll', sourceLine: "I didn't mean to!" })];
+  const local = [boardShot('a', { roll: 'b-roll', sourceLine: 'Oops!' })];
+  const fresh = [boardShot('a', { roll: 'b-roll', sourceLine: "I didn't mean to!", revision: 2 })];
+  expect(mergeShotDrafts(fresh, base, local)[0].sourceLine).toBe('Oops!');
+  const switched = mergeShotDrafts(
+    [boardShot('a', { revision: 2 })],
+    [boardShot('a')],
+    [boardShot('a', { roll: 'b-roll' })],
+  );
+  expect(switched[0].roll).toBe('b-roll');
+});
+
+test('后台移出的分镜段，本地没改过时从草稿里去掉', () => {
+  const base = [boardShot('a'), boardShot('b')];
+  const local = [boardShot('a'), boardShot('b')];
+  const fresh = [boardShot('a', { revision: 2 })];
+  expect(mergeShotDrafts(fresh, base, local).map((shot) => shot.id)).toEqual(['a']);
+});

@@ -117,6 +117,22 @@
   min-width: 0;
 }
 
+/* 标签独立占位，标题单独省略，避免长标题把 B-roll 裁成半截边框。 */
+.board-rail-title {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.board-rail-title strong {
+  flex: 1;
+  min-width: 0;
+}
+
+.board-rail-title .board-roll-tag {
+  flex: none;
+}
+
 .board-rail-text strong,
 .board-rail-text small {
   overflow: hidden;
@@ -195,6 +211,66 @@
 
 .board-seconds input {
   width: 72px;
+}
+
+/* 剪辑用途：A-roll / B-roll 两段式切换。 */
+.board-roll-switch {
+  display: inline-flex;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.board-roll-switch button {
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.board-roll-switch button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.board-roll-switch button:disabled {
+  cursor: default;
+}
+
+/* B-roll 段的插入点：标题栏下方单独一行。 */
+.board-insert-point {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.board-insert-point > span {
+  flex: none;
+  color: var(--muted-foreground);
+}
+
+.board-insert-point input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 分镜段列表里 B-roll 的标记。 */
+.board-roll-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  border-radius: 4px;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .board-seconds.is-warning {

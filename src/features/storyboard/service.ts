@@ -33,6 +33,7 @@ import type {
   VideoAsset,
 } from './types';
 import { syncBoardSegments } from './plan-source';
+import type { BRollMarker } from '../b-roll/markers';
 import { RETENTION_LEVELS } from '../../shared/reference-retention';
 import { SHOT_MODES } from './shot-mode';
 import { gridLayout, panelsFromBeats, type StoryboardPanel } from './panels';
@@ -90,9 +91,25 @@ const fields = z.object({
   gridPrompt: z.object({ zh: z.string(), en: z.string() }).optional(),
   generationMode: z.enum(SHOT_MODES).optional(),
   lastFrame: keyframeFields.optional(),
+  roll: z.enum(['a-roll', 'b-roll']).optional(),
+  // B-roll 的插入点（原句），用户可以在编辑区修改。
+  sourceLine: z.string().max(500).optional(),
   active: z.boolean(),
 });
+
 type ShotInput = { videoId: string; shotId: string; expectedRevision: number };
+
+/** “生成 B-roll”给每条剧本标记设计出的分镜段内容。 */
+export interface BRollDraft {
+  marker: BRollMarker;
+  title: string;
+  description: string;
+  shots: { start: number; end: number; text: string }[];
+  seconds: number;
+  ambience: string;
+  assetNames: string[];
+  graphic?: { template: 'card' | 'corner' | 'title'; lines: string[] };
+}
 type ImageJobs = {
   generateAsset(input: {
     assetId: string;
@@ -380,9 +397,19 @@ export class StoryboardService {
             videoId,
           );
         }
+        // 由 B-roll 标记生成的分镜段不在规划结果里，保持启用，并重新排到新主线之后。
         for (const old of existing)
-          if (old.active && !retained.has(old.id))
+          if (old.active && !retained.has(old.id) && !old.bRollKey)
             this.db.put('board_shot', old.id, { ...old, active: false }, old.revision);
+        const bRollShots = existing
+          .filter((old) => old.active && old.bRollKey)
+          .sort((first, second) => first.order - second.order);
+        for (const [index, old] of bRollShots.entries()) {
+          const current = this.db.require<BoardShot>('board_shot', old.id);
+          const order = latest.content.length + index;
+          if (current.order !== order)
+            this.db.put('board_shot', old.id, { ...current, order }, current.revision);
+        }
       }
       // An empty board is a completed migration too: removed shots must not return.
       this.db.put(
@@ -428,9 +455,10 @@ export class StoryboardService {
     this.db.put('video', video.id, { ...video, stageStates }, video.revision);
   }
   private snapshot(videoId: string): void {
+    // 分镜阶段内容不记由标记生成的 B-roll 段：它们由“生成 B-roll”维护，不能被后续的分镜规划当作主线改写。
     const shots = this.db
       .list<BoardShot>('board_shot', videoId)
-      .filter((s) => s.active)
+      .filter((s) => s.active && !s.bRollKey)
       .sort((a, b) => a.order - b.order);
     const stage = this.db.put(
       'stage',
@@ -507,6 +535,89 @@ export class StoryboardService {
       return this.get(input);
     });
   }
+  /**
+   * 写入“生成 B-roll”的结果：每条剧本标记一个 B-roll 分镜段，排在主线之后。
+   * 按标记（bRollKey）对应已有分镜段：镜头内容不变时保留原镜头和关键帧，已生成的视频结果随段落保留；
+   * markerKeys 是剧本当前的全部标记，不在其中的 B-roll 段停用；在其中但这次没有结果的保持原样。
+   * 原句取标记位置读出的值；用户改过的原句（与上次自动值不同）不覆盖。
+   */
+  applyBRoll(input: {
+    videoId: string;
+    drafts: BRollDraft[];
+    markerKeys: string[];
+  }): StoryboardState {
+    return this.db.transaction(() => {
+      const video = this.video(input.videoId);
+      this.get(input);
+      const boardShots = this.db.list<BoardShot>('board_shot', video.id);
+      const mainShots = boardShots
+        .filter((shot) => shot.active && !shot.bRollKey)
+        .sort((first, second) => first.order - second.order);
+      const firstOrder = mainShots.length ? mainShots[mainShots.length - 1].order + 1 : 0;
+      const markerOrder = new Map(input.markerKeys.map((key, index) => [key, index]));
+      const kept = new Set<string>();
+      for (const draft of input.drafts) {
+        const key = draft.marker.key;
+        // 同一标记优先对应启用中的分镜段，其次是之前停用的，重新加回时保留原视频结果。
+        const matches = boardShots.filter((shot) => shot.bRollKey === key && !kept.has(shot.id));
+        const old = matches.find((shot) => shot.active) ?? matches[0];
+        const refs = draft.assetNames
+          .map((name) => this.namedVersion(video, name))
+          .filter((id): id is string => !!id);
+        const links = this.mentionLinks(video, draft.assetNames, refs);
+        const beats = plannedBeats(draft.shots, draft.seconds).map((beat, beatIndex) => ({
+          ...beat,
+          id: old?.shots[beatIndex]?.id ?? beat.id,
+          text: linkShotMentions(beat.text, links),
+        }));
+        const autoLine = draft.marker.sourceLine;
+        // 与上次自动值不同就是用户改过（包括清空表示手动放），重新生成时保留。
+        const userEdited = !!old && (old.sourceLine ?? '') !== (old.sourceLineAuto ?? '');
+        const sourceLine = userEdited ? old?.sourceLine : autoLine;
+        const id = old?.id ?? randomUUID();
+        kept.add(id);
+        const value: BoardShot = {
+          ...(old ?? {}),
+          id,
+          videoId: video.id,
+          order: firstOrder + (markerOrder.get(key) ?? draft.marker.index),
+          title: draft.title,
+          description: draft.description,
+          shots: old && sameBeats(old.shots, beats) ? old.shots : beats,
+          transition: '',
+          ambience: draft.ambience,
+          seconds: draft.seconds,
+          referenceVersionIds: refs,
+          assetNames: draft.assetNames,
+          roll: old?.roll ?? 'b-roll',
+          bRollKey: key,
+          active: true,
+        } as BoardShot;
+        // 可选字段为空时不写，保持记录干净。
+        delete value.sourceLine;
+        delete value.sourceLineAuto;
+        delete value.graphic;
+        if (sourceLine !== undefined && (sourceLine || userEdited)) value.sourceLine = sourceLine;
+        if (autoLine) value.sourceLineAuto = autoLine;
+        if (draft.graphic) value.graphic = draft.graphic;
+        this.db.put('board_shot', id, value, old?.revision ?? 0, video.id);
+      }
+      // 剧本里删掉的标记，对应的 B-roll 段停用；还在但这次没生成的，只跟着标记顺序重排。
+      for (const shot of boardShots) {
+        if (!shot.active || !shot.bRollKey || kept.has(shot.id)) continue;
+        const current = this.db.require<BoardShot>('board_shot', shot.id);
+        const position = markerOrder.get(shot.bRollKey);
+        const next =
+          position === undefined
+            ? { ...current, active: false }
+            : { ...current, order: firstOrder + position };
+        this.db.put('board_shot', shot.id, next, current.revision);
+      }
+      this.touch(this.db.require<Video>('video', video.id));
+      return this.get(input);
+    });
+  }
+
   /** 段尾帧同关键帧：只能经关键帧操作改变；保存时带上的尾帧必须与库里一致（不带表示沿用）。 */
   private lastFrameUnchanged(next: BoardShot['lastFrame'], previous: BoardShot['lastFrame']) {
     if (!next) return true;

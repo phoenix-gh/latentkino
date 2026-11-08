@@ -177,7 +177,8 @@ export function replaceClipRange(
 ): EditClip[] {
   return clips.map((clip) =>
     clip.id === targetClipId
-      ? { ...clip, sourceId: range.sourceId, inUs: range.inUs, outUs: range.outUs }
+      ? // 替换剪辑占位块时去掉 note，换成普通片段。
+        { ...clip, sourceId: range.sourceId, inUs: range.inUs, outUs: range.outUs, note: undefined }
       : clip,
   );
 }

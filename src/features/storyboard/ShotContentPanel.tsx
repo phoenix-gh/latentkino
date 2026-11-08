@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import type { ShotAction } from './ShotTermPicker';
 import { Input } from '../../components/ui/input';
 import { ReferenceDescriptionEditor } from '../assets/ReferenceDescriptionEditor';
-import { LAST_FRAME_ID, type BoardShot } from './types';
+import { LAST_FRAME_ID, type BoardRoll, type BoardShot } from './types';
 import {
   boardReferences,
   missingReferenceNames,
@@ -132,6 +132,7 @@ export function ShotContentPanel({
           />
           秒{durationHint && <TriangleAlert size={15} aria-label={durationHint} />}
         </label>
+        <RollSwitch roll={shot.roll} disabled={busy} onChange={(roll) => onChange({ roll })} />
         <div className="board-tools">
           <Button
             small
@@ -159,6 +160,19 @@ export function ShotContentPanel({
           </Button>
         </div>
       </header>
+
+      {shot.roll === 'b-roll' && (
+        <label className="board-insert-point">
+          <span title="剪辑时“按标注插入”会把这一段插在这句台词说完的地方">插入点（原句）</span>
+          <Input
+            aria-label="插入点（原句）"
+            disabled={busy}
+            value={shot.sourceLine ?? ''}
+            placeholder="主线里的一句台词，剪辑时插在它说完处；空着表示手动放"
+            onChange={(event) => onChange({ sourceLine: event.target.value })}
+          />
+        </label>
+      )}
 
       <BoardBlock
         step={1}
@@ -288,6 +302,46 @@ export function ShotContentPanel({
         />
       </BoardBlock>
     </section>
+  );
+}
+
+const ROLL_OPTIONS: { value: BoardRoll; label: string; hint: string }[] = [
+  { value: 'a-roll', label: 'A-roll', hint: '主线：进入成片剪辑时铺进视频轨' },
+  {
+    value: 'b-roll',
+    label: 'B-roll',
+    hint: '补充镜头（如讲解）：不自动铺进视频轨，剪辑时按标注插入或手动拖入',
+  },
+];
+
+/** 分镜段的剪辑用途：A-roll 主线或 B-roll 补充镜头，缺省 A-roll。 */
+function RollSwitch({
+  roll,
+  disabled,
+  onChange,
+}: {
+  roll: BoardShot['roll'];
+  disabled: boolean;
+  onChange: (roll: BoardRoll) => void;
+}) {
+  const current = roll ?? 'a-roll';
+  return (
+    <div className="board-roll-switch" role="group" aria-label="剪辑用途">
+      {ROLL_OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          disabled={disabled}
+          title={option.hint}
+          aria-pressed={current === option.value}
+          onClick={() => {
+            if (current !== option.value) onChange(option.value);
+          }}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
   );
 }
 

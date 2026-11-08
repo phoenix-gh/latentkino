@@ -69,8 +69,26 @@ export interface BoardShot extends Entity {
   adoptedSourceSignature?: string;
   /** Derived; never trusted from client saves. 宫格故事板需要复核。 */
   imageNeedsReview?: boolean;
+  /**
+   * 剪辑用途：A-roll 是主线，铺进 V1；B-roll 是补充镜头（如讲解），默认不铺，按标注插入或手动放。
+   * 缺省为 A-roll。
+   */
+  roll?: BoardRoll;
+  /**
+   * 由剧本【B-roll】标记生成的分镜段记下“类型：设计”，重新生成时按它对应；
+   * 主线重新规划不处理这些分镜段。手动做的 B-roll 段没有它。
+   */
+  bRollKey?: string;
+  /** 插入点：主线里的原句，剪辑时插在这句说完处；用户可以修改，空着表示手动放。 */
+  sourceLine?: string;
+  /** 上次由标记自动写入的原句；sourceLine 与它不同说明用户改过，重新生成时不覆盖。 */
+  sourceLineAuto?: string;
+  /** 生成 B-roll 时附带的图文（如词汇卡），剪辑“从剧本提取”时成为图文素材。 */
+  graphic?: { template: 'card' | 'corner' | 'title'; lines: string[] };
   active: boolean;
 }
+
+export type BoardRoll = 'a-roll' | 'b-roll';
 
 /** Initial implementation exposes scoped assets, without a second asset registry. */
 export type VideoAsset = Asset & { videoId?: string };

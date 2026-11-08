@@ -54,6 +54,7 @@ export function StoryboardOverview({
                     onClick={() => onSelect(shot.id)}
                   >
                     {shot.title || '未命名分镜段'}
+                    {shot.roll === 'b-roll' && <span className="board-roll-tag">B-roll</span>}
                   </button>
                   <small>{shot.seconds} 秒</small>
                 </td>

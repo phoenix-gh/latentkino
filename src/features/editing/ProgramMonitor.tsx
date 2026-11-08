@@ -3,19 +3,22 @@
 // 到切换点时互换，减少衔接黑帧。画面按 V3 > V2 > V1 只显示最上层，被盖住的轨道继续出声。
 // 播放时由 requestAnimationFrame 推进时钟；可见画面在缓冲时冻结时钟，避免播放头空跑。
 // 各元素与时钟偏差超过 DRIFT_LIMIT_SECONDS 时重新定位。
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { unwrap } from '../../renderer/ui';
 import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
 import { subtitleStyle } from './subtitles';
 import { ProgramGraphics } from './ProgramGraphics';
 import type { EditGraphic } from './graphics';
 import {
+  positionedClips,
   programDuration,
   VIDEO_TRACKS,
   type EditClip,
   type EditSource,
   type EditTrack,
+  type TransitionSound,
 } from './types';
+import { SOUND_LEAD_US, transitionEffectAt, transitionWindows } from './transitions';
 
 interface Props {
   clips: EditClip[];
@@ -29,6 +32,8 @@ interface Props {
   subtitle?: string;
   // 当前时刻正在显示的图文；逐行出现时刻按 timeUs 判断。
   graphics?: EditGraphic[];
+  // 转场音效的播放地址（嗖、叮）；还没生成时缺省，预览不发声。
+  transitionSoundUrls?: Partial<Record<TransitionSound, string>>;
   // 播放中每帧回报当前时刻（微秒）。
   onTime: (timeUs: number) => void;
   onEnded: () => void;
@@ -80,6 +85,33 @@ function isVideoElement(track: EditTrack) {
 
 export function ProgramMonitor(props: Props) {
   const { clips, sources, width, height, timeUs, playing } = props;
+  // 转场：按与导出相同的窗口算出这一刻的颜色层透明度和画面缩放。
+  const windows = useMemo(() => transitionWindows(clips), [clips]);
+  const effect = transitionEffectAt(windows, timeUs);
+  // 播放中跨过“接缝前一点”时播放转场音效；暂停、拖动播放头不发声。
+  const lastSoundTime = useRef(timeUs);
+  useEffect(() => {
+    const previous = lastSoundTime.current;
+    lastSoundTime.current = timeUs;
+    if (!playing || timeUs < previous || timeUs - previous > 500_000) return;
+    for (const window of windows) {
+      const startUs = window.atUs - SOUND_LEAD_US;
+      const url = window.sound ? props.transitionSoundUrls?.[window.sound] : undefined;
+      if (!url || startUs <= previous || startUs > timeUs) continue;
+      const sound = new Audio(url);
+      sound.volume = window.soundVolume;
+      void sound.play().catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timeUs, playing, windows]);
+  // 播放头所在的剪辑占位块：画面是黑场，叠一层提示说明这里设计了什么环节。
+  const currentNote = positionedClips(clips).find(
+    (clip) =>
+      clip.note &&
+      clip.track === 'video' &&
+      timeUs >= clip.startUs &&
+      timeUs < clip.startUs + clip.outUs - clip.inUs,
+  );
   // 已解析好的播放地址；变化时触发一次同步。
   const [urls, setUrls] = useState<Record<string, string>>({});
   const elements = useRef<Partial<Record<EditTrack, (HTMLMediaElement | null)[]>>>({});
@@ -271,6 +303,22 @@ export function ProgramMonitor(props: Props) {
   return (
     <div className="edit-monitor">
       <div className="edit-program-stage" style={{ aspectRatio: `${width} / ${height}` }}>
+        {currentNote?.note && (
+          <div className="edit-program-note">
+            <strong>
+              {currentNote.note.kind} · {currentNote.note.title}
+            </strong>
+            {currentNote.note.hint && <span>{currentNote.note.hint}</span>}
+            <small>剪辑占位：把素材拖到时间轴上的占位块里</small>
+          </div>
+        )}
+        {effect.color && effect.opacity > 0 && (
+          <div
+            className="edit-program-transition"
+            data-color={effect.color}
+            style={{ background: effect.color, opacity: effect.opacity }}
+          />
+        )}
         {props.subtitle && <ProgramSubtitle text={props.subtitle} width={width} height={height} />}
         {!!props.graphics?.length && (
           <ProgramGraphics
@@ -290,7 +338,14 @@ export function ProgramMonitor(props: Props) {
                 data-visible="false"
                 preload="auto"
                 playsInline
-                style={{ visibility: 'hidden', zIndex: VIDEO_TRACKS.indexOf(track as never) + 1 }}
+                style={{
+                  visibility: 'hidden',
+                  // V1、V2、V3 依次为 2、4、6，转场颜色层（3）只盖住 V1，与导出一致。
+                  zIndex: (VIDEO_TRACKS.indexOf(track as never) + 1) * 2,
+                  // 推近转场只作用在 V1 画面上，与导出一致。
+                  transform:
+                    track === 'video' && effect.scale !== 1 ? `scale(${effect.scale})` : undefined,
+                }}
                 onError={() => handleError(track, index)}
               />
             ) : (

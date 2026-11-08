@@ -299,7 +299,7 @@ export function GraphicProperties<T extends EditableGraphic>({
 }
 
 /** 滑块设置（图片大小、不透明度）：标签和数值在上，滑块在下。 */
-function SliderField({
+export function SliderField({
   label,
   ariaLabel,
   value,

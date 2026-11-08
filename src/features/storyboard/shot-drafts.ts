@@ -36,6 +36,9 @@ export function mergeShotDrafts(
     'generationMode',
     // 段尾帧的提示词草稿只存在这里，和镜头关键帧（在 shots 里）一样需要保留。
     'lastFrame',
+    // 剪辑用途和 B-roll 插入点在编辑区修改，随草稿保存。
+    'roll',
+    'sourceLine',
     'active',
   ] as const;
   return ordered

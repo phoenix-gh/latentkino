@@ -132,10 +132,20 @@ export function applyTimelineMove(
   const updated: EditClip[] = [];
   for (const placement of placements) {
     const clip = clips.find((item) => item.id === placement.id);
-    const source = sources.find((item) => item.id === clip?.sourceId);
-    if (!clip || !source) return undefined;
+    if (!clip) return undefined;
+    // 剪辑占位块没有素材：只能留在 V1 上调整顺序，长度不随拖动改变。
+    if (clip.note) {
+      if (placement.track !== 'video') return undefined;
+      updated.push({ ...clip, track: 'video', startUs: placement.startUs });
+      continue;
+    }
+    const source = sources.find((item) => item.id === clip.sourceId);
+    if (!source) return undefined;
     if (isVideoTrack(placement.track) !== (source.kind === 'video')) return undefined;
-    updated.push({ ...clip, ...placement });
+    // 转场只在 V1：离开 V1 的片段去掉转场。
+    const moved: EditClip = { ...clip, ...placement };
+    if (moved.track !== 'video') delete moved.transitionOut;
+    updated.push(moved);
   }
   const mainTrack = updated
     .filter((clip) => clip.track === 'video')

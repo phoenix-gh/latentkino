@@ -66,7 +66,10 @@ export function ShotRail({
             >
               <span className="board-rail-index">{String(index + 1).padStart(2, '0')}</span>
               <span className="board-rail-text">
-                <strong>{shot.title || '未命名分镜段'}</strong>
+                <span className="board-rail-title">
+                  <strong>{shot.title || '未命名分镜段'}</strong>
+                  {shot.roll === 'b-roll' && <span className="board-roll-tag">B-roll</span>}
+                </span>
                 <small>
                   {shot.seconds} 秒 · {SHOT_MODE_LABELS[modeOf(shot)]}
                 </small>

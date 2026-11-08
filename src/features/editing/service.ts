@@ -5,6 +5,18 @@ import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import type { ProjectService } from '../projects/service';
+import type { BoardShot } from '../storyboard/types';
+import { storyText } from '../b-roll/markers';
+import { isNoteClip, MAX_NOTE_US, MIN_NOTE_US, withoutNoteClips } from './note-clips';
+import {
+  MAX_TRANSITION_US,
+  MIN_TRANSITION_US,
+  SOUND_LEAD_US,
+  transitionWindows,
+} from './transitions';
+import { clipTransitionFilters } from './transition-render';
+import { TRANSITION_SOUND_FILTERS } from './transition-sounds';
+import type { TransitionSound } from './types';
 import { assert, type GenerationResult, type StageRevision } from '../../shared/domain';
 import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
 import {
@@ -46,6 +58,7 @@ export const editSignature = (
     | 'audioTracks'
     | 'graphicTrackCount'
     | 'graphicLibrary'
+    | 'notes'
   >,
 ) => createHash('sha256').update(editContent(doc)).digest('hex');
 /**
@@ -67,14 +80,38 @@ function segmentResultVersions(
   return versions;
 }
 const micros = z.number().int().nonnegative();
+const noteLabelShape = {
+  kind: z.string().min(1).max(40),
+  title: z.string().max(200),
+  hint: z.string().max(1000),
+};
+// 剪辑占位块没有素材，sourceId 为空，带 note。
 const clipSchema = z.object({
   id: z.string().min(1),
-  sourceId: z.string().min(1),
+  sourceId: z.string(),
   track: z.enum(['video', 'video2', 'video3', 'music', 'sfx']),
   inUs: micros,
   outUs: micros,
   startUs: micros,
   volume: z.number().min(0).max(2),
+  note: z.object(noteLabelShape).optional(),
+  transitionOut: z
+    .object({
+      type: z.enum(['flash', 'dip', 'zoom']),
+      durationUs: micros,
+      sound: z.enum(['whoosh', 'ding']).optional(),
+      soundVolume: z.number().min(0).max(1).optional(),
+    })
+    .optional(),
+});
+const noteSchema = z.object({
+  id: z.string().min(1),
+  ...noteLabelShape,
+  placement: z.enum(['start', 'end', 'none']),
+  durationUs: micros,
+  suggestions: z
+    .array(z.object({ segmentId: z.string().min(1), inUs: micros, outUs: micros }))
+    .max(10),
 });
 const subtitleSchema = z.object({
   id: z.string().min(1),
@@ -161,16 +198,30 @@ export class EditingService {
   }
   get(videoId: string) {
     const w = this.projects.workspace(videoId);
+    // 按来源分镜段标上剪辑用途、讲解原句和镜头台词，供 V1 初始铺放和“按标注插入”使用。
+    const boardShots = new Map(
+      this.db.list<BoardShot>('board_shot', videoId).map((shot) => [shot.id, shot]),
+    );
+    const boardShotOf = (segmentId?: string) => {
+      const segment = w.segments.find((item) => item.id === segmentId);
+      const boardShotId = segment?.planSource?.boardShotId;
+      return { segment, shot: boardShotId ? boardShots.get(boardShotId) : undefined };
+    };
+    const isBRoll = (segmentId: string) => boardShotOf(segmentId).shot?.roll === 'b-roll';
+    // 签名只看铺进 V1 的 A-roll：B-roll 生成或重新采用不提示“更新视频轨”；
+    // 某段改成 B-roll 时它从签名里消失，签名随之变化。
     const signature = createHash('sha256')
       .update(
         JSON.stringify({
           spec: w.video.spec,
-          segments: w.segments.map((s) => ({
-            id: s.id,
-            result: s.adoptedResultId,
-            range: s.adoptedSelection,
-            state: s.continuityState,
-          })),
+          segments: w.segments
+            .filter((s) => !isBRoll(s.id))
+            .map((s) => ({
+              id: s.id,
+              result: s.adoptedResultId,
+              range: s.adoptedSelection,
+              state: s.continuityState,
+            })),
         }),
       )
       .digest('hex');
@@ -220,9 +271,32 @@ export class EditingService {
           }
         : annotated;
     });
+    sources = sources.map((source) => {
+      const { segment, shot } = boardShotOf(source.segmentId);
+      if (!shot) return source;
+      const roll = shot.roll ?? 'a-roll';
+      // 只有采用的版本带原句：按标注插入只插采用版本，其他版本留给用户手动选择。
+      const adopted = !!source.resultId && segment?.adoptedResultId === source.resultId;
+      if (roll === 'b-roll')
+        return shot.sourceLine && adopted
+          ? { ...source, roll, sourceLine: shot.sourceLine }
+          : { ...source, roll };
+      // 旧的多段拆分各段只拍了分镜段的一部分，镜头时刻对不上，不提供台词时刻。
+      const whole = (segment?.planSource?.partCount ?? 1) === 1;
+      return whole
+        ? {
+            ...source,
+            roll,
+            spokenLines: shot.shots.map((beat) => ({
+              text: beat.text,
+              endUs: Math.round(beat.end * 1e6),
+            })),
+          }
+        : { ...source, roll };
+    });
     const initialClips = quantizedClips(
       w.segments.flatMap((s) => {
-        if (!s.adoptedResultId) return [];
+        if (!s.adoptedResultId || isBRoll(s.id)) return [];
         const source = sources.find(
           (r) => r.kind === 'video' && r.resultId === s.adoptedResultId && r.segmentId === s.id,
         );
@@ -311,10 +385,32 @@ export class EditingService {
         'INVALID_TRACK',
         '片段所在视频轨不存在。',
       );
-      const source = sources.find((s) => s.id === c.sourceId);
-      assert(source, 'INVALID_SOURCE', '素材不属于当前视频。');
       assert(!ids.has(c.id), 'DUPLICATE_CLIP');
       ids.add(c.id);
+      // 转场只在 V1，时长在允许范围内。
+      if (c.transitionOut)
+        assert(
+          c.track === 'video' &&
+            c.transitionOut.durationUs >= MIN_TRANSITION_US &&
+            c.transitionOut.durationUs <= MAX_TRANSITION_US,
+          'INVALID_TRANSITION',
+          '转场只能加在 V1 片段上，时长 0.1–1 秒。',
+        );
+      // 剪辑占位块：只能在 V1，没有素材，时长在允许范围内。
+      if (c.note) {
+        assert(
+          c.track === 'video' &&
+            !c.sourceId &&
+            c.inUs === 0 &&
+            c.outUs >= MIN_NOTE_US &&
+            c.outUs <= MAX_NOTE_US,
+          'INVALID_NOTE_CLIP',
+          '剪辑占位块只能放在 V1，时长 0.5–10 秒。',
+        );
+        continue;
+      }
+      const source = sources.find((s) => s.id === c.sourceId);
+      assert(source, 'INVALID_SOURCE', '素材不属于当前视频。');
       assert(
         c.outUs > c.inUs && c.outUs <= source.durationUs,
         'INVALID_RANGE',
@@ -348,6 +444,9 @@ export class EditingService {
     );
     const graphics = this.validGraphics(input.graphics, graphicTrackCount);
     const graphicLibrary = this.validGraphicLibrary(input.graphicLibrary);
+    const notesParsed = z.array(noteSchema).max(100).optional().safeParse(input.notes);
+    assert(notesParsed.success, 'INVALID_NOTES', '剪辑占位无效。');
+    const notes = notesParsed.data ?? [];
     // 手动添加的空音轨：只接受配乐、音效，去重；有片段的音轨本来就会显示，不必记录。
     const audioTracksParsed = z
       .array(z.enum(['music', 'sfx']))
@@ -367,6 +466,7 @@ export class EditingService {
       audioTracks: _previousAudioTracks,
       graphicTrackCount: _previousGraphicTrackCount,
       graphicLibrary: _previousGraphicLibrary,
+      notes: _previousNotes,
       ...oldFields
     } = old;
     const saved = this.db.put(
@@ -380,6 +480,7 @@ export class EditingService {
         ...(audioTracks.length ? { audioTracks } : {}),
         ...(graphicTrackCount > 1 ? { graphicTrackCount } : {}),
         ...(graphicLibrary.length ? { graphicLibrary } : {}),
+        ...(notes.length ? { notes } : {}),
         spec: input.spec,
         clips: normalized,
         sourceSignature:
@@ -473,7 +574,10 @@ export class EditingService {
     const paddingMs = this.recognition.paddingMs?.() ?? 0;
     const clips = z.array(clipSchema).max(1000).parse(input.clips);
     const sources = this.db.list<EditSource>('edit_source', input.videoId);
-    const mainClips = positionedClips(clips).filter((clip) => clip.track === 'video');
+    // 占位块没有声音，跳过；按含占位块的时间轴定位，字幕时间才与画面一致。
+    const mainClips = positionedClips(clips).filter(
+      (clip) => clip.track === 'video' && !isNoteClip(clip),
+    );
     const subtitles: EditSubtitle[] = [];
     const failures: { title: string; message: string }[] = [];
     const progress = (done: number) =>
@@ -543,7 +647,18 @@ export class EditingService {
       'SCRIPT_MISSING',
       '这个视频还没有剧本，无法从剧本提取图文。',
     );
-    const assets = parseScriptGraphicMarkers(script).map((marker) => ({
+    // 正文里的图文标记，加上“生成 B-roll”给各 B-roll 段附带的图文（出处写“类型 · 标题”）。
+    const bRollGraphics = this.db
+      .list<BoardShot>('board_shot', input.videoId)
+      .filter((shot) => shot.active && shot.bRollKey && shot.graphic)
+      .sort((first, second) => first.order - second.order)
+      .map((shot) => {
+        const kind = shot.bRollKey!.split('：')[0];
+        const hint = shot.title.startsWith(kind) ? shot.title : `${kind} · ${shot.title}`;
+        return { ...shot.graphic!, hint };
+      });
+    const markers = [...parseScriptGraphicMarkers(storyText(script)), ...bRollGraphics];
+    const assets = markers.map((marker) => ({
       id: randomUUID(),
       origin: 'script' as const,
       hint: marker.hint || undefined,
@@ -597,6 +712,53 @@ export class EditingService {
     );
     this.waveforms.set(input.sourceId, task);
     return task;
+  }
+  /**
+   * 转场音效（嗖、叮）：用 ffmpeg 合成，没有版权问题；首次使用时生成并缓存，返回媒体文件 id。
+   */
+  transitionSounds(): Promise<Record<TransitionSound, string>> {
+    // 打开剪辑页和导出可能同时请求，共用同一次生成，避免重复写入。
+    this.soundTask ??= this.createTransitionSounds().finally(() => {
+      this.soundTask = undefined;
+    });
+    return this.soundTask;
+  }
+  private soundTask?: Promise<Record<TransitionSound, string>>;
+  private async createTransitionSounds(): Promise<Record<TransitionSound, string>> {
+    const result = {} as Record<TransitionSound, string>;
+    for (const [name, filter] of Object.entries(TRANSITION_SOUND_FILTERS) as [
+      TransitionSound,
+      string,
+    ][]) {
+      const key = `transition-sound-${name}`;
+      const cached = this.db.get<{ fileId: string }>('edit_sound', key);
+      if (cached) {
+        try {
+          this.media.resolve(cached.data.fileId);
+          result[name] = cached.data.fileId;
+          continue;
+        } catch {}
+      }
+      await mkdir(this.media.root, { recursive: true });
+      const path = join(this.media.root, randomUUID() + '.wav');
+      try {
+        await runMediaTool(resolveToolPath('ffmpeg'), [
+          '-y',
+          '-filter_complex',
+          filter,
+          '-map',
+          '[out]',
+          path,
+        ]);
+        const file = await this.media.register(path);
+        this.db.put('edit_sound', key, { fileId: file.id }, cached?.revision ?? 0);
+        result[name] = file.id;
+      } catch (error) {
+        await unlink(path).catch(() => {});
+        throw error;
+      }
+    }
+    return result;
   }
   private async createWaveform(sourceId: string) {
     const source = this.db.require<EditSource>('edit_source', sourceId);
@@ -682,13 +844,14 @@ export class EditingService {
   }
   render(input: { videoId: string; expectedRevision: number; purpose: 'preview' | 'export' }) {
     assert(input.purpose === 'preview' || input.purpose === 'export', 'INVALID_PURPOSE');
-    const state = this.get(input.videoId),
-      doc = state.document;
+    const state = this.get(input.videoId);
     assert(
-      doc.revision === input.expectedRevision,
+      state.document.revision === input.expectedRevision,
       'REVISION_CONFLICT',
       '剪辑已更新，请保存后重试。',
     );
+    // 没放素材的占位块只是提醒，成片里跳过，后面的内容随之前移。
+    const doc = withoutNoteClips(state.document);
     assert(editDuration(doc.clips) > 0, 'EMPTY_EDIT', '请先添加视频片段。');
     const cached = state.outputs.find(
       (o) =>
@@ -756,6 +919,12 @@ export class EditingService {
         }),
       );
       for (const m of media) args.push('-i', m.path);
+      // 转场：V1 接缝上的效果和音效。音效作为额外输入，排在素材之后。
+      const windows = transitionWindows(doc.clips);
+      const soundWindows = windows.filter((window) => window.sound && window.atUs / 1e6 < duration);
+      const soundFiles = soundWindows.length ? await this.transitionSounds() : undefined;
+      for (const window of soundWindows)
+        args.push('-i', this.media.resolve(soundFiles![window.sound!]));
       const filters: string[] = [],
         { width, height, fps } = doc.spec;
       videos.forEach((c, i) => {
@@ -763,12 +932,20 @@ export class EditingService {
           end = c.outUs / 1e6,
           frames = Math.round((end - start) * fps),
           length = frames / fps;
+        const transition = clipTransitionFilters({
+          before: i > 0 ? windows.find((window) => window.clipId === videos[i - 1].id) : undefined,
+          after: windows.find((window) => window.clipId === c.id),
+          lengthSeconds: length,
+          fps,
+          width,
+          height,
+        });
         filters.push(
-          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${start}:end=${end},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},setpts=N/(${fps}*TB)[v${i}]`,
+          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${start}:end=${end},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},setpts=N/(${fps}*TB)${transition.video}[v${i}]`,
         );
         filters.push(
           media[i].source.hasAudio
-            ? `[${i}:a]asetpts=PTS-${(media[i].info?.startSeconds ?? 0) + start}/TB,atrim=start=0,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${length},asetpts=PTS-STARTPTS,volume=${c.volume}[a${i}]`
+            ? `[${i}:a]asetpts=PTS-${(media[i].info?.startSeconds ?? 0) + start}/TB,atrim=start=0,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${length},asetpts=PTS-STARTPTS,volume=${c.volume}${transition.audio}[a${i}]`
             : `anullsrc=r=48000:cl=stereo,atrim=duration=${length},asetpts=PTS-STARTPTS[a${i}]`,
         );
       });
@@ -812,6 +989,14 @@ export class EditingService {
           `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${c.volume},adelay=${c.startUs / 1000}:all=1[m${j}]`,
         );
       });
+      // 转场音效：从接缝前一点开始，让声音的高潮落在切换的瞬间。
+      soundWindows.forEach((window, n) => {
+        const delayMs = Math.max(0, Math.round((window.atUs - SOUND_LEAD_US) / 1000));
+        filters.push(
+          `[${media.length + n}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${window.soundVolume},adelay=${delayMs}:all=1[ts${n}]`,
+        );
+        mixInputs.push(`[ts${n}]`);
+      });
       filters.push(
         '[original]' +
           mixInputs.join('') +
@@ -829,7 +1014,7 @@ export class EditingService {
           (left, right) => (left.track ?? 1) - (right.track ?? 1) || left.startUs - right.startUs,
         );
       images.forEach((graphic, index) => {
-        const input = media.length + index;
+        const input = media.length + soundWindows.length + index;
         const layout = imageLayout(graphic, { width, height });
         const start = graphic.startUs / 1e6;
         const end = Math.min(graphic.endUs / 1e6, duration);

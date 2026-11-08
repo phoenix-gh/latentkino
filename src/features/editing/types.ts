@@ -26,6 +26,39 @@ export interface EditClip {
   outUs: number;
   startUs: number;
   volume: number;
+  /**
+   * V1 上的剪辑占位块：没有素材（sourceId 为空），只提醒这里设计了一个环节（如冷开场），
+   * 时长由 inUs–outUs 表示；放进素材替换后就是普通片段，不再带 note。
+   */
+  note?: EditNoteLabel;
+  // 这个片段与 V1 上下一个片段之间的转场（只在 V1）；最后一个片段的转场作用在成片结尾。
+  transitionOut?: EditTransition;
+}
+export type TransitionType = 'flash' | 'dip' | 'zoom';
+export type TransitionSound = 'whoosh' | 'ding';
+/** 不重叠转场：前一段最后半程和后一段开头半程做效果，片段位置和成片时长不变。 */
+export interface EditTransition {
+  type: TransitionType;
+  durationUs: number;
+  sound?: TransitionSound;
+  // 音效音量 0–1，缺省 0.6。
+  soundVolume?: number;
+}
+/** 占位块上显示的说明。 */
+export interface EditNoteLabel {
+  kind: string;
+  title: string;
+  hint: string;
+}
+/**
+ * 素材栏「剪辑占位」页里的一个占位：由“剪辑要点分析”从剧本读出，只是备注，
+ * 和素材没有绑定。推荐素材按视频段记录，起止相对该段当前采用的视频。
+ */
+export interface EditNote extends EditNoteLabel {
+  id: string;
+  placement: 'start' | 'end' | 'none';
+  durationUs: number;
+  suggestions: { segmentId: string; inUs: number; outUs: number }[];
 }
 export interface EditSource extends Entity {
   videoId: string;
@@ -42,6 +75,13 @@ export interface EditSource extends Entity {
   version?: number;
   // 是否放在剪辑素材栏。未设置时：导入素材在栏中，生成结果不在（采用版本和时间轴在用的素材总会显示）。
   inLibrary?: boolean;
+  // 以下读取时按来源分镜段计算，不落库；导入素材没有。
+  // 剪辑用途：A-roll 铺进 V1，B-roll 默认不铺。
+  roll?: 'a-roll' | 'b-roll';
+  // B-roll 讲解对应的主线原句，“按标注插入”时用它找插入时刻。
+  sourceLine?: string;
+  // A-roll 分镜段的各镜头文字与结束时刻（相对该段视频开头），没有字幕时用来找原句说完的时刻。
+  spokenLines?: { text: string; endUs: number }[];
 }
 export interface EditDocument extends Entity {
   videoId: string;
@@ -60,6 +100,8 @@ export interface EditDocument extends Entity {
   graphicTrackCount?: number;
   // 素材栏「图文」页里的图文素材（从剧本提取、手动新建、导入的图片）；没有时不写。
   graphicLibrary?: GraphicAsset[];
+  // 素材栏「剪辑占位」页里的占位（剪辑要点分析的结果）；没有时不写。
+  notes?: EditNote[];
 }
 export interface EditOutput extends Entity {
   videoId: string;
@@ -105,6 +147,7 @@ export function editContent(
     | 'audioTracks'
     | 'graphicTrackCount'
     | 'graphicLibrary'
+    | 'notes'
   >,
 ) {
   const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
@@ -115,6 +158,7 @@ export function editContent(
   if ((doc.graphicTrackCount ?? 1) > 1) content.graphicTrackCount = doc.graphicTrackCount;
   // 图文素材不影响成片画面，但改了也要保存，所以一并算进内容（未保存判断、撤销都靠它）。
   if (doc.graphicLibrary?.length) content.graphicLibrary = doc.graphicLibrary;
+  if (doc.notes?.length) content.notes = doc.notes;
   return JSON.stringify(content);
 }
 // 保留素材入点（含可变帧率时间戳），把视频片段时长取整到输出帧，拼接与声音才能对齐；

@@ -19,6 +19,8 @@ export function activeClipsAt(clips: EditClip[], timeUs: number): ActiveClips {
   const active: ActiveClips = {};
   if (timeUs < 0 || timeUs >= programDuration(clips)) return active;
   for (const clip of positionedClips(clips)) {
+    // 剪辑占位块没有素材，这段时间 V1 是黑场（监视器另外显示提示）。
+    if (clip.note) continue;
     const lengthUs = clip.outUs - clip.inUs;
     const inside = timeUs >= clip.startUs && timeUs < clip.startUs + lengthUs;
     if (!inside) continue;
@@ -37,7 +39,7 @@ export function nextClipAfter(
   timeUs: number,
 ): EditClip | undefined {
   const upcoming = positionedClips(clips)
-    .filter((clip) => clip.track === track && clip.startUs > timeUs)
+    .filter((clip) => clip.track === track && !clip.note && clip.startUs > timeUs)
     .sort((left, right) => left.startUs - right.startUs);
   return upcoming[0];
 }

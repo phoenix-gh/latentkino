@@ -20,6 +20,10 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
     '为当前分镜段编写一张宫格故事板的图片提示词：按给定行列与格数排版，每格对应 storyboard_grid 中的一格并在左上角标序号；黑白铅笔素描、背景简洁、除序号外不写文字；依据参考图顺序保持角色、场景与道具身份。',
   storyboard:
     '只返回 JSON 数组，每项包含 title、description、shots、ambience、transition、seconds、assetNames。description 是本段故事的一两句简述；shots 是镜头数组，每项包含 start、end（秒）、text，声音写进 text 的动作里，从 0 开始首尾相接，最后一个 end 等于 seconds；ambience 是整段持续的环境声。assetNames 只能使用提供的本集素材名称。按叙事分镜，seconds 为本段生成时长（秒）；各段合计按模板要求，模板没有另行规定时接近目标时长，可浮动。每项对应一次视频生成，seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
+  bRoll:
+    '只返回 JSON 数组，每项对应一条 B-roll 设计：index（设计序号，与 b_roll_designs 一致）、title、description、shots、seconds、ambience、assetNames，可选 graphic。shots 是镜头数组，每项包含 start、end（秒）、text，从 0 开始首尾相接，最后一个 end 等于 seconds，声音写进 text 的动作里；ambience 是整段持续的环境声；assetNames 只能使用提供的本集素材名称；graphic 是剪辑时叠加的图文，格式 {"template":"card|corner|title","lines":["第一行","第二行"]}，不需要时省略。seconds 不超过 workflow_limits 的 maxSeconds，有 durationOptions 时只取其中的时长。',
+  editNotes:
+    '只返回 JSON 数组，每项一个剪辑占位：kind（环节名称，如冷开场）、title（一句话说明这里要什么画面）、hint（给剪辑的提示，取自剧本的动作或台词）、placement（start 放片头、end 放片尾、none 由剪辑决定）、seconds（建议时长）、suggestions（推荐素材 0–3 项，每项 segment（edit_segments 的 index）、start、end，单位秒，在该段视频内）。没有需要剪辑处理的设计时返回 []。',
   storyboardRewrite:
     '只返回 JSON 对象：{"shots":[{"start":0,"end":2,"text":"镜头内容"}],"ambience":"环境声"}。shots 是本段的镜头数组，从 0 开始首尾相接，最后一个 end 等于本段时长，声音写进 text 的动作里；ambience 是整段持续的环境声。不输出标题、简述、时长、衔接和素材名称。',
   assets:

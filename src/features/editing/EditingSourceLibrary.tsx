@@ -32,12 +32,16 @@ interface Props {
   onThumbnail: (sourceId: string, fileId: string) => void;
   // 加入或移出素材栏；加入后返回的 Promise 结束时素材列表已刷新。
   onLibraryChange: (sourceIds: string[], inLibrary: boolean) => Promise<void>;
-  // 页签：视频音频素材或图文素材；图文页的内容由工作台提供（GraphicLibrary）。
-  tab: 'media' | 'graphics';
-  onTabChange: (tab: 'media' | 'graphics') => void;
+  // 页签：视频音频素材、图文素材或剪辑占位；图文页和剪辑占位页的内容由工作台提供。
+  tab: LibraryTab;
+  onTabChange: (tab: LibraryTab) => void;
   graphicsPanel: React.ReactNode;
   graphicCount: number;
+  notesPanel: React.ReactNode;
+  noteCount: number;
 }
+
+export type LibraryTab = 'media' | 'graphics' | 'notes';
 
 // 版本选择弹窗的打开状态；segmentId 为空表示从顶部按钮打开。
 interface VersionDialogState {
@@ -68,6 +72,8 @@ export function EditingSourceLibrary({
   onTabChange,
   graphicsPanel,
   graphicCount,
+  notesPanel,
+  noteCount,
 }: Props) {
   const [versionDialog, setVersionDialog] = useState<VersionDialogState>();
   // 「导入」菜单的位置（视口坐标）；视频和音频走各自的文件对话框。
@@ -125,6 +131,14 @@ export function EditingSourceLibrary({
             {take.usage > 0 && <span className="edit-source-badge">已用 ×{take.usage}</span>}
             <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
             {take.adopted && <span className="edit-source-adopted">采用</span>}
+            {source.roll === 'b-roll' && (
+              <span
+                className="edit-source-roll"
+                title="B-roll：不自动铺进视频轨，可按标注插入或拖入"
+              >
+                B-roll
+              </span>
+            )}
           </span>
           <span className="edit-source-name">{name}</span>
         </button>
@@ -215,6 +229,9 @@ export function EditingSourceLibrary({
         >
           图文{graphicCount ? ` ${graphicCount}` : ''}
         </button>
+        <button role="tab" aria-selected={tab === 'notes'} onClick={() => onTabChange('notes')}>
+          剪辑占位{noteCount ? ` ${noteCount}` : ''}
+        </button>
         <button
           className="edit-library-tool edit-library-collapse"
           aria-label="收起素材栏"
@@ -226,6 +243,8 @@ export function EditingSourceLibrary({
       </div>
       {tab === 'graphics' ? (
         graphicsPanel
+      ) : tab === 'notes' ? (
+        notesPanel
       ) : (
         <>
           <div className="edit-library-toolbar">

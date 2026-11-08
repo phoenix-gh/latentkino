@@ -8,6 +8,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
+  Clapperboard,
   Grid2X2,
   LayoutPanelLeft,
   Play,
@@ -958,6 +959,33 @@ function BoardSession({
     });
   }
 
+  /**
+   * 生成 B-roll：让模型按剧本里的【B-roll】标记设计 B-roll 分镜段，排在主线之后。
+   * 已有 B-roll 段时先确认：内容不变的保留已生成的视频，剧本里删掉的标记对应的段移出分镜。
+   */
+  function generateBRoll() {
+    return action('b-roll', async () => {
+      const hasBRoll = shots.some((shot) => shot.bRollKey);
+      if (
+        hasBRoll &&
+        !(await confirmAction(
+          '将按剧本里的 B-roll 设计更新 B-roll 段：镜头没变的保留已生成的视频，剧本里删掉的设计对应的段会移出分镜。继续？',
+          { title: '生成 B-roll', confirmLabel: '更新' },
+        ))
+      )
+        return;
+      await save();
+      const result = await unwrap(
+        window.studio.authoring.generateBRoll({ videoId: workspace.video.id }),
+      );
+      await reload();
+      const missing = result.missing.length
+        ? `；${result.missing.length} 条设计没有生成，可以再试一次`
+        : '';
+      toast.success(`已生成 ${result.generated} 个 B-roll 段${missing}`);
+    });
+  }
+
   function continueToEditing() {
     return action('confirm', async () => {
       await save();
@@ -1025,6 +1053,17 @@ function BoardSession({
             >
               <Sparkles size={16} />
               {shots.length ? '重新规划' : '规划分镜'}
+            </Button>
+          )}
+          {!freeCreation && (
+            <Button
+              disabled={globalBusy || anyShotBusy || !ready}
+              loading={pending === 'b-roll'}
+              title="按剧本里的【B-roll】标记设计 B-roll 段（讲解、空镜、特写等），排在主线之后"
+              onClick={() => void generateBRoll()}
+            >
+              <Clapperboard size={16} />
+              生成 B-roll
             </Button>
           )}
           <Button

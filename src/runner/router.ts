@@ -260,6 +260,7 @@ export function createRouter(
     },
     editing: {
       waveform: (input: { sourceId: string }) => editing.waveform(input),
+      transitionSounds: () => editing.transitionSounds(),
       get: (input: { videoId: string }) => editing.get(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
@@ -635,6 +636,18 @@ export function createRouter(
             direct: input.direct,
           });
         }),
+      analyzeEditNotes: (
+        input: Parameters<AuthoringService['analyzeEditNotes']>[0] & { requestId?: string },
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          authoring.analyzeEditNotes({ videoId: input.videoId }),
+        ),
+      generateBRoll: (
+        input: Parameters<AuthoringService['generateBRoll']>[0] & { requestId?: string },
+      ) =>
+        llm.withCancellation(input.requestId, () =>
+          authoring.generateBRoll({ videoId: input.videoId }),
+        ),
       rewriteBoardShots: (
         input: Parameters<AuthoringService['rewriteBoardShots']>[0] & { requestId?: string },
       ) =>

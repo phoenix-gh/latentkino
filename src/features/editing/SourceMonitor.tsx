@@ -24,6 +24,10 @@ interface Props {
   canReplace: boolean;
   onInsert: (range: ClipRange) => void;
   onReplace: (range: ClipRange) => void;
+  // 打开时预设的入出点（如剪辑占位推荐的片段）；缺省用素材的默认区间。
+  initialRange?: { inUs: number; outUs: number };
+  // 入出点变化时回报，拖到剪辑占位块上时用这段。
+  onRangeChange?: (range: ClipRange) => void;
 }
 
 export function formatMonitorTime(seconds: number) {
@@ -33,19 +37,33 @@ export function formatMonitorTime(seconds: number) {
   return `${minutes}:${rest}`;
 }
 
-export function SourceMonitor({ source, fps, busy, canReplace, onInsert, onReplace }: Props) {
+export function SourceMonitor({
+  source,
+  fps,
+  busy,
+  canReplace,
+  onInsert,
+  onReplace,
+  initialRange,
+  onRangeChange,
+}: Props) {
   const frameUs = 1e6 / fps;
   const durationUs = source.durationUs;
-  const [currentUs, setCurrentUs] = useState(source.defaultInUs);
+  const [currentUs, setCurrentUs] = useState(initialRange?.inUs ?? source.defaultInUs);
   const [playing, setPlaying] = useState(false);
-  const [inUs, setInUs] = useState(source.defaultInUs);
-  const [outUs, setOutUs] = useState(source.defaultOutUs);
+  const [inUs, setInUs] = useState(initialRange?.inUs ?? source.defaultInUs);
+  const [outUs, setOutUs] = useState(initialRange?.outUs ?? source.defaultOutUs);
   const player = useRef<HTMLVideoElement>(null);
   // 浏览器不支持的编码由 media.preview 转成代理文件后再播放。
   const playableUrl = usePlayableUrl(source.fileId);
   const scrubber = useRef<HTMLDivElement>(null);
 
   const rangeValid = outUs - inUs >= frameUs - 1;
+
+  useEffect(() => {
+    if (rangeValid) onRangeChange?.({ sourceId: source.id, inUs, outUs });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source.id, inUs, outUs, rangeValid]);
   const selectionSeconds = (outUs - inUs) / 1e6;
 
   // I / O 设入出点；输入框里打字时不拦截。

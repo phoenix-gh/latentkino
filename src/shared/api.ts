@@ -55,6 +55,7 @@ export const API_METHODS = {
   ],
   editing: [
     'waveform',
+    'transitionSounds',
     'get',
     'save',
     'import',
@@ -136,6 +137,8 @@ export const API_METHODS = {
     'generate',
     'generatePrompts',
     'rewriteBoardShots',
+    'generateBRoll',
+    'analyzeEditNotes',
     'confirm',
     'translate',
   ],

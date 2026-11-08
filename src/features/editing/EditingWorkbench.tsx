@@ -5,6 +5,7 @@ import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/reac
 import {
   Captions,
   Download,
+  ListPlus,
   Maximize2,
   Plus,
   LoaderCircle,
@@ -47,6 +48,7 @@ import {
   draggedSourceKind,
   editSourceDragType,
   insertVideoClipAfter,
+  insertVideoClipAt,
   replaceClipRange,
   sourceLabel,
   videoBoundaryUs,
@@ -80,6 +82,13 @@ import {
 } from './graphics';
 import { measureGraphic } from './graphics-measure';
 import { ClipProperties } from './ClipProperties';
+import { insertBRoll } from './b-roll-placement';
+import { TransitionProperties } from './TransitionProperties';
+import { TRANSITION_DEFAULTS } from './transitions';
+import type { EditTransition, TransitionSound } from './types';
+import { EditNotesPanel, NOTE_DRAG_TYPE } from './EditNotesPanel';
+import { isNoteClip, noteClip, placeNotesBySuggestion } from './note-clips';
+import type { LibraryTab } from './EditingSourceLibrary';
 
 type State = ReturnType<EditingService['get']>;
 type Props = ViewProps & {
@@ -145,7 +154,21 @@ export function EditingWorkbench({
   // 时间轴顶栏「+」菜单的位置（视口坐标）。
   const [trackMenu, setTrackMenu] = useState<{ left: number; top: number }>();
   // 素材栏页签：视频音频素材或图文素材。
-  const [libraryTab, setLibraryTab] = useState<'media' | 'graphics'>('media');
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>('media');
+  // 选中的转场（所在片段的 id）；与片段、字幕、图文的选中互斥。
+  const [transitionClipId, setTransitionClipId] = useState('');
+  // 转场音效的播放地址，打开剪辑页时生成或读取。
+  const [transitionSoundUrls, setTransitionSoundUrls] = useState<
+    Partial<Record<TransitionSound, string>>
+  >({});
+  // 剪辑要点分析进行中（显示在“分析剧本”按钮上）。
+  const [analyzingNotes, setAnalyzingNotes] = useState(false);
+  // 素材监视器打开时预设的入出点（从剪辑占位的推荐打开时）；拖进占位块时也用它。
+  const [monitorRange, setMonitorRange] = useState<ClipRange>();
+  // 素材监视器里当前的入出点（随用户调整更新，不触发重新渲染）。
+  const monitorSelection = useRef<ClipRange | undefined>(undefined);
+  // 进行中的剪辑要点分析请求，用于取消。
+  const analyzeRequest = useRef('');
   const timelineBody = useRef<HTMLDivElement>(null);
   // 时间轴组件不提供读取横向滚动的方法，通过 onScroll 记录，用于换算拖放落点。
   const timelineScrollLeft = useRef(0);
@@ -194,10 +217,35 @@ export function EditingWorkbench({
     (item) => item.id === previewSourceId && item.kind === 'video',
   );
   const showSourceMonitor = monitorMode === 'source' && !!previewSource;
+  useEffect(() => {
+    if (selectedId) setTransitionClipId('');
+  }, [selectedId]);
+  useEffect(() => {
+    let alive = true;
+    // 音效生成失败不影响剪辑，只是预览和试听没有声音。
+    window.studio.editing
+      .transitionSounds()
+      .then((result) => {
+        if (!alive || !result.ok) return;
+        const urls: Partial<Record<TransitionSound, string>> = {};
+        for (const [name, fileId] of Object.entries(result.value))
+          urls[name as TransitionSound] = mediaUrl(fileId);
+        setTransitionSoundUrls(urls);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
   // 生成段落有更新、剪辑仍用旧段落时，在时间轴工具栏提示可更新视频轨。
   const sourceUpdated =
     !!state?.sourceChanged && !!doc && doc.sourceSignature !== state.sourceSignature;
   const subtitles = doc?.subtitles ?? [];
+  const notes = doc?.notes ?? [];
+  // 有带原句的 B-roll 素材（如讲解段）时，工具栏显示“按标注插入”。
+  const hasMarkedBRoll = !!state?.sources.some(
+    (source) => source.roll === 'b-roll' && !!source.sourceLine,
+  );
   const graphics = doc?.graphics ?? [];
   const graphicLibrary = doc?.graphicLibrary ?? [];
   const graphicTrackCount = doc?.graphicTrackCount ?? 1;
@@ -210,24 +258,31 @@ export function EditingWorkbench({
   const mainClips = clips.filter((clip) => clip.track === 'video');
   // 属性面板标题按选中对象区分：图文素材、图文、字幕、视频片段或音频片段，右侧标出所在位置。
   const selectedLook = selectedGraphic ?? selectedAsset;
-  const propertiesTitle = selectedLook
-    ? GRAPHIC_TEMPLATES[selectedLook.template].label
-    : selectedSubtitle
-      ? '字幕'
-      : selected
-        ? isVideoTrack(selected.track)
-          ? '视频片段'
-          : '音频片段'
-        : '属性';
-  const propertiesTrack = selectedAsset
-    ? '图文素材'
-    : selectedGraphic
-      ? `图文 ${selectedGraphic.track ?? 1}`
+  const transitionClip = clips.find(
+    (clip) => clip.id === transitionClipId && clip.track === 'video',
+  );
+  const propertiesTitle = transitionClip
+    ? '转场'
+    : selectedLook
+      ? GRAPHIC_TEMPLATES[selectedLook.template].label
       : selectedSubtitle
-        ? '字幕轨'
+        ? '字幕'
         : selected
-          ? trackLabels[selected.track]
-          : '';
+          ? isVideoTrack(selected.track)
+            ? '视频片段'
+            : '音频片段'
+          : '属性';
+  const propertiesTrack = transitionClip
+    ? 'V1 接缝'
+    : selectedAsset
+      ? '图文素材'
+      : selectedGraphic
+        ? `图文 ${selectedGraphic.track ?? 1}`
+        : selectedSubtitle
+          ? '字幕轨'
+          : selected
+            ? trackLabels[selected.track]
+            : '';
   const videoTrackCount = doc?.videoTrackCount ?? 1;
   // 时间轴从上到下的轨道（V3、V2、V1、配乐、音效），拖放时按行序号找轨道。
   // 要显示的音轨：有片段的总会显示，空的只在手动添加后显示。
@@ -411,6 +466,19 @@ export function EditingWorkbench({
     return saved;
   }
   async function render(purpose: 'preview' | 'export') {
+    const unfilled = (doc?.clips ?? []).filter(isNoteClip).length;
+    const mainClips = (doc?.clips ?? []).filter((clip) => clip.track === 'video');
+    if (unfilled && mainClips.every(isNoteClip)) {
+      setNotice('视频轨上只有剪辑占位块，请先把素材放进去。');
+      return;
+    }
+    if (
+      unfilled &&
+      !(await confirmAction(
+        `还有 ${unfilled} 个占位没有放素材，${purpose === 'export' ? '导出' : '预览'}时会跳过它们，继续吗？`,
+      ))
+    )
+      return;
     const saved = await save(),
       output = await unwrap(
         window.studio.editing.render({
@@ -498,12 +566,39 @@ export function EditingWorkbench({
   }
   // 播放头在片段内部时返回素材内的分割点（对齐到帧），否则 undefined。
   function splitPointFor(clip: EditClip | undefined) {
-    if (!doc || !clip) return undefined;
+    // 占位块只是提醒，没有素材可分。
+    if (!doc || !clip || clip.note) return undefined;
     const offsetUs =
       (Math.round((playhead() - clip.startUs / 1e6) * doc.spec.fps) / doc.spec.fps) * 1e6;
     const point = Math.round(clip.inUs + offsetUs);
     if (point <= clip.inUs || point >= clip.outUs) return undefined;
     return point;
+  }
+  // 选中某个 V1 片段尾部的接缝，在属性面板编辑转场。
+  function selectTransition(clipId: string) {
+    setSelectedId('');
+    setTransitionClipId(clipId);
+  }
+  function changeTransition(clipId: string, transition: EditTransition | undefined) {
+    if (!doc) return;
+    edit({
+      ...doc,
+      clips: doc.clips.map((clip) => {
+        if (clip.id !== clipId) return clip;
+        const { transitionOut: _previous, ...rest } = clip;
+        return transition ? { ...rest, transitionOut: transition } : rest;
+      }),
+    });
+  }
+  // 右键“添加转场”：没有转场时先加一个默认闪白，再选中接缝。
+  function addTransition() {
+    if (!selected || selected.track !== 'video') return;
+    if (!selected.transitionOut)
+      changeTransition(selected.id, {
+        type: 'flash',
+        durationUs: TRANSITION_DEFAULTS.flash.durationUs,
+      });
+    selectTransition(selected.id);
   }
   function split() {
     const point = splitPointFor(selected);
@@ -517,7 +612,7 @@ export function EditingWorkbench({
     edit({
       ...doc,
       clips: doc.clips.flatMap((c) =>
-        c.id === selected.id ? [{ ...c, outUs: point }, next] : [c],
+        c.id === selected.id ? [{ ...c, outUs: point, transitionOut: undefined }, next] : [c],
       ),
     });
     setSelectedId(next.id);
@@ -720,10 +815,47 @@ export function EditingWorkbench({
       }
     });
   }
+  /**
+   * 按标注插入 B-roll：在原句说完处切开主线片段并插入讲解等 B-roll（可撤销）。
+   * 插入时刻优先用字幕，所以先生成字幕再插入更准；找不到插入点的列在提示里，由用户手动拖入。
+   */
+  async function placeBRoll() {
+    if (!doc || !state) return;
+    const message = subtitles.length
+      ? '在原句说完处切开主线片段，插入带标注的 B-roll（可撤销）。继续？'
+      : '还没有字幕，将按分镜镜头的时间估算插入点；先生成字幕会更准。继续插入（可撤销）？';
+    if (!(await confirmAction(message, { title: '按标注插入', confirmLabel: '插入' }))) return;
+    const result = insertBRoll({
+      clips: doc.clips,
+      sources: state.sources,
+      subtitles,
+      graphics,
+      fps: doc.spec.fps,
+    });
+    // 切点之后的字幕和图文随画面后移，一次修改只占一步撤销。
+    if (result.placed.length)
+      edit({
+        ...doc,
+        clips: result.clips,
+        ...(doc.subtitles ? { subtitles: result.subtitles } : {}),
+        ...(doc.graphics ? { graphics: result.graphics } : {}),
+      });
+    const missing = result.unplaced.length
+      ? `${result.unplaced.length} 段未找到插入点：${result.unplaced.join('、')}`
+      : '';
+    if (!result.placed.length && !result.unplaced.length) {
+      setNotice('没有需要插入的 B-roll：带标注的 B-roll 都已在视频轨上。');
+      return;
+    }
+    setNotice([`已插入 ${result.placed.length} 段`, missing].filter(Boolean).join('；'));
+  }
   // 生成段落有更新（重新采用、重新生成）时，可用最新采用段落替换 V1；配乐、音效和字幕保留。
   async function updateVideoTrack() {
     if (!doc || !state) return;
-    if (!(await confirmAction('使用最新采用段落替换视频轨？配乐与音效会保留，可撤销。'))) return;
+    const placeholders = doc.clips.filter(isNoteClip).length;
+    const note = placeholders ? `视频轨上的 ${placeholders} 个剪辑占位块会被移除，` : '';
+    if (!(await confirmAction(`使用最新采用段落替换视频轨？配乐与音效会保留，${note}可撤销。`)))
+      return;
     edit({
       ...doc,
       spec: w.video.spec,
@@ -741,15 +873,89 @@ export function EditingWorkbench({
       if (!inLibrary && sourceIds.includes(previewSourceId)) setMonitorMode('program');
     });
   }
-  function previewInMonitor(nextSource: EditSource) {
+  function previewInMonitor(nextSource: EditSource, range?: { inUs: number; outUs: number }) {
     // 切到素材监视器时整片监视器卸载，先停止实时播放。
     setPlaying(false);
     setPreviewSourceId(nextSource.id);
+    const inUs = range ? Math.max(0, Math.min(range.inUs, nextSource.durationUs)) : 0;
+    const outUs = range ? Math.min(range.outUs, nextSource.durationUs) : 0;
+    setMonitorRange(range && outUs > inUs ? { sourceId: nextSource.id, inUs, outUs } : undefined);
     setMonitorMode('source');
+  }
+  /**
+   * 剪辑要点分析：模型读剧本列出冷开场等剪辑占位，结果放进素材栏（替换原有占位，可撤销）。
+   * 占位只是提醒，不改动时间轴；分析期间可以继续剪辑，再点一次按钮取消。
+   */
+  async function analyzeNotes() {
+    // 再次点击取消正在进行的分析。
+    if (analyzeRequest.current) {
+      const requestId = analyzeRequest.current;
+      analyzeRequest.current = '';
+      setAnalyzingNotes(false);
+      await window.studio.authoring.cancel({ requestId });
+      setNotice('已取消分析。');
+      return;
+    }
+    if (!doc || busy) return;
+    if (
+      notes.length &&
+      !(await confirmAction('重新分析会替换现有的剪辑占位（时间轴上的占位块不受影响），继续吗？'))
+    )
+      return;
+    const requestId = crypto.randomUUID();
+    analyzeRequest.current = requestId;
+    setAnalyzingNotes(true);
+    try {
+      const result = await unwrap(
+        window.studio.authoring.analyzeEditNotes({ videoId: w.video.id, requestId }),
+      );
+      if (!mounted.current || analyzeRequest.current !== requestId) return;
+      // 分析期间可以继续剪辑，结果并入最新的工程，作为一步可撤销的修改。
+      const current = documentRef.current;
+      if (!current) return;
+      const nextDocument = { ...current, notes: result.notes };
+      if (editContent(nextDocument) !== editContent(current)) {
+        setPast((p) => [...p.slice(-99), current]);
+        setFuture([]);
+        setDoc(nextDocument);
+      }
+      setNotice(
+        result.notes.length
+          ? `已分析出 ${result.notes.length} 个剪辑占位`
+          : '剧本里没有需要剪辑处理的设计',
+      );
+    } catch (reason) {
+      if (mounted.current && analyzeRequest.current === requestId)
+        setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      if (analyzeRequest.current === requestId) {
+        analyzeRequest.current = '';
+        if (mounted.current) setAnalyzingNotes(false);
+      }
+    }
+  }
+  // 时间轴上该时刻所在的 V1 占位块。
+  function noteAt(timeUs: number) {
+    return clips.find(
+      (clip) =>
+        clip.track === 'video' &&
+        isNoteClip(clip) &&
+        timeUs >= clip.startUs &&
+        timeUs < clip.startUs + clip.outUs - clip.inUs,
+    );
+  }
+  // 按建议创建占位：建议放片头的按顺序排到 V1 最前，放片尾的排到最后（一次修改，可撤销）。
+  function placeNotes() {
+    if (!doc || !notes.length) return;
+    edit({ ...doc, clips: placeNotesBySuggestion(doc.clips, notes) });
   }
   // 视频片段插到时间轴上选中的视频片段之后；没有选中视频片段时追加到末尾。
   function insertVideoRange(range: ClipRange) {
     if (!doc) return;
+    if (selected?.note) {
+      replaceSelectedRange(range);
+      return;
+    }
     const clip: EditClip = {
       id: crypto.randomUUID(),
       sourceId: range.sourceId,
@@ -855,6 +1061,16 @@ export function EditingWorkbench({
       event.dataTransfer.dropEffect = 'copy';
       return;
     }
+    if (event.dataTransfer.types.includes(NOTE_DRAG_TYPE)) {
+      if (busy) return;
+      const target = resolveDropTarget(event, 'video');
+      const onMainTrack = target?.track === 'video';
+      setDropIndicator(onMainTrack ? { left: target.indicatorLeft, track: 'video' } : undefined);
+      if (!onMainTrack) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      return;
+    }
     const kind = draggedSourceKind(event.dataTransfer.types);
     if (!kind || busy) return;
     const target = resolveDropTarget(event, kind);
@@ -881,6 +1097,18 @@ export function EditingWorkbench({
       if (asset && target) placeAsset(asset, target.startUs, target.track);
       return;
     }
+    if (event.dataTransfer.types.includes(NOTE_DRAG_TYPE)) {
+      if (busy || !doc) return;
+      event.preventDefault();
+      const note = notes.find((item) => item.id === event.dataTransfer.getData(NOTE_DRAG_TYPE));
+      const target = resolveDropTarget(event, 'video');
+      if (!note || target?.track !== 'video') return;
+      const block = noteClip(note);
+      const index = videoInsertIndex(doc.clips, target.pointerUs);
+      edit({ ...doc, clips: insertVideoClipAt(doc.clips, block, index) });
+      setSelectedId(block.id);
+      return;
+    }
     const kind = draggedSourceKind(event.dataTransfer.types);
     if (!kind || busy || !doc) return;
     event.preventDefault();
@@ -889,6 +1117,18 @@ export function EditingWorkbench({
     );
     const target = resolveDropTarget(event, kind);
     if (!dropped || !target) return;
+    // 落在 V1 的占位块上：用这个素材替换占位块。从推荐打开过、设了入出点的用那段，否则用默认区间。
+    const placeholder = target.rowTrack === 'video' ? noteAt(target.pointerUs) : undefined;
+    if (placeholder && dropped.kind === 'video') {
+      const selection = monitorSelection.current;
+      const range =
+        selection?.sourceId === dropped.id && selection.outUs <= dropped.durationUs
+          ? selection
+          : { sourceId: dropped.id, inUs: dropped.defaultInUs, outUs: dropped.defaultOutUs };
+      edit({ ...doc, clips: replaceClipRange(doc.clips, placeholder.id, range) });
+      setSelectedId(placeholder.id);
+      return;
+    }
     const result = dropClip(doc, {
       source: dropped,
       rowTrack: target.rowTrack,
@@ -963,7 +1203,7 @@ export function EditingWorkbench({
     // 菜单项不支持禁用，播放头不在片段内时不显示分割。
     if (splitPointFor(selected) !== undefined)
       actions.push({ label: '在播放头处分割', onSelect: split });
-    if (selected && isVideoTrack(selected.track)) {
+    if (selected && isVideoTrack(selected.track) && !selected.note) {
       for (const track of VIDEO_TRACKS.slice(0, videoTrackCount))
         if (track !== selected.track)
           actions.push({
@@ -976,6 +1216,11 @@ export function EditingWorkbench({
       for (const track of graphicTracks)
         if (track !== (selectedGraphic.track ?? 1))
           actions.push({ label: `移到图文 ${track}`, onSelect: () => moveGraphicToTrack(track) });
+    if (selected?.track === 'video')
+      actions.push({
+        label: selected.transitionOut ? '编辑转场' : '添加转场',
+        onSelect: addTransition,
+      });
     actions.push({ label: '删除', onSelect: remove });
     return actions;
   }
@@ -1138,6 +1383,16 @@ export function EditingWorkbench({
       for (const a of row.actions) {
         const c = clips.find((c) => c.id === a.id),
           s = state.sources.find((s) => s.id === c?.sourceId);
+        if (c?.note) {
+          placements.push({
+            id: c.id,
+            track: 'video',
+            startUs: Math.max(0, Math.round(a.start * 1e6)),
+            inUs: c.inUs,
+            outUs: c.outUs,
+          });
+          continue;
+        }
         if (!c || !s) return false;
         const oldStart = c.startUs / 1e6,
           oldEnd = (c.startUs + c.outUs - c.inUs) / 1e6,
@@ -1269,6 +1524,21 @@ export function EditingWorkbench({
             onLibraryChange={changeLibrary}
             tab={libraryTab}
             onTabChange={setLibraryTab}
+            noteCount={notes.length}
+            notesPanel={
+              <EditNotesPanel
+                notes={notes}
+                segments={w.segments}
+                sources={state.sources}
+                busy={busy}
+                analyzing={analyzingNotes}
+                onAnalyze={analyzeNotes}
+                onPlace={placeNotes}
+                onOpenSuggestion={(_note, suggestion, source) =>
+                  previewInMonitor(source, { inUs: suggestion.inUs, outUs: suggestion.outUs })
+                }
+              />
+            }
             graphicCount={graphicLibrary.length}
             graphicsPanel={
               <GraphicLibrary
@@ -1320,8 +1590,12 @@ export function EditingWorkbench({
           </div>
           {showSourceMonitor && previewSource ? (
             <SourceMonitor
-              key={previewSource.id}
+              key={`${previewSource.id}:${monitorRange?.inUs ?? ''}:${monitorRange?.outUs ?? ''}`}
               source={previewSource}
+              initialRange={monitorRange?.sourceId === previewSource.id ? monitorRange : undefined}
+              onRangeChange={(range) => {
+                monitorSelection.current = range;
+              }}
               fps={doc.spec.fps}
               busy={busy}
               canReplace={!!selected && isVideoTrack(selected.track)}
@@ -1332,6 +1606,7 @@ export function EditingWorkbench({
             <>
               {duration > 0 ? (
                 <ProgramMonitor
+                  transitionSoundUrls={transitionSoundUrls}
                   clips={clips}
                   sources={state.sources}
                   width={doc.spec.width}
@@ -1363,7 +1638,16 @@ export function EditingWorkbench({
             <strong>{propertiesTitle}</strong>
             {propertiesTrack && <span className="edit-property-track">{propertiesTrack}</span>}
           </div>
-          {selectedAsset ? (
+          {transitionClip ? (
+            <TransitionProperties
+              key={transitionClip.id}
+              transition={transitionClip.transitionOut}
+              last={mainClips.at(-1)?.id === transitionClip.id}
+              busy={busy}
+              soundUrls={transitionSoundUrls}
+              onChange={(next) => changeTransition(transitionClip.id, next)}
+            />
+          ) : selectedAsset ? (
             <GraphicProperties
               key={selectedAsset.id}
               graphic={selectedAsset}
@@ -1432,6 +1716,17 @@ export function EditingWorkbench({
                 ? `识别字幕 ${Math.min(subtitleProgress.done + 1, subtitleProgress.total)}/${subtitleProgress.total}`
                 : '自动生成字幕'}
             </Button>
+            {hasMarkedBRoll && (
+              <Button
+                small
+                title="在原句说完处切开主线片段，插入讲解等带标注的 B-roll（可撤销）；有字幕时插入点更准"
+                disabled={busy || !clips.some((c) => c.track === 'video')}
+                onClick={placeBRoll}
+              >
+                <ListPlus size={15} />
+                按标注插入
+              </Button>
+            )}
             {sourceUpdated && (
               <Button
                 small
@@ -1679,6 +1974,47 @@ export function EditingWorkbench({
               }
               const c = clips.find((c) => c.id === action.id),
                 s = state.sources.find((s) => s.id === c?.sourceId);
+              if (c?.note)
+                return (
+                  <div
+                    className={`edit-timeline-clip ${row.id} note ${selectedId === action.id ? 'selected' : ''}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`选择剪辑占位：${c.note.kind} ${c.note.title}`}
+                    aria-pressed={selectedId === action.id}
+                    title={`${c.note.hint}\n把素材拖到这里替换占位块`}
+                    onContextMenu={(event) => openClipMenu(event, action.id)}
+                  >
+                    <span className="edit-clip-name">
+                      {c.note.kind} · {c.note.title}
+                    </span>
+                    {row.id === 'video' && (
+                      <button
+                        type="button"
+                        className={`edit-transition-handle ${c?.transitionOut ? 'set' : ''} ${transitionClipId === action.id ? 'selected' : ''}`}
+                        aria-label={
+                          c?.transitionOut
+                            ? `转场：${TRANSITION_DEFAULTS[c.transitionOut.type].label}`
+                            : '添加转场'
+                        }
+                        title={
+                          c?.transitionOut
+                            ? `${TRANSITION_DEFAULTS[c.transitionOut.type].label} ${(c.transitionOut.durationUs / 1e6).toFixed(2)} 秒`
+                            : '在这里加转场'
+                        }
+                        onMouseDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          selectTransition(action.id);
+                        }}
+                      >
+                        <span>
+                          {c?.transitionOut ? TRANSITION_DEFAULTS[c.transitionOut.type].short : ''}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                );
               return (
                 <div
                   className={`edit-timeline-clip ${row.id} ${selectedId === action.id ? 'selected' : ''}`}
@@ -1705,6 +2041,31 @@ export function EditingWorkbench({
                     {sourceLabel(s)}
                     {c?.volume === 0 && <VolumeX size={12} role="img" aria-label="静音" />}
                   </span>
+                  {row.id === 'video' && (
+                    <button
+                      type="button"
+                      className={`edit-transition-handle ${c?.transitionOut ? 'set' : ''} ${transitionClipId === action.id ? 'selected' : ''}`}
+                      aria-label={
+                        c?.transitionOut
+                          ? `转场：${TRANSITION_DEFAULTS[c.transitionOut.type].label}`
+                          : '添加转场'
+                      }
+                      title={
+                        c?.transitionOut
+                          ? `${TRANSITION_DEFAULTS[c.transitionOut.type].label} ${(c.transitionOut.durationUs / 1e6).toFixed(2)} 秒`
+                          : '在这里加转场'
+                      }
+                      onMouseDown={(event) => event.stopPropagation()}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        selectTransition(action.id);
+                      }}
+                    >
+                      <span>
+                        {c?.transitionOut ? TRANSITION_DEFAULTS[c.transitionOut.type].short : ''}
+                      </span>
+                    </button>
+                  )}
                 </div>
               );
             }}

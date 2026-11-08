@@ -149,7 +149,8 @@
   }
   .edit-source-badge,
   .edit-source-duration,
-  .edit-source-adopted {
+  .edit-source-adopted,
+  .edit-source-roll {
     position: absolute;
     padding: 0 3px;
     border-radius: 3px;
@@ -171,6 +172,11 @@
     bottom: 3px;
     left: 3px;
     background: var(--primary);
+  }
+  /* B-roll 标记放在右下角，避开左下的「采用」。 */
+  .edit-source-roll {
+    right: 3px;
+    bottom: 3px;
   }
   .edit-source-kind {
     position: absolute;
@@ -513,6 +519,8 @@
   /* 实时播放的画面区域：按成片画幅比例居中，黑底补边，与导出的等比缩放一致。 */
   .edit-program-stage {
     position: relative;
+    /* 推近转场放大 V1 画面，超出画面的部分裁掉。 */
+    overflow: hidden;
     max-width: 100%;
     max-height: 100%;
     height: 100%;
@@ -694,6 +702,90 @@
     grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
     gap: 8px;
     margin-bottom: 12px;
+  }
+  /* 素材栏「剪辑占位」页：占位卡片用虚线框，和真素材区分。 */
+  .edit-note-library {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    flex: 1;
+  }
+  .edit-note-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .edit-note {
+    display: flex;
+    flex-direction: column;
+    border: 1px dashed color-mix(in srgb, #c9a227 60%, transparent);
+    border-radius: 6px;
+    background: color-mix(in srgb, #c9a227 6%, transparent);
+  }
+  .edit-note.expanded {
+    border-style: solid;
+  }
+  .edit-note-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 7px 9px;
+    border: 0;
+    background: transparent;
+    color: var(--foreground);
+    text-align: left;
+    cursor: grab;
+  }
+  .edit-note-head {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+  }
+  .edit-note-head strong {
+    color: #e0b84a;
+    font-weight: 600;
+  }
+  .edit-note-title {
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .edit-note-hint {
+    overflow: hidden;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .edit-note-suggestions {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 9px 8px;
+    font-size: 11px;
+  }
+  .edit-note-suggestion {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 7px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--background);
+    color: var(--foreground);
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .edit-note-suggestion:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+  .edit-note-suggestion em {
+    flex: none;
+    font-style: normal;
+    color: var(--muted-foreground);
   }
   .edit-graphic-asset {
     position: relative;
@@ -1673,6 +1765,132 @@
     -webkit-line-clamp: 3;
     -webkit-box-orient: vertical;
     line-height: 1.35;
+  }
+  /* 剪辑占位块：虚线边框加斜纹，一眼看出还没放素材。 */
+  .edit-timeline-clip.note {
+    border: 1px dashed #c9a227;
+    background-color: #2b2618;
+    background-image: repeating-linear-gradient(
+      135deg,
+      rgb(201 162 39 / 0.18) 0 6px,
+      transparent 6px 12px
+    );
+    background-size: auto;
+    background-repeat: repeat;
+  }
+  .edit-timeline-clip.note .edit-clip-name {
+    top: 0;
+    bottom: auto;
+    color: #f2d27a;
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    line-height: 1.35;
+  }
+  /* 属性面板里的转场设置。 */
+  .edit-properties .transition-hint {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
+  .transition-sound-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+  .transition-sound-row .graphic-slider {
+    flex: 1;
+    min-width: 0;
+  }
+  .edit-properties .transition-listen {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+    padding: 4px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  /* 转场的颜色层（闪白、黑场）：只盖住 V1（z 2），在 V2、V3（z 4、6）之下，与导出时只对 V1 做淡入淡出一致。 */
+  .edit-program-transition {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+  /* 节目监视器播到剪辑占位块：黑场上居中显示这里设计的环节。 */
+  .edit-program-note {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8%;
+    border: 2px dashed rgb(201 162 39 / 0.7);
+    color: #f2d27a;
+    text-align: center;
+    pointer-events: none;
+  }
+  .edit-program-note strong {
+    font-size: 15px;
+  }
+  .edit-program-note span {
+    color: #e8e1cf;
+    font-size: 12px;
+  }
+  .edit-program-note small {
+    color: #9c927a;
+    font-size: 11px;
+  }
+  /* V1 片段右端的接缝：空心菱形悬停可见，有转场时实心并显示类型首字。 */
+  .edit-transition-handle {
+    position: absolute;
+    top: 50%;
+    /* 片段裁掉超出部分，菱形放在片段内侧靠右。 */
+    right: 3px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    border: 1px solid #ffd166;
+    border-radius: 3px;
+    background: rgb(0 0 0 / 0.55);
+    color: #1d1d1d;
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1;
+    opacity: 0;
+    transform: translateY(-50%) rotate(45deg);
+    cursor: pointer;
+  }
+  .edit-timeline-clip:hover .edit-transition-handle,
+  .edit-transition-handle.set,
+  .edit-transition-handle.selected,
+  .edit-transition-handle:focus-visible {
+    opacity: 1;
+  }
+  /* 菱形整体转了 45 度，里面的字转回来。 */
+  .edit-transition-handle span {
+    transform: rotate(-45deg);
+  }
+  .edit-transition-handle.set {
+    background: #ffd166;
+  }
+  .edit-transition-handle.selected {
+    outline: 2px solid #fff;
+    outline-offset: 1px;
   }
   .edit-timeline-clip.selected {
     outline: 2px solid #ffd166;

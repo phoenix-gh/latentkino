@@ -1,6 +1,7 @@
 import type { Asset, VideoSpec } from '../../shared/domain';
 import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
 import { shotTextForModel } from '../storyboard/shot-text';
+import { storyText } from '../b-roll/markers';
 
 /** 提示词只需素材身份和简述，避免附带图片提示词或内部记录。 */
 export function promptAssetSummary(asset: Asset) {
@@ -141,7 +142,9 @@ export function authoringValues(input: {
   projectName?: string;
   videoTitle?: string;
 }) {
-  const { creative, spec, style, script, assets } = input;
+  const { creative, spec, style, assets } = input;
+  // 剧本里的【B-roll】标记由“生成 B-roll”单独使用，交给模型的剧本去掉标记行，避免被拍进主线分镜。
+  const script = typeof input.script === 'string' ? storyText(input.script) : input.script;
   const storyboard = promptStoryboard(input.storyboard);
   return {
     project_name: input.projectName ?? '',
@@ -214,6 +217,18 @@ export function exampleValues() {
     storyboard_rules: '你是视频制作策划。按剧本拆分镜段，每段写镜头数组和环境声。',
     board_segment:
       '标题：推开木门\n简述：女孩轻轻推开木门\n时长：5 秒\n参考素材：小夏\n现有镜头：\n00-02s：女孩站在木门前\n02-05s：女孩推开木门',
+    edit_segments: JSON.stringify([
+      {
+        index: 1,
+        title: '推开木门',
+        seconds: 5,
+        adopted: true,
+        shots: [{ start: 0, end: 5, text: '女孩推开木门' }],
+      },
+    ]),
+    b_roll_designs: JSON.stringify([
+      { index: 0, kind: '空镜', design: '森林里的萤火虫', scene: '第 1 场', sourceLine: 'Wow!' },
+    ]),
     board_outline: '1. 推开木门：女孩轻轻推开木门（本段）\n2. 发光森林：女孩走进发光的森林',
     neighbor_shots: '上一段最后一个镜头：（本段是第一段）\n下一段第一个镜头：女孩走进发光的森林',
   };

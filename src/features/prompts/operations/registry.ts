@@ -31,6 +31,8 @@ export const STORYBOARD_OPERATION_KEYS = [
   'script',
   'storyboard',
   'storyboardRewrite',
+  'bRoll',
+  'editNotes',
   'assets',
   'translate',
   'workflowBinding',
@@ -194,6 +196,12 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
       'neighbor_shots',
       'board_outline',
     ],
+  }),
+  bRoll: storyboardOperation('bRoll', 'B-roll 设计', {
+    extraVariables: ['workflow_limits', 'b_roll_designs', 'board_outline'],
+  }),
+  editNotes: storyboardOperation('editNotes', '剪辑要点分析', {
+    extraVariables: ['edit_segments'],
   }),
   assets: storyboardOperation('assets', '素材方案'),
   translate: {

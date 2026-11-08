@@ -359,6 +359,22 @@ export const VARIABLES = {
     source: '当前段落的排列顺序',
     format: 'number',
   },
+  edit_segments: {
+    label: '本集视频段清单',
+    description:
+      '剪辑可用的主线视频段：index（从 1 起）、title、seconds（视频时长）、adopted（是否已有采用的视频）、shots（各镜头的 start、end 秒和文字）。',
+    source: '当前视频的段落与分镜段',
+    shortLabel: '视频段清单 JSON',
+    format: 'json',
+  },
+  b_roll_designs: {
+    label: 'B-roll 设计清单',
+    description:
+      '剧本里各条【B-roll】标记：index（序号）、kind（类型）、design（一句话设计）、scene（所在场次）、sourceLine（插在这句台词之后）。',
+    source: '剧本中的 B-roll 标记',
+    shortLabel: 'B-roll 设计清单 JSON',
+    format: 'json',
+  },
   workflow_limits: {
     label: '工作流时长限制',
     description: '本次工作流的最短、最长和可选时长；未指定工作流时为 JSON null。',

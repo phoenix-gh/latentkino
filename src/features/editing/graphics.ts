@@ -474,6 +474,20 @@ const TEMPLATE_NAMES: Record<string, ScriptGraphicMarker['template']> = {
 
 const SCENE_HEADING = /^第\s*[\d一二三四五六七八九十百]+\s*场/;
 
+/**
+ * 读出图文标记的内容部分“模板｜第一行｜第二行”：第一段是已知模板名时作为模板，否则按文字卡；
+ * 剧本正文的【图文：…】和讲解稿的“图文：…”行共用这一写法。没有文字时返回 undefined。
+ */
+export function parseGraphicSpec(
+  body: string,
+): { template: ScriptGraphicMarker['template']; lines: string[] } | undefined {
+  const parts = body.split(/[｜|]/).map((part) => part.trim());
+  const template = TEMPLATE_NAMES[parts[0]];
+  const lines = (template ? parts.slice(1) : parts).filter(Boolean);
+  if (!lines.length) return undefined;
+  return { template: template ?? 'card', lines };
+}
+
 function shorten(text: string, length = 28) {
   return text.length > length ? text.slice(0, length - 1) + '…' : text;
 }
@@ -501,10 +515,8 @@ export function parseScriptGraphicMarkers(script: string): ScriptGraphicMarker[]
       continue;
     }
     if (marker) {
-      const parts = marker[2].split(/[｜|]/).map((part) => part.trim());
-      const template = TEMPLATE_NAMES[parts[0]];
-      const lines = (template ? parts.slice(1) : parts).filter(Boolean);
-      if (lines.length) markers.push({ template: template ?? 'card', lines, hint });
+      const spec = parseGraphicSpec(marker[2]);
+      if (spec) markers.push({ ...spec, hint });
       continue;
     }
     const sceneHeading = SCENE_HEADING.exec(line);

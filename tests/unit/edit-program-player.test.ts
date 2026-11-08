@@ -79,3 +79,17 @@ describe('nextClipAfter', () => {
     expect(nextClipAfter(clips, 'music', 0)?.id).toBe('music');
   });
 });
+
+describe('剪辑占位块', () => {
+  const placeholder = makeClip('note', 'video', {
+    sourceId: '',
+    note: { kind: '冷开场', title: '摔倒', hint: '' },
+  });
+
+  test('占位块的时间里 V1 没有正在播放的片段，之后的片段照常按位置播放', () => {
+    const clips = [placeholder, first];
+    expect(activeClipsAt(clips, 500_000).video).toBeUndefined();
+    expect(activeClipsAt(clips, 1_500_000).video?.clip.id).toBe('first');
+    expect(nextClipAfter(clips, 'video', 0)?.id).toBe('first');
+  });
+});
