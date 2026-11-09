@@ -85,7 +85,7 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await page
         .getByLabel('音频素材：music.wav', { exact: true })
         .dragTo(page.locator('.timeline-editor-edit-row').nth(1), {
-          targetPosition: { x: 20, y: 30 },
+          targetPosition: { x: 20, y: 14 },
         });
       await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await page.getByLabel('音频开始时间（秒）').fill('0');

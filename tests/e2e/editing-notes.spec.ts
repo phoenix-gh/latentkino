@@ -132,7 +132,7 @@ test('剪辑占位：分析剧本列出冷开场，从推荐打开素材，按�
       const videoClips = page.locator('.edit-timeline-clip.video');
       await expect(videoClips).toHaveCount(2);
 
-      await page.getByRole('tab', { name: /剪辑占位/ }).click();
+      await page.getByRole('tab', { name: /^占位/ }).click();
       await page.getByRole('button', { name: '分析剧本', exact: true }).click();
       await expect(page.getByText('已分析出 2 个剪辑占位')).toBeVisible();
       await expect(page.locator('.edit-note-group-title').first()).toHaveText('冷开场 · 2');
@@ -140,7 +140,8 @@ test('剪辑占位：分析剧本列出冷开场，从推荐打开素材，按�
       // 单击占位展开推荐素材，点推荐在素材监视器打开该段，入出点已设好。
       await page.getByRole('button', { name: '剪辑占位：冷开场 Tom 摔倒' }).click();
       await page.getByRole('button', { name: /第 1 场 · 厨房 · 0\.20–0\.80 秒/ }).click();
-      await expect(page.locator('.edit-source-monitor')).toContainText('00:00.20 – 00:00.80');
+      await expect(page.getByLabel('入点时间')).toHaveText('00:00.20');
+      await expect(page.getByLabel('出点时间')).toHaveText('00:00.80');
 
       await page.getByRole('button', { name: '按建议创建占位', exact: true }).click();
       await expect(videoClips).toHaveCount(4);
@@ -163,7 +164,7 @@ test('剪辑占位：分析剧本列出冷开场，从推荐打开素材，按�
       await expect(page.locator('.edit-program-note')).toContainText('冷开场 · Tom 摔倒');
 
       // 把推荐的那段素材拖到第一个占位块上：换成普通片段，用推荐的 0.2–0.8 秒。
-      await page.getByRole('tab', { name: /视频音频/ }).click();
+      await page.getByRole('tab', { name: '素材', exact: true }).click();
       await page
         .getByRole('button', { name: /预览素材：第 1 场 · 厨房/ })
         .dragTo(videoClips.nth(0), { targetPosition: { x: 6, y: 20 } });

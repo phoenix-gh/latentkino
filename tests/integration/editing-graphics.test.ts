@@ -50,16 +50,31 @@ test('图文随剪辑工程保存：校验模板、时长和逐行出现时刻�
     const document = editor.get(f.video.id).document;
     const saved = editor.save({ ...document, graphics: [card()] });
     expect(editor.get(f.video.id).document.graphics).toEqual([card()]);
+    // 字体只接受预设字体：名字会写进 ASS 覆盖标签。
+    const withFont = editor.save({ ...saved, graphics: [card({ font: 'KaiTi' })] });
+    expect(editor.get(f.video.id).document.graphics?.[0].font).toBe('KaiTi');
+    expect(() =>
+      editor.save({ ...withFont, graphics: [card({ font: 'Arial}{\\b0' as never })] }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_GRAPHIC' }));
+    // 自定义位置：中心按画面比例保存，超出 0–1 拒绝。
+    const withCenter = editor.save({
+      ...withFont,
+      graphics: [card({ center: { x: 0.25, y: 0.7 } })],
+    });
+    expect(editor.get(f.video.id).document.graphics?.[0].center).toEqual({ x: 0.25, y: 0.7 });
+    expect(() =>
+      editor.save({ ...withCenter, graphics: [card({ center: { x: 1.2, y: 0.5 } })] }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_GRAPHIC' }));
     for (const bad of [
       card({ endUs: 100000 }),
       card({ template: 'banner' as never }),
       card({ lines: [{ id: 'l1', text: 'late', atUs: 600000 }] }),
       card({ lines: [] }),
     ])
-      expect(() => editor.save({ ...saved, graphics: [bad] })).toThrow(
+      expect(() => editor.save({ ...withCenter, graphics: [bad] })).toThrow(
         expect.objectContaining({ code: 'INVALID_GRAPHIC' }),
       );
-    editor.save({ ...saved, graphics: [] });
+    editor.save({ ...withCenter, graphics: [] });
     expect('graphics' in editor.get(f.video.id).document).toBe(false);
   }));
 

@@ -24,7 +24,7 @@ export interface GraphicLine {
   atUs: number;
   /** 界面量出的折行结果；导出按它分行。 */
   rows?: string[];
-  /** 最宽一行的宽度相对字号的倍数（粗体 Arial）。 */
+  /** 最宽一行的宽度相对字号的倍数（按图文字体的粗体量出）。 */
   widthEm?: number;
 }
 
@@ -52,11 +52,23 @@ export interface GraphicContent {
   backgroundOpacity?: number;
   /** 位置预设；缺省按模板（见 defaultPosition）。 */
   position?: GraphicPosition;
+  /**
+   * 自定义位置：整组图文的中心，按画面宽高的比例（0–1）。在监视器或迷你画面上拖动得到，
+   * 有值时代替位置预设；再点位置预设会清掉它。
+   */
+  center?: GraphicCenter;
   /** 图片宽度占画面宽度的比例（0.05–1）；只用于图片。 */
   scale?: number;
   /** 不透明度（0.1–1）；只用于图片，缺省不透明。 */
   opacity?: number;
+  /** 文字字体（GRAPHIC_FONTS 里的字体族名）；缺省为 Arial，中文由微软雅黑补齐。 */
+  font?: GraphicFont;
   image?: GraphicImage;
+}
+
+export interface GraphicCenter {
+  x: number;
+  y: number;
 }
 
 export interface EditGraphic extends GraphicContent {
@@ -111,8 +123,40 @@ export const GRAPHIC_POP_MS = 200;
 export const GRAPHIC_FADE_OUT_MS = 200;
 /** 弹出动画的起始缩放比例。 */
 export const GRAPHIC_POP_FROM = 0.7;
-/** 量字和导出用的字体；Windows 上 libass 也用 Arial，中文由系统字体补齐。 */
+/** 量字和导出用的缺省字体；Windows 上 libass 也用 Arial，中文由系统字体补齐。 */
 export const GRAPHIC_FONT = 'Arial';
+
+/**
+ * 图文可选字体：Windows 常见中英文字体，按系统字体族名（英文名）记录，
+ * 预览的 CSS、量字的 canvas 和导出的 libass 都按这个名字找系统字体。
+ * 本机没装的字体在界面上不列出（见 graphics-fonts）。
+ */
+export const GRAPHIC_FONTS = [
+  { family: 'Microsoft YaHei', label: '微软雅黑' },
+  { family: 'DengXian', label: '等线' },
+  { family: 'SimHei', label: '黑体' },
+  { family: 'SimSun', label: '宋体' },
+  { family: 'KaiTi', label: '楷体' },
+  { family: 'FangSong', label: '仿宋' },
+  { family: 'YouYuan', label: '幼圆' },
+  { family: 'LiSu', label: '隶书' },
+  { family: 'STXingkai', label: '华文行楷' },
+  { family: 'Arial Black', label: 'Arial Black' },
+  { family: 'Impact', label: 'Impact' },
+  { family: 'Segoe UI', label: 'Segoe UI' },
+  { family: 'Bahnschrift', label: 'Bahnschrift' },
+  { family: 'Verdana', label: 'Verdana' },
+  { family: 'Georgia', label: 'Georgia' },
+  { family: 'Times New Roman', label: 'Times New Roman' },
+  { family: 'Comic Sans MS', label: 'Comic Sans MS' },
+] as const;
+export type GraphicFont = (typeof GRAPHIC_FONTS)[number]['family'];
+
+/** CSS 和 canvas 用的字体列表：选定字体在前，缺字时依次由 Arial、微软雅黑补齐，与导出接近。 */
+export function graphicFontStack(font?: GraphicFont) {
+  const fallback = `${GRAPHIC_FONT}, "Microsoft YaHei", sans-serif`;
+  return font ? `"${font}", ${fallback}` : fallback;
+}
 /** 图片默认宽度（占画面宽度）。 */
 export const DEFAULT_IMAGE_SCALE = 0.14;
 
@@ -223,12 +267,22 @@ export function cardColors(graphic: GraphicContent) {
  * 一组宽 width、总高 height 的内容按位置预设放在画面上，返回左上角。
  * 边距取画面短边的 4%；底部位置额外让出字幕区（画面高度的 16%），不和字幕重叠。
  * 竖屏的“右侧/左侧”放不下并排内容，改为水平居中、偏下（55% 高处），避开人物脸部。
+ * 有自定义中心时按中心摆放，整组不超出画面。
  */
 function placeBlock(
   position: GraphicPosition,
   frame: { width: number; height: number },
   size: { width: number; height: number },
+  center?: GraphicCenter,
 ) {
+  if (center) {
+    const left = center.x * frame.width - size.width / 2;
+    const top = center.y * frame.height - size.height / 2;
+    return {
+      left: Math.round(Math.min(Math.max(left, 0), Math.max(0, frame.width - size.width))),
+      top: Math.round(Math.min(Math.max(top, 0), Math.max(0, frame.height - size.height))),
+    };
+  }
   const margin = Math.round(Math.min(frame.width, frame.height) * 0.04);
   const portrait = frame.height > frame.width;
   const bottomGap = Math.round(frame.height * 0.16);
@@ -278,8 +332,9 @@ export function graphicLayout(
   const totalHeight =
     sized.reduce((sum, item) => sum + item.height, 0) + gap * Math.max(0, sized.length - 1);
   const widest = Math.max(0, ...sized.map((item) => item.width));
-  const block = placeBlock(position, frame, { width: widest, height: totalHeight });
-  const sampleCardColumn = graphic.template === 'card' && position === 'right' && !portrait;
+  const block = placeBlock(position, frame, { width: widest, height: totalHeight }, graphic.center);
+  const sampleCardColumn =
+    graphic.template === 'card' && position === 'right' && !portrait && !graphic.center;
   const colors = cardColors(graphic);
   let top = block.top;
   const boxes: GraphicBox[] = sized.map(({ line, rows, width, height }) => {
@@ -336,11 +391,34 @@ export function imageLayout(graphic: GraphicContent, frame: { width: number; hei
   const scale = Math.min(1, Math.max(0.05, graphic.scale ?? DEFAULT_IMAGE_SCALE));
   const width = even(frame.width * scale);
   const height = even(image ? (width * image.height) / image.width : width);
-  const { left, top } = placeBlock(graphic.position ?? defaultPosition('image'), frame, {
-    width,
-    height,
-  });
+  const { left, top } = placeBlock(
+    graphic.position ?? defaultPosition('image'),
+    frame,
+    { width, height },
+    graphic.center,
+  );
   return { left, top, width, height, opacity: Math.min(1, Math.max(0.1, graphic.opacity ?? 1)) };
+}
+
+/**
+ * 图文在画面上占的范围（像素）：图片是图片本身，文字是全部色块（含还没出现的行）的外框。
+ * 拖动位置时以它的中心为起点；没有文字时返回 undefined。
+ */
+export function graphicBounds(
+  graphic: GraphicContent & { startUs: number },
+  frame: { width: number; height: number },
+) {
+  if (graphic.template === 'image') {
+    const layout = imageLayout(graphic, frame);
+    return { left: layout.left, top: layout.top, width: layout.width, height: layout.height };
+  }
+  const boxes = graphicLayout(graphic, frame).boxes;
+  if (!boxes.length) return undefined;
+  const left = Math.min(...boxes.map((box) => box.centerX - box.width / 2));
+  const top = Math.min(...boxes.map((box) => box.centerY - box.height / 2));
+  const right = Math.max(...boxes.map((box) => box.centerX + box.width / 2));
+  const bottom = Math.max(...boxes.map((box) => box.centerY + box.height / 2));
+  return { left, top, width: right - left, height: bottom - top };
 }
 
 /** 某一时刻正在显示的图文，按图文轨从下到上排好（后面的画在上层）。 */
@@ -388,8 +466,8 @@ function assAlpha(hex: string) {
   return `&H${(255 - opacity).toString(16).padStart(2, '0').toUpperCase()}&`;
 }
 
-// 圆角矩形路径（ASS 绘图，原点在左上，b 为三次贝塞尔）。
-function roundedRect(width: number, height: number, radius: number) {
+// 圆角矩形路径（ASS 绘图，原点在左上，b 为三次贝塞尔）。字幕的圆角背景也用它画。
+export function roundedRect(width: number, height: number, radius: number) {
   const k = 0.45 * radius;
   const w = width;
   const h = height;
@@ -448,8 +526,10 @@ export function graphicAssEvents(
             roundedRect(box.width, box.height, box.radius),
         );
       const rows = box.rows.map(assText).join('\\N');
+      // 选了字体时用 \fn 覆盖样式里的缺省字体。
+      const font = graphic.font ? `\\fn${graphic.font}` : '';
       events.push(
-        `Dialogue: ${baseLayer + 1},${start},${end},Graphic,,0,0,0,,{${position}\\fs${layout.fontSize}` +
+        `Dialogue: ${baseLayer + 1},${start},${end},Graphic,,0,0,0,,{${position}${font}\\fs${layout.fontSize}` +
           `\\1c${assRgb(box.text)}\\bord${layout.outline}\\3c${assRgb(layout.outlineColor)}${effects}}${rows}`,
       );
     }

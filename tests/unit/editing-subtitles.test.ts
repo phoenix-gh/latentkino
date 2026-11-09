@@ -23,6 +23,20 @@ describe('parseWhisperJson', () => {
       { startMs: 9500, endMs: 14000, text: 'Could you go to the store please?' },
     ]);
   });
+
+  test('keeps lines whose text has unescaped double quotes', () => {
+    // whisper 不转义台词里的引号：讲解段引用原句时整行不是合法 JSON。
+    const text = [
+      '{"start":0,"end":3200,"text":" Today\'s phrase is "I didn\'t mean to". "}',
+      '{"start":3200,"end":6000,"text":" Say "made with love" again. "}',
+    ].join('\n');
+    expect(parseWhisperJson(text)).toEqual([
+      { startMs: 0, endMs: 3200, text: 'Today\'s phrase is "I didn\'t mean to".' },
+      { startMs: 3200, endMs: 6000, text: 'Say "made with love" again.' },
+    ]);
+    // 不是 whisper 行格式的坏数据仍然报错，不静默吞掉。
+    expect(() => parseWhisperJson('{"start":0,"end":')).toThrow();
+  });
 });
 
 describe('placeTranscript', () => {

@@ -3,12 +3,25 @@ import { NativeSelect } from '../../components/ui/native-select';
 import { Button } from '../../renderer/ui';
 import { PropertyFact, PropertySection, SecondsField } from './PropertyFields';
 import { sourceLabel } from './source-library';
-import { isOverlayTrack, isVideoTrack, type EditClip, type EditSource } from './types';
+import {
+  CLIP_SPEED_PRESETS,
+  clipLengthUs,
+  clipSpeed,
+  isOverlayTrack,
+  isVideoTrack,
+  MAX_CLIP_SPEED,
+  MIN_CLIP_SPEED,
+  type EditClip,
+  type EditSource,
+} from './types';
+import { MaskProperties } from './MaskProperties';
+import { SliderField } from './GraphicProperties';
 
 const seconds = (us: number) => `${(us / 1e6).toFixed(2)} 秒`;
+const speedLabel = (speed: number) => `${Number(speed.toFixed(2))}×`;
 
 /**
- * 属性面板里的素材片段：素材区间（入点、出点）、在时间轴上的位置、声音，V1 片段还可前后调换。
+ * 属性面板里的素材片段：素材区间（入点、出点）、速度、在时间轴上的位置、声音，V1 片段还可前后调换。
  * 字段校验在这里做，不合法的输入恢复原值；V1 的开始时间由前面片段的长度决定，只读。
  */
 export function ClipProperties({
@@ -30,7 +43,8 @@ export function ClipProperties({
   onMove: (direction: number) => void;
 }) {
   const video = isVideoTrack(clip.track);
-  const lengthUs = clip.outUs - clip.inUs;
+  const lengthUs = clipLengthUs(clip);
+  const speed = clipSpeed(clip);
   const positionLabel = video && !isOverlayTrack(clip.track) ? '时间轴位置' : '开始时间（秒）';
 
   return (
@@ -63,6 +77,9 @@ export function ClipProperties({
         </div>
         <PropertyFact label="片段时长" value={seconds(lengthUs)} />
       </PropertySection>
+      <PropertySection title="速度">
+        <ClipSpeed speed={speed} busy={busy} onChange={(next) => onPatch({ speed: next })} />
+      </PropertySection>
       <PropertySection title="时间轴">
         {video && !isOverlayTrack(clip.track) ? (
           <PropertyFact
@@ -94,6 +111,16 @@ export function ClipProperties({
           </div>
         )}
       </PropertySection>
+      {video && (
+        <PropertySection title="遮罩">
+          <MaskProperties
+            mask={clip.mask}
+            baseTrack={clip.track === 'video'}
+            busy={busy}
+            onChange={(mask) => onPatch({ mask })}
+          />
+        </PropertySection>
+      )}
       <PropertySection title="声音">
         {!video && (
           <label className="edit-property-field">
@@ -128,5 +155,53 @@ export function ClipProperties({
         </label>
       </PropertySection>
     </>
+  );
+}
+
+/**
+ * 片段速度：常用倍速按钮加滑杆（0.25×–4×）。改速度不动素材区间，时间轴上的长度随之变化，
+ * V1 后面的片段跟着前移或后移。1× 时不写速度字段，保持原数据形态。
+ */
+function ClipSpeed({
+  speed,
+  busy,
+  onChange,
+}: {
+  speed: number;
+  busy: boolean;
+  onChange: (speed: number | undefined) => void;
+}) {
+  function choose(next: number) {
+    const rounded = Math.round(next * 100) / 100;
+    if (rounded === speed) return;
+    onChange(rounded === 1 ? undefined : rounded);
+  }
+  return (
+    <div className="graphic-editor">
+      <div className="graphic-segments" role="radiogroup" aria-label="片段速度">
+        {CLIP_SPEED_PRESETS.map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            role="radio"
+            aria-checked={speed === preset}
+            disabled={busy}
+            onClick={() => choose(preset)}
+          >
+            {speedLabel(preset)}
+          </button>
+        ))}
+      </div>
+      <SliderField
+        label="自定义"
+        ariaLabel="片段速度"
+        value={speed}
+        min={MIN_CLIP_SPEED}
+        max={MAX_CLIP_SPEED}
+        disabled={busy}
+        format={speedLabel}
+        onChange={choose}
+      />
+    </div>
   );
 }

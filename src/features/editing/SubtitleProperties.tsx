@@ -2,26 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { TimeRangeBar } from './TimeRangeBar';
 import { MIN_SUBTITLE_US, type EditSubtitle } from './subtitles';
+import { SubtitleStyleFields } from './SubtitleStyleFields';
+import type { SubtitleStyle } from './subtitle-style';
 
 // 每秒超过这么多个词，观众（尤其是学英语的观众）读不完，提示偏快。
 const FAST_WORDS_PER_SECOND = 3;
 
 /**
  * 属性面板里的字幕：上面是按成片里的样子显示的文字（深色底、白色粗体描边、居中），
- * 下面一行是词数和语速，最后是显示时间条。
+ * 下面一行是词数和语速，然后是外观（本视频默认或只改这条）和显示时间条。
  * 文字在回车或失去焦点时提交，Shift+回车换行；一次修改只占一步撤销。
  */
 export function SubtitleProperties({
   subtitle,
   busy,
   playheadUs,
+  videoStyle,
   onChange,
+  onVideoStyleChange,
   onRemove,
 }: {
   subtitle: EditSubtitle;
   busy: boolean;
   playheadUs?: number;
+  /** 本视频的默认字幕样式。 */
+  videoStyle?: SubtitleStyle;
   onChange: (patch: Partial<EditSubtitle>) => void;
+  onVideoStyleChange: (style: SubtitleStyle | undefined) => void;
   onRemove: () => void;
 }) {
   const [draft, setDraft] = useState(subtitle.text);
@@ -75,6 +82,13 @@ export function SubtitleProperties({
           </strong>
         )}
       </div>
+      <SubtitleStyleFields
+        subtitle={subtitle}
+        videoDefault={videoStyle}
+        busy={busy}
+        onChangeOwn={(style) => onChange({ style })}
+        onChangeDefault={onVideoStyleChange}
+      />
       <TimeRangeBar
         startUs={subtitle.startUs}
         endUs={subtitle.endUs}

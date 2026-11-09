@@ -9,6 +9,7 @@ import {
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 import { launchDesktop } from './helpers/desktop';
 import { queueOpenDialog } from './helpers/native-dialogs';
+import { selectOption } from './helpers/select';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
 
@@ -140,10 +141,10 @@ test('图文：logo 放在图文 2 全程显示，文字卡在图文 1 中途叠
           );
       await page
         .getByRole('button', { name: '图文素材：图片 logo.png' })
-        .dragTo(graphicRows.nth(await rowIndex(2)), { targetPosition: { x: 40, y: 30 } });
+        .dragTo(graphicRows.nth(await rowIndex(2)), { targetPosition: { x: 40, y: 14 } });
       await page
         .getByRole('button', { name: /^图文素材：角标/ })
-        .dragTo(graphicRows.nth(await rowIndex(1)), { targetPosition: { x: 40, y: 30 } });
+        .dragTo(graphicRows.nth(await rowIndex(1)), { targetPosition: { x: 40, y: 14 } });
       await expect(page.locator('.edit-timeline-clip.graphic')).toHaveCount(2);
 
       // 播放头在 0.6 秒：logo 和角标同时显示，logo 在右下、角标在左上。
@@ -174,6 +175,32 @@ test('图文：logo 放在图文 2 全程显示，文字卡在图文 1 中途叠
         expect.arrayContaining([
           ['image', 2],
           ['corner', 1],
+        ]),
+      );
+
+      // 同类轨道之间可以直接拖：角标从图文 1 拖到图文 2，拖动中高亮目标轨道。
+      // 按住块的中部拖，避开播放头竖线。
+      const corner = page.locator('.edit-timeline-clip.graphic', { hasText: '角标' });
+      const cornerBox = (await corner.boundingBox())!;
+      const upperRow = (await graphicRows.nth(await rowIndex(2)).boundingBox())!;
+      await page.mouse.move(cornerBox.x + 160, cornerBox.y + cornerBox.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(cornerBox.x + 165, cornerBox.y + cornerBox.height / 2, { steps: 3 });
+      await page.mouse.move(cornerBox.x + 165, upperRow.y + upperRow.height / 2, { steps: 8 });
+      await expect(page.locator('.edit-track-drop-target')).toBeVisible();
+      await page.mouse.up();
+      await expect(page.locator('.edit-track-drop-target')).toHaveCount(0);
+      await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
+      await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
+      const moved = await page.evaluate(async (videoId) => {
+        const state = await window.studio.editing.get({ videoId });
+        if (!state.ok) throw Error(state.error.message);
+        return state.value.document;
+      }, f.video.id);
+      expect(moved.graphics!.map((graphic) => [graphic.template, graphic.track])).toEqual(
+        expect.arrayContaining([
+          ['image', 2],
+          ['corner', 2],
         ]),
       );
     } finally {
@@ -218,7 +245,7 @@ test('图文素材：从剧本提取，每个标记一个素材并带出处，�
       await expect(page.locator('.edit-timeline-clip.graphic')).toHaveCount(0);
 
       await card.dragTo(page.locator('.timeline-editor-edit-row').nth(1), {
-        targetPosition: { x: 40, y: 30 },
+        targetPosition: { x: 40, y: 14 },
       });
       await expect(page.locator('.edit-timeline-clip.graphic')).toHaveCount(1);
       await expect(page.getByLabel('第 2 行出现时刻（秒）')).toHaveValue('1.0');
@@ -283,6 +310,73 @@ test('文字卡背景：自定义底色、文字颜色和背景不透明度，�
         backgroundOpacity: 0.3,
       });
       expect(saved![0].textColor).toBeUndefined();
+
+      // 字体：选楷体，监视器上的文字跟着换，保存进图文；改回默认去掉字段。
+      const fontSelect = page.getByLabel('图文字体');
+      await selectOption(fontSelect, { label: '楷体' });
+      await expect(box).toHaveCSS('font-family', /^"?KaiTi"?,/);
+      await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
+      await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
+      const withFont = await page.evaluate(async (videoId) => {
+        const state = await window.studio.editing.get({ videoId });
+        if (!state.ok) throw Error(state.error.message);
+        return state.value.document.graphics;
+      }, f.video.id);
+      expect(withFont![0].font).toBe('KaiTi');
+      await selectOption(fontSelect, { value: '' });
+      await expect(box).toHaveCSS('font-family', /^Arial,/);
+
+      // 自定义位置：在监视器上拖动图文，图文跟着移动，记下中心；落点不再高亮。
+      const outline = page.locator('.edit-monitor').getByRole('slider', { name: '图文位置' });
+      const before = (await box.boundingBox())!;
+      const start = (await outline.boundingBox())!;
+      await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(start.x + start.width / 2 - 120, start.y + start.height / 2 + 40, {
+        steps: 6,
+      });
+      await page.mouse.up();
+      await expect.poll(async () => before.x - (await box.boundingBox())!.x).toBeGreaterThan(100);
+      const spots = page.getByRole('radiogroup', { name: '图文位置' });
+      await expect(spots.getByRole('radio', { checked: true })).toHaveCount(0);
+      await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
+      await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
+      const moved = await page.evaluate(async (videoId) => {
+        const state = await window.studio.editing.get({ videoId });
+        if (!state.ok) throw Error(state.error.message);
+        return state.value.document.graphics![0].center;
+      }, f.video.id);
+      expect(moved!.x).toBeLessThan(0.73);
+
+      // 属性面板的迷你画面里也能拖动。
+      const miniOutline = page.getByRole('slider', { name: '拖动图文位置' });
+      // 属性面板前面改过样式，可能已经滚动；鼠标操作前先让迷你画面进入可见区域。
+      await miniOutline.scrollIntoViewIfNeeded();
+      const mini = (await miniOutline.boundingBox())!;
+      const beforeMini = (await box.boundingBox())!;
+      await page.mouse.move(mini.x + mini.width / 2, mini.y + mini.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(mini.x + mini.width / 2, mini.y + mini.height / 2 - 30, { steps: 4 });
+      await page.mouse.up();
+      await expect
+        .poll(async () => beforeMini.y - (await box.boundingBox())!.y)
+        .toBeGreaterThan(20);
+
+      // 点位置预设回到预设位置，自定义中心清掉。
+      await spots.getByRole('radio', { name: '放在左上' }).click();
+      await expect(spots.getByRole('radio', { name: '放在左上' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
+      await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
+      const preset = await page.evaluate(async (videoId) => {
+        const state = await window.studio.editing.get({ videoId });
+        if (!state.ok) throw Error(state.error.message);
+        return state.value.document.graphics![0];
+      }, f.video.id);
+      expect(preset.position).toBe('top-left');
+      expect(preset.center).toBeUndefined();
     } finally {
       await app.close();
     }

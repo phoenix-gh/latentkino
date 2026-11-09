@@ -33,6 +33,7 @@ import type {
   VideoAsset,
 } from './types';
 import { syncBoardSegments } from './plan-source';
+import { copyBoardShot } from './shot-copy';
 import type { BRollMarker } from '../b-roll/markers';
 import { RETENTION_LEVELS } from '../../shared/reference-retention';
 import { SHOT_MODES } from './shot-mode';
@@ -533,6 +534,66 @@ export class StoryboardService {
       this.snapshot(video.id);
       this.touch(video);
       return this.get(input);
+    });
+  }
+  /**
+   * 复制分镜段可以选的目标：同一项目里按分镜制作的视频（含本视频），附带各自现有的分镜段，
+   * 供对话框选择“放在哪一段之后”。
+   */
+  copyTargets(input: { videoId: string }): {
+    videoId: string;
+    title: string;
+    shots: { id: string; title: string }[];
+  }[] {
+    const source = this.video(input.videoId);
+    return this.projects
+      .listVideos(source.projectId)
+      .filter((video) => usesBoardShots(video))
+      .map((video) => ({
+        videoId: video.id,
+        title: video.title,
+        shots: this.get({ videoId: video.id }).shots.map((shot) => ({
+          id: shot.id,
+          title: shot.title,
+        })),
+      }));
+  }
+  /**
+   * 把分镜段复制到同一项目的另一个视频（或本视频），放在目标视频的第 position 位（0 为最前）。
+   * 文字、参考素材和已采用的图片一起复制，生成的视频不复制；规则见 shot-copy。
+   * 目标视频的分镜阶段回到待确认，视频段落随之同步出来。
+   */
+  copyShot(input: { videoId: string; shotId: string; targetVideoId: string; position: number }): {
+    shotId: string;
+    storyboard: StoryboardState;
+  } {
+    return this.db.transaction(() => {
+      const sourceVideo = this.video(input.videoId);
+      const targetVideo = this.video(input.targetVideoId);
+      assert(
+        sourceVideo.projectId === targetVideo.projectId,
+        'PROJECT_MISMATCH',
+        '只能复制到同一项目的视频。',
+      );
+      // 先读一次，完成两边的分镜迁移，再按最新内容复制。
+      this.get({ videoId: sourceVideo.id });
+      const targetShots = this.get({ videoId: targetVideo.id }).shots;
+      assert(
+        Number.isInteger(input.position) &&
+          input.position >= 0 &&
+          input.position <= targetShots.length,
+        'INVALID_POSITION',
+        '插入位置无效。',
+      );
+      const copy = copyBoardShot({
+        db: this.db,
+        assets: this.assets,
+        source: { video: sourceVideo, shot: this.shot(sourceVideo.id, input.shotId) },
+        target: { video: targetVideo },
+        order: input.position,
+      });
+      this.commit(this.db.require<Video>('video', targetVideo.id));
+      return { shotId: copy.id, storyboard: this.get({ videoId: targetVideo.id }) };
     });
   }
   /**

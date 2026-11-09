@@ -159,7 +159,7 @@ test('整片监视器按时间轴实时播放，不生成预览文件', async ()
       await page
         .getByLabel('音频素材：music.wav', { exact: true })
         .dragTo(page.locator('.timeline-editor-edit-row').nth(3), {
-          targetPosition: { x: 20, y: 30 },
+          targetPosition: { x: 20, y: 14 },
         });
       await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await expect

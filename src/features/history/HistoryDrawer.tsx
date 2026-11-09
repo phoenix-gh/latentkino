@@ -3,7 +3,8 @@ import { NativeSelect } from '../../components/ui/native-select';
 import { canRetryImageDownload } from '../settings/ImageGenerationHint';
 import { canRetryVideoDownload } from '../../shared/job-result-recovery';
 import React, { useEffect, useState } from 'react';
-import { Clock3, Play, Download, Check, RotateCcw, RefreshCw } from 'lucide-react';
+import { Clock3, Play, Download, Check, RotateCcw, RefreshCw, Trash2 } from 'lucide-react';
+import { NoticeToast } from '../../renderer/NoticeToast';
 import type { Workspace, Segment, Job, GenerationResult, Composition } from '../../shared/domain';
 import { Button, Modal, Status, Empty, unwrap, mediaUrl, type ViewProps } from '../../renderer/ui';
 import { ImageViewer } from '../../renderer/ImageViewer';
@@ -79,6 +80,8 @@ export function HistoryDrawer({
     [offset, setOffset] = useState(0),
     [total, setTotal] = useState(0),
     [preview, setPreview] = useState<{ fileId?: string; resultId?: string }>();
+  // 删除版本后的浮动提示。
+  const [notice, setNotice] = useState('');
   const load = async () => {
     const data = await unwrap(
       window.studio.history.list({
@@ -96,8 +99,37 @@ export function HistoryDrawer({
     void load();
     return window.studio.subscribe(() => void load());
   }, [scope, segment?.id, offset]);
+  // 段落当前采用的版本（含采用选段）不能删除。
+  function isAdopted(result: GenerationResult) {
+    return workspace.segments.some(
+      (item) => item.adoptedResultId === result.id || item.adoptedSelection?.resultId === result.id,
+    );
+  }
+  // 彻底删除一个版本：确认后删除结果和视频文件，刷新历史和工作区。
+  async function deleteResult(result: GenerationResult) {
+    if (
+      !(await confirmAction(
+        '彻底删除这个版本？视频文件会从磁盘删除，无法恢复。成片剪辑素材栏里的这个版本也会一起移除。',
+        { title: '删除版本', confirmLabel: '删除' },
+      ))
+    )
+      return;
+    await view.run(async () => {
+      const removed = await unwrap(
+        window.studio.history.deleteResult({ videoId: workspace.video.id, resultId: result.id }),
+      );
+      setNotice(
+        removed.failedFiles.length
+          ? `已删除版本，但有 ${removed.failedFiles.length} 个文件正被占用没能删除，关闭预览后可在磁盘上手动删除。`
+          : '已删除版本。',
+      );
+      await load();
+      await view.refresh();
+    });
+  }
   return (
     <>
+      <NoticeToast message={notice} />
       <Modal title="生成历史" drawer onClose={onClose}>
         <div className="drawer-tools">
           <NativeSelect
@@ -224,6 +256,13 @@ export function HistoryDrawer({
                           恢复参数
                         </Button>
                       )}
+                      {r.segmentId && (
+                        <DeleteResultButton
+                          adopted={isAdopted(r)}
+                          disabled={view.busy}
+                          onDelete={() => void deleteResult(r)}
+                        />
+                      )}
                     </div>
                   </div>
                 ))}
@@ -317,5 +356,29 @@ export function HistoryDrawer({
         <PreviewModal {...preview} run={view.run} onClose={() => setPreview(undefined)} />
       )}
     </>
+  );
+}
+
+/** 删除版本按钮：已采用的版本禁用，悬停说明原因。 */
+function DeleteResultButton({
+  adopted,
+  disabled,
+  onDelete,
+}: {
+  adopted: boolean;
+  disabled: boolean;
+  onDelete: () => void;
+}) {
+  // 禁用的按钮不响应悬停，说明放在外层，已采用时也能看到为什么不能删。
+  return (
+    <span
+      className="history-delete"
+      title={adopted ? '已采用的版本不能删除，先采用其他版本' : '彻底删除这个版本和它的视频文件'}
+    >
+      <Button small disabled={disabled || adopted} onClick={onDelete}>
+        <Trash2 size={14} />
+        删除
+      </Button>
+    </span>
   );
 }

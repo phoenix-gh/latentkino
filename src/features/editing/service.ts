@@ -16,9 +16,22 @@ import {
 } from './transitions';
 import { clipTransitionFilters } from './transition-render';
 import { TRANSITION_SOUND_FILTERS } from './transition-sounds';
+import {
+  maskBackground,
+  maskExpression,
+  maskShapeKey,
+  normalizeMask,
+  type ClipMask,
+} from './clip-mask';
 import type { TransitionSound } from './types';
-import { assert, type GenerationResult, type StageRevision } from '../../shared/domain';
+import {
+  assert,
+  StudioError,
+  type GenerationResult,
+  type StageRevision,
+} from '../../shared/domain';
 import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
+import { frameFit, frameFitFilter } from './frame-fit';
 import {
   MAX_GRAPHIC_TRACKS,
   GRAPHIC_FADE_IN_MS,
@@ -29,8 +42,16 @@ import {
   type EditGraphic,
   type GraphicAsset,
   type GraphicContent,
+  GRAPHIC_FONTS,
+  type GraphicFont,
 } from './graphics';
 import { buildAss, placeTranscript, type EditSubtitle, type TranscriptCue } from './subtitles';
+import {
+  MIN_SUBTITLE_BACKGROUND_OPACITY,
+  MIN_SUBTITLE_WIDTH,
+  normalizeSubtitleStyle,
+  type SubtitleLayout,
+} from './subtitle-style';
 import type { SubtitleRecognizer } from './subtitle-model';
 import {
   editContent,
@@ -38,6 +59,10 @@ import {
   programDuration,
   positionedClips,
   quantizedClips,
+  clipLengthUs,
+  clipSpeed,
+  MAX_CLIP_SPEED,
+  MIN_CLIP_SPEED,
   isOverlayTrack,
   isVideoTrack,
   MAX_VIDEO_TRACKS,
@@ -59,6 +84,7 @@ export const editSignature = (
     | 'graphicTrackCount'
     | 'graphicLibrary'
     | 'notes'
+    | 'subtitleStyle'
   >,
 ) => createHash('sha256').update(editContent(doc)).digest('hex');
 /**
@@ -94,6 +120,7 @@ const clipSchema = z.object({
   outUs: micros,
   startUs: micros,
   volume: z.number().min(0).max(2),
+  speed: z.number().min(MIN_CLIP_SPEED).max(MAX_CLIP_SPEED).optional(),
   note: z.object(noteLabelShape).optional(),
   transitionOut: z
     .object({
@@ -101,6 +128,21 @@ const clipSchema = z.object({
       durationUs: micros,
       sound: z.enum(['whoosh', 'ding']).optional(),
       soundVolume: z.number().min(0).max(1).optional(),
+    })
+    .optional(),
+  mask: z
+    .object({
+      shape: z.enum(['circle', 'ellipse', 'rounded']),
+      centerX: z.number().min(0).max(1),
+      centerY: z.number().min(0).max(1),
+      width: z.number().min(0.02).max(1),
+      height: z.number().min(0.02).max(1),
+      feather: z.number().min(0).max(0.5),
+      radius: z.number().min(0).max(0.5).optional(),
+      background: z
+        .string()
+        .regex(/^#[0-9A-Fa-f]{6}$/)
+        .optional(),
     })
     .optional(),
 });
@@ -113,11 +155,38 @@ const noteSchema = z.object({
     .array(z.object({ segmentId: z.string().min(1), inUs: micros, outUs: micros }))
     .max(10),
 });
+// 字幕样式：每项可选；颜色 #RRGGBB，背景还可以是 'none'（单条字幕去掉默认背景）。
+const subtitleStyleSchema = z
+  .object({
+    maxWidth: z.number().min(MIN_SUBTITLE_WIDTH).max(1).optional(),
+    color: z
+      .string()
+      .regex(/^#[0-9a-fA-F]{6}$/)
+      .optional(),
+    background: z
+      .string()
+      .regex(/^(#[0-9a-fA-F]{6}|none)$/)
+      .optional(),
+    backgroundOpacity: z.number().min(MIN_SUBTITLE_BACKGROUND_OPACITY).max(1).optional(),
+    backgroundRadius: z.number().min(0).max(1).optional(),
+  })
+  .strict();
+// 界面量好的字幕排版：每条最多 20 行，宽度不超过 8K 画面。
+const subtitleLayoutsSchema = z
+  .record(
+    z.string().min(1),
+    z.object({
+      rows: z.array(z.string().max(500)).min(1).max(20),
+      width: z.number().min(0).max(8192),
+    }),
+  )
+  .optional();
 const subtitleSchema = z.object({
   id: z.string().min(1),
   startUs: micros,
   endUs: micros,
   text: z.string().max(500),
+  style: subtitleStyleSchema.optional(),
 });
 // 图文的外观（素材和时间轴上的图文共用）：文字图文至少一行，图片图文必须带图片。
 const graphicContentShape = {
@@ -135,8 +204,13 @@ const graphicContentShape = {
   position: z
     .enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'left', 'center', 'right'])
     .optional(),
+  center: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
   scale: z.number().min(0.05).max(1).optional(),
   opacity: z.number().min(0.1).max(1).optional(),
+  // 只接受预设字体，字体名会写进 ASS 覆盖标签。
+  font: z
+    .enum(GRAPHIC_FONTS.map((font) => font.family) as [GraphicFont, ...GraphicFont[]])
+    .optional(),
   image: z
     .object({
       fileId: z.string().min(1),
@@ -178,8 +252,34 @@ export interface SubtitleRecognition {
   /** 字幕前后留出的毫秒数；识别缓存不含它，改设置后重新生成即可生效。 */
   paddingMs?: () => number;
 }
+/** 变速片段的画面时间戳：从 0 开始，再按速度压缩或拉长。速度为 1 时与原来的写法相同。 */
+function speedPts(speed: number) {
+  return speed === 1 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${speed}`;
+}
+
+/**
+ * 变速片段的声音：atempo 保持音调只改快慢，单个滤镜只接受 0.5–2 倍，
+ * 超出范围时串联多个（如 0.25 倍 = 0.5 × 0.5，4 倍 = 2 × 2）。速度为 1 时不加滤镜。
+ */
+export function tempoFilters(speed: number) {
+  const factors: number[] = [];
+  let remaining = speed;
+  while (remaining > 2) {
+    factors.push(2);
+    remaining /= 2;
+  }
+  while (remaining < 0.5) {
+    factors.push(0.5);
+    remaining /= 0.5;
+  }
+  if (Math.abs(remaining - 1) > 1e-6) factors.push(Number(remaining.toFixed(6)));
+  return factors.map((factor) => `,atempo=${factor}`).join('');
+}
+
 export class EditingService {
   private waveforms = new Map<string, Promise<{ fileId: string }>>();
+  // 正在处理的预览、成片：用于取消（中止 ffmpeg）和读进度（0–1，只在内存里，不落库）。
+  private renders = new Map<string, { controller: AbortController; progress: number }>();
   constructor(
     private db: StudioDb,
     private projects: ProjectService,
@@ -208,8 +308,8 @@ export class EditingService {
       return { segment, shot: boardShotId ? boardShots.get(boardShotId) : undefined };
     };
     const isBRoll = (segmentId: string) => boardShotOf(segmentId).shot?.roll === 'b-roll';
-    // 签名只看铺进 V1 的 A-roll：B-roll 生成或重新采用不提示“更新视频轨”；
-    // 某段改成 B-roll 时它从签名里消失，签名随之变化。
+    // 签名只看铺进 V1 的 A-roll（B-roll 生成或重新采用不改变签名；某段改成 B-roll 时它从签名里消失）。
+    // 剪辑工程建好后不再随段落更新自动或一键重铺 V1，已有剪辑始终保留，新结果从素材栏手动换入。
     const signature = createHash('sha256')
       .update(
         JSON.stringify({
@@ -336,8 +436,7 @@ export class EditingService {
         0,
         videoId,
       ).data;
-    // 素材库显示导入的文件和当前段落的结果；旧段落的结果只在已有剪辑仍用到时保留，
-    // 视频轨可用“更新视频轨”换成当前采用的段落。
+    // 素材库显示导入的文件和当前段落的结果；旧段落的结果只在已有剪辑仍用到时保留。
     const usedSourceIds = new Set(document.clips.map((clip) => clip.sourceId));
     const visibleSources = sources.filter(
       (source) =>
@@ -350,7 +449,13 @@ export class EditingService {
       sourceSignature: signature,
       sourceChanged: document.sourceSignature !== signature,
       signature: editSignature(document),
-      outputs: this.db.list<EditOutput>('edit_output', videoId),
+      outputs: this.db
+        .list<EditOutput>('edit_output', videoId)
+        .map((item) =>
+          item.status === 'running' && this.renders.has(item.id)
+            ? { ...item, progress: this.renders.get(item.id)!.progress }
+            : item,
+        ),
     };
   }
   save(input: EditDocument): EditDocument {
@@ -387,6 +492,8 @@ export class EditingService {
       );
       assert(!ids.has(c.id), 'DUPLICATE_CLIP');
       ids.add(c.id);
+      // 遮罩只作用于画面，音轨片段不能带。
+      assert(!c.mask || isVideoTrack(c.track), 'INVALID_MASK', '只有视频片段可以加遮罩。');
       // 转场只在 V1，时长在允许范围内。
       if (c.transitionOut)
         assert(
@@ -434,6 +541,9 @@ export class EditingService {
       '剪辑时长超出支持范围。',
     );
     const subtitles = this.validSubtitles(input.subtitles);
+    const subtitleStyleParsed = subtitleStyleSchema.optional().safeParse(input.subtitleStyle);
+    assert(subtitleStyleParsed.success, 'INVALID_SUBTITLE_STYLE', '字幕样式无效。');
+    const subtitleStyle = normalizeSubtitleStyle(subtitleStyleParsed.data);
     const graphicTrackCount = input.graphicTrackCount ?? 1;
     assert(
       Number.isInteger(graphicTrackCount) &&
@@ -467,6 +577,7 @@ export class EditingService {
       graphicTrackCount: _previousGraphicTrackCount,
       graphicLibrary: _previousGraphicLibrary,
       notes: _previousNotes,
+      subtitleStyle: _previousSubtitleStyle,
       ...oldFields
     } = old;
     const saved = this.db.put(
@@ -481,6 +592,7 @@ export class EditingService {
         ...(graphicTrackCount > 1 ? { graphicTrackCount } : {}),
         ...(graphicLibrary.length ? { graphicLibrary } : {}),
         ...(notes.length ? { notes } : {}),
+        ...(subtitleStyle ? { subtitleStyle } : {}),
         spec: input.spec,
         clips: normalized,
         sourceSignature:
@@ -555,7 +667,11 @@ export class EditingService {
       assert(!ids.has(subtitle.id), 'INVALID_SUBTITLE', '字幕 id 重复。');
       ids.add(subtitle.id);
     }
-    return parsed.data;
+    // 单条样式只保留有效的项，全部为空时去掉字段。
+    return parsed.data.map(({ style, ...subtitle }) => {
+      const own = normalizeSubtitleStyle(style);
+      return own ? { ...subtitle, style: own } : subtitle;
+    });
   }
   /**
    * 自动生成字幕：逐个识别 V1 片段裁剪范围内的原声，再按片段在时间轴上的位置放置。
@@ -760,6 +876,58 @@ export class EditingService {
     }
     return result;
   }
+  /**
+   * 遮罩图（灰度 PNG，白色为保留）：用 ffmpeg 的 geq 按公式画出，预览（小图）和导出（成片尺寸）共用同一公式。
+   * 同样的参数和尺寸只生成一次；同时请求同一张时共用一次生成。
+   */
+  maskImage(input: { mask: ClipMask; width: number; height: number }): Promise<string> {
+    const width = Math.max(2, Math.round(input.width / 2) * 2);
+    const height = Math.max(2, Math.round(input.height / 2) * 2);
+    const mask = normalizeMask(input.mask);
+    const key = `mask-${createHash('sha256')
+      .update(JSON.stringify({ mask: maskShapeKey(mask), width, height }))
+      .digest('hex')
+      .slice(0, 24)}`;
+    const pending = this.maskTasks.get(key);
+    if (pending) return pending;
+    const task = this.createMaskImage(key, mask, width, height).finally(() =>
+      this.maskTasks.delete(key),
+    );
+    this.maskTasks.set(key, task);
+    return task;
+  }
+  private maskTasks = new Map<string, Promise<string>>();
+  private async createMaskImage(key: string, mask: ClipMask, width: number, height: number) {
+    const cached = this.db.get<{ fileId: string }>('edit_mask', key);
+    if (cached) {
+      try {
+        this.media.resolve(cached.data.fileId);
+        return cached.data.fileId;
+      } catch {}
+    }
+    await mkdir(this.media.root, { recursive: true });
+    const path = join(this.media.root, randomUUID() + '.png');
+    try {
+      await runMediaTool(resolveToolPath('ffmpeg'), [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `color=c=black:s=${width}x${height}:d=1`,
+        '-vf',
+        `format=gray,geq=lum='${maskExpression(mask, { width, height })}'`,
+        '-frames:v',
+        '1',
+        path,
+      ]);
+      const file = await this.media.register(path);
+      this.db.put('edit_mask', key, { fileId: file.id }, cached?.revision ?? 0);
+      return file.id;
+    } catch (error) {
+      await unlink(path).catch(() => {});
+      throw error;
+    }
+  }
   private async createWaveform(sourceId: string) {
     const source = this.db.require<EditSource>('edit_source', sourceId);
     assert(source.kind === 'audio', 'INVALID_MEDIA');
@@ -842,8 +1010,20 @@ export class EditingService {
       input.videoId,
     ).data as EditSource;
   }
-  render(input: { videoId: string; expectedRevision: number; purpose: 'preview' | 'export' }) {
+  /**
+   * subtitleLayouts：界面量好的圆角背景字幕排版（按字幕 id），导出据此画圆角框；
+   * 缺少某条时那条字幕的背景退回直角框，不影响导出。
+   */
+  render(input: {
+    videoId: string;
+    expectedRevision: number;
+    purpose: 'preview' | 'export';
+    subtitleLayouts?: Record<string, SubtitleLayout>;
+  }) {
     assert(input.purpose === 'preview' || input.purpose === 'export', 'INVALID_PURPOSE');
+    const layoutsParsed = subtitleLayoutsSchema.safeParse(input.subtitleLayouts);
+    assert(layoutsParsed.success, 'INVALID_SUBTITLE_LAYOUT', '字幕排版无效。');
+    const subtitleLayouts = layoutsParsed.data ?? {};
     const state = this.get(input.videoId);
     assert(
       state.document.revision === input.expectedRevision,
@@ -882,15 +1062,32 @@ export class EditingService {
       0,
       doc.videoId,
     ).data;
-    void this.execute(structuredClone(doc), state.sources, output).catch(() => {});
+    void this.execute(structuredClone(doc), state.sources, output, subtitleLayouts).catch(() => {});
     return output;
   }
-  private async execute(doc: EditDocument, sources: EditSource[], output: EditOutput) {
+  /** 取消正在处理的预览或成片：中止 ffmpeg，输出记为已取消，临时文件随之删除。 */
+  cancelRender(input: { videoId: string; outputId: string }) {
+    const output = this.db.require<EditOutput>('edit_output', input.outputId);
+    assert(output.videoId === input.videoId, 'VIDEO_MISMATCH');
+    const render = this.renders.get(output.id);
+    if (output.status !== 'running' || !render) return output;
+    render.controller.abort();
+    return output;
+  }
+  private async execute(
+    doc: EditDocument,
+    sources: EditSource[],
+    output: EditOutput,
+    subtitleLayouts: Record<string, SubtitleLayout> = {},
+  ) {
     const update = (patch: Partial<EditOutput>) => {
       const old = this.db.require<EditOutput>('edit_output', output.id);
       this.db.put('edit_output', old.id, { ...old, ...patch }, old.revision);
       this.notify({ type: 'editing.updated', payload: { videoId: doc.videoId } });
     };
+    const render = { controller: new AbortController(), progress: 0 };
+    this.renders.set(output.id, render);
+    const { signal } = render.controller;
     let path = '';
     let subtitleFile = '';
     try {
@@ -925,13 +1122,32 @@ export class EditingService {
       const soundFiles = soundWindows.length ? await this.transitionSounds() : undefined;
       for (const window of soundWindows)
         args.push('-i', this.media.resolve(soundFiles![window.sound!]));
+      // 遮罩：每个带遮罩的视频片段一张成片尺寸的遮罩图，循环成与成片等长的画面输入。
+      const maskedClips = [...videos, ...overlays].filter((clip) => clip.mask);
+      const maskInputs = new Map<string, number>();
+      for (const [index, clip] of maskedClips.entries()) {
+        const fileId = await this.maskImage({
+          mask: clip.mask!,
+          width: doc.spec.width,
+          height: doc.spec.height,
+        });
+        args.push('-loop', '1', '-framerate', String(doc.spec.fps), '-t', String(duration), '-i');
+        args.push(this.media.resolve(fileId));
+        maskInputs.set(clip.id, media.length + soundWindows.length + index);
+      }
       const filters: string[] = [],
         { width, height, fps } = doc.spec;
+      // 第 index 个输入的缩放：与成片比例只差一点的素材铺满裁边，其余整幅补黑边（与预览一致）。
+      const fitFilter = (index: number) =>
+        frameFitFilter(frameFit(media[index].info, doc.spec), width, height);
       videos.forEach((c, i) => {
         const start = c.inUs / 1e6,
           end = c.outUs / 1e6,
-          frames = Math.round((end - start) * fps),
+          speed = clipSpeed(c),
+          frames = Math.round((clipLengthUs(c) / 1e6) * fps),
           length = frames / fps;
+        // 变速：画面时间戳除以速度；声音先截到素材出点再变速，避免把整段素材都送进 atempo。
+        const audioRange = speed === 1 ? 'atrim=start=0' : `atrim=start=0:end=${end - start}`;
         const transition = clipTransitionFilters({
           before: i > 0 ? windows.find((window) => window.clipId === videos[i - 1].id) : undefined,
           after: windows.find((window) => window.clipId === c.id),
@@ -941,11 +1157,20 @@ export class EditingService {
           height,
         });
         filters.push(
-          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${start}:end=${end},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},setpts=N/(${fps}*TB)${transition.video}[v${i}]`,
+          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${start}:end=${end},${speedPts(speed)},${fitFilter(i)},setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},setpts=N/(${fps}*TB)${transition.video}${maskInputs.has(c.id) ? `[vm${i}]` : `[v${i}]`}`,
         );
+        // V1 带遮罩：形状外透明，叠到遮罩底色上（V1 下面没有画面）。
+        const maskInput = maskInputs.get(c.id);
+        if (maskInput !== undefined)
+          filters.push(
+            `[${maskInput}:v]format=gray,scale=${width}:${height}[mk${i}]`,
+            `[vm${i}][mk${i}]alphamerge[va${i}]`,
+            `color=c=0x${maskBackground(c.mask!).slice(1)}:s=${width}x${height}:r=${fps}:d=${length},setsar=1[vb${i}]`,
+            `[vb${i}][va${i}]overlay=shortest=1,format=yuv420p,setsar=1[v${i}]`,
+          );
         filters.push(
           media[i].source.hasAudio
-            ? `[${i}:a]asetpts=PTS-${(media[i].info?.startSeconds ?? 0) + start}/TB,atrim=start=0,aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,atrim=duration=${length},asetpts=PTS-STARTPTS,volume=${c.volume}${transition.audio}[a${i}]`
+            ? `[${i}:a]asetpts=PTS-${(media[i].info?.startSeconds ?? 0) + start}/TB,${audioRange},aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo${tempoFilters(speed)},apad,atrim=duration=${length},asetpts=PTS-STARTPTS,volume=${c.volume}${transition.audio}[a${i}]`
             : `anullsrc=r=48000:cl=stereo,atrim=duration=${length},asetpts=PTS-STARTPTS[a${i}]`,
         );
       });
@@ -964,21 +1189,29 @@ export class EditingService {
       // 上层画面只在自己的时段内盖住下层；超出成片结尾的部分由 -t 截掉。
       // 上层原声只在音量大于 0 且素材有音轨时参与混音，写法与音轨片段一致。
       const mixInputs: string[] = [];
+      // 上层片段带遮罩：在平移到自己的开始时间之前合进透明度，形状外露出下层画面。
+      const overlayMask = (k: number, clipId: string) => {
+        const maskInput = maskInputs.get(clipId);
+        if (maskInput === undefined) return '';
+        filters.push(`[${maskInput}:v]format=gray,scale=${width}:${height}[okm${k}]`);
+        return `[op${k}];[op${k}][okm${k}]alphamerge`;
+      };
       overlays.forEach((c, k) => {
         const i = videos.length + k;
         const start = c.startUs / 1e6;
-        const end = start + (c.outUs - c.inUs) / 1e6;
+        const end = start + clipLengthUs(c) / 1e6;
+        const speed = clipSpeed(c);
         const below = k === 0 ? 'base' : `ov${k - 1}`;
         const output = k === overlays.length - 1 ? 'video' : `ov${k}`;
         filters.push(
-          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},setpts=PTS-STARTPTS,scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=${fps},setpts=PTS+${start}/TB[o${k}]`,
+          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},${speedPts(speed)},${fitFilter(i)},setsar=1,fps=${fps}${overlayMask(k, c.id)},setpts=PTS+${start}/TB[o${k}]`,
         );
         filters.push(
           `[${below}][o${k}]overlay=enable='between(t,${start},${end})':eof_action=pass[${output}]`,
         );
         if (c.volume > 0 && media[i].source.hasAudio) {
           filters.push(
-            `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${c.volume},adelay=${c.startUs / 1000}:all=1[ova${k}]`,
+            `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${tempoFilters(speed)},volume=${c.volume},adelay=${c.startUs / 1000}:all=1[ova${k}]`,
           );
           mixInputs.push(`[ova${k}]`);
         }
@@ -986,7 +1219,7 @@ export class EditingService {
       audio.forEach((c, j) => {
         const i = videos.length + overlays.length + j;
         filters.push(
-          `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,volume=${c.volume},adelay=${c.startUs / 1000}:all=1[m${j}]`,
+          `[${i}:a]asetpts=PTS-STARTPTS,atrim=start=${c.inUs / 1e6}:end=${c.outUs / 1e6},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo${tempoFilters(clipSpeed(c))},volume=${c.volume},adelay=${c.startUs / 1000}:all=1[m${j}]`,
         );
       });
       // 转场音效：从接缝前一点开始，让声音的高潮落在切换的瞬间。
@@ -1014,7 +1247,7 @@ export class EditingService {
           (left, right) => (left.track ?? 1) - (right.track ?? 1) || left.startUs - right.startUs,
         );
       images.forEach((graphic, index) => {
-        const input = media.length + soundWindows.length + index;
+        const input = media.length + soundWindows.length + maskedClips.length + index;
         const layout = imageLayout(graphic, { width, height });
         const start = graphic.startUs / 1e6;
         const end = Math.min(graphic.endUs / 1e6, duration);
@@ -1038,7 +1271,13 @@ export class EditingService {
         subtitleFile = join(this.media.root, randomUUID() + '.ass');
         await writeFile(
           subtitleFile,
-          buildAss(doc.subtitles ?? [], { width, height }, doc.graphics ?? []),
+          buildAss(
+            doc.subtitles ?? [],
+            { width, height },
+            doc.graphics ?? [],
+            doc.subtitleStyle,
+            subtitleLayouts,
+          ),
           'utf8',
         );
         filters.push(
@@ -1070,7 +1309,26 @@ export class EditingService {
         '+faststart',
         path,
       );
-      await runMediaTool(resolveToolPath('ffmpeg'), args);
+      // 合成前的准备（遮罩图、转场音效等）期间也可能已被取消。
+      if (signal.aborted) throw new StudioError('RENDER_CANCELLED');
+      // 进度按 ffmpeg 日志里已写出的时间（time=时:分:秒）占成片时长的比例算，约每 1% 通知一次界面。
+      let reported = 0;
+      await runMediaTool(resolveToolPath('ffmpeg'), args, {
+        signal,
+        onProgress: (chunk) => {
+          const matches = [...chunk.matchAll(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/g)];
+          const last = matches.at(-1);
+          if (!last || duration <= 0) return;
+          const seconds = Number(last[1]) * 3600 + Number(last[2]) * 60 + Number(last[3]);
+          render.progress = Math.min(0.99, seconds / duration);
+          if (render.progress - reported < 0.01) return;
+          reported = render.progress;
+          this.notify({
+            type: 'editing.renderProgress',
+            payload: { videoId: doc.videoId, outputId: output.id, progress: render.progress },
+          });
+        },
+      });
       const info = await probeMedia(path),
         file = await this.media.register(path);
       path = '';
@@ -1080,9 +1338,15 @@ export class EditingService {
         durationUs: Math.round(info.durationSeconds * 1e6),
       });
     } catch (error) {
+      // 用户取消：ffmpeg 被中止，记为已取消，不当作失败。
+      if (signal.aborted) {
+        update({ status: 'cancelled', error: '已取消。' });
+        return;
+      }
       update({ status: 'failed', error: error instanceof Error ? error.message : '成片处理失败' });
       throw error;
     } finally {
+      this.renders.delete(output.id);
       if (path) await unlink(path).catch(() => {});
       if (subtitleFile) await unlink(subtitleFile).catch(() => {});
     }

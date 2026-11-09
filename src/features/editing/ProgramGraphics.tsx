@@ -7,6 +7,7 @@ import {
   graphicLayout,
   imageLayout,
   type EditGraphic,
+  graphicFontStack,
 } from './graphics';
 
 /**
@@ -68,6 +69,7 @@ export function ProgramGraphics({
               background: box.background ?? 'transparent',
               color: box.text,
               fontSize: toWidth(layout.fontSize),
+              fontFamily: graphicFontStack(graphic.font),
               WebkitTextStrokeWidth: layout.outline ? toWidth(layout.outline * 2) : '0',
               WebkitTextStrokeColor: layout.outlineColor,
               '--graphic-pop-from': String(graphic.template === 'card' ? GRAPHIC_POP_FROM : 1),

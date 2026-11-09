@@ -1,6 +1,8 @@
 import type { Entity, VideoSpec } from '../../shared/domain';
 import type { EditSubtitle } from './subtitles';
+import type { SubtitleStyle } from './subtitle-style';
 import type { EditGraphic, GraphicAsset } from './graphics';
+import type { ClipMask } from './clip-mask';
 // 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
 export type EditTrack = 'video' | 'video2' | 'video3' | 'music' | 'sfx';
 export const VIDEO_TRACKS = ['video', 'video2', 'video3'] as const;
@@ -33,6 +35,30 @@ export interface EditClip {
   note?: EditNoteLabel;
   // 这个片段与 V1 上下一个片段之间的转场（只在 V1）；最后一个片段的转场作用在成片结尾。
   transitionOut?: EditTransition;
+  // 片段遮罩：把画面裁成圆形、椭圆或圆角矩形，边缘羽化，形状外透明（只用于视频轨）。
+  mask?: ClipMask;
+  // 播放速度：大于 1 为快放、小于 1 为慢放，缺省 1。inUs–outUs 仍是素材区间，时间轴上的长度按速度换算。
+  speed?: number;
+}
+export const MIN_CLIP_SPEED = 0.25;
+export const MAX_CLIP_SPEED = 4;
+// 属性面板里的常用速度。
+export const CLIP_SPEED_PRESETS = [0.5, 0.75, 1, 1.5, 2];
+/** 片段速度，缺省为 1。 */
+export function clipSpeed(clip: Pick<EditClip, 'speed'>) {
+  return clip.speed ?? 1;
+}
+/** 片段在时间轴上占的长度（微秒）：素材区间长度除以速度。 */
+export function clipLengthUs(clip: Pick<EditClip, 'inUs' | 'outUs' | 'speed'>) {
+  return Math.round((clip.outUs - clip.inUs) / clipSpeed(clip));
+}
+/** 片段在时间轴上的结束时刻。 */
+export function clipEndUs(clip: Pick<EditClip, 'startUs' | 'inUs' | 'outUs' | 'speed'>) {
+  return clip.startUs + clipLengthUs(clip);
+}
+/** 片段内时间轴偏移（从片段开始算）对应的素材时刻。 */
+export function clipSourceUs(clip: Pick<EditClip, 'inUs' | 'speed'>, offsetUs: number) {
+  return clip.inUs + offsetUs * clipSpeed(clip);
 }
 export type TransitionType = 'flash' | 'dip' | 'zoom';
 export type TransitionSound = 'whoosh' | 'ding';
@@ -94,6 +120,8 @@ export interface EditDocument extends Entity {
   audioTracks?: AudioTrack[];
   // 字幕轨（成片时间轴上的时间）；没有字幕时不写这个字段，保持旧数据形态。
   subtitles?: EditSubtitle[];
+  // 本视频的默认字幕样式（最大宽度、文字颜色、背景）；单条字幕的 style 覆盖其中的项。没设时不写。
+  subtitleStyle?: SubtitleStyle;
   // 图文轨（词汇卡、角标、标题等）；没有图文时不写这个字段。
   graphics?: EditGraphic[];
   // 图文轨数量（1–3），用于记住空的上层图文轨；缺省为 1。
@@ -109,20 +137,23 @@ export interface EditOutput extends Entity {
   editRevision: number;
   signature: string;
   purpose: 'preview' | 'export';
-  status: 'running' | 'succeeded' | 'failed' | 'interrupted';
+  // cancelled：用户在处理中取消。
+  status: 'running' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled';
+  // 处理进度（0–1），只在处理中、由服务从内存里附上，不落库。
+  progress?: number;
   fileId?: string;
   error?: string;
   durationUs?: number;
 }
 export function editDuration(clips: EditClip[]) {
-  return clips.filter((c) => c.track === 'video').reduce((n, c) => n + c.outUs - c.inUs, 0);
+  return clips.filter((c) => c.track === 'video').reduce((n, c) => n + clipLengthUs(c), 0);
 }
 // 成片时长：V1 首尾相接的长度，与上层视频片段最晚结束时间取较大者。
 // V1 播完后上层片段继续播放，下面没有画面的地方是黑屏；音轨不延长成片。
 export function programDuration(clips: EditClip[]) {
   let endUs = editDuration(clips);
   for (const clip of clips) {
-    if (isOverlayTrack(clip.track)) endUs = Math.max(endUs, clip.startUs + clip.outUs - clip.inUs);
+    if (isOverlayTrack(clip.track)) endUs = Math.max(endUs, clipEndUs(clip));
   }
   return endUs;
 }
@@ -131,7 +162,7 @@ export function positionedClips(clips: EditClip[]) {
   return clips.map((c) => {
     if (c.track !== 'video') return c;
     const next = { ...c, startUs: at };
-    at += c.outUs - c.inUs;
+    at += clipLengthUs(c);
     return next;
   });
 }
@@ -148,6 +179,7 @@ export function editContent(
     | 'graphicTrackCount'
     | 'graphicLibrary'
     | 'notes'
+    | 'subtitleStyle'
   >,
 ) {
   const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
@@ -159,10 +191,11 @@ export function editContent(
   // 图文素材不影响成片画面，但改了也要保存，所以一并算进内容（未保存判断、撤销都靠它）。
   if (doc.graphicLibrary?.length) content.graphicLibrary = doc.graphicLibrary;
   if (doc.notes?.length) content.notes = doc.notes;
+  if (doc.subtitleStyle) content.subtitleStyle = doc.subtitleStyle;
   return JSON.stringify(content);
 }
-// 保留素材入点（含可变帧率时间戳），把视频片段时长取整到输出帧，拼接与声音才能对齐；
-// 上层片段的开始时间也对齐到帧。
+// 保留素材入点（含可变帧率时间戳），把视频片段在时间轴上的长度取整到输出帧，拼接与声音才能对齐；
+// 变速片段按速度换算回素材出点。上层片段的开始时间也对齐到帧。
 export function quantizedClips(
   clips: EditClip[],
   fps: number,
@@ -171,11 +204,12 @@ export function quantizedClips(
   return positionedClips(
     clips.map((c) => {
       if (!isVideoTrack(c.track)) return c;
+      const speed = clipSpeed(c);
       const source = sources.find((s) => s.id === c.sourceId),
         available = source
-          ? Math.floor(((source.durationUs - c.inUs) * fps) / 1e6 + 0.0001)
+          ? Math.floor(((source.durationUs - c.inUs) * fps) / speed / 1e6 + 0.0001)
           : Infinity;
-      const frames = Math.min(available, Math.max(1, Math.round(((c.outUs - c.inUs) * fps) / 1e6)));
+      const frames = Math.min(available, Math.max(1, Math.round((clipLengthUs(c) * fps) / 1e6)));
       return {
         ...c,
         startUs: isOverlayTrack(c.track)
@@ -183,7 +217,7 @@ export function quantizedClips(
           : c.startUs,
         outUs: Math.min(
           source?.durationUs ?? Infinity,
-          c.inUs + Math.round((Math.max(0, frames) * 1e6) / fps),
+          c.inUs + Math.round((Math.max(0, frames) * 1e6 * speed) / fps),
         ),
       };
     }),

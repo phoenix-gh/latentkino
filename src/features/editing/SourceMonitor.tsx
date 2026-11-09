@@ -1,10 +1,13 @@
 // 素材监视器：直接播放单个原始素材（不经过成片渲染），标记入点和出点后
 // 把这段区间插入到时间轴，或替换时间轴上选中的视频片段。
+// 画面下方是控制区：进度条（选区带可拖动的入出点把手、区间里写选区长度），
+// 下面一行左边入出点、中间播放、右边替换和插入。
 // 入出点按输出帧率对齐，和视频轨的量化规则一致；保存时服务端仍会再次量化校验。
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRightToLine,
   ArrowLeftToLine,
+  ListPlus,
   Pause,
   Play,
   Replace,
@@ -66,14 +69,18 @@ export function SourceMonitor({
   }, [source.id, inUs, outUs, rangeValid]);
   const selectionSeconds = (outUs - inUs) / 1e6;
 
-  // I / O 设入出点；输入框里打字时不拦截。
+  // I / O 设入出点，空格播放或暂停素材（素材监视器打开时成片的空格播放不生效）。
+  // 输入框里打字时不拦截；焦点在按钮上时空格交给按钮自己。
   useEffect(() => {
     function handleKey(event: KeyboardEvent) {
-      if ((event.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
-        return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('input,textarea,select,[contenteditable=true]')) return;
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const key = event.key.toLowerCase();
-      if (key === 'i') {
+      if (event.key === ' ' && !target?.closest('button')) {
+        event.preventDefault();
+        togglePlay();
+      } else if (key === 'i') {
         event.preventDefault();
         markIn();
       } else if (key === 'o') {
@@ -109,6 +116,15 @@ export function SourceMonitor({
     if (point <= inUs) setInUs(0);
   }
 
+  // 拖动入点、出点把手：入点不越过出点前一帧，出点不早于入点后一帧。
+  function moveIn(us: number) {
+    setInUs(Math.min(snapToFrame(us), snapToFrame(outUs - frameUs)));
+  }
+
+  function moveOut(us: number) {
+    setOutUs(Math.max(snapToFrame(us), snapToFrame(inUs + frameUs)));
+  }
+
   function togglePlay() {
     const video = player.current;
     if (!video) return;
@@ -120,12 +136,12 @@ export function SourceMonitor({
     void video.play().catch(() => {});
   }
 
-  function seekFromPointer(event: React.PointerEvent<HTMLDivElement>) {
+  // 指针在进度条上的位置换算成素材时间（微秒，尚未对齐到帧）。
+  function pointerUs(event: React.PointerEvent) {
     const bar = scrubber.current;
-    if (!bar) return;
+    if (!bar) return currentUs;
     const box = bar.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (event.clientX - box.left) / box.width));
-    seek(ratio * durationUs);
+    return Math.max(0, Math.min(1, (event.clientX - box.left) / box.width)) * durationUs;
   }
 
   function currentRange(): ClipRange {
@@ -133,6 +149,38 @@ export function SourceMonitor({
   }
 
   const percent = (us: number) => `${(us / durationUs) * 100}%`;
+
+  // 入点、出点把手：可以拖动，也可以聚焦后用方向键逐帧移动。
+  function renderHandle(edge: 'in' | 'out') {
+    const valueUs = edge === 'in' ? inUs : outUs;
+    const move = edge === 'in' ? moveIn : moveOut;
+    return (
+      <span
+        className={`edit-source-handle ${edge}`}
+        role="slider"
+        aria-label={edge === 'in' ? '入点位置' : '出点位置'}
+        aria-valuemin={0}
+        aria-valuemax={durationUs / 1e6}
+        aria-valuenow={valueUs / 1e6}
+        aria-valuetext={formatMonitorTime(valueUs / 1e6)}
+        tabIndex={0}
+        style={{ left: percent(valueUs) }}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) move(pointerUs(event));
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          event.stopPropagation();
+          move(valueUs + (event.key === 'ArrowLeft' ? -frameUs : frameUs));
+        }}
+      />
+    );
+  }
 
   return (
     <div className="edit-source-monitor">
@@ -150,79 +198,126 @@ export function SourceMonitor({
           onEnded={() => setPlaying(false)}
         />
       </div>
-      <div
-        ref={scrubber}
-        className="edit-source-scrubber"
-        role="slider"
-        aria-label="素材播放位置"
-        aria-valuemin={0}
-        aria-valuemax={durationUs / 1e6}
-        aria-valuenow={currentUs / 1e6}
-        tabIndex={0}
-        onPointerDown={(event) => {
-          event.currentTarget.setPointerCapture(event.pointerId);
-          seekFromPointer(event);
-        }}
-        onPointerMove={(event) => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) seekFromPointer(event);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowLeft') seek(currentUs - frameUs);
-          else if (event.key === 'ArrowRight') seek(currentUs + frameUs);
-        }}
-      >
-        <span
-          className="edit-source-range"
-          style={{ left: percent(inUs), width: percent(Math.max(0, outUs - inUs)) }}
-        />
-        <span className="edit-source-playhead" style={{ left: percent(currentUs) }} />
-      </div>
-      <div className="edit-transport edit-source-transport">
-        <Button small aria-label="素材上一帧" onClick={() => seek(currentUs - frameUs)}>
-          <SkipBack size={15} />
-        </Button>
-        <Button aria-label={playing ? '暂停素材' : '播放素材'} onClick={togglePlay}>
-          {playing ? <Pause size={18} /> : <Play size={18} />}
-        </Button>
-        <Button small aria-label="素材下一帧" onClick={() => seek(currentUs + frameUs)}>
-          <SkipForward size={15} />
-        </Button>
-        <span className="edit-time">
-          {formatMonitorTime(currentUs / 1e6)} <span>/ {formatMonitorTime(durationUs / 1e6)}</span>
-        </span>
-      </div>
-      <div className="edit-source-marks">
-        <Button small title="设为入点（I）" onClick={markIn}>
-          <ArrowRightToLine size={14} />
-          入点
-        </Button>
-        <Button small title="设为出点（O）" onClick={markOut}>
-          <ArrowLeftToLine size={14} />
-          出点
-        </Button>
-        <span className="edit-source-selection" aria-label="素材选区">
-          {formatMonitorTime(inUs / 1e6)} – {formatMonitorTime(outUs / 1e6)} ·{' '}
-          {selectionSeconds.toFixed(2)} 秒
-        </span>
-        <Button
-          small
-          disabled={busy || !canReplace || !rangeValid}
-          title={canReplace ? '用这段替换时间轴上选中的视频片段' : '先在时间轴上选中一个视频片段'}
-          onClick={() => onReplace(currentRange())}
+      <div className="edit-source-deck">
+        <div
+          ref={scrubber}
+          className="edit-source-scrubber"
+          role="slider"
+          aria-label="素材播放位置"
+          aria-valuemin={0}
+          aria-valuemax={durationUs / 1e6}
+          aria-valuenow={currentUs / 1e6}
+          aria-valuetext={formatMonitorTime(currentUs / 1e6)}
+          tabIndex={0}
+          onPointerDown={(event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            seek(pointerUs(event));
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) seek(pointerUs(event));
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft') seek(currentUs - frameUs);
+            else if (event.key === 'ArrowRight') seek(currentUs + frameUs);
+          }}
         >
-          <Replace size={14} />
-          替换选中片段
-        </Button>
-        <Button
-          small
-          primary
-          disabled={busy || !rangeValid}
-          title="插入到选中片段之后；未选中时追加到视频轨末尾"
-          aria-label={`插入到时间轴：${sourceLabel(source)}`}
-          onClick={() => onInsert(currentRange())}
-        >
-          插入到时间轴
-        </Button>
+          <span
+            className="edit-source-range"
+            title={`选区 ${formatMonitorTime(inUs / 1e6)} – ${formatMonitorTime(outUs / 1e6)}`}
+            style={{ left: percent(inUs), width: percent(Math.max(0, outUs - inUs)) }}
+          >
+            <span className="edit-source-range-length" aria-label="选区长度">
+              {selectionSeconds.toFixed(2)} 秒
+            </span>
+          </span>
+          {renderHandle('in')}
+          {renderHandle('out')}
+          <span className="edit-source-playhead" style={{ left: percent(currentUs) }} />
+        </div>
+
+        <div className="edit-source-controls">
+          <div className="edit-source-marks" role="group" aria-label="入点和出点">
+            <button
+              type="button"
+              className="edit-source-mark"
+              title="把播放头位置设为入点（I）"
+              onClick={markIn}
+            >
+              <ArrowRightToLine size={14} aria-hidden="true" />
+              <span>入点</span>
+              <time aria-label="入点时间">{formatMonitorTime(inUs / 1e6)}</time>
+            </button>
+            <button
+              type="button"
+              className="edit-source-mark"
+              title="把播放头位置设为出点（O）"
+              onClick={markOut}
+            >
+              <ArrowLeftToLine size={14} aria-hidden="true" />
+              <span>出点</span>
+              <time aria-label="出点时间">{formatMonitorTime(outUs / 1e6)}</time>
+            </button>
+          </div>
+
+          <div className="edit-source-transport">
+            <button
+              type="button"
+              className="edit-source-step"
+              aria-label="素材上一帧"
+              title="上一帧（←）"
+              onClick={() => seek(currentUs - frameUs)}
+            >
+              <SkipBack size={15} />
+            </button>
+            <button
+              type="button"
+              className="edit-source-play"
+              aria-label={playing ? '暂停素材' : '播放素材'}
+              title={playing ? '暂停（空格）' : '播放（空格）'}
+              onClick={togglePlay}
+            >
+              {playing ? <Pause size={16} /> : <Play size={16} />}
+            </button>
+            <button
+              type="button"
+              className="edit-source-step"
+              aria-label="素材下一帧"
+              title="下一帧（→）"
+              onClick={() => seek(currentUs + frameUs)}
+            >
+              <SkipForward size={15} />
+            </button>
+            <span className="edit-source-clock">
+              {formatMonitorTime(currentUs / 1e6)}
+              <span> / {formatMonitorTime(durationUs / 1e6)}</span>
+            </span>
+          </div>
+
+          <div className="edit-source-actions">
+            <Button
+              small
+              disabled={busy || !canReplace || !rangeValid}
+              title={
+                canReplace ? '用这段替换时间轴上选中的视频片段' : '先在时间轴上选中一个视频片段'
+              }
+              onClick={() => onReplace(currentRange())}
+            >
+              <Replace size={14} />
+              替换选中片段
+            </Button>
+            <Button
+              small
+              primary
+              disabled={busy || !rangeValid}
+              title="插入到选中片段之后；未选中时追加到视频轨末尾"
+              aria-label={`插入到时间轴：${sourceLabel(source)}`}
+              onClick={() => onInsert(currentRange())}
+            >
+              <ListPlus size={14} />
+              插入到时间轴
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );

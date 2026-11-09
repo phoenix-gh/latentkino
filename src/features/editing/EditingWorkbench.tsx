@@ -12,7 +12,6 @@ import {
   Pause,
   Play,
   Redo2,
-  RefreshCw,
   Save,
   SkipBack,
   SkipForward,
@@ -36,6 +35,9 @@ import {
   type EditClip,
   type EditDocument,
   type EditSource,
+  clipEndUs,
+  clipSourceUs,
+  clipSpeed,
 } from './types';
 import { Button, mediaUrl, unwrap, type ViewProps } from '../../renderer/ui';
 import { EditingSourceLibrary } from './EditingSourceLibrary';
@@ -84,11 +86,22 @@ import { measureGraphic } from './graphics-measure';
 import { ClipProperties } from './ClipProperties';
 import { insertBRoll } from './b-roll-placement';
 import { TransitionProperties } from './TransitionProperties';
+import { maskShapeKey, type ClipMask } from './clip-mask';
 import { TRANSITION_DEFAULTS } from './transitions';
 import type { EditTransition, TransitionSound } from './types';
 import { EditNotesPanel, NOTE_DRAG_TYPE } from './EditNotesPanel';
 import { isNoteClip, noteClip, placeNotesBySuggestion } from './note-clips';
 import type { LibraryTab } from './EditingSourceLibrary';
+import { resolveSubtitleStyle } from './subtitle-style';
+import { measureSubtitleLayouts } from './subtitle-measure';
+import { ExportProgressDialog } from './ExportProgressDialog';
+import {
+  MAX_ZOOM,
+  MIN_ZOOM,
+  clampZoom,
+  readTimelineZoom,
+  writeTimelineZoom,
+} from './timeline-zoom';
 
 type State = ReturnType<EditingService['get']>;
 type Props = ViewProps & {
@@ -116,12 +129,23 @@ const SUBTITLE_ROW = 'subtitle';
 // 行 id 为 graphic-1、graphic-2…，数字即图文所在的 track。
 const GRAPHIC_ROW_PREFIX = 'graphic-';
 const graphicRowId = (track: number) => GRAPHIC_ROW_PREFIX + track;
+// 两行是否同类轨道（都是视频轨、都是音频轨或都是图文轨），同类之间才能拖动换轨。
+const trackRowKind = (rowId: string) =>
+  rowId.startsWith(GRAPHIC_ROW_PREFIX)
+    ? 'graphic'
+    : rowId === SUBTITLE_ROW
+      ? 'subtitle'
+      : isVideoTrack(rowId as EditClip['track'])
+        ? 'video'
+        : 'audio';
+const sameTrackKind = (left: string, right: string) => trackRowKind(left) === trackRowKind(right);
 const graphicRowTrack = (rowId: string) =>
   rowId.startsWith(GRAPHIC_ROW_PREFIX) ? Number(rowId.slice(GRAPHIC_ROW_PREFIX.length)) : 0;
-const MIN_ZOOM = 20;
-const MAX_ZOOM = 200;
 // 时间轴刻度起点距左侧的像素，与 Timeline 的 startLeft 保持一致。
 const TIMELINE_START_LEFT = 10;
+// 时间轴行高：视频、音频轨要放缩略图和波形；图文轨、字幕轨只显示一行文字，矮一些省地方。
+const MEDIA_ROW_HEIGHT = 64;
+const TEXT_ROW_HEIGHT = 28;
 const TIME_STATE_INTERVAL_MS = 100;
 export function EditingWorkbench({
   workspace: w,
@@ -139,7 +163,8 @@ export function EditingWorkbench({
     [error, setError] = useState(''),
     [time, setTime] = useState(0),
     [playing, setPlaying] = useState(false),
-    [zoom, setZoom] = useState(80),
+    // 缩放按视频记在本机，进入页面时沿用这个视频上次的比例。
+    [zoom, setZoom] = useState(() => readTimelineZoom(w.video.id)),
     [thumbs, setThumbs] = useState<Record<string, string>>({}),
     [requested, setRequested] = useState<{ id: string; purpose: 'preview' | 'export' }>(),
     [collapsed, setCollapsed] = useState(false);
@@ -153,10 +178,19 @@ export function EditingWorkbench({
   const [clipMenu, setClipMenu] = useState<{ clipId: string; left: number; top: number }>();
   // 时间轴顶栏「+」菜单的位置（视口坐标）。
   const [trackMenu, setTrackMenu] = useState<{ left: number; top: number }>();
+  // 导出进度弹窗：是否打开（可收起在后台继续）、合成进度（0–1，来自后台通知）、是否正在取消。
+  const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportProgress, setExportProgress] = useState<number>();
+  const [exportCancelling, setExportCancelling] = useState(false);
+  // 素材卡片「已用」定位：上次定位到的素材和第几处，连续点击同一素材时切到下一处。
+  const locateCursor = useRef<{ sourceId: string; index: number }>(undefined);
   // 素材栏页签：视频音频素材或图文素材。
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('media');
   // 选中的转场（所在片段的 id）；与片段、字幕、图文的选中互斥。
   const [transitionClipId, setTransitionClipId] = useState('');
+  // 片段遮罩的预览遮罩图地址（按片段 id），参数停止变化 0.2 秒后由 ffmpeg 生成。
+  const [maskUrls, setMaskUrls] = useState<Record<string, string>>({});
+  const maskCache = useRef(new Map<string, string>());
   // 转场音效的播放地址，打开剪辑页时生成或读取。
   const [transitionSoundUrls, setTransitionSoundUrls] = useState<
     Partial<Record<TransitionSound, string>>
@@ -183,9 +217,10 @@ export function EditingWorkbench({
   const playheadSeconds = useRef(0);
   // 素材无法播放等操作反馈，用浮动提示显示。
   const [notice, setNotice] = useState('');
-  // 时间轴组件只能在同一行内拖动片段；拖动中按指针纵坐标判断要换到哪条轨道。
+  // 时间轴组件只能在同一行内拖动片段；拖动中按指针纵坐标判断要换到同类的哪条轨道。
+  // target 是目标行 id（视频、音频轨的轨道名，或图文轨的行 id）。
   // ref 供拖动结束时的 onChange 同步读取，state 只用于画目标轨道的高亮。
-  const crossTrackDrag = useRef<{ clipId: string; target?: EditClip['track'] }>(undefined);
+  const crossTrackDrag = useRef<{ itemId: string; target?: string }>(undefined);
   const [crossTrackHighlight, setCrossTrackHighlight] = useState<{
     top: number;
     height: number;
@@ -213,6 +248,8 @@ export function EditingWorkbench({
     selected = clips.find((c) => c.id === selectedId),
     source = state?.sources.find((s) => s.id === selected?.sourceId),
     active = state?.outputs.find((o) => o.status === 'running');
+  const activeExport = active?.purpose === 'export' ? active : undefined;
+  const exportPercent = Math.round((exportProgress ?? activeExport?.progress ?? 0) * 100);
   const previewSource = state?.sources.find(
     (item) => item.id === previewSourceId && item.kind === 'video',
   );
@@ -220,6 +257,43 @@ export function EditingWorkbench({
   useEffect(() => {
     if (selectedId) setTransitionClipId('');
   }, [selectedId]);
+  // 遮罩预览图：按遮罩参数和预览尺寸请求 ffmpeg 生成，结果缓存；拖动滑杆时等停下再生成。
+  const maskSignature = JSON.stringify(
+    (doc?.clips ?? [])
+      .filter((clip) => clip.mask)
+      .map((clip) => [clip.id, maskShapeKey(clip.mask as ClipMask)]),
+  );
+  useEffect(() => {
+    if (!doc) return;
+    const masked = doc.clips.filter((clip) => clip.mask && isVideoTrack(clip.track));
+    const previewWidth = 480;
+    const previewHeight = Math.round((previewWidth * doc.spec.height) / doc.spec.width);
+    let alive = true;
+    const timer = window.setTimeout(async () => {
+      const next: Record<string, string> = {};
+      for (const clip of masked) {
+        const key = maskShapeKey(clip.mask as ClipMask);
+        let url = maskCache.current.get(key);
+        if (!url) {
+          const result = await window.studio.editing.maskImage({
+            mask: clip.mask as ClipMask,
+            width: previewWidth,
+            height: previewHeight,
+          });
+          if (!result.ok) continue;
+          url = mediaUrl(result.value);
+          maskCache.current.set(key, url);
+        }
+        next[clip.id] = url;
+      }
+      if (alive) setMaskUrls(next);
+    }, 200);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [maskSignature, doc?.spec.width, doc?.spec.height]);
   useEffect(() => {
     let alive = true;
     // 音效生成失败不影响剪辑，只是预览和试听没有声音。
@@ -237,9 +311,6 @@ export function EditingWorkbench({
       alive = false;
     };
   }, []);
-  // 生成段落有更新、剪辑仍用旧段落时，在时间轴工具栏提示可更新视频轨。
-  const sourceUpdated =
-    !!state?.sourceChanged && !!doc && doc.sourceSignature !== state.sourceSignature;
   const subtitles = doc?.subtitles ?? [];
   const notes = doc?.notes ?? [];
   // 有带原句的 B-roll 素材（如讲解段）时，工具栏显示“按标注插入”。
@@ -332,6 +403,8 @@ export function EditingWorkbench({
       window.studio.subscribe((event) => {
         if (event.type === 'editing.updated' && event.payload?.videoId === w.video.id)
           void load().catch((e) => setError(e.message));
+        if (event.type === 'editing.renderProgress' && event.payload?.videoId === w.video.id)
+          setExportProgress(event.payload.progress);
         if (
           event.type === 'editing.subtitles' &&
           event.payload?.videoId === w.video.id &&
@@ -373,7 +446,10 @@ export function EditingWorkbench({
       // 滚轮按行滚动时 deltaY 是行数，换算成像素。
       const pixels =
         event.deltaMode === WheelEvent.DOM_DELTA_LINE ? event.deltaY * 40 : event.deltaY;
-      const scrollLeft = Math.max(0, timelineScrollLeft.current + pixels);
+      // 滚到最右端后不再增加：越界的滚动位置会让刻度尺按它排版，左侧刻度画不出来。
+      const grid = body.querySelector('.timeline-editor-edit-area .ReactVirtualized__Grid');
+      const maxScrollLeft = grid ? Math.max(0, grid.scrollWidth - grid.clientWidth) : Infinity;
+      const scrollLeft = Math.min(maxScrollLeft, Math.max(0, timelineScrollLeft.current + pixels));
       timeline.current?.setScrollLeft(scrollLeft);
     };
     body.addEventListener('wheel', scrollTimelineByWheel, { passive: false });
@@ -389,6 +465,12 @@ export function EditingWorkbench({
       return;
     handledOutput.current = output.id;
     setRequested(undefined);
+    setExportDialogOpen(false);
+    setExportCancelling(false);
+    if (output.status === 'cancelled') {
+      setNotice(output.purpose === 'export' ? '已取消导出。' : '已取消预览。');
+      return;
+    }
     if (output.status !== 'succeeded') {
       setError(output.error ?? '处理已中断，请重试。');
       return;
@@ -485,12 +567,37 @@ export function EditingWorkbench({
           videoId: w.video.id,
           expectedRevision: saved.revision,
           purpose,
+          // 圆角背景的字幕在这里量好折行和宽度，导出据此画框（后台进程没法量字）。
+          subtitleLayouts: measureSubtitleLayouts(
+            saved.subtitles ?? [],
+            saved.subtitleStyle,
+            saved.spec,
+          ),
         }),
       );
     if (!mounted.current) return;
     handledOutput.current = '';
     setRequested({ id: output.id, purpose });
+    if (purpose === 'export') {
+      setExportProgress(undefined);
+      setExportCancelling(false);
+      setExportDialogOpen(true);
+    }
     await load();
+  }
+  // 取消导出：后台中止合成，结果变为已取消后由上面的处理关闭弹窗并提示。
+  async function cancelExport() {
+    if (!activeExport) return;
+    setExportCancelling(true);
+    try {
+      await unwrap(
+        window.studio.editing.cancelRender({ videoId: w.video.id, outputId: activeExport.id }),
+      );
+      await load();
+    } catch (cancelError) {
+      setExportCancelling(false);
+      setError(cancelError instanceof Error ? cancelError.message : String(cancelError));
+    }
   }
   function seek(next: number) {
     const bounded = Math.max(0, Math.min(duration, next));
@@ -499,6 +606,28 @@ export function EditingWorkbench({
     timeline.current?.setTime(bounded);
   }
   // 在时间轴上点击、拖动播放头时，监视器切回成片，看到的就是时间轴上这一刻的画面。
+  /**
+   * 在时间轴上定位用到某个素材的片段：选中它、播放头移到片段开头、时间轴滚到能看见它
+   * （片段放在可视区域左侧三分之一处）。同一素材用了多处时，连续点击按时间先后依次切换。
+   */
+  function locateSource(source: EditSource) {
+    const uses = clips
+      .filter((clip) => clip.sourceId === source.id)
+      .sort((left, right) => left.startUs - right.startUs);
+    if (!uses.length) return;
+    const previous = locateCursor.current;
+    const index = previous?.sourceId === source.id ? (previous.index + 1) % uses.length : 0;
+    locateCursor.current = { sourceId: source.id, index };
+    const clip = uses[index];
+    setPlaying(false);
+    setSelectedId(clip.id);
+    seekOnTimeline(clip.startUs / 1e6);
+    const area = timelineBody.current?.querySelector('.timeline-editor-edit-area');
+    const visibleWidth = area?.clientWidth ?? 0;
+    const clipLeft = TIMELINE_START_LEFT + (clip.startUs / 1e6) * zoom;
+    timeline.current?.setScrollLeft(Math.max(0, clipLeft - visibleWidth / 3));
+    if (uses.length > 1) setNotice(`第 ${index + 1} 处，共 ${uses.length} 处`);
+  }
   function seekOnTimeline(next: number) {
     setMonitorMode('program');
     seek(next);
@@ -570,7 +699,7 @@ export function EditingWorkbench({
     if (!doc || !clip || clip.note) return undefined;
     const offsetUs =
       (Math.round((playhead() - clip.startUs / 1e6) * doc.spec.fps) / doc.spec.fps) * 1e6;
-    const point = Math.round(clip.inUs + offsetUs);
+    const point = Math.round(clipSourceUs(clip, offsetUs));
     if (point <= clip.inUs || point >= clip.outUs) return undefined;
     return point;
   }
@@ -849,20 +978,6 @@ export function EditingWorkbench({
     }
     setNotice([`已插入 ${result.placed.length} 段`, missing].filter(Boolean).join('；'));
   }
-  // 生成段落有更新（重新采用、重新生成）时，可用最新采用段落替换 V1；配乐、音效和字幕保留。
-  async function updateVideoTrack() {
-    if (!doc || !state) return;
-    const placeholders = doc.clips.filter(isNoteClip).length;
-    const note = placeholders ? `视频轨上的 ${placeholders} 个剪辑占位块会被移除，` : '';
-    if (!(await confirmAction(`使用最新采用段落替换视频轨？配乐与音效会保留，${note}可撤销。`)))
-      return;
-    edit({
-      ...doc,
-      spec: w.video.spec,
-      sourceSignature: state.sourceSignature,
-      clips: [...state.initialClips, ...doc.clips.filter((c) => c.track !== 'video')],
-    });
-  }
   // 素材栏标记是独立于剪辑工程的显示状态，立即落库，不进入撤销历史和未保存状态。
   function changeLibrary(sourceIds: string[], inLibrary: boolean) {
     return action(async () => {
@@ -941,7 +1056,7 @@ export function EditingWorkbench({
         clip.track === 'video' &&
         isNoteClip(clip) &&
         timeUs >= clip.startUs &&
-        timeUs < clip.startUs + clip.outUs - clip.inUs,
+        timeUs < clipEndUs(clip),
     );
   }
   // 按建议创建占位：建议放片头的按顺序排到 V1 最前，放片尾的排到最后（一次修改，可撤销）。
@@ -1183,7 +1298,12 @@ export function EditingWorkbench({
     const visibleWidth = (area?.clientWidth ?? 0) - TIMELINE_START_LEFT * 2;
     if (visibleWidth <= 0) return;
     const fitted = Math.round(visibleWidth / Math.max(duration, 1) / 10) * 10;
-    setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, fitted)));
+    changeZoom(clampZoom(fitted));
+  }
+  // 用户改缩放（拖滑块、适应宽度）时同时记下来；切换视频时读取的是新视频自己的比例。
+  function changeZoom(next: number) {
+    setZoom(next);
+    writeTimelineZoom(w.video.id, next);
   }
   function openClipMenu(event: React.MouseEvent, clipId: string) {
     event.preventDefault();
@@ -1278,7 +1398,7 @@ export function EditingWorkbench({
             .map((c) => ({
               id: c.id,
               start: c.startUs / 1e6,
-              end: (c.startUs + c.outUs - c.inUs) / 1e6,
+              end: clipEndUs(c) / 1e6,
               effectId: track,
               selected: c.id === selectedId,
             })),
@@ -1287,6 +1407,7 @@ export function EditingWorkbench({
           // 图文轨：最上面一条在最前，和视频轨一样上层在上。
           graphicTracks.map((track) => ({
             id: graphicRowId(track),
+            rowHeight: TEXT_ROW_HEIGHT,
             actions: graphics
               .filter((item) => (item.track ?? 1) === track)
               .map((item) => ({
@@ -1299,6 +1420,7 @@ export function EditingWorkbench({
           })),
           {
             id: SUBTITLE_ROW,
+            rowHeight: TEXT_ROW_HEIGHT,
             actions: subtitles.map((item) => ({
               id: item.id,
               start: item.startUs / 1e6,
@@ -1310,9 +1432,10 @@ export function EditingWorkbench({
         ),
     [clips, subtitles, graphics, graphicTracks, selectedId, trackRows],
   );
-  // 指针下方是哪条可换入的轨道：视频片段只能换到已有的视频轨，音频片段只能在配乐、音效之间换；
-  // 原轨道、不兼容的轨道或轨道之外返回 undefined（拖动换轨不会新建轨道）。
-  function crossTrackTargetAt(clientY: number, clip: EditClip) {
+  // 指针下方是哪条可换入的同类轨道：视频片段只能换到已有的视频轨，音频片段只能在配乐、音效之间换，
+  // 图文只能在图文轨之间换；原轨道、不同类的轨道或轨道之外返回 undefined（拖动换轨不会新建轨道）。
+  // sourceRow 是被拖动项当前所在的行 id。
+  function crossTrackTargetAt(clientY: number, sourceRow: string) {
     const body = timelineBody.current;
     const area = body?.querySelector('.timeline-editor-edit-area');
     if (!body || !area) return undefined;
@@ -1320,19 +1443,16 @@ export function EditingWorkbench({
     const rowBoxes = [...area.querySelectorAll('.timeline-editor-edit-row')].map((row) =>
       row.getBoundingClientRect(),
     );
-    const video = isVideoTrack(clip.track);
     const rowIndex = rowBoxes.findIndex((box) => clientY >= box.top && clientY < box.bottom);
-    const track = trackRows[rowIndex];
-    if (!track || track === clip.track || isVideoTrack(track) !== video) return undefined;
+    const target = timelineRowIds[rowIndex];
+    if (!target || target === sourceRow || !sameTrackKind(target, sourceRow)) return undefined;
     const box = rowBoxes[rowIndex];
-    return { target: track, top: box.top - bodyTop, height: box.height };
+    return { target, top: box.top - bodyTop, height: box.height };
   }
-  function startCrossTrackDrag(clipId: string) {
-    const clip = clips.find((item) => item.id === clipId);
-    if (!clip) return;
-    crossTrackDrag.current = { clipId };
+  function startCrossTrackDrag(itemId: string, sourceRow: string) {
+    crossTrackDrag.current = { itemId };
     const follow = (event: PointerEvent) => {
-      const found = crossTrackTargetAt(event.clientY, clip);
+      const found = crossTrackTargetAt(event.clientY, sourceRow);
       if (crossTrackDrag.current) crossTrackDrag.current.target = found?.target;
       setCrossTrackHighlight(found ? { top: found.top, height: found.height } : undefined);
     };
@@ -1374,9 +1494,16 @@ export function EditingWorkbench({
       const startUs = Math.max(0, Math.round(placed.start * 1000) * 1000);
       const endUs = Math.round(placed.end * 1000) * 1000;
       const latestLineUs = Math.max(0, ...item.lines.map((line) => line.atUs));
-      return endUs - startUs >= MIN_GRAPHIC_US && endUs - startUs > latestLineUs
-        ? { ...item, startUs, endUs }
-        : item;
+      if (endUs - startUs < MIN_GRAPHIC_US || endUs - startUs <= latestLineUs) return item;
+      // 整块拖动（时长不变）松手在另一条图文轨上时换到那条轨。
+      const movedWhole = endUs - startUs === item.endUs - item.startUs;
+      const targetTrack =
+        movedWhole && crossTrack?.itemId === item.id && crossTrack.target
+          ? graphicRowTrack(crossTrack.target)
+          : 0;
+      return targetTrack
+        ? { ...item, startUs, endUs, track: targetTrack }
+        : { ...item, startUs, endUs };
     });
     for (const row of next) {
       if (row.id === SUBTITLE_ROW || graphicRowTrack(row.id)) continue;
@@ -1395,14 +1522,19 @@ export function EditingWorkbench({
         }
         if (!c || !s) return false;
         const oldStart = c.startUs / 1e6,
-          oldEnd = (c.startUs + c.outUs - c.inUs) / 1e6,
+          oldEnd = clipEndUs(c) / 1e6,
           moved = Math.abs(a.end - a.start - (oldEnd - oldStart)) < 0.00001,
           step = s.kind === 'video' ? 1e6 / doc.spec.fps : 1000,
           round = (us: number) => Math.round(Math.round(us / step) * step);
-        const inUs = moved ? c.inUs : round(c.inUs + (a.start - oldStart) * 1e6),
-          outUs = moved ? c.outUs : round(c.outUs + (a.end - oldEnd) * 1e6);
+        // 拖动边缘改的是时间轴长度，按速度换算成素材入点、出点的变化。
+        const speed = clipSpeed(c);
+        const inUs = moved ? c.inUs : round(c.inUs + (a.start - oldStart) * 1e6 * speed),
+          outUs = moved ? c.outUs : round(c.outUs + (a.end - oldEnd) * 1e6 * speed);
         if (inUs < 0 || outUs > s.durationUs + 1 || outUs - inUs < step - 1) return false;
-        const crossTarget = moved && crossTrack?.clipId === c.id ? crossTrack.target : undefined;
+        const crossTarget =
+          moved && crossTrack?.itemId === c.id
+            ? (crossTrack.target as EditClip['track'] | undefined)
+            : undefined;
         placements.push({
           id: c.id,
           track: crossTarget ?? (row.id as EditClip['track']),
@@ -1436,7 +1568,7 @@ export function EditingWorkbench({
   return (
     <div className="workbench editing-workbench">
       <div className="workbench-heading">
-        <div>
+        <div className="edit-heading-title">
           <h1>成片剪辑</h1>
           <p>
             {w.video.title} · {dirty ? '有未保存修改' : '已保存'} · {labelTime(duration)}
@@ -1465,15 +1597,30 @@ export function EditingWorkbench({
             <Save size={16} />
             保存剪辑
           </Button>
-          <Button
-            primary
-            loading={busy || active?.purpose === 'export'}
-            disabled={!duration || !!active}
-            onClick={() => action(() => render('export'))}
-          >
-            <Download size={16} />
-            导出成片
-          </Button>
+          {activeExport ? (
+            // 导出进行中：按钮显示进度，点它重新打开进度弹窗（可取消）。两个按钮用不同的 key，
+            // 免得复用「导出成片」点击后等待中的状态，导致这个按钮一直不可点。
+            <Button
+              key="export-running"
+              primary
+              className="edit-export-running"
+              onClick={() => setExportDialogOpen(true)}
+            >
+              <LoaderCircle className="spin" size={16} />
+              导出中 {exportPercent}%
+            </Button>
+          ) : (
+            <Button
+              key="export-start"
+              primary
+              loading={busy}
+              disabled={!duration || !!active}
+              onClick={() => action(() => render('export'))}
+            >
+              <Download size={16} />
+              导出成片
+            </Button>
+          )}
         </div>
       </div>
       {error && (
@@ -1500,7 +1647,11 @@ export function EditingWorkbench({
           </button>
         </div>
       )}
-      <div className={`edit-upper ${collapsed ? 'edit-upper-collapsed' : ''}`}>
+      <div
+        className={`edit-upper ${collapsed ? 'edit-upper-collapsed' : ''}`}
+        // 预览框按项目画幅比例排版（见 editing.css 的 --edit-aspect）。
+        style={{ '--edit-aspect': doc.spec.width / doc.spec.height } as React.CSSProperties}
+      >
         {!collapsed && (
           <EditingSourceLibrary
             sources={state.sources}
@@ -1509,6 +1660,7 @@ export function EditingWorkbench({
             busy={busy}
             previewSourceId={showSourceMonitor ? previewSourceId : ''}
             onPreview={previewInMonitor}
+            onLocate={locateSource}
             onInsert={(source) =>
               insertVideoRange({
                 sourceId: source.id,
@@ -1562,6 +1714,14 @@ export function EditingWorkbench({
           />
         )}
         <NoticeToast message={notice} />
+        {exportDialogOpen && activeExport && (
+          <ExportProgressDialog
+            progress={exportProgress ?? activeExport.progress}
+            cancelling={exportCancelling}
+            onCancel={() => void cancelExport()}
+            onHide={() => setExportDialogOpen(false)}
+          />
+        )}
         <section className="edit-preview" aria-label="剪辑预览">
           <div className="edit-preview-head">
             {collapsed && (
@@ -1607,6 +1767,11 @@ export function EditingWorkbench({
               {duration > 0 ? (
                 <ProgramMonitor
                   transitionSoundUrls={transitionSoundUrls}
+                  maskUrls={maskUrls}
+                  maskEditing={selected && isVideoTrack(selected.track) ? selected.mask : undefined}
+                  onMaskMove={(centerX, centerY) =>
+                    selected?.mask && patchClip({ mask: { ...selected.mask, centerX, centerY } })
+                  }
                   clips={clips}
                   sources={state.sources}
                   width={doc.spec.width}
@@ -1615,7 +1780,12 @@ export function EditingWorkbench({
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
                   subtitle={currentSubtitle?.text}
+                  subtitleLook={resolveSubtitleStyle(doc.subtitleStyle, currentSubtitle?.style)}
                   graphics={currentGraphics}
+                  graphicEditing={selectedGraphic}
+                  onGraphicMove={(center) =>
+                    selectedGraphic && patchGraphic({ ...selectedGraphic, center })
+                  }
                   onTime={handlePlaybackTime}
                   onEnded={() => stopPlayback(duration)}
                   onError={setNotice}
@@ -1674,7 +1844,9 @@ export function EditingWorkbench({
               subtitle={selectedSubtitle}
               busy={busy}
               playheadUs={Math.round(time * 1e6)}
+              videoStyle={doc.subtitleStyle}
               onChange={patchSubtitle}
+              onVideoStyleChange={(subtitleStyle) => edit({ ...doc, subtitleStyle })}
               onRemove={remove}
             />
           ) : selected && source ? (
@@ -1727,18 +1899,6 @@ export function EditingWorkbench({
                 按标注插入
               </Button>
             )}
-            {sourceUpdated && (
-              <Button
-                small
-                className="edit-update-track"
-                title="生成段落有更新，已有剪辑已保留。点击用最新采用的段落替换视频轨（可撤销）"
-                disabled={busy}
-                onClick={updateVideoTrack}
-              >
-                <RefreshCw size={14} />
-                更新视频轨
-              </Button>
-            )}
           </div>
           <div className="edit-timeline-transport">
             <Button
@@ -1777,7 +1937,7 @@ export function EditingWorkbench({
               max={MAX_ZOOM}
               step={10}
               value={zoom}
-              onChange={(e) => setZoom(Number(e.target.value))}
+              onChange={(e) => changeZoom(Number(e.target.value))}
             />
             <Button small aria-label="适应宽度" title="适应宽度" onClick={fitTimelineWidth}>
               <Maximize2 size={15} />
@@ -1841,7 +2001,7 @@ export function EditingWorkbench({
               </div>
             ))}
             {graphicTracks.map((track, index) => (
-              <div key={track} data-graphic-track={track}>
+              <div key={track} className="edit-track-label-text" data-graphic-track={track}>
                 <span className="edit-track-chip graphic">
                   {graphicTrackCount > 1 ? `图文 ${track}` : '图文'}
                 </span>
@@ -1858,7 +2018,7 @@ export function EditingWorkbench({
                 )}
               </div>
             ))}
-            <div data-subtitle-track>
+            <div className="edit-track-label-text" data-subtitle-track>
               <span className="edit-track-chip subtitle">字幕</span>
             </div>
           </div>
@@ -1874,9 +2034,15 @@ export function EditingWorkbench({
               graphic: { id: 'graphic', name: '图文' },
               [SUBTITLE_ROW]: { id: SUBTITLE_ROW, name: '字幕' },
             }}
-            // 刻度区 42px、每条轨道 64px（含下方的图文轨和字幕轨），另留滚动条空间。
-            style={{ width: '100%', height: 68 + timelineRowIds.length * 64 }}
-            rowHeight={64}
+            // 刻度区 42px、视频音频轨各 64px、图文轨和字幕轨各一行文字高，另留滚动条空间。
+            style={{
+              width: '100%',
+              height:
+                68 +
+                trackRows.length * MEDIA_ROW_HEIGHT +
+                (graphicTracks.length + 1) * TEXT_ROW_HEIGHT,
+            }}
+            rowHeight={MEDIA_ROW_HEIGHT}
             scale={rulerStep}
             scaleWidth={zoom * rulerStep}
             minScaleCount={Math.ceil((duration + 5) / rulerStep)}
@@ -1900,8 +2066,9 @@ export function EditingWorkbench({
               const c = clips.find((c) => c.id === action.id),
                 s = state.sources.find((s) => s.id === c?.sourceId);
               if (!c || !s) return false;
-              const input = c.inUs + (start - c.startUs / 1e6) * 1e6,
-                output = c.outUs + (end - (c.startUs + c.outUs - c.inUs) / 1e6) * 1e6;
+              const speed = clipSpeed(c);
+              const input = c.inUs + (start - c.startUs / 1e6) * 1e6 * speed,
+                output = c.outUs + (end - clipEndUs(c) / 1e6) * 1e6 * speed;
               return (
                 input >= 0 &&
                 output <= s.durationUs + 1 &&
@@ -1909,8 +2076,11 @@ export function EditingWorkbench({
               );
             }}
             onActionMoveStart={({ action, row }) => {
-              if (row.id !== SUBTITLE_ROW && !graphicRowTrack(row.id))
-                startCrossTrackDrag(action.id);
+              // 字幕只有一条轨，不换轨；占位块只在 V1 上。
+              if (row.id === SUBTITLE_ROW) return;
+              const dragged = clips.find((clip) => clip.id === action.id);
+              if (dragged && isNoteClip(dragged)) return;
+              startCrossTrackDrag(action.id, row.id);
             }}
             onChange={timelineChange}
             onClickActionOnly={(_e, p) => {
@@ -2040,6 +2210,11 @@ export function EditingWorkbench({
                   <span className="edit-clip-name">
                     {sourceLabel(s)}
                     {c?.volume === 0 && <VolumeX size={12} role="img" aria-label="静音" />}
+                    {c?.speed && c.speed !== 1 && (
+                      <span className="edit-clip-speed" aria-label={`速度 ${c.speed} 倍`}>
+                        {c.speed}×
+                      </span>
+                    )}
                   </span>
                   {row.id === 'video' && (
                     <button

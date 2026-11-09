@@ -213,3 +213,169 @@ test('自动字幕：按设置的毫秒数提前显示、延后消失，改设�
     ]);
     expect(calls).toBe(1);
   }));
+
+test('字幕样式：本视频默认和单条覆盖随工程保存，无效值拒绝，清空后不写字段', async () =>
+  withContinuousFixture(async (f) => {
+    await adoptedClipFixture(f);
+    const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+    const document = editor.get(f.video.id).document;
+    const subtitle = { id: 's1', startUs: 0, endUs: 400000, text: 'Hello' };
+    const saved = editor.save({
+      ...document,
+      subtitleStyle: { maxWidth: 0.6, background: '#000000', backgroundOpacity: 0.5 },
+      subtitles: [{ ...subtitle, style: { background: '#ffe14d', color: '#000000' } }],
+    });
+    expect(saved.subtitleStyle).toEqual({
+      maxWidth: 0.6,
+      background: '#000000',
+      backgroundOpacity: 0.5,
+    });
+    // 颜色统一存成大写。
+    expect(saved.subtitles![0].style).toEqual({ background: '#FFE14D', color: '#000000' });
+    expect(() => editor.save({ ...saved, subtitleStyle: { background: 'blue' } })).toThrow(
+      expect.objectContaining({ code: 'INVALID_SUBTITLE_STYLE' }),
+    );
+    expect(() => editor.save({ ...saved, subtitleStyle: { maxWidth: 0.1 } })).toThrow(
+      expect.objectContaining({ code: 'INVALID_SUBTITLE_STYLE' }),
+    );
+    expect(() =>
+      editor.save({ ...saved, subtitles: [{ ...subtitle, style: { color: '#12' } }] }),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_SUBTITLE' }));
+    const cleared = editor.save({ ...saved, subtitleStyle: undefined, subtitles: [subtitle] });
+    expect('subtitleStyle' in cleared).toBe(false);
+    expect('style' in cleared.subtitles![0]).toBe(false);
+  }));
+
+test(
+  '导出成片时字幕背景按本视频默认画出，单条字幕去掉背景时不画',
+  async () =>
+    withContinuousFixture(async (f) => {
+      await adoptedClipFixture(f);
+      const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+      const saved = editor.save({
+        ...editor.get(f.video.id).document,
+        subtitleStyle: { background: '#00FF00', backgroundOpacity: 1 },
+        subtitles: [
+          { id: 's1', startUs: 0, endUs: 400000, text: 'WWWW' },
+          { id: 's2', startUs: 500000, endUs: 900000, text: 'WWWW', style: { background: 'none' } },
+        ],
+      });
+      const rendered = editor.render({
+        videoId: f.video.id,
+        expectedRevision: saved.revision,
+        purpose: 'export',
+      });
+      await expect
+        .poll(() => editor.get(f.video.id).outputs.find((o) => o.id === rendered.id)?.status, {
+          timeout: 30000,
+        })
+        .toBe('succeeded');
+      const output = f.assets.media.resolve(
+        editor.get(f.video.id).outputs.find((o) => o.id === rendered.id)!.fileId!,
+      );
+      // 素材是纯红、纯蓝画面；绿色只可能来自字幕背景框。
+      expect(await greenPixels(output, f.root, 0.2)).toBeGreaterThan(20);
+      expect(await greenPixels(output, f.root, 0.7)).toBe(0);
+      // 第二条没有背景，仍有黑色描边。
+      expect(await darkPixels(output, f.root, 0.7)).toBeGreaterThan(5);
+    }),
+  30000,
+);
+
+async function greenPixels(path: string, directory: string, time: number) {
+  const frame = join(directory, `green-${time}.rgb`);
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-ss',
+    String(time),
+    '-i',
+    path,
+    '-frames:v',
+    '1',
+    '-pix_fmt',
+    'rgb24',
+    '-f',
+    'rawvideo',
+    frame,
+  ]);
+  const rgb = readFileSync(frame);
+  let count = 0;
+  for (let index = 0; index < rgb.length; index += 3)
+    if (rgb[index + 1] > 180 && rgb[index] < 90 && rgb[index + 2] < 90) count++;
+  return count;
+}
+
+test(
+  '导出成片时按界面量好的排版画圆角字幕背景：框角透出画面，框边是背景色',
+  async () =>
+    withContinuousFixture(async (f) => {
+      await adoptedClipFixture(f);
+      // 画面放大到 640×360：字号 22、内边距 6、底边距 22，框角的圆弧有足够像素可查。
+      const video = f.db.require<any>('video', f.video.id);
+      f.db.put(
+        'video',
+        video.id,
+        { ...video, spec: { ...video.spec, width: 640, height: 360 } },
+        video.revision,
+      );
+      const editor = new EditingService(f.db, f.projects, f.assets.media, () => {});
+      const saved = editor.save({
+        ...editor.get(f.video.id).document,
+        subtitleStyle: { background: '#00FF00', backgroundOpacity: 1, backgroundRadius: 1 },
+        subtitles: [{ id: 's1', startUs: 0, endUs: 900000, text: 'WWWW' }],
+      });
+      expect(() =>
+        editor.render({
+          videoId: f.video.id,
+          expectedRevision: saved.revision,
+          purpose: 'export',
+          subtitleLayouts: { s1: { rows: [], width: 10 } },
+        }),
+      ).toThrow(expect.objectContaining({ code: 'INVALID_SUBTITLE_LAYOUT' }));
+      const rendered = editor.render({
+        videoId: f.video.id,
+        expectedRevision: saved.revision,
+        purpose: 'export',
+        subtitleLayouts: { s1: { rows: ['WWWW'], width: 100 } },
+      });
+      await expect
+        .poll(() => editor.get(f.video.id).outputs.find((o) => o.id === rendered.id)?.status, {
+          timeout: 30000,
+        })
+        .toBe('succeeded');
+      const output = f.assets.media.resolve(
+        editor.get(f.video.id).outputs.find((o) => o.id === rendered.id)!.fileId!,
+      );
+      // 框：宽 100 + 2×6 = 112，高 22 + 2×6 = 34，水平居中（264–376），底边 360 - 22 + 6 = 344。
+      const frame = await rgbFrame(output, f.root, 0.2);
+      const pixel = (x: number, y: number) => {
+        const index = (y * 640 + x) * 3;
+        return [frame[index], frame[index + 1], frame[index + 2]];
+      };
+      const isGreen = ([red, green, blue]: number[]) => green > 180 && red < 90 && blue < 90;
+      // 左侧内边距的竖直中线上是背景色；左上角被圆角切掉，透出红色画面。
+      expect(isGreen(pixel(267, 327))).toBe(true);
+      expect(isGreen(pixel(265, 311))).toBe(false);
+      expect(isGreen(pixel(374, 342))).toBe(false);
+    }),
+  30000,
+);
+
+async function rgbFrame(path: string, directory: string, time: number) {
+  const frame = join(directory, `rgb-${time}-${Math.random()}.rgb`);
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-ss',
+    String(time),
+    '-i',
+    path,
+    '-frames:v',
+    '1',
+    '-pix_fmt',
+    'rgb24',
+    '-f',
+    'rawvideo',
+    frame,
+  ]);
+  return readFileSync(frame);
+}

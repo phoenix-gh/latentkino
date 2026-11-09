@@ -1349,6 +1349,14 @@
     flex-wrap: wrap;
     align-content: center;
   }
+  /* 删除版本：悬停时用危险色提示这是不可恢复的操作。 */
+  .history-delete {
+    display: inline-flex;
+  }
+  .history-delete button:hover:not(:disabled) {
+    border-color: var(--destructive);
+    color: var(--destructive);
+  }
   .history-details {
     font-size: 12px;
     color: var(--muted-foreground);

@@ -7,6 +7,14 @@ import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { unwrap } from '../../renderer/ui';
 import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
 import { subtitleStyle } from './subtitles';
+import { measureSubtitleLayout } from './subtitle-measure';
+import {
+  ASS_ARIAL_EM,
+  BUILTIN_SUBTITLE_STYLE,
+  subtitleBackgroundCss,
+  subtitleBoxRadius,
+  type ResolvedSubtitleStyle,
+} from './subtitle-style';
 import { ProgramGraphics } from './ProgramGraphics';
 import type { EditGraphic } from './graphics';
 import {
@@ -17,8 +25,15 @@ import {
   type EditSource,
   type EditTrack,
   type TransitionSound,
+  clipEndUs,
+  clipSpeed,
 } from './types';
 import { SOUND_LEAD_US, transitionEffectAt, transitionWindows } from './transitions';
+import { MaskOutline } from './MaskOutline';
+import { GraphicOutline } from './GraphicOutline';
+import type { GraphicCenter } from './graphics';
+import { maskBackground, type ClipMask } from './clip-mask';
+import { frameFit } from './frame-fit';
 
 interface Props {
   clips: EditClip[];
@@ -28,12 +43,21 @@ interface Props {
   fps: number;
   timeUs: number;
   playing: boolean;
-  // 当前时刻的字幕文字；与导出时烧进画面的样式比例一致。
+  // 当前时刻的字幕文字和解析后的外观；与导出时烧进画面的样式比例一致。
   subtitle?: string;
+  subtitleLook?: ResolvedSubtitleStyle;
   // 当前时刻正在显示的图文；逐行出现时刻按 timeUs 判断。
   graphics?: EditGraphic[];
   // 转场音效的播放地址（嗖、叮）；还没生成时缺省，预览不发声。
   transitionSoundUrls?: Partial<Record<TransitionSound, string>>;
+  // 带遮罩的片段的遮罩图地址（按片段 id）；还没生成好时缺省，先不加遮罩。
+  maskUrls?: Record<string, string>;
+  // 选中的片段带遮罩时显示轮廓，可以拖动改位置；松开时回报新的中心（画面比例）。
+  maskEditing?: ClipMask;
+  onMaskMove?: (centerX: number, centerY: number) => void;
+  // 选中的图文正在显示时显示拖动框，拖到任意位置；松开时回报新的中心（画面比例）。
+  graphicEditing?: EditGraphic;
+  onGraphicMove?: (center: GraphicCenter) => void;
   // 播放中每帧回报当前时刻（微秒）。
   onTime: (timeUs: number) => void;
   onEnded: () => void;
@@ -88,6 +112,23 @@ export function ProgramMonitor(props: Props) {
   // 转场：按与导出相同的窗口算出这一刻的颜色层透明度和画面缩放。
   const windows = useMemo(() => transitionWindows(clips), [clips]);
   const effect = transitionEffectAt(windows, timeUs);
+  // 拖动选中图文时的中心：监视器上的图文跟着画到新位置，松开后由工作台写回。
+  const [graphicDrag, setGraphicDrag] = useState<GraphicCenter>();
+  const editingGraphic = props.graphicEditing;
+  const shownGraphics = (props.graphics ?? []).map((graphic) =>
+    graphicDrag && graphic.id === editingGraphic?.id
+      ? { ...graphic, center: graphicDrag }
+      : graphic,
+  );
+  // 只有选中的图文此刻正在显示时才能在监视器上拖动。
+  const draggableGraphic = shownGraphics.find((graphic) => graphic.id === editingGraphic?.id);
+  // 正在显示的是带遮罩的 V1 片段时，形状外露出它的底色（与导出一致）；其余情况保持黑底。
+  const activeClips = activeClipsAt(clips, timeUs);
+  const visibleClip = activeClips.video?.clip;
+  const stageBackground =
+    visibleVideoTrack(activeClips) === 'video' && visibleClip?.mask
+      ? maskBackground(visibleClip.mask)
+      : undefined;
   // 播放中跨过“接缝前一点”时播放转场音效；暂停、拖动播放头不发声。
   const lastSoundTime = useRef(timeUs);
   useEffect(() => {
@@ -107,10 +148,7 @@ export function ProgramMonitor(props: Props) {
   // 播放头所在的剪辑占位块：画面是黑场，叠一层提示说明这里设计了什么环节。
   const currentNote = positionedClips(clips).find(
     (clip) =>
-      clip.note &&
-      clip.track === 'video' &&
-      timeUs >= clip.startUs &&
-      timeUs < clip.startUs + clip.outUs - clip.inUs,
+      clip.note && clip.track === 'video' && timeUs >= clip.startUs && timeUs < clipEndUs(clip),
   );
   // 已解析好的播放地址；变化时触发一次同步。
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -175,8 +213,34 @@ export function ProgramMonitor(props: Props) {
       slot.clipId = clip.id;
       element.currentTime = sourceUs / 1e6;
     }
+    applyMask(element, clip.id);
     return true;
   }
+
+  // 片段遮罩：用与导出相同的遮罩图作为这个视频元素的 CSS 遮罩，形状外透明。
+  // 遮罩图是不透明的灰度图（白色保留），必须按亮度取遮罩；默认按透明通道取会整片可见。
+  // 遮罩图加载失败时浏览器会把整个元素遮掉，所以媒体协议要允许跨源加载（见 main.ts）。
+  function applyMask(element: HTMLMediaElement, clipId: string) {
+    const url = latest.current.maskUrls?.[clipId];
+    const value = url ? `url("${url}")` : '';
+    if (element.style.maskImage === value) return;
+    element.style.maskImage = value;
+    element.style.maskMode = 'luminance';
+    element.style.maskSize = '100% 100%';
+    element.style.maskRepeat = 'no-repeat';
+  }
+
+  // 遮罩图更新后（参数改了、刚生成好），给正在显示这些片段的视频元素换上新遮罩。
+  useEffect(() => {
+    for (const track of ALL_TRACKS) {
+      const trackElements = elements.current[track] ?? [];
+      slotsFor(track).forEach((slot, index) => {
+        const element = trackElements[index];
+        if (element && slot.clipId) applyMask(element, slot.clipId);
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.maskUrls]);
 
   // 按时刻对齐所有轨道：当前片段、预加载片段、音量、可见画面、播放状态。
   function sync(currentUs: number, shouldPlay: boolean) {
@@ -215,6 +279,9 @@ export function ProgramMonitor(props: Props) {
         }
         // HTML 媒体音量上限为 1。
         element.volume = Math.max(0, Math.min(1, current.clip.volume));
+        // 变速片段按速度播放；浏览器默认保持音调，与导出的 atempo 一致。
+        const speed = clipSpeed(current.clip);
+        if (element.playbackRate !== speed) element.playbackRate = speed;
         const targetSeconds = current.sourceUs / 1e6;
         const drift = Math.abs(element.currentTime - targetSeconds);
         if (shouldPlay) {
@@ -295,6 +362,11 @@ export function ProgramMonitor(props: Props) {
     };
   }
 
+  // 换片段后按新素材的尺寸决定铺满裁边还是整幅显示，规则与导出相同（见 frame-fit.ts）。
+  function fitVideo(element: HTMLVideoElement) {
+    const source = { width: element.videoWidth, height: element.videoHeight };
+    element.style.objectFit = frameFit(source, { width, height });
+  }
   function handleError(track: EditTrack, index: number) {
     const fileId = slotsFor(track)[index].fileId;
     if (fileId) reportError(fileId);
@@ -302,7 +374,15 @@ export function ProgramMonitor(props: Props) {
 
   return (
     <div className="edit-monitor">
-      <div className="edit-program-stage" style={{ aspectRatio: `${width} / ${height}` }}>
+      <div
+        className="edit-program-stage"
+        style={
+          {
+            '--stage-aspect': width / height,
+            background: stageBackground,
+          } as React.CSSProperties
+        }
+      >
         {currentNote?.note && (
           <div className="edit-program-note">
             <strong>
@@ -319,13 +399,32 @@ export function ProgramMonitor(props: Props) {
             style={{ background: effect.color, opacity: effect.opacity }}
           />
         )}
-        {props.subtitle && <ProgramSubtitle text={props.subtitle} width={width} height={height} />}
-        {!!props.graphics?.length && (
-          <ProgramGraphics
-            graphics={props.graphics}
-            timeUs={timeUs}
+        {props.maskEditing && props.onMaskMove && (
+          <MaskOutline
+            mask={props.maskEditing}
             width={width}
             height={height}
+            onMove={props.onMaskMove}
+          />
+        )}
+        {props.subtitle && (
+          <ProgramSubtitle
+            text={props.subtitle}
+            look={props.subtitleLook ?? BUILTIN_SUBTITLE_STYLE}
+            width={width}
+            height={height}
+          />
+        )}
+        {!!shownGraphics.length && (
+          <ProgramGraphics graphics={shownGraphics} timeUs={timeUs} width={width} height={height} />
+        )}
+        {draggableGraphic && props.onGraphicMove && (
+          <GraphicOutline
+            graphic={draggableGraphic}
+            width={width}
+            height={height}
+            onPreview={setGraphicDrag}
+            onMove={props.onGraphicMove}
           />
         )}
         {ALL_TRACKS.map((track) =>
@@ -346,6 +445,7 @@ export function ProgramMonitor(props: Props) {
                   transform:
                     track === 'video' && effect.scale !== 1 ? `scale(${effect.scale})` : undefined,
                 }}
+                onLoadedMetadata={(event) => fitVideo(event.currentTarget)}
                 onError={() => handleError(track, index)}
               />
             ) : (
@@ -365,23 +465,60 @@ export function ProgramMonitor(props: Props) {
 }
 
 /**
- * 监视器上的字幕叠层：字号、底边距、左右留白都按画面宽度的百分比（cqw）换算，
- * 监视器缩放时与导出的 ASS 字幕保持相同比例。
+ * 监视器上的字幕叠层：字号、底边距、背景内边距都按画面宽度的百分比（cqw）换算，
+ * 监视器缩放时与导出的 ASS 字幕保持相同比例。折行用与导出相同的量字结果（measureSubtitleLayout），
+ * 有背景时框宽取最宽一行、四周加内边距，圆角与导出一致；描边照常保留。
  */
-function ProgramSubtitle({ text, width, height }: { text: string; width: number; height: number }) {
-  const style = subtitleStyle({ width, height });
+function ProgramSubtitle({
+  text,
+  look,
+  width,
+  height,
+}: {
+  text: string;
+  look: ResolvedSubtitleStyle;
+  width: number;
+  height: number;
+}) {
+  const metrics = subtitleStyle({ width, height });
+  const layout = useMemo(
+    () => measureSubtitleLayout(text, look, { width, height }),
+    [text, look, width, height],
+  );
   const toWidth = (pixels: number) => `${(pixels / width) * 100}cqw`;
+  const background = subtitleBackgroundCss(look);
+  const sideMargin = `${((1 - look.maxWidth) / 2) * 100}%`;
   return (
     <div
       className="edit-program-subtitle"
       style={{
-        fontSize: toWidth(style.fontSize),
-        bottom: `${(style.marginV / height) * 100}%`,
-        paddingInline: toWidth(style.marginH),
-        WebkitTextStrokeWidth: toWidth(style.outline * 2),
+        // 字号按 libass 的口径换算，一行高等于 ASS 字号，与导出的字一样大。
+        fontSize: toWidth(metrics.fontSize * ASS_ARIAL_EM),
+        lineHeight: toWidth(metrics.fontSize),
+        bottom: `${(metrics.marginV / height) * 100}%`,
+        left: sideMargin,
+        right: sideMargin,
+        WebkitTextStrokeWidth: toWidth(metrics.outline * 2),
+        color: look.color,
       }}
     >
-      {text}
+      <span
+        className="edit-program-subtitle-box"
+        style={
+          background
+            ? {
+                background,
+                width: toWidth(layout.width),
+                padding: toWidth(metrics.padding),
+                // 背景框向外扩出内边距，文字位置和换行宽度与没有背景时相同（与 libass 一致）。
+                margin: `-${toWidth(metrics.padding)}`,
+                borderRadius: toWidth(subtitleBoxRadius(look, metrics)),
+              }
+            : undefined
+        }
+      >
+        {layout.rows.join('\n')}
+      </span>
     </div>
   );
 }

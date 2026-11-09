@@ -23,7 +23,14 @@ import { attachContextMenu } from './main/context-menu';
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+    // corsEnabled：CSS 遮罩图（mask-image）按 CORS 方式加载，需要协议支持并带允许跨源的响应头。
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
   },
 ]);
 if (process.env.MK_STUDIO_DATA) app.setPath('userData', process.env.MK_STUDIO_DATA);
@@ -244,6 +251,7 @@ const startup = app
           'Content-Length': String(end - start + 1),
           'Accept-Ranges': 'bytes',
           'Cache-Control': 'private, max-age=3600',
+          'Access-Control-Allow-Origin': '*',
         };
         if (status === 206) headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
         return new Response(

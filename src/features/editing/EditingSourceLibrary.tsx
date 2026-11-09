@@ -2,7 +2,17 @@
 // 其他生成版本通过「选择生成版本」弹窗挑进来；单击版本在素材监视器里预览和截取，
 // 拖到时间轴按默认区间添加。音乐与音效和视频放在同一个网格里，拖到音轨添加。
 import React, { useCallback, useMemo, useState } from 'react';
-import { ChevronDown, Layers, Music, PanelLeftClose, Plus, X } from 'lucide-react';
+import {
+  ChevronDown,
+  Clapperboard,
+  Layers,
+  Music,
+  PanelLeftClose,
+  Plus,
+  SquareDashed,
+  Type,
+  X,
+} from 'lucide-react';
 import { ActionMenu } from '../../components/action-menu/ActionMenu';
 import type { Segment } from '../../shared/domain';
 import { Button } from '../../renderer/ui';
@@ -25,6 +35,8 @@ interface Props {
   busy: boolean;
   previewSourceId: string;
   onPreview: (source: EditSource) => void;
+  // 点卡片上的「已用 ×N」：在时间轴上定位用到这个素材的片段（多处时依次切换）。
+  onLocate: (source: EditSource) => void;
   // 双击视频素材：按默认区间插到时间轴上选中的视频片段之后（没有选中时追加到末尾）。
   onInsert: (source: EditSource) => void;
   onImport: (kind: EditSource['kind']) => void;
@@ -42,6 +54,13 @@ interface Props {
 }
 
 export type LibraryTab = 'media' | 'graphics' | 'notes';
+
+// 顶部页签：参考常见剪辑软件，图标在上、两字名称在下；图文和占位的数量用图标角上的小数字标出。
+const LIBRARY_TABS: { id: LibraryTab; label: string; Icon: typeof Type }[] = [
+  { id: 'media', label: '素材', Icon: Clapperboard },
+  { id: 'graphics', label: '图文', Icon: Type },
+  { id: 'notes', label: '占位', Icon: SquareDashed },
+];
 
 // 版本选择弹窗的打开状态；segmentId 为空表示从顶部按钮打开。
 interface VersionDialogState {
@@ -63,6 +82,7 @@ export function EditingSourceLibrary({
   busy,
   previewSourceId,
   onPreview,
+  onLocate,
   onInsert,
   onImport,
   onCollapse,
@@ -128,7 +148,6 @@ export function EditingSourceLibrary({
         >
           <span className="edit-source-image">
             <SourceThumbnail source={source} onImage={onThumbnail} />
-            {take.usage > 0 && <span className="edit-source-badge">已用 ×{take.usage}</span>}
             <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
             {take.adopted && <span className="edit-source-adopted">采用</span>}
             {source.roll === 'b-roll' && (
@@ -142,6 +161,22 @@ export function EditingSourceLibrary({
           </span>
           <span className="edit-source-name">{name}</span>
         </button>
+        {/* 「已用 ×N」盖在缩略图左上角，单独可点（不能放进预览按钮里）。 */}
+        {take.usage > 0 && (
+          <button
+            type="button"
+            className="edit-source-badge edit-source-locate"
+            onClick={() => onLocate(source)}
+            aria-label={`在时间轴上定位：${label}`}
+            title={
+              take.usage > 1
+                ? `时间轴上用了 ${take.usage} 处，点击依次定位`
+                : '点击定位到时间轴上的片段'
+            }
+          >
+            已用 ×{take.usage}
+          </button>
+        )}
         <span className="edit-source-tools">
           {group && (
             <button
@@ -219,19 +254,24 @@ export function EditingSourceLibrary({
   return (
     <aside className="edit-library">
       <div className="edit-library-tabs" role="tablist" aria-label="素材类型">
-        <button role="tab" aria-selected={tab === 'media'} onClick={() => onTabChange('media')}>
-          视频音频
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'graphics'}
-          onClick={() => onTabChange('graphics')}
-        >
-          图文{graphicCount ? ` ${graphicCount}` : ''}
-        </button>
-        <button role="tab" aria-selected={tab === 'notes'} onClick={() => onTabChange('notes')}>
-          剪辑占位{noteCount ? ` ${noteCount}` : ''}
-        </button>
+        {LIBRARY_TABS.map(({ id, label, Icon }) => {
+          const count = id === 'graphics' ? graphicCount : id === 'notes' ? noteCount : 0;
+          return (
+            <button
+              key={id}
+              role="tab"
+              aria-selected={tab === id}
+              aria-label={count ? `${label} ${count}` : label}
+              onClick={() => onTabChange(id)}
+            >
+              <span className="edit-library-tab-icon" aria-hidden="true">
+                <Icon size={15} strokeWidth={1.8} />
+                {count > 0 && <span className="edit-library-tab-count">{count}</span>}
+              </span>
+              <span aria-hidden="true">{label}</span>
+            </button>
+          );
+        })}
         <button
           className="edit-library-tool edit-library-collapse"
           aria-label="收起素材栏"

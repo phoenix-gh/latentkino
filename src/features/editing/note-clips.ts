@@ -2,7 +2,13 @@
  * V1 上的剪辑占位块：没有素材，只提醒设计里有这么一个环节（如冷开场）。
  * 这里负责创建占位块、按建议位置排到 V1，以及导出时去掉占位块。
  */
-import { positionedClips, type EditClip, type EditDocument, type EditNote } from './types';
+import {
+  clipLengthUs,
+  positionedClips,
+  type EditClip,
+  type EditDocument,
+  type EditNote,
+} from './types';
 
 // 占位块时长范围：太短在时间轴上看不见，太长不像一个剪辑片段。
 export const MIN_NOTE_US = 500_000;
@@ -48,7 +54,7 @@ export function withoutNoteClips(doc: EditDocument): EditDocument {
   const clips = positionedClips(doc.clips);
   const gaps = clips
     .filter((clip) => clip.track === 'video' && isNoteClip(clip))
-    .map((clip) => ({ startUs: clip.startUs, lengthUs: clip.outUs - clip.inUs }));
+    .map((clip) => ({ startUs: clip.startUs, lengthUs: clipLengthUs(clip) }));
   if (!gaps.length) return doc;
   const moveTime = (timeUs: number) => {
     let shift = 0;

@@ -5,7 +5,16 @@
  * 参考素材的顺序即参考生视频提交的图片顺序。
  */
 import { useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowUp, Plus, Trash2, TriangleAlert, WandSparkles, X } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Copy,
+  Plus,
+  Trash2,
+  TriangleAlert,
+  WandSparkles,
+  X,
+} from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage, unwrap } from '../../renderer/ui';
 import { toast } from 'sonner';
@@ -58,6 +67,8 @@ type ShotContentPanelProps = {
   onChange: (patch: Partial<BoardShot>) => void;
   onMove: (order: number) => void;
   onRemove: () => void;
+  /** 打开“复制分镜段”对话框，可复制到同一项目的其他视频。 */
+  onCopy: () => void;
   onPickReferences: () => void;
   /** 点参考素材缩略图查看大图。 */
   onZoomReference: (fileId: string, name: string) => void;
@@ -87,6 +98,7 @@ export function ShotContentPanel({
   onChange,
   onMove,
   onRemove,
+  onCopy,
   onPickReferences,
   onZoomReference,
   onSupplement,
@@ -149,6 +161,15 @@ export function ShotContentPanel({
             onClick={() => onMove(index + 1)}
           >
             <ArrowDown size={15} />
+          </Button>
+          <Button
+            small
+            disabled={busy || structuralBusy}
+            aria-label="复制分镜段"
+            title="复制到本视频或同一项目的其他视频"
+            onClick={onCopy}
+          >
+            <Copy size={15} />
           </Button>
           <Button
             small

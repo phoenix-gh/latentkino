@@ -11,7 +11,14 @@
  * V1 插入后，切点之后开始的字幕、图文、上层视频和音轨片段整体后移插入的长度，与画面保持对齐；
  * 横跨切点的（如从头铺到尾的配乐、logo）保持不动。
  */
-import { positionedClips, type EditClip, type EditSource } from './types';
+import {
+  clipEndUs,
+  clipSourceUs,
+  clipSpeed,
+  positionedClips,
+  type EditClip,
+  type EditSource,
+} from './types';
 import type { EditSubtitle } from './subtitles';
 import type { EditGraphic } from './graphics';
 
@@ -70,7 +77,7 @@ function snapToFrame(clip: EditClip, cutUs: number, fps: number) {
 }
 
 function clipEnd(clip: EditClip) {
-  return clip.startUs + clip.outUs - clip.inUs;
+  return clipEndUs(clip);
 }
 
 /** 先找最匹配的字幕（同分取最早），没有再找最匹配的分镜镜头。 */
@@ -93,7 +100,7 @@ function findCut(
     if (better)
       best = {
         clip,
-        cutUs: clip.inUs + (subtitle.endUs - clip.startUs),
+        cutUs: clipSourceUs(clip, subtitle.endUs - clip.startUs),
         score,
         atUs: subtitle.endUs,
       };
@@ -103,7 +110,7 @@ function findCut(
     for (const spoken of sources.get(clip.sourceId)?.spokenLines ?? []) {
       const score = speechScore(line, spoken.text);
       if (!score || spoken.endUs <= clip.inUs || spoken.endUs > clip.outUs) continue;
-      const atUs = clip.startUs + spoken.endUs - clip.inUs;
+      const atUs = clip.startUs + (spoken.endUs - clip.inUs) / clipSpeed(clip);
       const better = !best || score > best.score || (score === best.score && atUs < best.atUs);
       if (better) best = { clip, cutUs: spoken.endUs, score, atUs };
     }

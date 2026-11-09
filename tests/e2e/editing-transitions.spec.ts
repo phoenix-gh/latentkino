@@ -48,6 +48,13 @@ test('转场：在接缝加闪白和“嗖”，监视器在接缝处变白，�
 
       const seam = videoClips.nth(0).getByRole('button', { name: '添加转场' });
       await videoClips.nth(0).hover();
+      // 转场菱形跨在接缝上：中心与前一段右边缘、后一段左边缘对齐。
+      const handleBox = (await seam.boundingBox())!;
+      const leftBox = (await videoClips.nth(0).boundingBox())!;
+      const rightBox = (await videoClips.nth(1).boundingBox())!;
+      const handleCenter = handleBox.x + handleBox.width / 2;
+      expect(Math.abs(handleCenter - (leftBox.x + leftBox.width))).toBeLessThan(2);
+      expect(Math.abs(handleCenter - rightBox.x)).toBeLessThan(3);
       await seam.click();
       const properties = page.locator('.edit-properties');
       await expect(properties).toContainText('转场');

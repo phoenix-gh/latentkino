@@ -3,7 +3,12 @@ import { Heading, MessageSquareText, Plus, Tag, Trash2, X } from 'lucide-react';
 import { SecondsField } from './PropertyFields';
 import { TimeRangeBar } from './TimeRangeBar';
 import { GraphicPositionPreview } from './GraphicPositionPreview';
+import { NativeSelect } from '../../components/ui/native-select';
+import { installedGraphicFonts } from './graphics-fonts';
 import {
+  GRAPHIC_FONTS,
+  graphicFontStack,
+  type GraphicFont,
   DEFAULT_IMAGE_SCALE,
   GRAPHIC_COLORS,
   GRAPHIC_TEMPLATES,
@@ -33,7 +38,7 @@ type EditableGraphic = GraphicContent & { id: string; startUs?: number; endUs?: 
 /**
  * 属性面板里的图文编辑。从上到下：
  * 1. 迷你画面：按项目画幅画出这个图文的实际样子，点画面上的落点改位置；
- * 2. 样式：模板分段按钮，文字卡另有底色色块；图片则是大小、不透明度滑块；
+ * 2. 样式：模板分段按钮、字体，文字卡另有底色色块；图片则是大小、不透明度滑块；
  * 3. 文字行：每行的输入框直接用这行的外观显示，左侧小标签是它在图文开始后几秒出现；
  * 4. 显示时间：开始 → 结束，右侧显示时长（只有放在时间轴上的图文才有）。
  * 每次修改交回完整的图文，由工作台重新量字后写入；文字在失去焦点时提交，一次修改占一步撤销。
@@ -102,7 +107,8 @@ export function GraphicProperties<T extends EditableGraphic>({
         graphic={graphic}
         frame={frame}
         disabled={busy}
-        onPosition={(position) => onChange({ ...graphic, position })}
+        onPosition={(position) => onChange({ ...graphic, position, center: undefined })}
+        onMove={(center) => onChange({ ...graphic, center })}
       />
 
       {image ? (
@@ -146,6 +152,14 @@ export function GraphicProperties<T extends EditableGraphic>({
             ))}
           </div>
         </div>
+      )}
+
+      {!image && (
+        <GraphicFontField
+          font={graphic.font}
+          busy={busy}
+          onChange={(font) => onChange({ ...graphic, font })}
+        />
       )}
 
       {graphic.template === 'card' && (
@@ -242,7 +256,7 @@ export function GraphicProperties<T extends EditableGraphic>({
                 index={index}
                 text={line.text}
                 template={graphic.template}
-                look={lineLook}
+                look={{ ...lineLook, fontFamily: graphicFontStack(graphic.font) }}
                 busy={busy}
                 onCommit={(text) => patchLine(line.id, { text })}
               />
@@ -353,7 +367,7 @@ function LineText({
   index: number;
   text: string;
   template: GraphicTemplate;
-  look?: { background: string; color: string };
+  look?: { background?: string; color?: string; fontFamily?: string };
   busy: boolean;
   onCommit: (text: string) => void;
 }) {
@@ -395,7 +409,7 @@ function LineText({
  * 打开系统取色器的色块按钮。取色器拖动时会连续触发 input 事件，这里只在取色器关闭
  * （change 事件）时提交一次，一次选色只占一步撤销。
  */
-function ColorPicker({
+export function ColorPicker({
   className,
   role,
   checked,
@@ -448,5 +462,43 @@ function ColorPicker({
       </button>
       <input ref={input} type="color" className="graphic-color-input" tabIndex={-1} aria-hidden />
     </>
+  );
+}
+
+/**
+ * 图文字体：只列出本机装了的预设字体；当前选的字体即使本机没装也保留在列表里，不会被悄悄改掉。
+ * 选“默认”去掉字体字段，回到 Arial（中文由微软雅黑补齐）。
+ */
+function GraphicFontField({
+  font,
+  busy,
+  onChange,
+}: {
+  font?: GraphicFont;
+  busy: boolean;
+  onChange: (font: GraphicFont | undefined) => void;
+}) {
+  const installed = installedGraphicFonts();
+  const options = GRAPHIC_FONTS.filter(
+    (item) => item.family === font || installed.some((other) => other.family === item.family),
+  );
+  return (
+    <label className="edit-property-field graphic-font-field">
+      <span>字体</span>
+      <NativeSelect
+        aria-label="图文字体"
+        disabled={busy}
+        value={font ?? ''}
+        onChange={(event) => onChange((event.target.value || undefined) as GraphicFont | undefined)}
+      >
+        <option value="">默认（Arial / 微软雅黑）</option>
+        {options.map((item) => (
+          <option key={item.family} value={item.family}>
+            {/* 下拉项和选中后的显示都用这个字体写出名字，方便挑选。 */}
+            <span style={{ fontFamily: graphicFontStack(item.family) }}>{item.label}</span>
+          </option>
+        ))}
+      </NativeSelect>
+    </label>
   );
 }

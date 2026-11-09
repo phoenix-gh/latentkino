@@ -3,7 +3,7 @@
 // 长条图或波形还没生成好、或生成失败时什么都不画，片段保持纯色。
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { mediaUrl, unwrap } from '../../renderer/ui';
-import type { EditClip, EditSource } from './types';
+import { clipLengthUs, clipSourceUs, type EditClip, type EditSource } from './types';
 
 interface Filmstrip {
   fileId: string;
@@ -76,14 +76,14 @@ function VideoStrip({ clip, source, pixelsPerSecond }: Props) {
   useLayoutEffect(() => {
     setHeightPx(container.current?.clientHeight ?? 0);
   }, []);
-  const widthPx = ((clip.outUs - clip.inUs) / 1e6) * pixelsPerSecond;
+  const widthPx = (clipLengthUs(clip) / 1e6) * pixelsPerSecond;
   const tiles: React.ReactNode[] = [];
   if (strip && heightPx > 0) {
     const tileWidth = strip.frameWidth * (heightPx / strip.frameHeight);
     const count = Math.max(1, Math.ceil(widthPx / tileWidth));
     for (let index = 0; index < count; index += 1) {
       // 每格显示它左边缘那一刻的画面。
-      const tileUs = clip.inUs + ((index * tileWidth) / pixelsPerSecond) * 1e6;
+      const tileUs = clipSourceUs(clip, ((index * tileWidth) / pixelsPerSecond) * 1e6);
       const frame = Math.min(strip.frames - 1, Math.floor(tileUs / strip.intervalUs));
       tiles.push(
         <div
@@ -118,7 +118,7 @@ function AudioStrip({ clip, source, pixelsPerSecond }: Props) {
   );
   const peaks = waveform.peaks.slice(first, last);
   if (!peaks.length) return null;
-  const widthPx = ((clip.outUs - clip.inUs) / 1e6) * pixelsPerSecond;
+  const widthPx = (clipLengthUs(clip) / 1e6) * pixelsPerSecond;
   const barCount = Math.max(1, Math.min(peaks.length, Math.floor(widthPx / WAVEFORM_BAR_PIXELS)));
   const bars: number[] = [];
   for (let bar = 0; bar < barCount; bar += 1) {

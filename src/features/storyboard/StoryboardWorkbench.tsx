@@ -67,6 +67,7 @@ import {
 import { resolveShotMode, workflowSupportsReference } from './shot-mode';
 import { ShotRail } from './ShotRail';
 import { ShotContentPanel } from './ShotContentPanel';
+import { ShotCopyDialog } from './ShotCopyDialog';
 import { ShotReferencePicker } from './ShotReferencePicker';
 import { ShotProductionPanel, type ProductionTab } from './ShotProductionPanel';
 import { StoryboardImagePanel } from './StoryboardImagePanel';
@@ -163,6 +164,8 @@ function BoardSession({
   // 放大查看的图片：分镜图栏的图片或参考素材，标题说明看的是哪一张。
   const [zoom, setZoom] = useState<{ fileId: string; title: string }>();
   const [referencePickerOpen, setReferencePickerOpen] = useState(false);
+  // 复制分镜段对话框（复制当前选中的分镜段）。
+  const [copyOpen, setCopyOpen] = useState(false);
   // 分镜图栏正在编辑的对象，按分镜段记住；切换分镜段时回到宫格故事板。
   const [imageTargets, setImageTargets] = useState<Record<string, BoardImageTarget>>({});
   const [keyframeSource, setKeyframeSource] = useState<KeyframeSource>();
@@ -483,6 +486,38 @@ function BoardSession({
     };
     updateShots((rows) => [...rows, shot]);
     selectShot(shot.id);
+  }
+
+  /**
+   * 复制当前分镜段：先保存本页草稿，后台按已保存的内容复制。复制到本视频时载入新分镜段并选中；
+   * 复制到其他视频时本页内容不变，只提示结果。成功返回 true，失败用 Toast 提示。
+   */
+  async function copyCurrent(target: { videoId: string; title: string }, position: number) {
+    if (!current) return false;
+    const shotId = current.id;
+    try {
+      await save();
+      const result = await unwrap(
+        window.studio.storyboard.copyShot({
+          videoId: workspace.video.id,
+          shotId,
+          targetVideoId: target.videoId,
+          position,
+        }),
+      );
+      if (target.videoId === workspace.video.id) {
+        await reload();
+        selectShot(result.shotId);
+        toast.success(`已复制为第 ${position + 1} 段。`);
+      } else {
+        await refresh();
+        toast.success(`已复制到「${target.title}」第 ${position + 1} 段。`);
+      }
+      return true;
+    } catch (reason) {
+      if (live.current) toast.error(reason instanceof Error ? reason.message : String(reason));
+      return false;
+    }
   }
 
   async function removeCurrent() {
@@ -1159,6 +1194,7 @@ function BoardSession({
               onChange={changeCurrent}
               onMove={(order) => moveShot(current.id, order)}
               onRemove={() => void removeCurrent()}
+              onCopy={() => setCopyOpen(true)}
               onPickReferences={() => setReferencePickerOpen(true)}
               onZoomReference={(fileId, name) => setZoom({ fileId, title: `素材预览：${name}` })}
               onSupplement={() => void openSupplement()}
@@ -1339,6 +1375,14 @@ function BoardSession({
             }}
           />
         </Modal>
+      )}
+      {copyOpen && current && (
+        <ShotCopyDialog
+          videoId={workspace.video.id}
+          shotTitle={current.title || '未命名分镜段'}
+          onCopy={copyCurrent}
+          onClose={() => setCopyOpen(false)}
+        />
       )}
       {settingsOpen && settings && (
         <VideoSettingsDialog

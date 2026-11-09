@@ -213,6 +213,9 @@ export function createRouter(
         storyboard.clearAdoption(input),
       get: (input: Parameters<StoryboardService['get']>[0]) => storyboard.get(input),
       save: (input: Parameters<StoryboardService['save']>[0]) => storyboard.save(input),
+      copyTargets: (input: Parameters<StoryboardService['copyTargets']>[0]) =>
+        storyboard.copyTargets(input),
+      copyShot: (input: Parameters<StoryboardService['copyShot']>[0]) => storyboard.copyShot(input),
       imageAsset: (input: Parameters<StoryboardService['imageAsset']>[0]) =>
         storyboard.imageAsset(input),
       generatePrompt: (
@@ -261,12 +264,15 @@ export function createRouter(
     editing: {
       waveform: (input: { sourceId: string }) => editing.waveform(input),
       transitionSounds: () => editing.transitionSounds(),
+      maskImage: (input: Parameters<EditingService['maskImage']>[0]) => editing.maskImage(input),
       get: (input: { videoId: string }) => editing.get(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
       setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>
         editing.setInLibrary({ ...input, videoId: id(input.videoId) }),
       render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
+      cancelRender: (input: { videoId: string; outputId: string }) =>
+        editing.cancelRender({ videoId: id(input.videoId), outputId: id(input.outputId) }),
       scriptGraphicAssets: (input: { videoId: string }) =>
         editing.scriptGraphicAssets({ videoId: id(input.videoId) }),
       importGraphicImage: (input: { videoId: string; path?: string }) =>
@@ -723,6 +729,8 @@ export function createRouter(
       list: (input: Parameters<HistoryService['list']>[0]) => history.list(input),
       adopt: (input: Parameters<HistoryService['adopt']>[0]) => history.adopt(input),
       restore: (input: Parameters<HistoryService['restore']>[0]) => history.restore(input),
+      deleteResult: (input: { videoId: string; resultId: string }) =>
+        history.deleteResult({ videoId: id(input.videoId), resultId: id(input.resultId) }),
     },
     media: {
       thumbnail: (input: { fileId: string }) => media.thumbnail(input),

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 import { launchDesktop } from './helpers/desktop';
 
-test('生成段落有更新时，时间轴工具栏出现“更新视频轨”，不在编辑区插入提示条', async () =>
+test('生成段落有更新时，不提示重铺视频轨，已有剪辑原样保留', async () =>
   withContinuousFixture(async (f) => {
     test.setTimeout(120000);
     const segment = f.projects.workspace(f.video.id).segments[0];
@@ -37,19 +37,10 @@ test('生成段落有更新时，时间轴工具栏出现“更新视频轨”�
     try {
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
-      const update = page.getByRole('button', { name: '更新视频轨', exact: true });
-      await expect(update).toBeVisible();
-      await expect(update).toHaveAttribute('title', /生成段落有更新/);
-      await expect(page.getByText('生成段落有更新，已有剪辑已保留。')).toHaveCount(0);
-      await expect(page.locator('.edit-timeline-toolbar')).toContainText('更新视频轨');
-
-      await update.click();
-      await page
-        .getByRole('alertdialog')
-        .getByRole('button', { name: '确认', exact: true })
-        .click();
-      await expect(update).toHaveCount(0);
-      await expect(page.locator('.workbench-heading')).toContainText('有未保存修改');
+      await expect(page.locator('.edit-timeline-clip.video')).toHaveCount(1);
+      await expect(page.getByRole('button', { name: '更新视频轨', exact: true })).toHaveCount(0);
+      await expect(page.locator('.edit-timeline-toolbar')).not.toContainText('更新视频轨');
+      await expect(page.locator('.workbench-heading')).toContainText('已保存');
     } finally {
       await app.close();
     }
@@ -144,7 +135,7 @@ test('在素材监视器预览时，点击时间轴刻度或轨道空白处切�
       await page
         .locator('.timeline-editor-edit-row')
         .nth(1)
-        .click({ position: { x: 300, y: 30 } });
+        .click({ position: { x: 300, y: 14 } });
       await expect(programMode).toHaveAttribute('aria-pressed', 'true');
     } finally {
       await app.close();
@@ -197,7 +188,7 @@ test('配乐、音效轨：空的不显示，用「+」添加、标签上删除�
       await page
         .getByLabel('音频素材：music.wav', { exact: true })
         .dragTo(page.locator('.timeline-editor-edit-row').nth(1), {
-          targetPosition: { x: 20, y: 30 },
+          targetPosition: { x: 20, y: 14 },
         });
       await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await expect(musicLabel).toHaveText('配乐');

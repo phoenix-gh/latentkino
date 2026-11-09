@@ -3,7 +3,7 @@
 // 以及把素材监视器里截取的区间插入或替换到视频轨。
 // 视频轨片段的先后顺序就是 clips 数组里视频片段的顺序，startUs 由 positionedClips 重新计算。
 import type { Segment } from '../../shared/domain';
-import type { EditClip, EditSource } from './types';
+import { clipLengthUs, type EditClip, type EditSource } from './types';
 
 export interface VideoSourceTake {
   source: EditSource;
@@ -152,7 +152,7 @@ function videoSpans(clips: EditClip[]) {
     .filter((clip) => clip.track === 'video')
     .map((clip) => {
       const startUs = cursorUs;
-      cursorUs += clip.outUs - clip.inUs;
+      cursorUs += clipLengthUs(clip);
       return { startUs, endUs: cursorUs };
     });
 }

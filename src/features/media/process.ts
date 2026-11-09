@@ -73,12 +73,19 @@ export function runMediaTool(
       options.onProgress?.(String(chunk));
     });
     child.once('error', () => {
+      // 取消时先触发 error，进程这时还没退出、仍占着输出文件（Windows 上删不掉）；
+      // 等随后的 close 再结束，调用方清理临时文件时进程已经退出。
+      if (options.signal?.aborted) return;
       children.delete(child);
       reject(new StudioError('MEDIA_TOOL_FAILED', '视频处理工具无法启动。'));
     });
     // 用 close 而不是 exit：exit 时 stdout 可能还没读完，并发探测时会拿到空输出。
     child.once('close', (code) => {
       children.delete(child);
+      if (options.signal?.aborted) {
+        reject(new StudioError('MEDIA_PROCESS_CANCELLED', '处理已取消。'));
+        return;
+      }
       code === 0
         ? resolve(stdout)
         : reject(

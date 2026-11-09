@@ -6,8 +6,21 @@
     gap: 12px;
     min-height: 660px;
   }
-  .editing-workbench > .workbench-heading {
-    padding-bottom: 12px;
+  /* 标题栏只占一行：视频名、保存状态和时长跟在标题右边，不另起一行，也不画分割线。 */
+  .workbench.editing-workbench > .workbench-heading {
+    align-items: center;
+    padding-bottom: 4px;
+    border-bottom: 0;
+  }
+  .edit-heading-title {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+  }
+  .edit-heading-title h1 {
+    margin: 0;
+    white-space: nowrap;
   }
   .editing-workbench .workbench-heading p {
     max-width: 600px;
@@ -16,8 +29,10 @@
     white-space: nowrap;
   }
   /*
-   * 上半区：素材栏 | 预览 | 属性。预览宽度按 16:9 由可用高度算出（扣掉预览顶栏），
-   * 剩下的宽度都给属性栏；窗口太窄时预览让出宽度，保证属性栏至少 --edit-properties-min。
+   * 上半区：素材栏 | 预览 | 属性。预览宽度按项目画幅比例（--edit-aspect，宽 / 高，由页面写入）
+   * 由可用高度算出（扣掉预览顶栏），剩下的宽度都给属性栏；窗口太窄时预览让出宽度，
+   * 保证属性栏至少 --edit-properties-min。预览卡片始终与两侧面板等高、底边对齐，
+   * 监视器是自适应容器，画面在里面按成片比例等比放到最大并居中。
    * 上半区作为尺寸容器，预览用 cqh / cqw 读它的高宽。
    */
   .edit-upper {
@@ -26,6 +41,7 @@
     /* 预览顶栏 40px + 预览框上下边框各 1px。 */
     --edit-preview-head: 42px;
     --edit-upper-gap: 12px;
+    --edit-aspect: 1.7778;
     container-type: size;
     display: grid;
     grid-template-columns: var(--edit-library-width) auto minmax(var(--edit-properties-min), 1fr);
@@ -39,7 +55,7 @@
   }
   .edit-upper > .edit-preview {
     width: min(
-      calc((100cqh - var(--edit-preview-head)) * 16 / 9),
+      calc((100cqh - var(--edit-preview-head)) * var(--edit-aspect)),
       calc(
         100cqw - var(--edit-library-width) - var(--edit-properties-min) - 2 * var(--edit-upper-gap)
       )
@@ -47,7 +63,7 @@
   }
   .edit-upper-collapsed > .edit-preview {
     width: min(
-      calc((100cqh - var(--edit-preview-head)) * 16 / 9),
+      calc((100cqh - var(--edit-preview-head)) * var(--edit-aspect)),
       calc(100cqw - var(--edit-properties-min) - var(--edit-upper-gap))
     );
   }
@@ -167,6 +183,18 @@
   .edit-source-duration {
     top: 3px;
     right: 3px;
+  }
+  /* 「已用 ×N」做成按钮浮在卡片左上（缩略图 2px 边框内 3px 处），点它在时间轴上定位。 */
+  .edit-source-locate {
+    top: 5px;
+    left: 5px;
+    z-index: 1;
+    border: 0;
+    cursor: pointer;
+  }
+  .edit-source-locate:hover,
+  .edit-source-locate:focus-visible {
+    background: var(--primary);
   }
   .edit-source-adopted {
     bottom: 3px;
@@ -434,48 +462,211 @@
     display: flex;
     flex-direction: column;
   }
-  /* 素材进度条：选区高亮 + 播放头，点击或拖动定位。 */
+  /*
+   * 素材监视器控制区：上面是进度条，下面一行三组——左入出点、中播放、右替换和插入。
+   * 控制区是尺寸容器，监视器变窄时替换和插入换到第二行。
+   */
+  .edit-source-deck {
+    container-type: inline-size;
+    display: grid;
+    gap: 10px;
+    padding: 12px 12px 12px;
+    border-top: 1px solid var(--border);
+  }
+  /* 进度条：底纹每 10% 一道刻度；选区是带两个把手的高亮区间，播放头带圆头。 */
   .edit-source-scrubber {
     position: relative;
-    height: 14px;
-    margin: 8px 12px 0;
-    background: var(--muted);
-    border-radius: 3px;
+    height: 26px;
+    margin-top: 4px;
+    border-radius: 6px;
+    background:
+      repeating-linear-gradient(
+        to right,
+        transparent 0 calc(10% - 1px),
+        color-mix(in srgb, var(--foreground) 12%, transparent) calc(10% - 1px) 10%
+      ),
+      var(--muted);
     cursor: pointer;
     touch-action: none;
+  }
+  .edit-source-scrubber:focus-visible,
+  .edit-source-handle:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
   }
   .edit-source-range {
     position: absolute;
     top: 0;
     bottom: 0;
-    background: color-mix(in srgb, var(--primary) 35%, transparent);
-    border-left: 2px solid var(--primary);
-    border-right: 2px solid var(--primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--primary) 26%, transparent);
+    box-shadow:
+      inset 0 2px 0 var(--primary),
+      inset 0 -2px 0 var(--primary);
+    pointer-events: none;
+  }
+  /* 选区长度写在区间正中；区间太窄放不下时裁掉。 */
+  .edit-source-range-length {
+    padding: 0 12px;
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: var(--foreground);
+  }
+  /* 入点把手在选区左端内侧，出点把手在右端内侧，像一对方括号。 */
+  .edit-source-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 9px;
+    background: var(--primary);
+    cursor: ew-resize;
+    touch-action: none;
+  }
+  .edit-source-handle.in {
+    border-radius: 6px 0 0 6px;
+  }
+  .edit-source-handle.out {
+    margin-left: -9px;
+    border-radius: 0 6px 6px 0;
+  }
+  .edit-source-handle::after {
+    content: '';
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 3.5px;
+    width: 2px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--primary-foreground) 70%, transparent);
   }
   .edit-source-playhead {
     position: absolute;
-    top: -3px;
-    bottom: -3px;
+    top: -4px;
+    bottom: -4px;
     width: 2px;
     margin-left: -1px;
     background: var(--foreground);
     pointer-events: none;
   }
-  .edit-source-transport {
-    min-height: 44px;
+  .edit-source-playhead::before {
+    content: '';
+    position: absolute;
+    top: -4px;
+    left: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--foreground);
+  }
+  .edit-source-controls {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 12px;
   }
   .edit-source-marks {
     display: flex;
-    align-items: center;
-    flex-wrap: wrap;
     gap: 6px;
-    padding: 0 12px 10px;
+    justify-self: start;
   }
-  .edit-source-selection {
-    font-size: 11px;
+  /* 入点、出点按钮里直接显示各自的时间。 */
+  .edit-source-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: transparent;
+    color: var(--foreground);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .edit-source-mark time {
     font-variant-numeric: tabular-nums;
     color: var(--muted-foreground);
-    margin-right: auto;
+  }
+  .edit-source-mark svg {
+    color: var(--primary);
+  }
+  .edit-source-mark:hover {
+    border-color: var(--primary);
+  }
+  .edit-source-transport {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .edit-source-step,
+  .edit-source-play {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    padding: 0;
+  }
+  .edit-source-step {
+    width: 30px;
+    height: 30px;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+  }
+  .edit-source-step:hover {
+    background: var(--muted);
+    color: var(--foreground);
+  }
+  /* 播放是这一行的主操作：实心圆钮。 */
+  .edit-source-play {
+    width: 36px;
+    height: 36px;
+    margin: 0 2px;
+    border-radius: 50%;
+    background: var(--foreground);
+    color: var(--background);
+  }
+  .edit-source-play:hover {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .edit-source-mark:focus-visible,
+  .edit-source-step:focus-visible,
+  .edit-source-play:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+  .edit-source-clock {
+    min-width: 8.5em;
+    margin-left: 8px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .edit-source-clock > span {
+    color: var(--muted-foreground);
+  }
+  .edit-source-actions {
+    display: flex;
+    gap: 6px;
+    justify-self: end;
+  }
+  /* 监视器较窄：入出点和播放占第一行，替换和插入靠右放到第二行。 */
+  @container (max-width: 720px) {
+    .edit-source-controls {
+      grid-template-columns: auto 1fr;
+    }
+    .edit-source-transport {
+      justify-self: end;
+    }
+    .edit-source-actions {
+      grid-column: 1 / -1;
+    }
   }
   .edit-preview {
     min-width: 0;
@@ -516,14 +707,20 @@
     height: 100%;
     object-fit: contain;
   }
-  /* 实时播放的画面区域：按成片画幅比例居中，黑底补边，与导出的等比缩放一致。 */
+  /*
+   * 实时播放的画面区域：在监视器里按成片画幅比例（--stage-aspect）等比放到最大并居中，
+   * 宽高始终是成片比例，视频、字幕、图文、遮罩都按这个区域定位，监视器比例不同也能对齐。
+   */
+  .edit-monitor {
+    container-type: size;
+  }
   .edit-program-stage {
     position: relative;
     /* 推近转场放大 V1 画面，超出画面的部分裁掉。 */
     overflow: hidden;
-    max-width: 100%;
-    max-height: 100%;
-    height: 100%;
+    width: min(100cqw, 100cqh * var(--stage-aspect));
+    height: min(100cqh, 100cqw / var(--stage-aspect));
+    flex: none;
     background: #000;
   }
   .edit-program-stage video {
@@ -579,7 +776,6 @@
   }
   .edit-program-subtitle {
     position: absolute;
-    inset-inline: 0;
     z-index: 10;
     color: #fff;
     font-family: Arial, sans-serif;
@@ -590,6 +786,14 @@
     -webkit-text-stroke-color: #000;
     paint-order: stroke fill;
     pointer-events: none;
+  }
+  /* 字幕背景框：包住整段字幕（宽度取最长的一行），与导出一致。 */
+  .edit-program-subtitle-box {
+    display: inline-block;
+    box-sizing: content-box;
+    max-width: 100%;
+    /* 已按量字结果折好行，这里不再自动折行。 */
+    white-space: pre;
   }
   .edit-preview-placeholder {
     position: absolute;
@@ -673,27 +877,61 @@
     display: flex;
     gap: 8px;
   }
-  /* 素材栏顶部的「视频音频 / 图文」页签，收起按钮靠右。 */
+  /* 素材栏顶部的页签：图标在上、名称在下，选中的页签用主色；收起按钮靠右。 */
+  /* 页签固定在素材栏顶部，下面的内容滚动时不跟着走（抵消素材栏的内边距后贴住顶边）。 */
   .edit-library-tabs {
+    position: sticky;
+    top: -12px;
+    z-index: 5;
     display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-bottom: 8px;
+    align-items: stretch;
+    gap: 1px;
+    margin: -12px -12px 6px;
+    padding: 6px 8px 2px;
+    background: var(--card);
   }
   .edit-library-tabs [role='tab'] {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
+    min-width: 40px;
+    padding: 3px 6px 2px;
     border: 0;
+    border-radius: 5px;
     background: transparent;
-    padding: 4px 10px;
-    border-radius: 6px;
-    font-size: 12px;
+    font-size: 11px;
+    line-height: 1.3;
     color: var(--muted-foreground);
   }
-  .edit-library-tabs [role='tab'][aria-selected='true'] {
-    background: var(--muted);
+  .edit-library-tabs [role='tab']:hover {
     color: var(--foreground);
+  }
+  .edit-library-tabs [role='tab'][aria-selected='true'] {
+    color: var(--primary);
     font-weight: 600;
   }
+  .edit-library-tab-icon {
+    position: relative;
+    display: inline-flex;
+  }
+  .edit-library-tab-count {
+    position: absolute;
+    top: -4px;
+    left: calc(100% - 4px);
+    min-width: 13px;
+    height: 13px;
+    padding: 0 3px;
+    border-radius: 7px;
+    background: var(--muted);
+    color: var(--foreground);
+    font-size: 9px;
+    font-weight: 500;
+    line-height: 13px;
+    text-align: center;
+  }
   .edit-library-tabs .edit-library-collapse {
+    align-self: flex-start;
     margin-left: auto;
   }
   /* 图文素材：缩略样式在上，模板名和出处在下；悬停时右上角出现删除按钮。 */
@@ -894,6 +1132,7 @@
   .graphic-stage {
     position: relative;
     width: 100%;
+    margin-inline: auto;
     border-radius: 8px;
     overflow: hidden;
     background:
@@ -1095,6 +1334,18 @@
   .graphic-background-hint {
     font-size: 11px;
     color: var(--muted-foreground);
+  }
+  /* 字幕「无背景」色块：白底一道红色斜线。 */
+  .graphic-swatches .subtitle-swatch-none {
+    background: linear-gradient(
+      to top right,
+      #fff calc(50% - 1px),
+      #e5484d calc(50% - 1px) calc(50% + 1px),
+      #fff calc(50% + 1px)
+    );
+  }
+  .subtitle-style {
+    padding-top: 4px;
   }
   /* 自定义底色：没选过时是色环，选过后显示所选颜色。 */
   .graphic-swatches .graphic-swatch-custom {
@@ -1472,19 +1723,39 @@
     font-size: 11px;
     line-height: 1.7;
   }
-  /* 段落有更新时工具栏里的「更新视频轨」：右上角小圆点提醒，不占编辑区。 */
-  .edit-update-track {
-    position: relative;
+  /* 顶部「导出中 N%」按钮：宽度固定、数字等宽，百分比变化时按钮不跳动。 */
+  .edit-export-running {
+    min-width: 9.5em;
+    font-variant-numeric: tabular-nums;
   }
-  .edit-update-track::after {
-    content: '';
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
+  /* 导出进度弹窗：进度条、百分比和当前阶段。 */
+  .export-progress {
+    display: grid;
+    gap: 12px;
+  }
+  .export-progress-bar {
+    height: 8px;
+    border-radius: 4px;
+    background: var(--muted);
+    overflow: hidden;
+  }
+  .export-progress-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
     background: var(--primary);
+    transition: width 0.3s ease;
+  }
+  .export-progress-status {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0;
+    font-size: 12px;
+  }
+  .export-progress-status strong {
+    font-size: 18px;
+    font-variant-numeric: tabular-nums;
   }
   .edit-timeline-panel {
     border: 1px solid var(--border);
@@ -1492,6 +1763,11 @@
     border-radius: 10px;
     overflow: hidden;
     flex-shrink: 0;
+    /* 拖动片段、播放头时不选中块上的文字、刻度和轨道标签；输入框仍可选中编辑。 */
+    user-select: none;
+  }
+  .edit-timeline-panel :is(input, textarea) {
+    user-select: text;
   }
   /* 时间轴顶栏：左「+」、中播放控制、右缩放；三栏两侧等宽，播放控制保持居中。 */
   .edit-timeline-toolbar {
@@ -1569,6 +1845,13 @@
     justify-content: center;
     font-size: 11px;
     border-bottom: 1px solid var(--border);
+  }
+  /* 图文轨、字幕轨只有一行文字高，标签跟着变矮。 */
+  .edit-track-labels > div.edit-track-label-text {
+    height: 28px;
+  }
+  .edit-track-label-text .edit-track-chip {
+    height: 18px;
   }
   /* 轨道标签列上方的大号当前时间。 */
   .edit-track-labels > div:first-child {
@@ -1705,7 +1988,13 @@
   .edit-clip-filmstrip {
     position: absolute;
     inset: 0;
+    /* V1 片段不裁剪内容（转场菱形要跨在接缝上），缩略图条自己裁到圆角内。 */
+    overflow: hidden;
+    border-radius: inherit;
     pointer-events: none;
+  }
+  .edit-timeline-clip.video {
+    overflow: visible;
   }
   .edit-clip-filmstrip > div {
     position: absolute;
@@ -1742,12 +2031,20 @@
   .edit-clip-name > svg {
     flex-shrink: 0;
   }
+  /* 变速片段在名称后标出倍速。 */
+  .edit-clip-speed {
+    flex-shrink: 0;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgb(0 0 0 / 0.45);
+    font-variant-numeric: tabular-nums;
+  }
   .edit-timeline-clip.music,
   .edit-timeline-clip.sfx {
     background-color: #5d9a72;
     border-color: #467a58;
   }
-  /* 字幕块直接显示文字，从顶部开始，最多三行。 */
+  /* 字幕块、图文块直接显示文字，单行，放不下用省略号。 */
   .edit-timeline-clip.subtitle {
     background-color: #b08d57;
     border-color: #8c6d3f;
@@ -1758,13 +2055,14 @@
   }
   .edit-timeline-clip.graphic .edit-clip-name,
   .edit-timeline-clip.subtitle .edit-clip-name {
-    top: 0;
+    /* 块的高度是行高减去上下留白和边框，文字按块的中线垂直居中，不依赖具体行高。 */
+    top: 50%;
     bottom: auto;
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    -webkit-box-orient: vertical;
-    line-height: 1.35;
+    display: block;
+    padding-top: 0;
+    padding-bottom: 0;
+    line-height: 1.3;
+    transform: translateY(-50%);
   }
   /* 剪辑占位块：虚线边框加斜纹，一眼看出还没放素材。 */
   .edit-timeline-clip.note {
@@ -1817,6 +2115,33 @@
     font-size: 12px;
     cursor: pointer;
   }
+  /* 选中片段的遮罩轮廓：虚线框，可拖动；在所有画面层之上，字幕之下。 */
+  .edit-mask-outline {
+    position: absolute;
+    z-index: 8;
+    border: 1.5px dashed #ffd166;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+    cursor: move;
+    touch-action: none;
+  }
+  /* 选中图文的拖动框：虚线框住图文，拖动改位置；迷你画面里盖在落点上面。 */
+  .edit-graphic-outline {
+    position: absolute;
+    z-index: 12;
+    border: 1.5px dashed #ffd166;
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.5);
+    cursor: move;
+    touch-action: none;
+  }
+  .graphic-stage .edit-graphic-outline {
+    z-index: 2;
+  }
+  .edit-properties .mask-hint {
+    margin: 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+  }
   /* 转场的颜色层（闪白、黑场）：只盖住 V1（z 2），在 V2、V3（z 4、6）之下，与导出时只对 V1 做淡入淡出一致。 */
   .edit-program-transition {
     position: absolute;
@@ -1855,8 +2180,8 @@
   .edit-transition-handle {
     position: absolute;
     top: 50%;
-    /* 片段裁掉超出部分，菱形放在片段内侧靠右。 */
-    right: 3px;
+    /* 菱形中心落在片段右边缘（含 1px 边框），即与下一段的接缝上。 */
+    right: -1px;
     z-index: 3;
     display: flex;
     align-items: center;
@@ -1872,7 +2197,7 @@
     font-weight: 700;
     line-height: 1;
     opacity: 0;
-    transform: translateY(-50%) rotate(45deg);
+    transform: translate(50%, -50%) rotate(45deg);
     cursor: pointer;
   }
   .edit-timeline-clip:hover .edit-transition-handle,

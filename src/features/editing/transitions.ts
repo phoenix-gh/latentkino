@@ -3,7 +3,13 @@
  * 不重叠：前一段最后半程、后一段开头半程做效果，片段位置和成片时长都不变。
  * 节目监视器预览和导出都按这里算出的窗口，保证两边一致。
  */
-import { positionedClips, type EditClip, type TransitionSound, type TransitionType } from './types';
+import {
+  clipLengthUs,
+  positionedClips,
+  type EditClip,
+  type TransitionSound,
+  type TransitionType,
+} from './types';
 
 export const TRANSITION_DEFAULTS: Record<
   TransitionType,
@@ -47,14 +53,14 @@ export function transitionWindows(clips: EditClip[]): TransitionWindow[] {
     const transition = clip.transitionOut;
     if (!transition) continue;
     const next = main[index + 1];
-    const lengthUs = clip.outUs - clip.inUs;
+    const lengthUs = clipLengthUs(clip);
     const halfUs = transition.durationUs / 2;
     const window: TransitionWindow = {
       clipId: clip.id,
       type: transition.type,
       atUs: clip.startUs + lengthUs,
       beforeUs: Math.round(Math.min(halfUs, lengthUs / 2)),
-      afterUs: next ? Math.round(Math.min(halfUs, (next.outUs - next.inUs) / 2)) : 0,
+      afterUs: next ? Math.round(Math.min(halfUs, clipLengthUs(next) / 2)) : 0,
       soundVolume: transition.soundVolume ?? DEFAULT_SOUND_VOLUME,
     };
     if (transition.sound) window.sound = transition.sound;

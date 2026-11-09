@@ -1,0 +1,129 @@
+diff --git a/node_modules/@xzdarcy/react-timeline-editor/dist/index.es.js b/node_modules/@xzdarcy/react-timeline-editor/dist/index.es.js
+index b48875e..3851965 100644
+--- a/node_modules/@xzdarcy/react-timeline-editor/dist/index.es.js
++++ b/node_modules/@xzdarcy/react-timeline-editor/dist/index.es.js
+@@ -8442,30 +8442,36 @@ const rc = /* @__PURE__ */ no(nc), ic = ({ children: s, interactRef: i, draggabl
+     }, he = () => {
+       const U = W.current?.target;
+       return parseFloat(U?.dataset?.width || "0");
++    }, O0 = Ae({ left: 0, width: 0 }), snapEdge = (target) => {
++      let best = target, bestDistance = m;
++      S.forEach((H) => {
++        const J = Math.abs(H - target);
++        J < bestDistance && (bestDistance = J, best = H);
++      });
++      return best !== target ? best : a + c * Math.round((target - a) / c);
+     }, pe = (U) => {
+-      I.current = 0, V.current = !1, x(), z && z();
++      I.current = 0, V.current = !1, O0.current = { left: de(), width: he() }, x(), z && z();
+     }, Se = (U) => {
+-      const { preLeft: X, preWidth: Y, scrollDelta: Z } = U, ne = V.current ? m : c;
+-      if (Math.abs(I.current) >= ne) {
+-        const fe = parseInt(I.current / ne + "");
+-        let A = X + fe * ne, se = A, Ce = Number.MAX_SAFE_INTEGER;
+-        if (S.forEach((H) => {
+-          const J = Math.abs(H - A);
+-          J < m && J < Ce && (se = H);
+-          const re = Math.abs(H - (A + Y));
+-          re < m && re < Ce && (se = H - Y);
+-        }), se !== A ? (V.current = !0, A = se) : ((A - a) % c !== 0 && (A = a + c * Math.round((A - a) / c)), V.current = !1), I.current = I.current % ne, A < u.left ? A = u.left : A + Y > u.right && (A = u.right - Y), k && k(
+-          {
+-            lastLeft: X,
+-            left: A,
+-            lastWidth: Y,
+-            width: Y
+-          },
+-          Z
+-        ) === !1)
+-          return;
+-        Q(A, !1);
+-      }
++      const { preLeft: X, preWidth: Y, scrollDelta: Z } = U, start = O0.current, target = start.left + I.current;
++      let A = a + c * Math.round((target - a) / c), Ce = m;
++      S.forEach((H) => {
++        const J = Math.abs(H - target);
++        J < Ce && (Ce = J, A = H);
++        const re = Math.abs(H - (target + Y));
++        re < Ce && (Ce = re, A = H - Y);
++      });
++      if (A < u.left ? A = u.left : A + Y > u.right && (A = u.right - Y), A === X) return;
++      if (k && k(
++        {
++          lastLeft: X,
++          left: A,
++          lastWidth: Y,
++          width: Y
++        },
++        Z
++      ) === !1)
++        return;
++      Q(A, !1);
+     }, Te = (U) => {
+       const X = U.target;
+       if (q && L?.current && !j(U, (se) => {
+@@ -8484,44 +8490,31 @@ const rc = /* @__PURE__ */ no(nc), ic = ({ children: s, interactRef: i, draggabl
+       let { left: Y, width: Z } = X.dataset;
+       E && E({ left: parseFloat(Y || "0"), width: parseFloat(Z || "0") });
+     }, Re = (U) => {
+-      I.current = 0, V.current = !1, x();
++      I.current = 0, V.current = !1, O0.current = { left: de(), width: he() }, x();
+       let X = U.edges?.right ? "right" : "left";
+       b && b(X);
+     }, G = (U) => {
+-      const { dir: X, preWidth: Y, preLeft: Z } = U, ne = V.current ? m : c;
++      const { dir: X, preWidth: Y, preLeft: Z } = U, start = O0.current;
+       if (X === "left") {
+-        if (Math.abs(I.current) >= ne) {
+-          const fe = parseInt(I.current / ne + "");
+-          let A = Z + fe * ne, se = A, Ce = Number.MAX_SAFE_INTEGER;
+-          S.forEach((re) => {
+-            const ue = Math.abs(re - A);
+-            ue < m && ue < Ce && (se = re);
+-          }), se !== A ? (V.current = !0, A = se) : ((A - a) % c !== 0 && (A = a + c * Math.round((A - a) / c)), V.current = !1), I.current = I.current % ne;
+-          const H = Z + Y;
+-          A < u.left && (A = u.left);
+-          const J = H - A;
+-          if (C && C("left", {
+-            lastLeft: Z,
+-            lastWidth: Y,
+-            left: A,
+-            width: J
+-          }) === !1)
+-            return;
+-          Q(A, !1), ce(J, !1);
+-        }
+-      } else if (X === "right" && Math.abs(I.current) >= ne) {
+-        const fe = parseInt(I.current / c + "");
+-        let A = Y + fe * c, se = Z + A, Ce = Number.MAX_SAFE_INTEGER;
+-        if (S.forEach((H) => {
+-          const J = Math.abs(H - (Z + A));
+-          J < m && J < Ce && (se = H);
+-        }), se !== Z + A)
+-          V.current = !0, A = se - Z;
+-        else {
+-          let H = Z + A;
+-          (H - a) % c !== 0 && (H = a + c * Math.round((H - a) / c), A = H - Z), V.current = !1;
+-        }
+-        if (I.current = I.current % ne, Z + A > u.right && (A = u.right - Z), C && C("right", {
++        const H = start.left + start.width;
++        let A = snapEdge(start.left + I.current);
++        A < u.left && (A = u.left);
++        const J = H - A;
++        if (A === Z && J === Y) return;
++        if (C && C("left", {
++          lastLeft: Z,
++          lastWidth: Y,
++          left: A,
++          width: J
++        }) === !1)
++          return;
++        Q(A, !1), ce(J, !1);
++      } else if (X === "right") {
++        let R = snapEdge(start.left + start.width + I.current);
++        R > u.right && (R = u.right);
++        const A = R - Z;
++        if (A === Y) return;
++        if (C && C("right", {
+           lastLeft: Z,
+           lastWidth: Y,
+           left: Z,

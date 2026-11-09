@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import {
   cardColors,
   graphicAssEvents,
+  graphicBounds,
+  graphicFontStack,
   graphicFromAsset,
   graphicLayout,
   graphicsAt,
@@ -122,6 +124,56 @@ describe('imageLayout', () => {
     );
     expect(layout).toEqual({ left: 1685, top: 811, width: 192, height: 96, opacity: 1 });
   });
+
+  test('a custom center overrides the preset and keeps the image inside the frame', () => {
+    const image = {
+      template: 'image' as const,
+      lines: [],
+      image: { fileId: 'f', width: 400, height: 200 },
+      scale: 0.1,
+      position: 'top-left' as const,
+    };
+    // 192×96 的图片中心放在 (30%, 60%)。
+    expect(imageLayout({ ...image, center: { x: 0.3, y: 0.6 } }, landscape)).toMatchObject({
+      left: 480,
+      top: 600,
+    });
+    // 中心拖到角上：整张图仍留在画面内。
+    expect(imageLayout({ ...image, center: { x: 1, y: 1 } }, landscape)).toMatchObject({
+      left: 1920 - 192,
+      top: 1080 - 96,
+    });
+  });
+});
+
+describe('custom graphic position', () => {
+  test('text boxes are centred on the custom center instead of the sample card column', () => {
+    const custom = { ...card, position: 'right' as const, center: { x: 0.4, y: 0.5 } };
+    const boxes = graphicLayout(custom, landscape).boxes;
+    for (const box of boxes) expect(box.centerX).toBe(Math.round(0.4 * 1920));
+    const bounds = graphicBounds(custom, landscape)!;
+    expect(Math.abs(bounds.top + bounds.height / 2 - 540)).toBeLessThanOrEqual(1);
+  });
+
+  test('bounds cover every line of a text graphic and the whole image', () => {
+    const bounds = graphicBounds(card, landscape)!;
+    const boxes = graphicLayout(card, landscape).boxes;
+    expect(bounds.width).toBe(Math.max(...boxes.map((box) => box.width)));
+    expect(bounds.height).toBeGreaterThan(boxes[0].height + boxes[1].height);
+    expect(
+      graphicBounds(
+        {
+          template: 'image',
+          lines: [],
+          image: { fileId: 'f', width: 400, height: 200 },
+          scale: 0.1,
+          startUs: 0,
+        },
+        landscape,
+      ),
+    ).toEqual({ left: 1685, top: 811, width: 192, height: 96 });
+    expect(graphicBounds({ ...card, lines: [] }, landscape)).toBeUndefined();
+  });
 });
 
 describe('graphicsAt', () => {
@@ -162,6 +214,16 @@ describe('graphicAssEvents', () => {
     expect(events[1]).toContain('\\fscx70\\fscy70\\t(0,200,\\fscx100\\fscy100)');
     expect(events[1].endsWith('}Take only + quantity.')).toBe(true);
     expect(events[2]).toMatch(/^Dialogue: 2,0:00:11\.00,/);
+  });
+
+  test('a chosen font overrides the default font on the text, not on the box', () => {
+    const [box, text] = graphicAssEvents([{ ...card, font: 'KaiTi' }], landscape);
+    expect(text).toContain('\\fnKaiTi\\fs');
+    expect(box).not.toContain('\\fn');
+    expect(graphicAssEvents([card], landscape)[1]).not.toContain('\\fn');
+    // 预览和量字：选定字体在前，缺字由 Arial、微软雅黑补齐。
+    expect(graphicFontStack('KaiTi')).toBe('"KaiTi", Arial, "Microsoft YaHei", sans-serif');
+    expect(graphicFontStack()).toBe('Arial, "Microsoft YaHei", sans-serif');
   });
 
   test('upper tracks get higher layers and images are left to the overlay step', () => {

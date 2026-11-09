@@ -1,7 +1,14 @@
 // 整片监视器实时播放的时间规则：任一时刻每条轨道在播哪个片段、播到素材的哪个位置，
 // 以及下一段要预加载的片段。规则与导出一致：成片时长取 V1 与上层片段的最晚结束，
 // 上层视频轨按 V3 > V2 > V1 盖住下层，同一轨道重叠时以后开始的片段为准。
-import { positionedClips, programDuration, type EditClip, type EditTrack } from './types';
+import {
+  clipLengthUs,
+  clipSourceUs,
+  positionedClips,
+  programDuration,
+  type EditClip,
+  type EditTrack,
+} from './types';
 
 export interface ActiveClip {
   clip: EditClip;
@@ -21,13 +28,13 @@ export function activeClipsAt(clips: EditClip[], timeUs: number): ActiveClips {
   for (const clip of positionedClips(clips)) {
     // 剪辑占位块没有素材，这段时间 V1 是黑场（监视器另外显示提示）。
     if (clip.note) continue;
-    const lengthUs = clip.outUs - clip.inUs;
+    const lengthUs = clipLengthUs(clip);
     const inside = timeUs >= clip.startUs && timeUs < clip.startUs + lengthUs;
     if (!inside) continue;
     const current = active[clip.track];
     // 重叠时后开始的片段覆盖先开始的，与导出的叠加顺序一致。
     if (current && current.clip.startUs > clip.startUs) continue;
-    active[clip.track] = { clip, sourceUs: clip.inUs + (timeUs - clip.startUs) };
+    active[clip.track] = { clip, sourceUs: clipSourceUs(clip, timeUs - clip.startUs) };
   }
   return active;
 }

@@ -4,6 +4,7 @@ import type { ProjectService } from '../projects/service';
 import type { ContinuousService } from '../continuous/service';
 import { assertStoryboardSource, invalidateStoryboardDependents } from '../storyboard/continuation';
 import { assertBoardPlanSource } from '../storyboard/plan-source';
+import { removeGenerationResult } from './result-removal';
 import {
   assert,
   type Job,
@@ -102,6 +103,10 @@ export class HistoryService {
       }
       return segment;
     });
+  }
+  /** 彻底删除一个未采用的生成版本，规则见 result-removal.ts。 */
+  deleteResult(input: { videoId: string; resultId: string }) {
+    return removeGenerationResult(this.db, input);
   }
   restore(input: { videoId: string; resultId: string }) {
     const r = this.db.require<GenerationResult>('result', input.resultId);

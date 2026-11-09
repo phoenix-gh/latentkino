@@ -14,7 +14,7 @@ import { ACTIVE_ASSET_STATUSES, isJobFollowUpActive } from '../../shared/asset-j
 import type { StudioDb } from '../../storage/database';
 
 /** 不挂父记录、以源文件或素材 id 命名的派生缓存；源被删除后这些记录也没有用处。 */
-const DERIVED_KINDS = [
+export const DERIVED_KINDS = [
   'thumbnail',
   'filmstrip',
   'frame_index',
@@ -50,8 +50,19 @@ function removeTreeRecords(
   db: StudioDb,
   input: { rootId: string; owner?: { field: string; kind?: string }; busyMessage: string },
 ): string[] {
-  const owned = db.subtree(input.rootId, input.owner);
-  assert(!owned.some(isActiveWork), 'BUSY', input.busyMessage);
+  return removeRecordsAndOrphans(db, db.subtree(input.rootId, input.owner), input.busyMessage);
+}
+
+/**
+ * 在调用方的事务里删除给定的记录，连同因此不再被引用的媒体文件记录和派生缓存，
+ * 返回需要删除的磁盘文件路径。删除单个生成版本也用它（见 history/result-removal.ts）。
+ */
+export function removeRecordsAndOrphans(
+  db: StudioDb,
+  owned: { kind: string; id: string; data: string }[],
+  busyMessage: string,
+): string[] {
+  assert(!owned.some(isActiveWork), 'BUSY', busyMessage);
   db.removeAll(owned.map((record) => record.id));
 
   // 已经不存在的 id：被删的记录和孤立的文件。派生缓存只要提到其中之一就失去意义。
@@ -86,7 +97,7 @@ function removeTreeRecords(
 }
 
 /** 删除磁盘文件；文件已不存在不算失败。 */
-async function unlinkFiles(paths: string[]): Promise<RecordTreeRemoval> {
+export async function unlinkFiles(paths: string[]): Promise<RecordTreeRemoval> {
   const failedFiles: string[] = [];
   for (const path of paths) {
     await unlink(path).catch((error: NodeJS.ErrnoException) => {

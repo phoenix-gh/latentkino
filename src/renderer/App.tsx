@@ -183,8 +183,8 @@ export default function App() {
         writeLlmConsole(event.entry);
         return;
       }
-      // 流式生成的进度只给发起请求的页面显示，不刷新整个工作区。
-      if (event.type === 'authoring.progress') return;
+      // 流式生成、成片导出的进度只给发起请求的页面显示，不刷新整个工作区。
+      if (event.type === 'authoring.progress' || event.type === 'editing.renderProgress') return;
       void refresh().catch(showError);
     });
   }, []);

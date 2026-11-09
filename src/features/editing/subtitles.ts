@@ -3,7 +3,16 @@
  * 查找某一时刻的字幕、生成导出用的 ASS 字幕文件。实时预览和导出共用同一套样式比例，
  * 保证监视器里看到的字号、位置与烧进成片的一致。
  */
-import { graphicAssEvents, graphicAssStyle, type EditGraphic } from './graphics';
+import { graphicAssEvents, graphicAssStyle, roundedRect, type EditGraphic } from './graphics';
+import {
+  resolveSubtitleStyle,
+  subtitleAssStyleLine,
+  subtitleBoxAssColor,
+  subtitleBoxRadius,
+  type ResolvedSubtitleStyle,
+  type SubtitleLayout,
+  type SubtitleStyle,
+} from './subtitle-style';
 
 /** 字幕轨上的一条字幕，时间是成片时间轴上的微秒。 */
 export interface EditSubtitle {
@@ -11,6 +20,8 @@ export interface EditSubtitle {
   startUs: number;
   endUs: number;
   text: string;
+  /** 这条字幕自己的外观，只写改过的项；其余沿用本视频的默认字幕样式（见 subtitle-style.ts）。 */
+  style?: SubtitleStyle;
 }
 
 /** whisper 识别出的一句话，时间相对送去识别的那段音频开头（毫秒）。 */
@@ -31,12 +42,28 @@ export function isSpeechText(text: string) {
   return !!text && !NON_SPEECH.test(text);
 }
 
+// ffmpeg whisper 写 JSON 时不转义台词里的双引号和反斜杠，台词带引号（如讲解段引用原句）时
+// 这一行不是合法 JSON。按固定格式 {"start":毫秒,"end":毫秒,"text":"…"} 直接取出各字段：
+// text 取第一个 "text":" 之后到行尾最后一个 "} 之前的全部内容。
+const WHISPER_LINE =
+  /^\s*\{\s*"start"\s*:\s*(-?[\d.]+)\s*,\s*"end"\s*:\s*(-?[\d.]+)\s*,\s*"text"\s*:\s*"([\s\S]*)"\s*\}\s*$/;
+
+function parseWhisperLine(line: string): { start?: unknown; end?: unknown; text?: unknown } {
+  try {
+    return JSON.parse(line);
+  } catch (error) {
+    const match = WHISPER_LINE.exec(line);
+    if (!match) throw error;
+    return { start: match[1], end: match[2], text: match[3] };
+  }
+}
+
 /** ffmpeg whisper 滤镜 format=json 的输出：每行一个 {start, end, text} 对象，时间为毫秒。 */
 export function parseWhisperJson(text: string): TranscriptCue[] {
   const cues: TranscriptCue[] = [];
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    const item = JSON.parse(line);
+    const item = parseWhisperLine(line);
     const cueText = String(item.text ?? '').trim();
     const startMs = Number(item.start);
     const endMs = Number(item.end);
@@ -145,15 +172,17 @@ export function refineCueTiming(
  * 相邻两句重叠时前一句收在后一句开始处，过短的句子丢弃。
  */
 export function placeTranscript(
-  clip: { startUs: number; inUs: number; outUs: number },
+  clip: { startUs: number; inUs: number; outUs: number; speed?: number },
   cues: TranscriptCue[],
   paddingMs = 0,
 ): Omit<EditSubtitle, 'id'>[] {
-  const clipEndUs = clip.startUs + clip.outUs - clip.inUs;
+  // 识别时间是素材时间，变速片段按速度换算到时间轴。
+  const speed = clip.speed ?? 1;
+  const clipEndUs = clip.startUs + Math.round((clip.outUs - clip.inUs) / speed);
   const placed = cues
     .map((cue) => ({
-      startUs: clip.startUs + cue.startMs * 1000,
-      endUs: Math.min(clipEndUs, clip.startUs + cue.endMs * 1000),
+      startUs: Math.round(clip.startUs + (cue.startMs * 1000) / speed),
+      endUs: Math.min(clipEndUs, Math.round(clip.startUs + (cue.endMs * 1000) / speed)),
       text: cue.text,
     }))
     .sort((left, right) => left.startUs - right.startUs);
@@ -196,7 +225,8 @@ export function subtitleAt(subtitles: EditSubtitle[], timeUs: number) {
 
 /**
  * 字幕样式按画面尺寸换算：字号取画面短边的 6%，底边距取画面高度的 6%，
- * 左右各留 6% 画面宽度，描边约为字号的 8%。横屏和竖屏都按短边定字号，竖屏字不会过大。
+ * 左右各留 6% 画面宽度（未设最大宽度时），描边约为字号的 8%，背景框内边距为字号的 25%。
+ * 横屏和竖屏都按短边定字号，竖屏字不会过大。
  */
 export function subtitleStyle(frame: { width: number; height: number }) {
   const fontSize = Math.round(Math.min(frame.width, frame.height) * 0.06);
@@ -205,6 +235,7 @@ export function subtitleStyle(frame: { width: number; height: number }) {
     marginV: Math.round(frame.height * 0.06),
     marginH: Math.round(frame.width * 0.06),
     outline: Math.max(2, Math.round(fontSize * 0.08)),
+    padding: Math.round(fontSize * 0.25),
   };
 }
 
@@ -231,14 +262,50 @@ export function buildAss(
   subtitles: EditSubtitle[],
   frame: { width: number; height: number },
   graphics: EditGraphic[] = [],
+  defaultStyle?: SubtitleStyle,
+  layouts: Record<string, SubtitleLayout> = {},
 ) {
-  const style = subtitleStyle(frame);
+  const metrics = subtitleStyle(frame);
+  // 每种不同的外观写成一个 ASS 样式（背景框只能按样式设置，不能在单条字幕里改），
+  // 外观相同的字幕共用一个；本视频默认外观叫 Default。
+  const styleNames = new Map<string, string>();
+  const styleLines: string[] = [];
+  const styleName = (resolved: ResolvedSubtitleStyle) => {
+    const key = JSON.stringify(resolved);
+    let name = styleNames.get(key);
+    if (!name) {
+      name = styleNames.size ? `Subtitle${styleNames.size + 1}` : 'Default';
+      styleNames.set(key, name);
+      styleLines.push(subtitleAssStyleLine(name, resolved, metrics, frame));
+    }
+    return name;
+  };
+  styleName(resolveSubtitleStyle(defaultStyle, undefined));
   const events = [...subtitles]
     .sort((left, right) => left.startUs - right.startUs)
-    .map(
-      (item) =>
-        `Dialogue: 0,${assTime(item.startUs)},${assTime(item.endUs)},Default,,0,0,0,,${assText(item.text)}`,
-    );
+    .flatMap((item) => {
+      const resolved = resolveSubtitleStyle(defaultStyle, item.style);
+      const time = `${assTime(item.startUs)},${assTime(item.endUs)}`;
+      const layout = layouts[item.id];
+      // 没有界面量好的排版时（旧的调用方）交给 libass 自己折行，背景用 libass 的直角框。
+      if (!layout?.rows.length)
+        return [`Dialogue: 0,${time},${styleName(resolved)},,0,0,0,,${assText(item.text)}`];
+      // 按量好的折行逐行写文字（\q2 不再自动折行），与预览的折行一致。
+      const textStyle = styleName({ ...resolved, background: 'none', backgroundRadius: 0 });
+      const text = `Dialogue: 1,${time},${textStyle},,0,0,0,,{\\q2}${layout.rows.map(assText).join('\\N')}`;
+      if (resolved.background === 'none') return [text];
+      // 背景：libass 的背景框只有直角，改为先画（圆角）矩形（绘图模式），宽度取最宽一行。
+      // 一行高等于字号，框比文字四周各多出内边距，底边对齐字幕底边距。
+      const box = subtitleBoxAssColor(resolved);
+      const width = layout.width + metrics.padding * 2;
+      const height = layout.rows.length * metrics.fontSize + metrics.padding * 2;
+      const bottom = frame.height - metrics.marginV + metrics.padding;
+      const drawing =
+        `{\\an2\\pos(${Math.round(frame.width / 2)},${bottom})\\1c${box.fill}\\1a${box.alpha}` +
+        `\\bord0\\shad0\\p1}` +
+        roundedRect(width, height, Math.min(subtitleBoxRadius(resolved, metrics), height / 2));
+      return [`Dialogue: 0,${time},${textStyle},,0,0,0,,${drawing}`, text];
+    });
   return [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -249,7 +316,7 @@ export function buildAss(
     '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
-    `Style: Default,Arial,${style.fontSize},&H00FFFFFF,&H00FFFFFF,&H00000000,&H80000000,-1,0,0,0,100,100,0,0,1,${style.outline},0,2,${style.marginH},${style.marginH},${style.marginV},1`,
+    ...styleLines,
     graphicAssStyle(),
     '',
     '[Events]',

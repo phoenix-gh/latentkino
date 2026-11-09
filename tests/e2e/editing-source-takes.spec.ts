@@ -59,13 +59,20 @@ test('素材栏只放工作素材，从版本弹窗加入其他版本，截取�
       await page.keyboard.press('i');
       await page.mouse.click(box.x + box.width * 0.75, box.y + box.height / 2);
       await page.keyboard.press('o');
-      await expect(page.getByLabel('素材选区')).toHaveText('00:00.25 – 00:00.75 · 0.50 秒');
+      await expect(page.getByLabel('入点时间')).toHaveText('00:00.25');
+      await expect(page.getByLabel('出点时间')).toHaveText('00:00.75');
+      await expect(page.getByLabel('选区长度')).toHaveText('0.50 秒');
       await page.getByRole('button', { name: '插入到时间轴：开场 · 第 1 版' }).click();
       await expect(videoClips).toHaveCount(2);
       await expect(videoClips.nth(1)).toHaveAccessibleName('选择剪辑片段：开场 · 第 1 版');
       await expect(page.getByLabel('素材入点（秒）')).toHaveValue('0.25');
       await expect(page.getByLabel('素材出点（秒）')).toHaveValue('0.75');
-      await expect(firstTake).toContainText('已用 ×1');
+      // 选区把手：聚焦出点把手按左方向键，出点提前一帧（24 fps），选区长度跟着变。
+      await page.getByRole('slider', { name: '出点位置' }).press('ArrowLeft');
+      await expect(page.getByLabel('出点时间')).toHaveText('00:00.71');
+      await expect(page.getByLabel('选区长度')).toHaveText('0.46 秒');
+      const locate = page.getByRole('button', { name: '在时间轴上定位：开场 · 第 1 版' });
+      await expect(locate).toHaveText('已用 ×1');
       // 时间轴在用的素材不能移出素材栏。
       await expect(page.getByRole('button', { name: '移出素材栏：开场 · 第 1 版' })).toHaveCount(0);
 
@@ -79,7 +86,19 @@ test('素材栏只放工作素材，从版本弹窗加入其他版本，截取�
       await page.getByRole('button', { name: '替换选中片段' }).click();
       await expect(videoClips).toHaveCount(2);
       await expect(videoClips.first()).toHaveAccessibleName('选择剪辑片段：开场 · 第 1 版');
-      await expect(firstTake).toContainText('已用 ×2');
+      await expect(locate).toHaveText('已用 ×2');
+      // 点「已用 ×2」在时间轴上依次定位两处：选中片段，播放头移到片段开头。
+      const selectedClip = page.locator('.edit-timeline-clip.video.selected');
+      await locate.click();
+      await expect(selectedClip).toHaveCount(1);
+      await expect(videoClips.first()).toHaveClass(/selected/);
+      await expect(page.getByText('第 1 处，共 2 处')).toBeVisible();
+      await expect(page.locator('.edit-track-labels > div').first()).toHaveText('00:00.00');
+      await locate.click();
+      await expect(videoClips.nth(1)).toHaveClass(/selected/);
+      await expect(page.getByText('第 2 处，共 2 处')).toBeVisible();
+      // 播放头跟着移到第二处片段的开头（时间轴左上角的当前时间不再是 0）。
+      await expect(page.locator('.edit-track-labels > div').first()).not.toHaveText('00:00.00');
 
       // 把采用版本拖到视频轨最前面，按落点插入。
       await page

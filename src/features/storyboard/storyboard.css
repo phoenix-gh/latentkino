@@ -408,12 +408,14 @@
   pointer-events: auto;
 }
 
-.reference-retention-form {
+.reference-retention-form,
+.shot-copy-form {
   display: grid;
   gap: 12px;
 }
 
-.reference-retention-form > p {
+.reference-retention-form > p,
+.shot-copy-form > p {
   margin: 0;
 }
 
