@@ -82,6 +82,15 @@ export const VARIABLES = {
       },
     },
   },
+  reference_audios: {
+    label: '参考音频',
+    description:
+      '参考生视频本段带入的角色音色清单，每项含 audio（<Audio N>）、speaker（Sx）、subject（<Subject N>）、角色名、音色描述与语言；工作流不接收参考音频时为空数组。',
+    source: '角色默认音色与段落音色设置',
+    shortLabel: '参考音频 JSON',
+    format: 'json',
+    contextual: true,
+  },
   first_frame: {
     label: '首帧图片',
     description: 'I2VA/FL2VA 提供实际首帧，其余模式为 JSON null。',
@@ -515,6 +524,56 @@ export const VARIABLES = {
     source: '当前段落的中文描述',
     shortLabel: '待改写的中文描述',
     format: 'text',
+  },
+  cover_template: {
+    label: '封面系列模板',
+    description: '本项目封面的固定文字（品牌标题、副标题、等级角标）与画面风格描述。',
+    source: '项目的封面系列模板',
+    shortLabel: '封面系列模板 JSON',
+    format: 'json',
+  },
+  cover_headline: {
+    label: '本集封面标题',
+    description: '封面上当前的本集标题文字（全大写），写视频标题时可参考它的角度。',
+    source: '当前视频的封面',
+    format: 'text',
+  },
+  description_guide: {
+    label: '系列简介要求',
+    description: '封面系列模板里填写的简介要求：频道名、标题格式、固定句子或一段以前的简介范例。',
+    source: '项目的封面系列模板',
+    format: 'text',
+  },
+  description_languages: {
+    label: '简介语言',
+    description: '要写或要翻译成的标题和简介语言，代码加名称，如 en（英语）、ja（日语）。',
+    source: '当前视频封面页选的语言',
+    format: 'text',
+  },
+  main_language: {
+    label: '原文语言',
+    description: '翻译简介时的原文语言（主语言），代码加名称，如 zh-Hans（简体中文）。',
+    source: '封面页的主语言',
+    format: 'text',
+  },
+  main_title: {
+    label: '原文标题',
+    description: '主语言的发布标题，翻译成其他语言时的原文。',
+    source: '当前视频封面里主语言的标题',
+    format: 'text',
+  },
+  main_description: {
+    label: '原文简介',
+    description: '主语言的视频简介，翻译成其他语言时的原文。',
+    source: '当前视频封面里主语言的简介',
+    format: 'text',
+  },
+  episode_characters: {
+    label: '本集角色',
+    description: '本集可用角色的名称与简述，封面方案只能从这里选出场角色。',
+    source: '当前视频工作区中的角色素材',
+    shortLabel: '本集角色 JSON',
+    format: 'json',
   },
 } satisfies Record<string, VariableDefinition>;
 

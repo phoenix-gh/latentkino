@@ -110,3 +110,23 @@ test('AI cannot index scalar prompts or bind workflow credential inputs', async 
   expect(result.mappings).toHaveLength(0);
   expect(result.warnings).toHaveLength(2);
 });
+test('AI binding leaves all resolution tiers unconfigured until explicitly confirmed', async () => {
+  const selector = {
+    '9': {
+      class_type: 'ResolutionSelector',
+      inputs: { aspect_ratio: '16:9 (Widescreen)', megapixels: 0.4 },
+    },
+  };
+  const { binder } = setup(
+    JSON.stringify({
+      bindings: [{ source: 'resolution', nodeId: '9', input: 'megapixels' }],
+      warnings: [],
+    }),
+  );
+  const result = await binder.analyze({ template: selector, outputType: 'video' });
+  expect(result.mappings[0]).toMatchObject({
+    source: 'resolution',
+    transform: 'resolutionMap',
+    resolutionValues: [],
+  });
+});

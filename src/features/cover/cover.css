@@ -1,0 +1,705 @@
+/* 不放进 @layer：与 storyboard.css 一样，避免被未分层的通用按钮样式覆盖。 */
+/* 封面编辑器：左侧栏 300px + 画布 + 右侧属性面板 300px；窄窗口时属性面板移到画布下方。 */
+.cover-heading-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+/* 标题下不要分割线；编辑区撑满到窗口底部，底边距与左右边距相同（都是页面内边距）。 */
+.cover-workbench > .workbench-heading {
+  border-bottom: 0;
+}
+.main-workspace:has(> .cover-workbench) {
+  display: flex;
+  flex-direction: column;
+}
+.cover-workbench {
+  flex: 1 0 auto;
+}
+.cover-workbench .cover-editor {
+  flex: 1;
+}
+/*
+ * 宽屏三栏：页面固定满屏、不滚动。左右两栏内容多时在栏内滚动；
+ * 中栏画布最高占中栏的 2/3（CoverStage 读 --cover-stage-limit 决定是否限高），其余留给标题与简介。
+ */
+@media (min-width: 1101px) {
+  .main-workspace:has(> .cover-workbench) {
+    overflow: hidden;
+  }
+  .cover-workbench {
+    flex: 1;
+    min-height: 0;
+  }
+  .cover-workbench .cover-editor {
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .cover-workbench .cover-sidebar,
+  .cover-workbench .cover-properties {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .cover-workbench .cover-center {
+    --cover-stage-limit: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  /* min-width: 0：外框能比画布窄，才能量到中栏真实宽度。 */
+  .cover-workbench .cover-stage {
+    flex: none;
+    min-width: 0;
+  }
+  /* 标题与简介至少保留这么高（标题行、标题、几行简介和按钮），画布让出空间。 */
+  .cover-workbench .cover-publish {
+    min-height: 230px;
+  }
+  /* 简介框按剩余空间伸缩，不按 rows 的固有高度撑开。 */
+  .cover-workbench .cover-publish-language {
+    min-height: 0;
+  }
+  .cover-workbench .cover-publish-language textarea {
+    flex: 1 1 0;
+    min-height: 48px;
+  }
+}
+.cover-workbench .top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cover-editor {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr) 300px;
+  gap: 16px;
+  /* 三栏拉伸到同一高度，底部对齐。 */
+  align-items: stretch;
+}
+@media (max-width: 1100px) {
+  .cover-editor {
+    grid-template-columns: 280px minmax(0, 1fr);
+  }
+  .cover-properties {
+    grid-column: 1 / -1;
+  }
+}
+.cover-muted {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+/* 左侧栏 */
+.cover-sidebar,
+.cover-properties {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.cover-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--muted);
+}
+.cover-tabs button {
+  padding: 5px 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  background: transparent;
+  font-size: 13px;
+  cursor: pointer;
+}
+.cover-tabs button[aria-selected='true'] {
+  color: var(--foreground);
+  background: var(--background);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.cover-side-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cover-chips,
+.cover-headline-options,
+.cover-add-row,
+.cover-properties-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.cover-chips > span {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.cover-chips button,
+.cover-headline-options button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--foreground);
+  background: var(--background);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cover-chips button[aria-pressed='true'],
+.cover-chips button[aria-selected='true'],
+.cover-headline-options button.selected {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.cover-headline-options button {
+  border-radius: 6px;
+  font-weight: 700;
+  text-align: left;
+}
+.cover-block-control {
+  display: flex;
+}
+.cover-block-control > button {
+  flex: 1;
+}
+/* 版式卡片：示意图加名称，选中时描边。 */
+.cover-layouts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cover-layouts button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  color: var(--foreground);
+  background: var(--background);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cover-layouts button[aria-pressed='true'] {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.cover-layout-preview {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.cover-backgrounds {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.cover-backgrounds button {
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+.cover-backgrounds button[aria-pressed='true'] {
+  border-color: var(--primary);
+}
+.cover-backgrounds .media-image,
+.cover-backgrounds .media-placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+
+/* 图层列表 */
+.cover-layer-group h3,
+.cover-properties-section h3,
+.cover-picker-group h3 {
+  margin: 4px 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+}
+.cover-layer-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: var(--foreground);
+}
+.cover-layer-row:hover {
+  background: var(--muted);
+}
+.cover-layer-row.selected {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.cover-layer-row.hidden .cover-layer-name {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+.cover-layer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cover-layer-row input {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.cover-layer-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  font-size: 11px;
+}
+.cover-icon-button {
+  display: flex;
+  padding: 2px;
+  border: 0;
+  color: var(--muted-foreground);
+  background: transparent;
+  cursor: pointer;
+}
+
+/* 下拉菜单（导出、添加图片） */
+.cover-menu-anchor {
+  position: relative;
+  display: inline-flex;
+}
+.cover-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
+}
+.cover-menu.align-right {
+  right: 0;
+  left: auto;
+}
+.cover-menu button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  color: var(--foreground);
+  background: transparent;
+  font-size: 13px;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.cover-menu button:hover {
+  background: var(--muted);
+}
+.cover-menu button span {
+  color: var(--muted-foreground);
+}
+
+/* 画布 */
+.cover-center {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+/* 画布下方的标题与简介：撑满中栏剩余高度，与左右两栏底部对齐。 */
+.cover-publish {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+}
+.cover-publish h2 {
+  flex: none;
+  margin: 0;
+  font-size: 14px;
+}
+/* 标题行：左边小标题，右边语言标签；已有内容的语言带一个圆点。 */
+.cover-publish-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cover-publish-head .cover-chips {
+  gap: 4px;
+}
+.cover-publish-head .cover-chips button {
+  padding: 2px 8px;
+}
+.cover-publish-more {
+  height: 24px;
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--foreground);
+  background: var(--background);
+  font-size: 12px;
+}
+.cover-canvas-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cover-stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+/* 适应模式下画布可能比中栏窄（受高度限制），居中显示，边框画在画布上。 */
+.cover-stage:not(.zoomed) {
+  display: flex;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+}
+.cover-stage-frame {
+  position: relative;
+  flex: none;
+}
+.cover-stage:not(.zoomed) .cover-stage-frame {
+  overflow: hidden;
+  outline: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+.cover-stage.zoomed {
+  max-height: 70vh;
+  overflow: auto;
+}
+.cover-inline-editor {
+  /* 与画布文字同样式：透明背景、无边框，只留一圈虚线提示正在编辑；大小随内容变化。 */
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  margin: 0;
+  overflow: hidden;
+  border: 0;
+  outline: 1px dashed rgb(255 255 255 / 0.85);
+  outline-offset: 2px;
+  background: transparent;
+  white-space: pre-wrap;
+  resize: none;
+  field-sizing: content;
+  paint-order: stroke fill;
+  transform-origin: center;
+  caret-color: currentColor;
+}
+
+/* 属性面板（精简）：分组标题小字，控件紧凑排成行或网格。 */
+.cover-properties {
+  gap: 10px;
+}
+.cover-properties h2 {
+  margin: 0;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cover-properties-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.cover-scope {
+  flex-shrink: 0;
+  padding: 1px 8px;
+  border-radius: 999px;
+  color: var(--muted-foreground);
+  background: var(--muted);
+  font-size: 11px;
+}
+.cover-scope.series {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.cover-properties .media-image {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.cover-prop-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.cover-prop-group h3 {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.cover-prop-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cover-prop-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.cover-prop {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
+  font-size: 12px;
+}
+.cover-prop > span {
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+}
+.cover-prop input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  color: var(--foreground);
+  background: transparent;
+  font-size: 12px;
+  text-align: right;
+}
+.cover-prop em {
+  color: var(--muted-foreground);
+  font-style: normal;
+}
+.cover-prop-row > .cover-prop {
+  flex: 1 1 90px;
+}
+.cover-prop-text {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--foreground);
+  background: var(--background);
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+.cover-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--foreground);
+  background: var(--background);
+  font-size: 12px;
+}
+.cover-icon-button.bordered {
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.cover-segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.cover-segmented button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 26px;
+  border: 0;
+  color: var(--muted-foreground);
+  background: var(--background);
+  cursor: pointer;
+}
+.cover-segmented button[aria-pressed='true'] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.cover-swatch {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  cursor: pointer;
+}
+.cover-swatch input {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: transparent;
+  cursor: pointer;
+}
+.cover-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* 画面标签：出场角色 */
+.cover-field-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cover-field-label {
+  font-size: 14px;
+  font-weight: 500;
+}
+.cover-chips button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 项目素材选图 */
+.cover-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: 8px;
+}
+.cover-picker-grid button {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--foreground);
+  background: var(--background);
+  font-size: 12px;
+  cursor: pointer;
+}
+.cover-picker-grid .media-image {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+/* 发布：多语言标题与简介 */
+.cover-publish-language {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 简介框撑满下方剩余高度。 */
+.cover-publish-language textarea {
+  flex: 1;
+  min-height: 120px;
+  resize: none;
+}
+.cover-copy-row,
+.cover-description-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.cover-copy-row > :first-child {
+  flex: 1;
+}
+.cover-description-actions {
+  justify-content: flex-end;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.cover-publish-language textarea {
+  font-family: inherit;
+  line-height: 1.5;
+}
+
+/* 系列模板弹窗：参考封面 */
+.cover-samples {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.cover-sample {
+  position: relative;
+}
+.cover-sample .media-image,
+.cover-sample .media-placeholder {
+  display: block;
+  width: 128px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.cover-sample button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 50%;
+  color: white;
+  background: #000b;
+  cursor: pointer;
+}

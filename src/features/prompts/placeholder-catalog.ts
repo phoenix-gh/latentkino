@@ -121,6 +121,19 @@ export function buildPromptExampleValues(
   values.composition = '同一角色正面、90°侧面和背面水平排列的全身三视图。';
   values.image_size = '3:2 横幅 · 1536 × 1024';
   values.video_aspect_ratio = '16:9';
+  values.cover_template = JSON.stringify({
+    fixedTexts: ['SLOW ENGLISH', 'for beginners', 'A2 LEVEL'],
+    imageStyle: '3D 卡通动画风格，表情夸张',
+  });
+  values.cover_headline = 'WHAT HAPPENED TO THE CAKE?';
+  values.description_languages = 'en（英语）、zh-Hans（简体中文）';
+  values.main_language = 'zh-Hans（简体中文）';
+  values.main_title = 'Leo 不爱吃蔬菜，他会改变主意吗？| 慢速英语 (A2)';
+  values.main_description = 'Leo 不肯吃妈妈做的蔬菜……';
+  values.description_guide = '频道名 Grace Daily English，标题以 | Slow English (A2) 结尾。';
+  values.episode_characters = JSON.stringify([
+    { name: '小夏', type: 'character', brief: '穿黄色雨衣的女孩' },
+  ]);
   if (options.assetType && options.assetType !== 'character') values.character_json = 'null';
   if (operation.startsWith('asset:')) {
     values.character_json =
@@ -197,6 +210,7 @@ export function buildPromptExampleValues(
     values.video_brief = values.brief;
     values.brief = values.shot_description;
     values.reference_assets = JSON.stringify(references);
+    values.reference_audios = '[]';
     values.first_frame = JSON.stringify(mode === 'I2VA' || mode === 'FL2VA' ? references[0] : null);
     values.last_frame = JSON.stringify(
       mode === 'L2VA' ? references[0] : mode === 'FL2VA' ? references[1] : null,
@@ -241,6 +255,7 @@ export function buildPromptExampleValues(
       target_seconds: 25,
       generation_mode: mode ?? '',
       reference_assets: references,
+      reference_audios: [],
       first_frame: references[0] ?? null,
       previous_prompt: operation === 'continuous:continue' ? '镜头沿小路持续前行。' : '',
       source_frame:

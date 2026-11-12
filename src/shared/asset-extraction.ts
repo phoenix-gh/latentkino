@@ -1,3 +1,4 @@
+import { isDesignAsset } from './asset-content';
 import { isEpisodeAsset } from './asset-scope';
 import type { Asset } from './domain';
 
@@ -56,17 +57,14 @@ export function extractionCandidates(
 export function pickableSharedAssets(assets: Asset[], videoId: string) {
   return assets.filter(
     (asset) =>
-      !asset.deletedAt &&
-      !asset.videoId &&
-      asset.type !== 'frame' &&
-      !isEpisodeAsset(asset, videoId),
+      !asset.deletedAt && !asset.videoId && isDesignAsset(asset) && !isEpisodeAsset(asset, videoId),
   );
 }
 
 /** 本集已有、可在重新提取时原样沿用的角色、场景和道具。 */
 export function reusableEpisodeAssets(assets: Asset[], videoId: string) {
   return assets.filter(
-    (asset) => !asset.deletedAt && asset.type !== 'frame' && isEpisodeAsset(asset, videoId),
+    (asset) => !asset.deletedAt && isDesignAsset(asset) && isEpisodeAsset(asset, videoId),
   );
 }
 

@@ -434,6 +434,13 @@
   background: #000b;
 }
 
+/* 角色设置了音色时，缩略图右下角显示喇叭；点开设置本段音色。 */
+.board-reference-voice {
+  position: absolute;
+  top: 50px;
+  right: 4px;
+}
+
 .board-reference-empty {
   padding: 14px;
   border: 1px dashed var(--border);

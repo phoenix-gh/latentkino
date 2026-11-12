@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from 'node:crypto';
 import { createReadStream, realpathSync } from 'node:fs';
-import { mkdir, copyFile, rename, stat, unlink } from 'node:fs/promises';
+import { mkdir, copyFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { resolve, relative, extname, join, isAbsolute } from 'node:path';
 import type { StudioDb } from './database';
 import { assert, type MediaFile } from '../shared/domain';
@@ -20,6 +20,8 @@ export const MIME: Record<string, string> = {
   '.webm': 'video/webm',
   '.mov': 'video/quicktime',
   '.mkv': 'video/x-matroska',
+  '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
 };
 export class MediaStore {
   constructor(
@@ -37,6 +39,22 @@ export class MediaStore {
       temp = path + '.part';
     try {
       await copyFile(source, temp);
+      await rename(temp, path);
+      return await this.register(path, id);
+    } catch (error) {
+      await unlink(temp).catch(() => {});
+      throw error;
+    }
+  }
+  /** 把程序生成的内容（如渲染好的封面）写成媒体文件：先写临时文件再改名，避免留下半个文件。 */
+  async writeBuffer(data: Buffer, extension: '.png'): Promise<MediaFile> {
+    assert(data.length > 0, 'INVALID_MEDIA', '媒体文件为空。');
+    await mkdir(this.root, { recursive: true });
+    const id = randomUUID();
+    const path = join(this.root, id + extension);
+    const temp = path + '.part';
+    try {
+      await writeFile(temp, data);
       await rename(temp, path);
       return await this.register(path, id);
     } catch (error) {

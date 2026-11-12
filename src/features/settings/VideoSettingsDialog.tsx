@@ -1,15 +1,21 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { confirmAction } from '../../renderer/dialogs';
-import { Button, unwrap } from '../../renderer/ui';
+import { Button, Field, unwrap } from '../../renderer/ui';
+import { NativeSelect } from '../../components/ui/native-select';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../../components/ui/dialog';
-import type { Video, Project, Settings } from '../../shared/domain';
+import type { Video, Project, Settings, VideoResolution } from '../../shared/domain';
+import {
+  VIDEO_RESOLUTIONS,
+  videoResolution,
+  videoResolutionLabel,
+} from '../../shared/video-resolution';
 import type { VideoVisualStyle } from '../../shared/visual-style';
 import { VideoStyleFields } from '../styles/VideoStyleFields';
 import { AspectRatioSelector } from './AspectRatioSelector';
 import './video-settings-dialog.css';
 
-/** 视频设置只编辑画幅和风格，生成目标由工作台按当前生成方式解析。 */
+/** 视频设置编辑画幅、生成分辨率和风格，生成目标由工作台按当前生成方式解析。 */
 export function VideoSettingsDialog({
   video,
   project,
@@ -30,6 +36,8 @@ export function VideoSettingsDialog({
   const [error, setError] = useState('');
   const [aspectRatio, setAspectRatio] = useState(video.spec.aspectRatio);
   const [initialRatio, setInitialRatio] = useState(video.spec.aspectRatio);
+  const [resolution, setResolution] = useState(videoResolution(video.spec));
+  const [initialResolution, setInitialResolution] = useState(videoResolution(video.spec));
   const [style, setStyle] = useState<VideoVisualStyle>(video.visualStyle ?? { mode: 'inherit' });
   const [initialStyle, setInitialStyle] = useState(style);
   const [editingStyle, setEditingStyle] = useState(false);
@@ -37,7 +45,8 @@ export function VideoSettingsDialog({
   const dirty =
     editingStyle ||
     JSON.stringify(style) !== JSON.stringify(initialStyle) ||
-    aspectRatio !== initialRatio;
+    aspectRatio !== initialRatio ||
+    resolution !== initialResolution;
 
   useEffect(() => {
     onDirtyChange(dirty);
@@ -58,12 +67,14 @@ export function VideoSettingsDialog({
           videoId: video.id,
           expectedRevision: revision,
           aspectRatio,
+          ...(resolution !== initialResolution ? { resolution } : {}),
           visualStyle: style,
         }),
       );
       setInitialStyle(saved.visualStyle ?? { mode: 'inherit' });
       setStyle(saved.visualStyle ?? { mode: 'inherit' });
       setInitialRatio(aspectRatio);
+      setInitialResolution(resolution);
       setRevision(saved.revision);
       await onSaved();
     } catch (saveError) {
@@ -84,7 +95,7 @@ export function VideoSettingsDialog({
         <header className="vs-heading">
           <div>
             <DialogTitle>视频设置</DialogTitle>
-            <DialogDescription>设置当前视频的画幅与视觉风格。</DialogDescription>
+            <DialogDescription>设置当前视频的画幅、生成分辨率与视觉风格。</DialogDescription>
           </div>
           <Button
             small
@@ -105,6 +116,27 @@ export function VideoSettingsDialog({
               locked={project.ratioLocked}
               onChange={setAspectRatio}
             />
+            <Field label="生成分辨率">
+              <NativeSelect
+                aria-label="生成分辨率"
+                value={resolution}
+                disabled={busy}
+                onChange={(event) => setResolution(event.target.value as VideoResolution)}
+              >
+                {!VIDEO_RESOLUTIONS.some(
+                  (item) => item.generation && item.value === resolution,
+                ) && (
+                  <option value={resolution} disabled>
+                    {videoResolutionLabel(resolution)}
+                  </option>
+                )}
+                {VIDEO_RESOLUTIONS.filter((item) => item.generation).map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
             <VideoStyleFields
               value={style}
               onChange={setStyle}

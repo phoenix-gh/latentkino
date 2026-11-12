@@ -12,6 +12,7 @@ import {
 import { Button as MenuButton } from '../../components/ui/button';
 import { HeaderEditor } from '../settings/ProviderEditor';
 import { CloudPowerButton } from './CloudPowerButton';
+import { RunningHubPanel } from './RunningHubPanel';
 import React, { useEffect, useState, useRef } from 'react';
 import { Cloud, Plus, RefreshCw, ExternalLink, Clock, Settings2, Ellipsis } from 'lucide-react';
 import { Input } from '../../components/ui/input';
@@ -106,7 +107,7 @@ export function CloudGpuPage({
       <div className="page-heading">
         <div>
           <h1>云 GPU</h1>
-          <p>管理仙宫云实例，为视频任务准备 ComfyUI 执行环境。</p>
+          <p>管理仙宫云实例与 RunningHub，为视频任务准备 ComfyUI 执行环境。</p>
         </div>
         <div className="row">
           <Button disabled={view.busy} onClick={refreshAll}>
@@ -135,6 +136,7 @@ export function CloudGpuPage({
           设置
         </Button>
       </section>
+      <RunningHubPanel />
       {!data?.services.length ? (
         <Empty
           title="连接已有的仙宫云实例"

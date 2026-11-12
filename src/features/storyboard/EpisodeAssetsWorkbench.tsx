@@ -1,6 +1,11 @@
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
-import { assetSummary, assetSummaryFields, changeAssetType } from '../../shared/asset-content';
+import {
+  assetSummary,
+  assetSummaryFields,
+  changeAssetType,
+  isDesignAsset,
+} from '../../shared/asset-content';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { toast } from 'sonner';
 import { NoticeToast } from '../../renderer/NoticeToast';
@@ -135,7 +140,7 @@ function EpisodeAssetsSession({
       (asset) =>
         asset.id === selectedId &&
         !asset.deletedAt &&
-        asset.type !== 'frame' &&
+        isDesignAsset(asset) &&
         (!asset.videoId || asset.videoId === workspace.video.id),
     );
     return !savedAssetExists && latest?.status !== 'confirmed';
@@ -160,7 +165,7 @@ function EpisodeAssetsSession({
     (a) =>
       !a.deletedAt &&
       a.projectId === workspace.project.id &&
-      a.type !== 'frame' &&
+      isDesignAsset(a) &&
       (!a.videoId || a.videoId === workspace.video.id),
   );
   const shared = assets.filter((asset) => !asset.videoId);

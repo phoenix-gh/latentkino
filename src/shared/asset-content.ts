@@ -1,3 +1,4 @@
+import type { Asset } from './domain';
 type AssetContent = { type?: string; brief?: string; description?: string };
 
 /** 角色统一使用 brief；旧 description 仅作为导入兼容入口。空 brief 也是有效值。 */
@@ -62,3 +63,40 @@ export function normalizeStoredAssetContent<T>(kind: string, input: T): T {
   }
   return input;
 }
+
+/**
+ * 设计素材：角色、场景、道具，以图片为载体，参与出图、模板、构图、剧本提取与引用清单。
+ * 镜头画面（frame）和音色（voice）不是设计素材，判断“是不是角色/场景/道具”统一用这里。
+ */
+export const DESIGN_ASSET_TYPES = ['character', 'scene', 'prop'] as const;
+
+export type DesignAssetType = (typeof DESIGN_ASSET_TYPES)[number];
+
+export function isDesignAssetType(type: string): type is DesignAssetType {
+  return (DESIGN_ASSET_TYPES as readonly string[]).includes(type);
+}
+
+export function isDesignAsset<T extends { type: string }>(
+  asset: T,
+): asset is T & { type: DesignAssetType } {
+  return isDesignAssetType(asset.type);
+}
+
+/** 音色素材的版本文件是参考音频，不进入任何出图流程。 */
+export function isVoiceAsset(asset: { type: string }): boolean {
+  return asset.type === 'voice';
+}
+
+/** 素材库管理的素材：设计素材和音色，可删除、提升为共享；镜头画面由分镜流程管理。 */
+export function isLibraryAsset(asset: { type: string }): boolean {
+  return isDesignAsset(asset) || isVoiceAsset(asset);
+}
+
+/** 各类素材的中文名称，用于徽标和标题；图片参考用途选择另有清单，不包含音色。 */
+export const ASSET_TYPE_LABELS: Record<Asset['type'], string> = {
+  character: '角色',
+  scene: '场景',
+  prop: '道具',
+  frame: '镜头画面',
+  voice: '音色',
+};

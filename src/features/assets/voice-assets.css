@@ -1,0 +1,192 @@
+/* 音色卡片：沿用素材卡片的尺寸和信息条，画面区换成波形。 */
+.shared-assets-workbench .voice-asset-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 12px 44px;
+  background: var(--muted);
+}
+.voice-waveform {
+  width: 100%;
+  height: 100%;
+}
+.voice-waveform-bar {
+  fill: var(--primary);
+}
+.voice-waveform-bar.is-outside {
+  opacity: 0.25;
+}
+.shared-assets-workbench .voice-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  /* 信息条整体不接收点击，试听按钮需要单独接收。 */
+  pointer-events: auto;
+}
+.shared-assets-workbench .voice-card-meta button {
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  color: white;
+  background: rgb(10 13 18 / 56%);
+}
+
+/* 音色编辑页：左资料、右版本。 */
+.voice-asset-editor .voice-editor-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-asset-editor .voice-editor-heading h2 {
+  min-width: 0;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voice-editor-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+}
+@media (max-width: 960px) {
+  .voice-editor-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.voice-editor-profile {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.voice-editor-profile label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.voice-editor-versions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.voice-editor-player {
+  width: 100%;
+}
+.voice-versions-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.voice-version-list,
+.voice-source-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.voice-version-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.voice-version-row.is-listening {
+  border-color: var(--primary);
+}
+.voice-version-select,
+.voice-source-list button {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.voice-source-list button {
+  flex-direction: column;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+/* 截取弹窗 */
+.voice-clip-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.voice-clip-video {
+  width: 100%;
+  max-height: 280px;
+  background: black;
+}
+.voice-clip-waveform {
+  height: 80px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.voice-clip-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.voice-clip-sliders input {
+  width: 100%;
+}
+.voice-clip-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+.voice-clip-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 120px;
+  font-size: 13px;
+}
+.voice-clip-length {
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.voice-clip-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.voice-clip-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-clip-warning {
+  display: inline-flex;
+  color: var(--warning, #b45309);
+  cursor: help;
+}
+
+/* 角色默认音色：下拉选择与新建按钮同一行。 */
+.character-voice-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.character-voice-field > :first-child {
+  flex: 1;
+  min-width: 0;
+}

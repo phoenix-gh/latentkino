@@ -21,6 +21,8 @@ modes: all
 首帧：{{first_frame}}
 尾帧：{{last_frame}}
 引用图片：{{reference_assets}}
+参考音频：{{reference_audios}}
+（参考音频不为空时，用一句话说明对应角色的声音参考提供的音频，例如“角色 X 的声音参考提供的音频：音色描述”；为空时不提。）
 
 待改写的中文描述：
 {{source_description}}

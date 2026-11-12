@@ -1,4 +1,5 @@
 import { History, MoreHorizontal, Pencil, Sparkles, Trash2, Upload } from 'lucide-react';
+import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import {
@@ -13,8 +14,6 @@ import { cn } from '../../lib/utils';
 import { MediaImage, STATUS } from '../../renderer/ui';
 import { assetSummary } from '../../shared/asset-content';
 import type { Asset, AssetVersion, Job } from '../../shared/domain';
-
-const TYPE_LABELS = { character: '角色', scene: '场景', prop: '道具', frame: '镜头画面' };
 
 type SharedAssetCardProps = {
   asset: Asset;
@@ -64,7 +63,7 @@ export function SharedAssetCard({
         <div className="section-heading">
           <h3 title={assetSummary(asset) || asset.name}>{asset.name}</h3>
           <Badge variant="secondary" className="asset-card-type">
-            {TYPE_LABELS[asset.type]}
+            {ASSET_TYPE_LABELS[asset.type]}
           </Badge>
         </div>
       </div>

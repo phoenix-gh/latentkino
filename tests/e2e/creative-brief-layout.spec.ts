@@ -19,6 +19,12 @@ for (const ratioLocked of [false, true]) {
         await page.setViewportSize({ width: 1920, height: 1100 });
         const brief = page.getByRole('region', { name: '创意', exact: true });
         const ratio = brief.getByLabel('视频比例', { exact: true });
+        const resolution = brief.getByLabel('生成分辨率', { exact: true });
+        await expect(resolution).toHaveAttribute('data-value', '720p');
+        expect((await readSelectOptions(resolution)).map((option) => option.value)).toEqual([
+          '480p',
+          '720p',
+        ]);
         await expect(brief.getByLabel('创意描述')).toBeVisible();
         await expect(brief.getByLabel('创意描述')).toHaveCSS('resize', 'none');
         await expect(page.getByLabel('故事脚本', { exact: true })).toHaveCSS('resize', 'none');
@@ -111,6 +117,17 @@ for (const ratioLocked of [false, true]) {
           expect(compactLayout.controlsFit).toBe(true);
         }
         await page.setViewportSize({ width: 1920, height: 1100 });
+        // 项目只锁定画面比例，分辨率仍可单独选择，并随创意一起保存。
+        await selectOption(resolution, '480p');
+        await page.getByRole('button', { name: '保存修改', exact: true }).click();
+        await expect
+          .poll(
+            () =>
+              fixture.db.require<typeof fixture.video>('video', fixture.video.id).spec.resolution,
+          )
+          .toBe('480p');
+        await page.reload();
+        await expect(resolution).toHaveAttribute('data-value', '480p');
         if (ratioLocked) {
           await expect(ratio).toBeDisabled();
           await expect(ratio).toHaveAttribute('title', '项目已锁定画面比例。');
@@ -153,3 +170,23 @@ for (const ratioLocked of [false, true]) {
       }
     }));
 }
+
+test('剧本阶段顶栏不显示按旧分段算的预计时长', async () =>
+  withContinuousFixture(async (fixture) => {
+    fixture.db.put(
+      'video',
+      fixture.video.id,
+      { ...fixture.video, productionMode: 'storyboard' },
+      fixture.video.revision,
+    );
+    const app = await launchDesktop(fixture.root);
+    try {
+      const page = await app.firstWindow();
+      await expect(page.getByRole('region', { name: '创意', exact: true })).toBeVisible();
+      const specBar = page.locator('.spec-divider').locator('..');
+      await expect(specBar).toContainText('目标');
+      await expect(specBar).not.toContainText('预计');
+    } finally {
+      await app.close();
+    }
+  }));

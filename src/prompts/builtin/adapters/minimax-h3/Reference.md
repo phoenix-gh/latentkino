@@ -586,6 +586,8 @@ non_diegetic_music: A low electronic pulse at a slow tempo, ending immediately a
 首帧：{{first_frame}}
 尾帧：{{last_frame}}
 引用图片：{{reference_assets}}
+参考音频：{{reference_audios}}
+（参考音频不为空时，在 subject_definitions 中为每段音频单独写一行，例如“<Audio 1> is the voice-timbre reference for <Subject 2> (S1).”，并保持 audio、subject、speaker 编号与清单一致；为空时不写任何 <Audio N>。）
 
 待改写的中文描述：
 {{source_description}}

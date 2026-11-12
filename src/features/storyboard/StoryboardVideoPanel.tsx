@@ -5,6 +5,7 @@
  * 最终提示词是唯一提交给视频模型的文字。
  * 中栏镜头列表可以请求播放某个镜头的时间区间：从开始时间播到结束时间后暂停。
  */
+import { promptVoicesChanged, workflowAcceptsAudio } from '../../shared/segment-voices';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
 import { toast } from 'sonner';
@@ -126,15 +127,23 @@ function SegmentVideo({
   const issue = generationIssue(segment, generation);
   const prompts = segment.prompts;
   const modeChanged = !!(prompts.zh || prompts.en) && (segment.promptsForMode ?? mode) !== mode;
+  const voicesChanged = promptVoicesChanged({
+    segment,
+    acceptsAudio: workflowAcceptsAudio(workflow),
+    assets: workspace.assets,
+    versions: workspace.assetVersions,
+  });
   const promptHint = modeChanged
     ? '生成方式已改变，请重新编写或核对最终提示词。'
-    : status === '内容已改'
-      ? '分镜段内容已修改，请核对提示词后重新生成。'
-      : keyframeNotice
-        ? `${keyframeNotice}，可在分镜图栏重新生成或重新采用。`
-        : prompts.syncState === 'outdated'
-          ? '中英文内容可能不一致，可用翻译同步。'
-          : undefined;
+    : voicesChanged
+      ? '角色音色已变化，建议重新编写最终提示词。'
+      : status === '内容已改'
+        ? '分镜段内容已修改，请核对提示词后重新生成。'
+        : keyframeNotice
+          ? `${keyframeNotice}，可在分镜图栏重新生成或重新采用。`
+          : prompts.syncState === 'outdated'
+            ? '中英文内容可能不一致，可用翻译同步。'
+            : undefined;
   const resultAdopted = !!result && result.id === segment.adoptedResultId;
   const adoptedResult = results.find((item) => item.id === segment.adoptedResultId);
 

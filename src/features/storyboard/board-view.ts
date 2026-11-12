@@ -1,4 +1,5 @@
 /** 分镜界面共用的派生数据：引用素材信息、分镜图版本与状态。只读，不改动镜头。 */
+import { isDesignAsset } from '../../shared/asset-content';
 import type { Asset, AssetVersion, Workspace } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { MentionChoice } from '../assets/reference-description';
@@ -16,7 +17,7 @@ export type BoardReference = {
 /** 分镜可引用的素材：本集素材和共享素材，不含分镜图本身。 */
 export function boardAssets(workspace: Workspace) {
   return workspace.assets.filter(
-    (asset) => asset.type !== 'frame' && (!asset.videoId || asset.videoId === workspace.video.id),
+    (asset) => isDesignAsset(asset) && (!asset.videoId || asset.videoId === workspace.video.id),
   );
 }
 
@@ -28,7 +29,7 @@ export function keyframeAt(shot: BoardShot, beatId: string): ShotKeyframe | unde
 
 /**
  * 关键帧“从素材选择”可选的图片：本集的截取画面和其他关键帧图片（含已移除关键帧留下的图片），
- * 再加角色、场景、道具素材。当前关键帧自己的素材和宫格故事板不列出。
+ * 再加角色、场景、道具素材。当前关键帧自己的素材、宫格故事板和视频封面不列出。
  */
 export function keyframeSourceAssets(workspace: Workspace, shot: BoardShot, beatId: string) {
   const own = keyframeAt(shot, beatId)?.assetId;
@@ -39,6 +40,8 @@ export function keyframeSourceAssets(workspace: Workspace, shot: BoardShot, beat
       !asset.deletedAt &&
       asset.id !== own &&
       asset.id !== shot.gridAssetId &&
+      // 视频封面的底图不是画面素材，不能选作关键帧。
+      asset.id !== workspace.video.cover?.assetId &&
       workspace.assetVersions.some((version) => version.assetId === asset.id),
   );
   return [...frames, ...boardAssets(workspace).filter((asset) => !asset.deletedAt)];
@@ -152,7 +155,7 @@ export function shotWithReferences(
   // 截取的画面只是参考图，不是剧本里的角色、场景或道具，不写进规划素材名称。
   const selectedNames = referenceVersionIds
     .map((id) => referenceAsset(workspace, id))
-    .filter((asset) => asset && asset.type !== 'frame')
+    .filter((asset) => asset && isDesignAsset(asset))
     .map((asset) => asset!.name);
   return {
     referenceVersionIds,

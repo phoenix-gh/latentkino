@@ -390,6 +390,33 @@ const startup = app
         if (!selection) return { ok: true, value: null };
         input = { videoId: input.videoId, kind: input.kind, path: selection.paths[0] };
       }
+      if (method === 'covers.importFont') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '导入封面字体',
+          kind: 'open',
+          extensions: ['ttf', 'otf'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = { projectId: input.projectId, path: selection.paths[0] };
+      }
+      if (method === 'covers.importImage') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '添加封面图片',
+          kind: 'open',
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = { projectId: input.projectId, path: selection.paths[0] };
+      }
+      if (method === 'covers.importSample') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '添加参考封面',
+          kind: 'open',
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = { projectId: input.projectId, path: selection.paths[0] };
+      }
       if (method === 'editing.importGraphicImage') {
         const selection = await desktopDialogs!.chooseFiles({
           title: '导入图片（logo、徽章等）',

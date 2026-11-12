@@ -1,3 +1,4 @@
+import { voiceOverridesFromSnapshot, voiceSignature } from '../../shared/segment-voices';
 import type { StudioDb } from '../../storage/database';
 import { usesBoardShots } from '../../shared/production-flows';
 import type { ProjectService } from '../projects/service';
@@ -113,6 +114,22 @@ export class HistoryService {
     assert(r.videoId === input.videoId && r.segmentId, 'VIDEO_MISMATCH');
     const s = this.db.require<Segment>('segment', r.segmentId),
       j = this.db.require<Job>('job', r.jobId);
+    // 快照带了音色时一并恢复：按当时的音色设置段落覆盖，并记录当时的签名；
+    // 没有音色的旧任务不动现有覆盖。
+    const snapshotVoices = j.snapshot.voices;
+    const workspace = snapshotVoices ? this.projects.workspace(input.videoId) : undefined;
+    const voiceRestore =
+      snapshotVoices && workspace
+        ? {
+            voiceOverrides: voiceOverridesFromSnapshot({
+              references: j.snapshot.references,
+              voices: snapshotVoices,
+              assets: workspace.assets,
+              versions: workspace.assetVersions,
+            }),
+            promptsVoiceSignature: voiceSignature(snapshotVoices),
+          }
+        : {};
     return this.projects.saveSegment({
       ...s,
       generationMode: j.snapshot.mode ?? s.generationMode,
@@ -120,6 +137,7 @@ export class HistoryService {
       description: j.snapshot.description,
       prompts: j.snapshot.prompts,
       references: j.snapshot.references,
+      ...voiceRestore,
     });
   }
 }

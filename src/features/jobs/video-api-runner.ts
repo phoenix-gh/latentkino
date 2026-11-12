@@ -18,6 +18,10 @@ import { OpenAiVideoClient, type VideoApiStatus } from './openai-video-client';
 /** 视频 API 保存远端任务编号后只轮询和下载；无编号的中断提交不能自动重试。 */
 export class VideoApiJobRunner {
   private controllers = new Set<AbortController>();
+  private taskControllers = new Map<string, AbortController>();
+  cancel(jobId: string) {
+    this.taskControllers.get(jobId)?.abort();
+  }
   private disposed = false;
 
   constructor(
@@ -81,6 +85,7 @@ export class VideoApiJobRunner {
     const target = job.snapshot.videoApi!;
     const controller = new AbortController();
     this.controllers.add(controller);
+    this.taskControllers.set(job.id, controller);
     try {
       const provider = this.settings.resolveProvider(target.providerId);
       // 排队后改成另一地址时，既不提交也不把当前凭据发送给旧地址查询或下载。
@@ -220,7 +225,7 @@ export class VideoApiJobRunner {
         await unlink(temporaryPath).catch(() => {});
       }
     } catch (error) {
-      if (this.disposed) return;
+      if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
       const current = this.db.require<Job>('job', job.id);
       if (current.followUpStoppedAt) return;
       const downloading = current.status === 'downloading';
@@ -241,6 +246,7 @@ export class VideoApiJobRunner {
       });
     } finally {
       this.controllers.delete(controller);
+      this.taskControllers.delete(job.id);
     }
   }
 

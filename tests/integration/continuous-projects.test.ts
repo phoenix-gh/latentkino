@@ -18,7 +18,7 @@ test('continuous starts with one real shot and no fabricated stage confirmations
     expect(w.segments[0].shotId).toBe(w.shots[0].id);
     expect(w.video.continuous?.firstMode).toBe('T2VA');
     expect(w.video.stageStates.script).toBeUndefined();
-    expect(getProductionFlow(v).stages).toEqual(['brief', 'plan', 'export']);
+    expect(getProductionFlow(v).stages).toEqual(['brief', 'plan', 'export', 'cover']);
     const old = projects.createVideo({ projectId: p.id, title: 'Old' });
     expect(getProductionFlow(old).mode).toBe('storyboard');
     expect(() => projects.saveVideo({ ...v, productionMode: 'storyboard' })).toThrow();

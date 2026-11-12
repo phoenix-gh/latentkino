@@ -2,10 +2,13 @@ import { supportsModelCapability } from '../shared/model-capabilities';
 import { resolveComfyServiceId } from '../shared/comfy-service-selection';
 import { StylePresetService } from '../features/styles/service';
 import { ImageCreationService } from '../features/assets/image-service';
+import { VoiceAssetService } from '../features/assets/voice-service';
 import { CloudService } from '../features/cloud/service';
+import { RunningHubService } from '../features/cloud/runninghub-service';
 import { inspectWorkflow, type WorkflowInspection } from '../features/workflows/inspection';
 import { StudioError } from '../shared/domain';
 import { StoryboardService } from '../features/storyboard/service';
+import { CoverService } from '../features/cover/service';
 import { KeyframeService } from '../features/storyboard/keyframe-service';
 import { StoryboardContinuation } from '../features/storyboard/continuation';
 import { ConsoleLlmLogger } from '../features/logs/console';
@@ -64,7 +67,8 @@ export function createRouter(
     assets = new AssetService(db, mediaRoot),
     secrets = new EncryptedSecretStore(db, key),
     settings = new SettingsService(db, mediaRoot, secrets),
-    cloud = new CloudService(db, settings, secrets, notify);
+    cloud = new CloudService(db, settings, secrets, notify),
+    runningHub = new RunningHubService(db, secrets, notify);
   // 旧版的已移除配置不再作为回收站保留，已有任务仍使用各自的生成快照。
   db.transaction(() => {
     for (const workflow of db.list<Workflow>('workflow')) {
@@ -87,6 +91,7 @@ export function createRouter(
   const promptOverrides = new PromptOverrideService(db);
   const creativeSchemes = new CreativeSchemeService(db);
   const assetDrafts = new AssetDraftService(db);
+  const voiceAssets = new VoiceAssetService(db, assets);
   const assetTemplates = new AssetTemplateService(db);
   const assetCompositions = new AssetCompositionService(db);
   const promptFragments = new PromptFragmentService(db);
@@ -97,7 +102,7 @@ export function createRouter(
     promptTemplates = new PromptTemplateService(db),
     authoring = new AuthoringService(db, projects, settings, llm, promptTemplates),
     workflows = new WorkflowService(db),
-    jobs = new GenerationService(db, projects, assets, settings, notify, cloud, logs),
+    jobs = new GenerationService(db, projects, assets, settings, notify, cloud, logs, runningHub),
     history = new HistoryService(db, projects, continuous),
     media = new MediaService(db, assets.media),
     compositions = new CompositionService(db, projects, assets.media, notify);
@@ -113,6 +118,7 @@ export function createRouter(
   const storyboard = new StoryboardService(db, projects, assets, settings, llm, jobs),
     keyframes = new KeyframeService(db, storyboard, assets, frames),
     storyboardContinuation = new StoryboardContinuation(db, projects, assets);
+  const covers = new CoverService(db, projects, assets, settings, llm, jobs);
   const subtitleModel = new SubtitleModelService(db, join(dataDir, 'models'), notify, {
     // API 识别用 LLM 提供商里标为“语音识别”的模型，凭据按提供商解析。
     resolveSpeechModel: (ref) => {
@@ -204,9 +210,39 @@ export function createRouter(
         cloud.setAutoShutdown(input.serviceId, input.enabled),
       acknowledge: (input: { serviceId: string }) => cloud.acknowledge(input.serviceId),
       exitNotice: () => cloud.exitNotice(),
+      runningHubSettings: () => runningHub.get() ?? null,
+      saveRunningHub: (input: Parameters<RunningHubService['save']>[0]) => runningHub.save(input),
+      runningHubStatus: () => runningHub.status(),
+      runningHubWorkflow: (input: { workflowId: string }) =>
+        runningHub.fetchWorkflow(input.workflowId),
       openComfy: (input: { serviceId: string }) => ({
         url: settings.resolveComfy(input.serviceId).baseUrl,
       }),
+    },
+    covers: {
+      getTemplate: (input: Parameters<CoverService['getTemplate']>[0]) => covers.getTemplate(input),
+      saveTemplate: (input: Parameters<CoverService['saveTemplate']>[0]) =>
+        covers.saveTemplate(input),
+      get: (input: Parameters<CoverService['get']>[0]) => covers.get(input),
+      save: (input: Parameters<CoverService['save']>[0]) => covers.save(input),
+      writeBrief: (input: Parameters<CoverService['writeBrief']>[0]) => covers.writeBrief(input),
+      importImage: (input: Parameters<CoverService['importImage']>[0]) => covers.importImage(input),
+      assetImage: (input: Parameters<CoverService['assetImage']>[0]) => covers.assetImage(input),
+      writeDescription: (input: Parameters<CoverService['writeDescription']>[0]) =>
+        covers.writeDescription(input),
+      translateDescription: (input: Parameters<CoverService['translateDescription']>[0]) =>
+        covers.translateDescription(input),
+      analyzeStyle: (input: Parameters<CoverService['analyzeStyle']>[0]) =>
+        covers.analyzeStyle(input),
+      generateImage: (input: Parameters<CoverService['generateImage']>[0]) =>
+        covers.generateImage(input),
+      pickBackground: (input: Parameters<CoverService['pickBackground']>[0]) =>
+        covers.pickBackground(input),
+      saveRender: (input: Parameters<CoverService['saveRender']>[0]) => covers.saveRender(input),
+      adopt: (input: Parameters<CoverService['adopt']>[0]) => covers.adopt(input),
+      importFont: (input: Parameters<CoverService['importFont']>[0]) => covers.importFont(input),
+      importSample: (input: Parameters<CoverService['importSample']>[0]) =>
+        covers.importSample(input),
     },
     storyboard: {
       clearAdoption: (input: Parameters<StoryboardService['clearAdoption']>[0]) =>
@@ -463,6 +499,15 @@ export function createRouter(
         notify({ type: 'asset.updated', entityId: result.id });
         return result;
       },
+      setDefaultVoice: (input: Parameters<AssetService['setDefaultVoice']>[0]) => {
+        const result = assets.setDefaultVoice({
+          assetId: id(input.assetId),
+          expectedRevision: input.expectedRevision,
+          voiceAssetId: input.voiceAssetId ? id(input.voiceAssetId) : undefined,
+        });
+        notify({ type: 'asset.updated', entityId: result.id });
+        return result;
+      },
       getDraft: (input: Parameters<AssetDraftService['get']>[0]) =>
         assetDrafts.get({ ...input, assetId: id(input.assetId) }),
       saveDraft: (input: Parameters<AssetDraftService['save']>[0]) =>
@@ -485,6 +530,59 @@ export function createRouter(
             ? assetDrafts.readAsset({ assetId, expectedRevision: input.draftRevision }).draft
             : undefined;
         return assets.addVersion(assetId, input.path, undefined, draft?.content);
+      },
+    },
+    voices: {
+      sources: (input: { projectId: string }) =>
+        voiceAssets.listVoiceSources({ projectId: id(input.projectId) }),
+      prepare: (input: { path?: string; resultId?: string; fileId?: string }) =>
+        voiceAssets.prepareVoiceSource({
+          path: input.path,
+          resultId: input.resultId === undefined ? undefined : id(input.resultId),
+          fileId: input.fileId === undefined ? undefined : id(input.fileId),
+        }),
+      import: async (input: Parameters<VoiceAssetService['importVoice']>[0]) => {
+        assert(input.fileId || input.path, 'INVALID_PATH', '请选择音频或视频文件。');
+        const result = await voiceAssets.importVoice({
+          ...input,
+          assetId: id(input.assetId),
+          fileId: input.fileId === undefined ? undefined : id(input.fileId),
+        });
+        notify({ type: 'asset.updated', entityId: result.assetId });
+        return result;
+      },
+      discardPrepared: (input: { fileId: string }) =>
+        voiceAssets.discardPreparedSource({ fileId: id(input.fileId) }),
+      clipFromResult: async (input: Parameters<VoiceAssetService['clipVoiceFromResult']>[0]) => {
+        const result = await voiceAssets.clipVoiceFromResult({
+          ...input,
+          assetId: id(input.assetId),
+          resultId: id(input.resultId),
+        });
+        notify({ type: 'asset.updated', entityId: result.assetId });
+        return result;
+      },
+      updateProfile: (input: Parameters<VoiceAssetService['updateVoiceProfile']>[0]) => {
+        assert(
+          typeof input.name === 'string' &&
+            typeof input.description === 'string' &&
+            typeof input.voiceTranscript === 'string' &&
+            typeof input.voiceLanguage === 'string',
+          'INVALID_INPUT',
+          '音色资料必须是文字。',
+        );
+        const result = voiceAssets.updateVoiceProfile({ ...input, assetId: id(input.assetId) });
+        notify({ type: 'asset.updated', entityId: result.id });
+        return result;
+      },
+      adopt: (input: Parameters<VoiceAssetService['adoptVoice']>[0]) => {
+        const result = voiceAssets.adoptVoice({
+          ...input,
+          assetId: id(input.assetId),
+          versionId: id(input.versionId),
+        });
+        notify({ type: 'asset.adopted', entityId: result.id });
+        return result;
       },
     },
     settings: {
@@ -534,8 +632,13 @@ export function createRouter(
         });
         return { connected: true };
       },
-      testComfy: (input: { serviceId: string }) =>
-        new ComfyClient(settings.resolveComfy(input.serviceId)).check(),
+      testComfy: async (input: { serviceId: string }) => {
+        const service = settings.resolveComfy(input.serviceId);
+        if (!service.runningHub) return new ComfyClient(service).check();
+        // RunningHub 没有节点列表接口，用账户接口确认 API Key 可用。
+        await runningHub.client().accountStatus();
+        return { connected: true, nodeCount: 0 };
+      },
     },
     workflows: {
       remove: (input: { workflowId: string; revision: number }) => workflows.remove(input),
@@ -558,6 +661,11 @@ export function createRouter(
         );
         let result: Pick<WorkflowInspection, 'nodeCount' | 'modelCount' | 'issues'>;
         try {
+          assert(
+            !settings.resolveComfy(serviceId).runningHub,
+            'RUNNINGHUB_UNVERIFIABLE',
+            'RunningHub 不能预先检查节点和模型，提交任务时由平台校验。',
+          );
           const info = await new ComfyClient(settings.resolveComfy(serviceId)).json('/object_info');
           assert(
             info && typeof info === 'object' && !Array.isArray(info),
@@ -708,6 +816,23 @@ export function createRouter(
         return source === 'image-creation'
           ? images.stopFollowUp({ creationId: taskId })
           : jobs.stopFollowUp({ jobId: taskId });
+      },
+      cancel: (input: { jobId: string; source?: string }) =>
+        input.source === 'image-creation'
+          ? images.cancel(id(input.jobId))
+          : jobs.cancel({ jobId: id(input.jobId) }),
+      cancelAll: async () => {
+        const legacy = db
+          .list<import('../features/assets/image-types').ImageCreation>('image_creation')
+          .filter(
+            (item) =>
+              !item.jobId &&
+              ['running', 'downloading', 'unknown'].includes(item.status) &&
+              !item.followUpStoppedAt,
+          );
+        for (const item of legacy) images.cancel(item.id);
+        await jobs.cancelAll();
+        return { cancelled: true };
       },
       retryImageDownload: (input: { jobId: string }) =>
         jobs.retryImageDownload({ jobId: id(input.jobId) }),

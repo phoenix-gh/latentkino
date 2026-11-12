@@ -58,7 +58,7 @@ export class CloudService {
         db.put('cloud_runtime', saved.id, {
           ...saved,
           bootRetry: { ...saved.bootRetry!, status: 'stopped', nextAttemptAt: undefined },
-          error: '应用已重启，高级开机已停止，请按需重新开启。',
+          error: '应用已重启，自动重试开机已停止；仍在等待的任务会重新开机。',
         });
   }
   private client(accountId: string) {
@@ -444,7 +444,14 @@ export class CloudService {
     if (!isBootRetryActive(state)) return state;
     return this.update(
       binding,
-      { bootRetry: { ...state.bootRetry!, status: 'cancelled', nextAttemptAt: undefined } },
+      {
+        bootRetry: {
+          ...state.bootRetry!,
+          status: 'cancelled',
+          nextAttemptAt: undefined,
+          endedAt: new Date().toISOString(),
+        },
+      },
       '已取消后续开机尝试，已发出的命令仍以平台状态为准',
     );
   }
@@ -507,7 +514,12 @@ export class CloudService {
           this.update(
             binding,
             {
-              bootRetry: { ...retry, status: 'stopped', nextAttemptAt: undefined },
+              bootRetry: {
+                ...retry,
+                status: 'stopped',
+                nextAttemptAt: undefined,
+                endedAt: new Date().toISOString(),
+              },
               error: error.message,
             },
             '高级开机已停止：' + error.message,
@@ -682,7 +694,42 @@ export class CloudService {
       if (!this.disposed) this.update(binding, { cancellingTasks: false });
     }
   }
-  async prepare(serviceId: string): Promise<'ready' | 'waiting_instance' | 'waiting_service'> {
+  /** 平台暂无 GPU、正在按间隔自动重试开机；任务此时排队等待，不计入启动超时。 */
+  isWaitingForGpu(serviceId: string) {
+    const service = this.settings.resolveComfy(serviceId);
+    return !!service.cloud && isBootRetryActive(this.state(service.cloud));
+  }
+  /**
+   * 开机遇到平台暂无 GPU 时，转入与高级开机相同的每 3 秒重试，任务保持等待开机。
+   * 调用方已持有实例锁；重试由定时器在锁外执行。
+   */
+  private startBootRetryForJobs(binding: CloudBinding, serviceId: string, message: string) {
+    const id = randomUUID();
+    this.update(
+      binding,
+      {
+        bootRetry: {
+          id,
+          serviceId,
+          attempts: 1,
+          status: 'waiting',
+          nextAttemptAt: new Date(Date.now() + 3000).toISOString(),
+        },
+        error: message,
+      },
+      '暂无可用 GPU，任务排队等待，每 3 秒自动重试开机',
+    );
+    this.queueBootAttempt(binding, id, 3000);
+  }
+  /**
+   * 任务提交前准备云实例：已关机就自动开机，返回任务应处的等待状态。
+   * jobStartedAt 是任务开始占用资源的时间：用户取消或开机出错发生在它之后时，
+   * 这个任务随之失败；更早结束的开机不影响新任务重新自动开机。
+   */
+  async prepare(
+    serviceId: string,
+    jobStartedAt?: string,
+  ): Promise<'ready' | 'waiting_instance' | 'waiting_service'> {
     const service = this.settings.resolveComfy(serviceId);
     if (!service.cloud) return 'ready';
     const binding = service.cloud;
@@ -694,12 +741,26 @@ export class CloudService {
         throw new StudioError('CLOUD_STOPPING', '实例正在关机，请等待关机完成后重新生成。');
       if (state.instance?.status === 'shutdown') {
         if (isBootRetryActive(state)) return 'waiting_instance';
-        if (state.bootRetry?.status === 'cancelled' || state.bootRetry?.status === 'stopped')
-          throw new StudioError('CLOUD_BOOT_CANCELLED', '高级开机已停止，请重新开机后提交任务。');
+        const retry = state.bootRetry;
+        const endedForThisJob =
+          (retry?.status === 'cancelled' || retry?.status === 'stopped') &&
+          !!retry.endedAt &&
+          (!jobStartedAt || retry.endedAt >= jobStartedAt);
+        if (endedForThisJob)
+          throw new StudioError(
+            'CLOUD_BOOT_CANCELLED',
+            retry.status === 'cancelled'
+              ? '开机已取消，任务不再等待 GPU，请重新开机后提交任务。'
+              : `开机已停止：${state.error ?? '请检查实例状态'}`,
+          );
         if (!state.operation) {
           try {
             await this.command(binding, 'boot');
           } catch (e) {
+            if (e instanceof StudioError && e.code === 'CLOUD_NO_GPU') {
+              this.startBootRetryForJobs(binding, serviceId, e.message);
+              return 'waiting_instance';
+            }
             if (!(e instanceof StudioError) || e.code !== 'CLOUD_COMMAND_UNCERTAIN') throw e;
           }
         }

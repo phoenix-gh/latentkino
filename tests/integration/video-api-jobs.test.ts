@@ -91,6 +91,58 @@ async function multipart(request: IncomingMessage) {
   }).formData();
 }
 
+test.each(['480p', '720p'] as const)(
+  'API video jobs submit the selected %s tier',
+  async (resolution) =>
+    withContinuousFixture(async (fixture) => {
+      const setup = configureVideo(fixture, 'http://127.0.0.1:8188');
+      const model = setup.provider.models[0];
+      fixture.db.put(
+        'provider',
+        setup.provider.id,
+        {
+          ...setup.provider,
+          models: [
+            { ...model, videoOptions: { ...model.videoOptions, sizes: ['1280x720', '854x480'] } },
+          ],
+        },
+        setup.provider.revision,
+      );
+      fixture.projects.saveVideo({ ...fixture.video, spec: { ...fixture.video.spec, resolution } });
+      try {
+        const [job] = setup.jobs.enqueue({
+          videoId: fixture.video.id,
+          segmentIds: [setup.segment.id],
+          videoGeneration: setup.target,
+        });
+        expect(job.snapshot.videoApi?.size).toBe(resolution === '480p' ? '854x480' : '1280x720');
+      } finally {
+        setup.jobs.stop();
+      }
+    }),
+);
+
+test('unsupported API tiers do not create a queued job', async () =>
+  withContinuousFixture(async (fixture) => {
+    const setup = configureVideo(fixture, 'http://127.0.0.1:8188');
+    fixture.projects.saveVideo({
+      ...fixture.video,
+      spec: { ...fixture.video.spec, resolution: '480p' },
+    });
+    try {
+      expect(() =>
+        setup.jobs.enqueue({
+          videoId: fixture.video.id,
+          segmentIds: [setup.segment.id],
+          videoGeneration: setup.target,
+        }),
+      ).toThrow(expect.objectContaining({ code: 'UNSUPPORTED_RESOLUTION' }));
+      expect(fixture.db.list('job')).toHaveLength(0);
+    } finally {
+      setup.jobs.stop();
+    }
+  }));
+
 test('API video jobs freeze the model, poll and save a real video without any ComfyUI configuration', async () =>
   withContinuousFixture(async (fixture) => {
     const video = await readFile(

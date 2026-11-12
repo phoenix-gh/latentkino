@@ -47,13 +47,14 @@ export function ExecutionTarget({
             .filter((item) => item.enabled)
             .map((item) => (
               <option key={item.id} value={item.id}>
-                {item.cloud ? '☁ ' : ''}
+                {item.cloud || item.runningHub ? '☁ ' : ''}
                 {item.name}
               </option>
             ))}
         </NativeSelect>
       </label>
       {service?.cloud && <small>提交时按需开机，等待 ComfyUI 就绪后生成</small>}
+      {service?.runningHub && <small>提交到 RunningHub 排队执行，按任务计费，无需开机</small>}
     </div>
   );
 }

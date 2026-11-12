@@ -162,3 +162,21 @@ test('a subject only named in an off-camera sentence does not appear in that sho
   });
   expect(prompt).toContain('<Subject 2> (appears in [Shot 2], [Shot 3])');
 });
+
+test('参考音频在 subject_definitions 中写成对应角色的音色定义', () => {
+  const prompt = writeH3FixedPrompt({
+    ...base,
+    voices: [
+      { audioNumber: 1, subjectNumber: 2, speaker: 'S1', description: '低沉沙哑的男声' },
+      { audioNumber: 2, subjectNumber: 1, speaker: 'S2', description: '' },
+    ],
+  });
+  const definitions = prompt.split('\n\n')[0];
+
+  expect(definitions).toContain('<Audio 1> 是 <Subject 2>（S1）的音色参考：低沉沙哑的男声。');
+  expect(definitions).toContain('<Audio 2> 是 <Subject 1>（S2）的音色参考。');
+});
+
+test('没有参考音频时提示词保持不变', () => {
+  expect(writeH3FixedPrompt({ ...base, voices: [] })).toBe(writeH3FixedPrompt(base));
+});

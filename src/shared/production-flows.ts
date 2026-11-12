@@ -20,18 +20,18 @@ export function getProductionFlow(video: Pick<Video, 'productionMode'>) {
     'NOT_SUPPORTED',
     '此制作方式尚未开放。',
   );
-  // 自由创作不写脚本，只有素材、视频创作、成片剪辑三步，页面复用故事创作的工作台。
+  // 自由创作不写脚本，只有素材、视频创作、成片剪辑、封面四步，页面复用故事创作的工作台。
   if (mode === 'free')
     return {
       mode,
-      stages: ['assets', 'storyboard', 'export'] as readonly Stage[],
-      labels: ['素材', '视频创作', '成片剪辑'],
+      stages: ['assets', 'storyboard', 'export', 'cover'] as readonly Stage[],
+      labels: ['素材', '视频创作', '成片剪辑', '封面'],
     };
   return mode === 'continuous'
     ? {
         mode,
-        stages: ['brief', 'plan', 'export'] as readonly Stage[],
-        labels: ['创意开发', '视频生成', '成片剪辑'],
+        stages: ['brief', 'plan', 'export', 'cover'] as readonly Stage[],
+        labels: ['创意开发', '视频生成', '成片剪辑', '封面'],
       }
     : {
         mode,
@@ -55,7 +55,8 @@ export function usesBoardShots(video: Pick<Video, 'productionMode'>): boolean {
 export function flowPageStage(video: Pick<Video, 'productionMode'>, stage: Stage): Stage {
   const mode = getProductionFlow(video).mode;
   // 自由创作没有创意和脚本页，这些阶段（包括打开视频时的默认阶段）都落到视频创作。
-  if (mode === 'free') return stage === 'assets' || stage === 'export' ? stage : 'storyboard';
+  if (mode === 'free')
+    return stage === 'assets' || stage === 'export' || stage === 'cover' ? stage : 'storyboard';
   if (mode !== 'storyboard') return stage;
   if (stage === 'brief') return 'script';
   if (stage === 'plan' || stage === 'review') return 'storyboard';

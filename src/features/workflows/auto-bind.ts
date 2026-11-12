@@ -16,6 +16,17 @@ const binding = z.object({
   offset: z.number().int().min(-1024).max(1024).optional(),
   reason: z.string().max(1000).optional(),
 });
+/**
+ * 分辨率档位连到 megapixels 这类数值输入时，直接写入“720p”会让节点报错，
+ * 所以改用分辨率映射；工作流是否支持各档位无法从数值输入判断，由用户填写。
+ */
+function emptyResolutionMapping(mapping: Mapping): Mapping {
+  return {
+    ...mapping,
+    transform: 'resolutionMap',
+    resolutionValues: [],
+  };
+}
 const responseSchema = z.object({
   bindings: z.array(binding).max(200),
   warnings: z.array(z.string().max(2000)).max(50).default([]),
@@ -132,7 +143,11 @@ export class WorkflowAutoBinder {
         continue;
       }
       seen.add(key);
-      const { reason, ...mapping } = item;
+      const { reason, ...binding } = item;
+      const mapping: Mapping =
+        item.source === 'resolution' && typeof value === 'number'
+          ? emptyResolutionMapping(binding)
+          : binding;
       mappings.push(mapping);
       if (reason) notes.push(`${item.nodeId}.${item.input}：${reason}`);
     }

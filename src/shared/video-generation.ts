@@ -9,6 +9,7 @@ import {
   type Workflow,
 } from './domain';
 import { supportsModelCapability } from './model-capabilities';
+import { VIDEO_RESOLUTIONS, videoResolutionLabel } from './video-resolution';
 
 export const DEFAULT_VIDEO_MODES: Mode[] = ['T2VA', 'I2VA'];
 export const DEFAULT_VIDEO_SIZES = ['1280x720', '720x1280'];
@@ -138,7 +139,7 @@ export function isValidVideoSize(size: string): boolean {
 /** 使用模型声明的尺寸匹配画幅；不会修改视频本身的尺寸或裁切返回成品。 */
 export function resolveApiVideoSize(
   model: ModelConfig,
-  spec: Pick<VideoSpec, 'width' | 'height'>,
+  spec: Pick<VideoSpec, 'width' | 'height' | 'resolution'>,
 ): string {
   const sizes = videoModelSizes(model);
   assert(
@@ -147,7 +148,17 @@ export function resolveApiVideoSize(
     '视频模型的尺寸配置无效。',
   );
   const requestedRatio = spec.width / spec.height;
-  return [...sizes].sort((left, right) => {
+  // 旧视频保留原尺寸选择；明确选择档位后，只能从该档位的模型尺寸中匹配比例。
+  const resolutionInfo = VIDEO_RESOLUTIONS.find((item) => item.value === spec.resolution);
+  const compatibleSizes = resolutionInfo
+    ? sizes.filter((size) => Math.min(...size.split('x').map(Number)) === resolutionInfo.height)
+    : sizes;
+  assert(
+    compatibleSizes.length > 0,
+    'UNSUPPORTED_RESOLUTION',
+    `此视频模型不支持 ${videoResolutionLabel(spec.resolution ?? '')} 档位，请更换分辨率或视频模型。`,
+  );
+  return [...compatibleSizes].sort((left, right) => {
     const [leftWidth, leftHeight] = left.split('x').map(Number);
     const [rightWidth, rightHeight] = right.split('x').map(Number);
     return (

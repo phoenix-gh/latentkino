@@ -1,3 +1,4 @@
+import { isDesignAsset } from '../../shared/asset-content';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import {
@@ -59,7 +60,7 @@ export class AssetDraftService {
   private requireEditableAsset(assetId: string): Asset {
     const asset = this.db.require<Asset>('asset', assetId);
     assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
-    assert(asset.type !== 'frame', 'INVALID_ASSET', '最近编辑仅适用于角色、场景和道具。');
+    assert(isDesignAsset(asset), 'INVALID_ASSET', '最近编辑仅适用于角色、场景和道具。');
     return asset;
   }
 

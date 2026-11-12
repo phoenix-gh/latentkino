@@ -166,6 +166,11 @@ export class SettingsService {
         'CLOUD_SERVICE_READONLY',
         '云 GPU 连接由云 GPU 管理，不支持在这里编辑。',
       );
+      assert(
+        !existingService.runningHub,
+        'CLOUD_SERVICE_READONLY',
+        'RunningHub 由云 GPU 中的 RunningHub 设置管理，不支持在这里编辑。',
+      );
     }
     const baseUrl = checkUrl(input.baseUrl);
     if (input.id)
@@ -279,7 +284,9 @@ export class SettingsService {
     )?.data;
     if (!service) return undefined;
     return {
-      provider: service.cloud?.provider ?? ('comfyui' as const),
+      provider:
+        service.cloud?.provider ??
+        (service.runningHub ? ('runninghub' as const) : ('comfyui' as const)),
       serviceName: service.name,
       baseUrl: service.baseUrl,
       accountId: service.cloud?.accountId,

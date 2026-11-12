@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import type { Mapping } from '../../src/shared/domain';
 import { compileWorkflow, planDurations } from '../../src/features/workflows/compiler';
 test('one standard parameter maps to multiple node inputs without mutating the template', () => {
   const template = {
@@ -96,4 +97,114 @@ test('a manual seed binding takes precedence over automatic seed filling', () =>
   );
   expect(output['1'].inputs.seed).toBe(99);
   expect(output['2'].inputs.seed).toBe(2);
+});
+
+test('resolution tiers map to the workflow value such as ResolutionSelector megapixels', () => {
+  const template = {
+    '143': {
+      class_type: 'ResolutionSelector',
+      inputs: { aspect_ratio: '16:9 (Widescreen)', megapixels: 0.4, multiple: 32 },
+    },
+  };
+  const workflow = {
+    template,
+    mappings: [
+      {
+        source: 'resolution',
+        nodeId: '143',
+        input: 'megapixels',
+        transform: 'resolutionMap' as const,
+        resolutionValues: [
+          { resolution: '480p' as const, value: 0.4 },
+          { resolution: '720p' as const, value: 1 },
+        ],
+      },
+    ],
+  };
+  expect(compileWorkflow(workflow, { resolution: '720p' })['143'].inputs.megapixels).toBe(1);
+  expect(compileWorkflow(workflow, { resolution: '480p' })['143'].inputs.megapixels).toBe(0.4);
+  expect(() => compileWorkflow(workflow, { resolution: '4k' })).toThrow(/没有配置 4K 档位/);
+  expect(() =>
+    compileWorkflow(
+      { template, mappings: [{ ...workflow.mappings[0], resolutionValues: [] }] },
+      { resolution: '720p' },
+    ),
+  ).toThrow(/至少填写一个档位/);
+});
+
+test('resolution maps preserve text values and allow explicitly configured higher tiers', () => {
+  const template = { '9': { class_type: 'Video', inputs: { resolution: 'HD' } } };
+  const mappings: Mapping[] = [
+    {
+      source: 'resolution',
+      nodeId: '9',
+      input: 'resolution',
+      transform: 'resolutionMap',
+      resolutionValues: [
+        { resolution: '720p', value: 'HD' },
+        { resolution: '1080p', value: 'FHD' },
+        { resolution: '2k', value: 'QHD' },
+        { resolution: '4k', value: 'UHD' },
+      ],
+    },
+  ];
+  expect(compileWorkflow({ template, mappings }, { resolution: '4k' })['9'].inputs.resolution).toBe(
+    'UHD',
+  );
+  expect(template['9'].inputs.resolution).toBe('HD');
+});
+
+test.each([
+  { target: 0.4, value: '720p' },
+  { target: '720p', value: 0.92 },
+  { target: ['8', 0], value: 0.92 },
+])(
+  'resolution maps reject values incompatible with the target input ($target)',
+  ({ target, value }) => {
+    const mapping: Mapping = {
+      source: 'resolution',
+      nodeId: '9',
+      input: 'resolution',
+      transform: 'resolutionMap',
+      resolutionValues: [{ resolution: '720p', value }],
+    };
+    expect(() =>
+      compileWorkflow(
+        {
+          template: { '9': { class_type: 'ResolutionSelector', inputs: { resolution: target } } },
+          mappings: [mapping],
+        },
+        { resolution: '720p' },
+      ),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_MAPPING' }));
+  },
+);
+
+test.each([
+  [
+    { resolution: '720p', value: 0.92 },
+    { resolution: '720p', value: 1 },
+  ],
+  [{ resolution: 'unknown', value: 1 }],
+  [{ resolution: '720p', value: NaN }],
+  [{ resolution: '720p', value: Infinity }],
+  [{ resolution: '720p', value: ' ' }],
+])('resolution maps reject duplicate tiers and invalid values (%j)', (...rows) => {
+  expect(() =>
+    compileWorkflow(
+      {
+        template: { '9': { class_type: 'ResolutionSelector', inputs: { megapixels: 1 } } },
+        mappings: [
+          {
+            source: 'resolution',
+            nodeId: '9',
+            input: 'megapixels',
+            transform: 'resolutionMap',
+            resolutionValues: rows as Mapping['resolutionValues'],
+          },
+        ],
+      },
+      { resolution: '720p' },
+    ),
+  ).toThrow(expect.objectContaining({ code: 'INVALID_MAPPING' }));
 });

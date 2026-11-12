@@ -307,3 +307,43 @@ test('固定 H3 参考模式将森林定义为场景并保留角色和图片编�
   expect(generate).not.toHaveBeenCalled();
   expect(projects.workspace(video.id).segments[0].prompts.zh).toBe(adapted.prompts.zh);
 });
+
+test('持续镜头使用通用写法适配时，参考音频为空数组而不是缺少占位符', async () => {
+  const projects = new ProjectService(db);
+  const project = projects.create({ name: 'P' });
+  const video = projects.createVideo({
+    projectId: project.id,
+    title: 'C',
+    brief: '森林小路持续向前',
+    productionMode: 'continuous',
+  });
+  db.put('workflow', 'wf-generic', {
+    enabled: true,
+    outputType: 'video',
+    modes: ['T2VA'],
+    template: { '1': { class_type: 'SomeTextToVideo', inputs: {} } },
+  });
+  const generate = vi.fn(async (): Promise<string> => '');
+  const author = new ContinuousAuthoringService(
+    db,
+    projects,
+    { resolveModel: () => ({ provider: {}, model: {} }) } as any,
+    { generate } as any,
+    new AssetService(db, join(root, 'media')),
+  );
+  const base = {
+    videoId: video.id,
+    operation: 'continuous:first' as const,
+    workflowId: 'wf-generic',
+    segmentId: projects.workspace(video.id).segments[0].id,
+  };
+  generate.mockResolvedValueOnce('沿着林间小路缓慢推进。');
+  await author.generate({ ...base, step: 'describe' });
+
+  generate.mockResolvedValueOnce(JSON.stringify({ zh: '最终', en: 'Final' }));
+  const adapted = await author.generate({ ...base, step: 'adapt' });
+
+  expect(adapted.applied).toBe(true);
+  const adaptTask = (generate.mock.calls.at(-1) as any)[2][1].content as string;
+  expect(adaptTask).toContain('参考音频：[]');
+});

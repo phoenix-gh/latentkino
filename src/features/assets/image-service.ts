@@ -1,3 +1,4 @@
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { ReferenceImageService } from './reference-image-service';
 import { supportsModelCapability } from '../../shared/model-capabilities';
 import { assetSummaryFields } from '../../shared/asset-content';
@@ -38,6 +39,18 @@ import type { ImageCreation, ImageCreationInput } from './image-types';
 
 export class ImageCreationService {
   private controllers = new Set<AbortController>();
+  private taskControllers = new Map<string, AbortController>();
+  cancel(creationId: string) {
+    const record = this.db.require<ImageCreation>('image_creation', creationId);
+    if (!isJobFollowUpActive(record)) return record;
+    const saved = this.update(creationId, {
+      status: 'interrupted',
+      followUpStoppedAt: new Date().toISOString(),
+      error: '本地请求已取消；提供商可能仍在执行已接收的生成任务。',
+    });
+    this.taskControllers.get(creationId)?.abort();
+    return saved;
+  }
   private disposed = false;
   constructor(
     private db: StudioDb,
@@ -70,6 +83,7 @@ export class ImageCreationService {
   }
   private update(id: string, patch: Partial<ImageCreation>) {
     const current = this.db.require<ImageCreation>('image_creation', id);
+    if (current.followUpStoppedAt) return current;
     const saved = this.db.put(
       'image_creation',
       id,
@@ -253,6 +267,7 @@ export class ImageCreationService {
   private async generate(record: ImageCreation) {
     const controller = new AbortController();
     this.controllers.add(controller);
+    this.taskControllers.set(record.id, controller);
     let received = false;
     try {
       const provider = this.settings.resolveProvider(record.providerId!);
@@ -271,7 +286,7 @@ export class ImageCreationService {
       received = true;
       await mkdir(this.assets.media.root, { recursive: true });
       const receiptPath = join(this.assets.media.root, record.id + '.image-response.json');
-      if (this.disposed) return;
+      if (this.disposed || controller.signal.aborted) return;
       this.db.put(
         'image_receipt',
         'receipt:' + record.id,
@@ -281,7 +296,7 @@ export class ImageCreationService {
       );
       await writeFile(receiptPath + '.part', JSON.stringify(items));
       await rename(receiptPath + '.part', receiptPath);
-      if (this.disposed) return;
+      if (this.disposed || controller.signal.aborted) return;
       this.update(record.id, { status: 'downloading', recoveryAvailable: true });
       await this.download(record.id, controller);
     } catch (error) {
@@ -297,6 +312,7 @@ export class ImageCreationService {
         });
     } finally {
       this.controllers.delete(controller);
+      this.taskControllers.delete(record.id);
     }
   }
   retryDownload(creationId: string) {
@@ -314,6 +330,7 @@ export class ImageCreationService {
     const saved = this.update(record.id, { status: 'downloading', error: undefined });
     const controller = new AbortController();
     this.controllers.add(controller);
+    this.taskControllers.set(record.id, controller);
     void this.download(record.id, controller)
       .catch((error) => {
         if (!this.disposed)
@@ -325,13 +342,16 @@ export class ImageCreationService {
                 : '下载未完成，请检查网络及媒体目录后重试。',
           });
       })
-      .finally(() => this.controllers.delete(controller));
+      .finally(() => {
+        this.controllers.delete(controller);
+        this.taskControllers.delete(record.id);
+      });
     return saved;
   }
   private async download(creationId: string, controller: AbortController) {
     const receipt = this.db.require<{ path: string }>('image_receipt', 'receipt:' + creationId);
     const items = JSON.parse(await readFile(receipt.path, 'utf8')) as ImageApiItem[];
-    if (this.disposed) return;
+    if (this.disposed || controller.signal.aborted) return;
     const completed = this.db.require<ImageCreation>('image_creation', creationId).fileIds.length;
     for (const item of items.slice(completed)) {
       // 已付费结果的下载恢复不依赖提供商当前是否启用，也不需要读取其认证信息。
@@ -341,9 +361,9 @@ export class ImageCreationService {
       try {
         await writeFile(path, downloaded.bytes);
         await probeMedia(path);
-        if (this.disposed) return;
+        if (this.disposed || controller.signal.aborted) return;
         const file = await this.assets.media.register(path);
-        if (this.disposed) return;
+        if (this.disposed || controller.signal.aborted) return;
         const current = this.db.require<ImageCreation>('image_creation', creationId);
         this.update(creationId, { fileIds: [...current.fileIds, file.id] });
       } catch (error) {

@@ -6,6 +6,7 @@ import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
 import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
 import { StoryboardWorkbench } from '../features/storyboard/StoryboardWorkbench';
 import { EditingWorkbench } from '../features/editing/EditingWorkbench';
+import { CoverWorkbench } from '../features/cover/CoverWorkbench';
 import { ProjectVideos } from './ProjectVideos';
 import { Input } from '../components/ui/input';
 import { NativeSelect } from '../components/ui/native-select';
@@ -429,15 +430,17 @@ export default function App() {
         {page === 'workspace' &&
           workspace &&
           React.createElement(
-            pageStage === 'export'
-              ? EditingWorkbench
-              : workspace.video.productionMode === 'continuous'
-                ? ContinuousWorkbench
-                : pageStage === 'assets'
-                  ? EpisodeAssetsWorkbench
-                  : pageStage === 'storyboard'
-                    ? StoryboardWorkbench
-                    : VideoWorkbench,
+            pageStage === 'cover'
+              ? CoverWorkbench
+              : pageStage === 'export'
+                ? EditingWorkbench
+                : workspace.video.productionMode === 'continuous'
+                  ? ContinuousWorkbench
+                  : pageStage === 'assets'
+                    ? EpisodeAssetsWorkbench
+                    : pageStage === 'storyboard'
+                      ? StoryboardWorkbench
+                      : VideoWorkbench,
             {
               key: workspace.video.id,
               workspace,

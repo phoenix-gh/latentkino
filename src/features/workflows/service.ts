@@ -1,4 +1,4 @@
-import { validateAspectRatioMapping } from './compiler';
+import { validateAspectRatioMapping, validateResolutionMapping } from './compiler';
 import { listBindingTargets, validateListBinding } from './list-bindings';
 import { detectOutputNodes } from './template-nodes';
 import { randomUUID } from 'node:crypto';
@@ -40,7 +40,10 @@ export class WorkflowService {
         'INVALID_MAPPING',
         `节点 ${m.nodeId} 输入 ${m.input} 不存在。`,
       );
-    for (const mapping of input.mappings) validateAspectRatioMapping(mapping);
+    for (const mapping of input.mappings) {
+      validateAspectRatioMapping(mapping);
+      validateResolutionMapping(mapping, input.template[mapping.nodeId].inputs[mapping.input]);
+    }
     const listBindings = input.listBindings ?? [];
     for (const binding of listBindings) validateListBinding(input.template, binding);
     const listTargets = listBindingTargets(input.template, listBindings);
@@ -83,6 +86,11 @@ export class WorkflowService {
       'REFERENCE_LIMIT',
     );
     assert(['image', 'video'].includes(input.outputType), 'INVALID_OUTPUT');
+    assert(
+      !input.runningHubWorkflowId || /^\d+$/.test(input.runningHubWorkflowId),
+      'INVALID_WORKFLOW_ID',
+      'RunningHub 工作流 ID 应为一串数字。',
+    );
     assert(
       !input.promptAdapterId || adapterOptions().some((item) => item.id === input.promptAdapterId),
       'ADAPTER_NOT_FOUND',

@@ -36,6 +36,11 @@ export interface CloudRuntime extends Entity {
     attempts: number;
     status: 'attempting' | 'waiting' | 'cancelled' | 'stopped' | 'accepted';
     nextAttemptAt?: string;
+    /**
+     * 用户取消或开机出错而结束的时间。早于这个时间开始等待的任务随之失败；
+     * 之后新提交的任务会重新自动开机。应用重启造成的停止不记录，等待中的任务继续开机。
+     */
+    endedAt?: string;
   };
   operation?: { kind: 'boot' | 'shutdown' | 'release'; at: string; uncertain: boolean };
   events: { at: string; message: string }[];

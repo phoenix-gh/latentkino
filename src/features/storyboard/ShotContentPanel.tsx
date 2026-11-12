@@ -15,7 +15,12 @@ import {
   WandSparkles,
   X,
 } from 'lucide-react';
-import type { Workspace } from '../../shared/domain';
+import type { Segment, Workspace } from '../../shared/domain';
+import {
+  CharacterVoiceBadge,
+  segmentVoiceStates,
+  withVoiceOverride,
+} from '../../renderer/workbench/CharacterVoiceBadge';
 import { Button, MediaImage, unwrap } from '../../renderer/ui';
 import { toast } from 'sonner';
 import type { ShotAction } from './ShotTermPicker';
@@ -72,6 +77,12 @@ type ShotContentPanelProps = {
   onPickReferences: () => void;
   /** 点参考素材缩略图查看大图。 */
   onZoomReference: (fileId: string, name: string) => void;
+  /** 本分镜段对应的视频段落；角色音色覆盖保存在段落上，尚未保存的新分镜段为空。 */
+  voiceSegment?: Segment;
+  /** 当前视频方案是否接收参考音频（ComfyUI 工作流有音频列表绑定）。 */
+  acceptsAudio: boolean;
+  /** 修改本段对角色默认音色的覆盖，直接保存到段落。 */
+  onVoiceOverridesChange: (segment: Segment, voiceOverrides: Segment['voiceOverrides']) => void;
   onSupplement: () => void;
   /** 右侧分镜图栏正在编辑的关键帧所属镜头。 */
   selectedBeatId?: string;
@@ -101,6 +112,9 @@ export function ShotContentPanel({
   onCopy,
   onPickReferences,
   onZoomReference,
+  voiceSegment,
+  acceptsAudio,
+  onVoiceOverridesChange,
   onSupplement,
   selectedBeatId,
   keyframeThumbnail,
@@ -213,6 +227,9 @@ export function ShotContentPanel({
           onChange={onChange}
           onPick={onPickReferences}
           onZoom={onZoomReference}
+          voiceSegment={voiceSegment}
+          acceptsAudio={acceptsAudio}
+          onVoiceOverridesChange={onVoiceOverridesChange}
         />
         {missing.length > 0 && (
           <div className="board-missing" aria-label="待补充素材">
@@ -400,6 +417,9 @@ function ReferenceStrip({
   onChange,
   onPick,
   onZoom,
+  voiceSegment,
+  acceptsAudio,
+  onVoiceOverridesChange,
 }: {
   workspace: Workspace;
   shot: BoardShot;
@@ -407,6 +427,9 @@ function ReferenceStrip({
   onChange: (patch: Partial<BoardShot>) => void;
   onPick: () => void;
   onZoom: (fileId: string, name: string) => void;
+  voiceSegment?: Segment;
+  acceptsAudio: boolean;
+  onVoiceOverridesChange: (segment: Segment, voiceOverrides: Segment['voiceOverrides']) => void;
 }) {
   const draggingId = useRef('');
   const [retentionVersionId, setRetentionVersionId] = useState('');
@@ -422,6 +445,20 @@ function ReferenceStrip({
     (reference) => reference.versionId === retentionVersionId,
   );
   const menuReference = references.find((reference) => reference.versionId === cardMenu?.versionId);
+  // 角色音色按中栏当前的参考素材推导（含未保存的增删），生成方式和覆盖取自已保存的段落。
+  const voiceStates = voiceSegment
+    ? segmentVoiceStates({
+        workspace,
+        mode: voiceSegment.generationMode ?? 'T2VA',
+        references: shot.referenceVersionIds.map((assetVersionId, slot) => ({
+          assetVersionId,
+          role: '',
+          slot,
+        })),
+        voiceOverrides: voiceSegment.voiceOverrides,
+        acceptsAudio,
+      })
+    : undefined;
 
   function moveReference(versionId: string, to: number) {
     const ids = [...shot.referenceVersionIds];
@@ -511,6 +548,9 @@ function ReferenceStrip({
             shot.referenceRetention?.[reference.versionId],
             reference.asset?.type ?? '',
           );
+          // 音色覆盖按参考图版本的所属素材记录，与段落音色推导一致。
+          const voiceOwnerId = reference.version?.assetId;
+          const voiceState = voiceOwnerId ? voiceStates?.byCharacter.get(voiceOwnerId) : undefined;
           return (
             <li
               key={reference.versionId}
@@ -575,6 +615,24 @@ function ReferenceStrip({
               >
                 <X size={13} />
               </button>
+              {voiceSegment && voiceStates && voiceState && (
+                <CharacterVoiceBadge
+                  className="board-reference-voice"
+                  state={voiceState}
+                  voiceAssets={voiceStates.voiceAssets}
+                  disabled={busy}
+                  onChange={(value) =>
+                    onVoiceOverridesChange(
+                      voiceSegment,
+                      withVoiceOverride(
+                        voiceSegment.voiceOverrides,
+                        voiceState.character.id,
+                        value,
+                      ),
+                    )
+                  }
+                />
+              )}
             </li>
           );
         })}

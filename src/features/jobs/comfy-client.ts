@@ -15,6 +15,8 @@ export interface RemoteOutput {
   filename: string;
   subfolder: string;
   type: string;
+  /** 平台直接给出的结果地址（RunningHub）；ComfyUI 原生输出没有，按 /view 下载。 */
+  url?: string;
 }
 export class ComfyClient {
   constructor(private service: ComfyService) {}
@@ -80,6 +82,30 @@ export class ComfyClient {
       if (attempt < 19) await new Promise((resolve) => setTimeout(resolve, 500));
     }
     throw new StudioError('CLOUD_REMOTE_BUSY', '任务仍在停止中，暂未关机，请稍后重试。');
+  }
+  /** 仅删除指定排队任务；中断执行前重新核对运行编号，避免误停其他客户端任务。 */
+  async cancelTask(promptId: string) {
+    const post = async (path: string, body: unknown) => {
+      // 取消接口成功时可以返回空响应体，不强制解析 JSON。
+      const response = await fetch(this.service.baseUrl + path, {
+        method: 'POST',
+        headers: buildHeaders({ 'Content-Type': 'application/json' }, this.service.headers),
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(20000),
+        redirect: 'error',
+      });
+      assert(response.ok, 'COMFY_CANCEL_FAILED', `取消任务失败（HTTP ${response.status}）。`);
+    };
+    await post('/queue', { delete: [promptId] });
+    const queue = await this.json('/queue');
+    assert(
+      Array.isArray(queue.queue_running) && Array.isArray(queue.queue_pending),
+      'COMFY_CANCEL_UNCONFIRMED',
+      '无法核对远端队列，请在 ComfyUI 确认任务是否已取消。',
+    );
+    if (queue.queue_running?.some((entry: unknown[]) => entry[1] === promptId)) {
+      await post('/interrupt', { prompt_id: promptId });
+    }
   }
   /**
    * 轻量就绪检查：只确认 ComfyUI 已在应答。/system_stats 只有几百字节；
@@ -180,6 +206,8 @@ export class ComfyClient {
   async query(id: string): Promise<{
     state: 'queued' | 'running' | 'completed' | 'failed' | 'unknown' | 'missing';
     history?: any;
+    /** 失败时给用户看的原因；ComfyUI 不提供，由调用方使用默认说明。 */
+    error?: string;
   }> {
     const fromHistory = async () => {
       const item = (await this.json('/history/' + encodeURIComponent(id)))[id];

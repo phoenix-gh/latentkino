@@ -1,6 +1,9 @@
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
-import { assetSummary } from '../../shared/asset-content';
+import { assetSummary, isDesignAsset, isVoiceAsset } from '../../shared/asset-content';
+import { VoiceAssetCard } from './VoiceAssetCard';
+import { VoiceAssetEditor } from './VoiceAssetEditor';
+import './voice-assets.css';
 import type { AssetEditorState } from './asset-editor-state';
 import { SharedAssetCard } from './SharedAssetCard';
 import { AssetGenerationHistory } from './AssetGenerationHistory';
@@ -18,7 +21,7 @@ import {
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, Sparkles, Check, Search, Image as ImageIcon } from 'lucide-react';
+import { Upload, Sparkles, Check, Search, Image as ImageIcon, AudioLines } from 'lucide-react';
 import type {
   Project,
   Workspace,
@@ -128,6 +131,18 @@ export function AssetLibrary({
   // 每次点击“创作图片”都重新挂载编辑器，按询问结果读取草稿或从空白开始。
   const [creationKey, setCreationKey] = useState(0);
   const [uploadType, setUploadType] = useState<Asset['type']>('character');
+  /** 新建音色直接存为共享素材并打开编辑页，名称在编辑页修改。 */
+  async function createVoice() {
+    if (!(await prepareEditorAction())) return;
+    await view.run(async () => {
+      const voice = await unwrap(
+        window.studio.assets.create({ projectId: project.id, type: 'voice', name: '新音色' }),
+      );
+      await load();
+      setCreation(undefined);
+      setSelectedId(voice.id);
+    });
+  }
   const upload = () =>
     view.run(async () => {
       await unwrap(window.studio.images.upload({ projectId: project.id, type: uploadType }));
@@ -158,6 +173,10 @@ export function AssetLibrary({
       <Button disabled={view.busy} onClick={upload}>
         <Upload size={16} />
         上传素材
+      </Button>
+      <Button disabled={view.busy} onClick={() => void createVoice()}>
+        <AudioLines size={16} />
+        新建音色
       </Button>
       <Button primary onClick={openNewCreation}>
         <Sparkles size={16} />
@@ -258,7 +277,7 @@ export function AssetLibrary({
         <div className="page-heading ea-heading">
           <div>
             <h1>共享素材</h1>
-            <p>角色、场景和道具在项目内复用，镜头始终引用选定版本。</p>
+            <p>角色、场景、道具和音色在项目内复用，镜头始终引用选定版本。</p>
           </div>
           {entries}
         </div>
@@ -286,6 +305,20 @@ export function AssetLibrary({
                     .includes(search.toLowerCase()),
                 )
                 .map((asset) => {
+                  if (isVoiceAsset(asset))
+                    return (
+                      <VoiceAssetCard
+                        key={asset.id}
+                        asset={asset}
+                        adoptedVersion={versions.find(
+                          (version) => version.id === asset.adoptedVersionId,
+                        )}
+                        selected={selectedId === asset.id}
+                        busy={view.busy || editorPending}
+                        onEdit={() => selectAsset(asset.id)}
+                        onRemove={() => void removeAsset(asset)}
+                      />
+                    );
                   const list = assetHistoryVersions(asset, versions, jobs);
                   const latest =
                     list.find((version) => version.id === asset.adoptedVersionId) ?? list.at(-1);
@@ -311,7 +344,18 @@ export function AssetLibrary({
             </div>
           )}
         </section>
-        {selectedAsset && (
+        {selectedAsset && isVoiceAsset(selectedAsset) && (
+          <VoiceAssetEditor
+            key={selectedAsset.id}
+            asset={selectedAsset}
+            project={project}
+            versions={versions}
+            onClose={() => setSelectedId('')}
+            onRefresh={refreshAssets}
+            onStateChange={reportEditorState}
+          />
+        )}
+        {selectedAsset && !isVoiceAsset(selectedAsset) && (
           <ImageCreationEditor
             key={selectedAsset.id}
             asset={selectedAsset}
@@ -400,7 +444,7 @@ export function AssetPicker({
     ];
   const visibleVersions = versions.filter(
     (v) =>
-      assets.some((a) => a.id === v.assetId && !a.deletedAt && a.type !== 'frame') ||
+      assets.some((a) => a.id === v.assetId && !a.deletedAt && isDesignAsset(a)) ||
       selected.some((r) => r.assetVersionId === v.id) ||
       created.some((item) => item.version.id === v.id),
   );

@@ -6,6 +6,8 @@ import { Button, Empty, Modal, Status, unwrap } from '../../renderer/ui';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import type { GenerationService } from './service';
 import './tasks.css';
+import { confirmAction } from '../../renderer/dialogs';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 
 type TaskList = ReturnType<GenerationService['list']>;
 type TaskItem = TaskList['items'][number];
@@ -39,7 +41,7 @@ function groupByDay(tasks: TaskItem[], now = new Date()): TaskDay[] {
   return days;
 }
 
-/** 全局任务仅查看状态和显式停止待核实任务的本地跟进，不导航或保存当前页面草稿。 */
+/** 全局任务支持查看、取消和停止待核实任务的跟进，不导航或保存当前页面草稿。 */
 export function TaskDrawer({ onClose }: { onClose: () => void }) {
   const [scope, setScope] = useState<TaskScope>('all');
   const [offset, setOffset] = useState(0);
@@ -115,6 +117,34 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
       setStopping(false);
     }
   }
+  async function cancelTask(task?: TaskItem) {
+    if (stopping) return;
+    if (
+      !(await confirmAction(
+        task
+          ? `取消“${task.targetName}”？`
+          : '取消当前所有未完成任务（包括其他项目和分页中的任务）？',
+      ))
+    )
+      return;
+    setStopping(true);
+    try {
+      if (task) await unwrap(window.studio.jobs.cancel({ jobId: task.id, source: task.source }));
+      else await unwrap(window.studio.jobs.cancelAll());
+      setRefreshVersion((current) => current + 1);
+      setNotice((current) => ({
+        message: '已取消本地任务，远端执行情况可查看任务详情。',
+        sequence: current.sequence + 1,
+      }));
+    } catch (error) {
+      setNotice((current) => ({
+        message: error instanceof Error ? error.message : String(error),
+        sequence: current.sequence + 1,
+      }));
+    } finally {
+      setStopping(false);
+    }
+  }
 
   return (
     <>
@@ -127,6 +157,9 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
             </TabsList>
           </Tabs>
           {tasks && <span className="task-drawer-count">共 {tasks.total} 个</span>}
+          <Button small disabled={stopping || !tasks?.total} onClick={() => void cancelTask()}>
+            取消全部当前任务
+          </Button>
           <Button
             small
             disabled={loading}
@@ -157,7 +190,13 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
               <section key={day.label} className="task-drawer-day" aria-label={day.label}>
                 <h3 className="task-drawer-day-label">{day.label}</h3>
                 {day.tasks.map((task) => (
-                  <TaskCard key={task.id} task={task} onStop={() => setConfirmation(task)} />
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    onStop={() => setConfirmation(task)}
+                    onCancel={() => void cancelTask(task)}
+                    cancelling={stopping}
+                  />
                 ))}
               </section>
             ))}
@@ -215,8 +254,19 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
  * 一个任务一行：图标区分图片和视频，标题行放名称和状态，下面一行写项目、模型和时间。
  * 失败或待核实的原因直接显示（最多两行，悬停看全文），任务编号收在“详情”里。
  */
-function TaskCard({ task, onStop }: { task: TaskItem; onStop: () => void }) {
-  const stopped = !!task.followUpStoppedAt;
+function TaskCard({
+  task,
+  onStop,
+  onCancel,
+  cancelling,
+}: {
+  task: TaskItem;
+  onStop: () => void;
+  onCancel: () => void;
+  cancelling: boolean;
+}) {
+  const cancelled = task.status === 'interrupted' && !!task.error?.includes('取消');
+  const stopped = !!task.followUpStoppedAt && !cancelled;
   const created = new Date(task.createdAt);
   const time = created.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const location = task.videoName ? `${task.projectName} / ${task.videoName}` : task.projectName;
@@ -234,7 +284,13 @@ function TaskCard({ task, onStop }: { task: TaskItem; onStop: () => void }) {
       <div className="task-drawer-card-body">
         <div className="task-drawer-card-heading">
           <h4 title={task.targetName}>{task.targetName}</h4>
-          {stopped ? <Badge variant="secondary">已停止跟进</Badge> : <Status value={task.status} />}
+          {cancelled ? (
+            <Badge variant="secondary">已取消</Badge>
+          ) : stopped ? (
+            <Badge variant="secondary">已停止跟进</Badge>
+          ) : (
+            <Status value={task.status} />
+          )}
         </div>
         <p className="task-drawer-card-meta" title={location}>
           {location}
@@ -267,6 +323,11 @@ function TaskCard({ task, onStop }: { task: TaskItem; onStop: () => void }) {
           {canStop && (
             <Button small onClick={onStop}>
               停止跟进
+            </Button>
+          )}
+          {isJobFollowUpActive(task) && (
+            <Button small disabled={cancelling} onClick={onCancel}>
+              取消任务
             </Button>
           )}
         </div>

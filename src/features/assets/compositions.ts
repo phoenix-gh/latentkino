@@ -6,6 +6,7 @@
  * - 素材在 templateSelections.composition 记录选择：不填用方案默认，'none' 为无；
  *   引用的构图找不到时按“无”处理。
  */
+import { isDesignAssetType } from '../../shared/asset-content';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
@@ -122,7 +123,7 @@ export function assertCompositionSelection(
   previous?: string,
 ) {
   if (selection === undefined || selection === NO_COMPOSITION || selection === previous) return;
-  assert(assetType !== 'frame', 'ASSET_TEMPLATE_MISMATCH', '镜头画面不使用构图。');
+  assert(isDesignAssetType(assetType), 'ASSET_TEMPLATE_MISMATCH', '镜头画面不使用构图。');
   assert(
     listCompositions(db, assetType).some((item) => item.id === selection),
     'COMPOSITION_MISMATCH',

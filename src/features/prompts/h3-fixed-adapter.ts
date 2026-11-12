@@ -30,6 +30,15 @@ export interface H3FixedReference {
   retention?: ReferenceRetention;
 }
 
+/** 本段带入的参考音频：<Audio N> 是 <Subject M>（Sx）的音色参考。 */
+export interface H3FixedVoice {
+  audioNumber: number;
+  /** 说话角色在本段引用中的图片编号。 */
+  subjectNumber: number;
+  speaker: string;
+  description: string;
+}
+
 export interface H3FixedInput {
   mode: Mode;
   seconds: number;
@@ -40,6 +49,8 @@ export interface H3FixedInput {
   ambience: string;
   references: H3FixedReference[];
   visualStyle: string;
+  /** 只有 Reference 模式使用；没有时不写音频定义。 */
+  voices?: H3FixedVoice[];
 }
 
 const FRAME_ROLES = ['first_frame', 'keyframe', 'last_frame'];
@@ -63,7 +74,7 @@ export function writeH3FixedPrompt(input: H3FixedInput): string {
   if (input.mode === 'Reference') {
     const description = [style ? `画面风格：${style}。` : '', ...shots].filter(Boolean);
     return [
-      `subject_definitions:\n${subjectDefinitions(input).join('\n')}`,
+      `subject_definitions:\n${[...subjectDefinitions(input), ...voiceDefinitions(input)].join('\n')}`,
       `summary:\n${summaryLine(input, toText)}`,
       `retention_analysis:\n${retentionLines(input, labels).join('\n')}`,
       `detailed_description:\n${description.join('\n')}`,
@@ -111,6 +122,15 @@ function subjectDefinitions(input: H3FixedInput) {
     const summary = ensurePeriod(reference.summary);
     const content = SUBJECT_KINDS[reference.inputRole]?.(reference.name) ?? reference.name;
     return `<Subject ${reference.number}> 是 <Picture ${reference.number}> 中的${content}${summary ? `：${summary}` : '。'}`;
+  });
+}
+
+/** 参考音频照 H3 指引写在主体定义里，编号与提交的音频顺序一致。 */
+function voiceDefinitions(input: H3FixedInput) {
+  return (input.voices ?? []).map((voice) => {
+    const lead = `<Audio ${voice.audioNumber}> 是 <Subject ${voice.subjectNumber}>（${voice.speaker}）的音色参考`;
+    const description = voice.description.trim();
+    return description ? `${lead}：${ensurePeriod(description)}` : `${lead}。`;
   });
 }
 

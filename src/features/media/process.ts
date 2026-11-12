@@ -133,6 +133,34 @@ export async function probeMedia(path: string): Promise<MediaInfo> {
 }
 
 /**
+ * 读取音频或视频文件的总时长与是否含音轨。纯音频文件没有画面，不能用 probeMedia。
+ */
+export async function probeAudioSource(
+  path: string,
+): Promise<{ durationSeconds: number; hasAudio: boolean }> {
+  const text = await runMediaTool(resolveToolPath('ffprobe'), [
+    '-v',
+    'error',
+    '-show_streams',
+    '-show_format',
+    '-of',
+    'json',
+    path,
+  ]);
+  let data: any;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new StudioError('INVALID_MEDIA', '无法读取媒体信息。');
+  }
+  const audio = data.streams?.find((stream: any) => stream.codec_type === 'audio');
+  return {
+    durationSeconds: Number(data.format?.duration ?? audio?.duration ?? 0),
+    hasAudio: !!audio,
+  };
+}
+
+/**
  * 把文件路径写进 ffmpeg 滤镜参数（如 subtitles、whisper 的文件名）：
  * 先按选项值转义冒号、引号和反斜杠，再按滤镜图转义方括号、逗号和分号。
  * Windows 路径统一换成正斜杠，盘符后的冒号也会被转义。

@@ -1,3 +1,4 @@
+import { isDesignAssetType } from '../../shared/asset-content';
 import { useEffect, useState } from 'react';
 import { Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -39,7 +40,7 @@ export function ImageTemplateTools({
   >({});
 
   useEffect(() => {
-    if (!open || assetType === 'frame') return;
+    if (!open || !isDesignAssetType(assetType)) return;
     let live = true;
     void Promise.all(
       SELECTABLE_STAGES.map((stage) =>
@@ -89,7 +90,7 @@ export function ImageTemplateTools({
 
   return (
     <>
-      {assetType !== 'frame' && (
+      {isDesignAssetType(assetType) && (
         <CompositionPicker
           project={project}
           assetType={assetType}

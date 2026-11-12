@@ -3,7 +3,7 @@
  * 参考素材列表、生成能力和成品输出几段，各段的交互放在 editor/ 下的子组件中。
  */
 import React, { useMemo, useRef, useState } from 'react';
-import { Sparkles, Upload } from 'lucide-react';
+import { Download, Sparkles, Upload } from 'lucide-react';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Textarea } from '../../components/ui/textarea';
@@ -68,7 +68,13 @@ export function WorkflowEditor({
   const [analysisModel, setAnalysisModel] = useState(() => defaultAnalysisModel(settings));
   const [analysis, setAnalysis] = useState<BindingAnalysis | null>(null);
 
+  const [runningHubId, setRunningHubId] = useState(workflow?.runningHubWorkflowId ?? '');
+
   const template = useMemo(() => parseApiWorkflow(json) ?? {}, [json]);
+  // 指定 RunningHub（或默认服务是 RunningHub）时，工作流从 RunningHub 按工作流 ID 获取。
+  const effectiveServiceId = draft.serviceId ?? settings.activeComfyServiceId;
+  const usesRunningHub =
+    settings.services.find((service) => service.id === effectiveServiceId)?.runningHub === true;
   const nodeCount = Object.keys(template).length;
   const listBindings = draft.listBindings ?? [];
   const detectedLists = useMemo(() => detectListBindings(template), [template]);
@@ -127,6 +133,25 @@ export function WorkflowEditor({
       );
       if (selected)
         applyJson(await unwrap(window.studio.desktop.readJson({ path: selected.paths[0] })));
+    });
+  }
+
+  /**
+   * 按 RunningHub 工作流 ID 获取 API 格式工作流，之后与导入 ComfyUI 工作流一样绑定参数。
+   * 提交任务时也提交到这个工作流，所以编号随工作流一起保存。
+   */
+  function fetchRunningHubWorkflow() {
+    return view.run(async () => {
+      setError('');
+      const fetched = await unwrap(
+        window.studio.cloud.runningHubWorkflow({ workflowId: runningHubId }),
+      );
+      applyJson(JSON.stringify(fetched.template, null, 2));
+      setDraft((current) => ({
+        ...current,
+        runningHubWorkflowId: fetched.workflowId,
+        name: current.name || `RunningHub ${fetched.workflowId}`,
+      }));
     });
   }
 
@@ -248,18 +273,49 @@ export function WorkflowEditor({
           <div className="workflow-editor-section-heading">
             <h3>API 格式工作流</h3>
             <span className="muted">{nodeCount ? `已识别 ${nodeCount} 个节点` : '尚未导入'}</span>
-            <Button small onClick={importJson}>
-              <Upload size={14} />
-              选择 JSON 文件
-            </Button>
+            {!usesRunningHub && (
+              <Button small onClick={importJson}>
+                <Upload size={14} />
+                选择 JSON 文件
+              </Button>
+            )}
           </div>
+          {usesRunningHub && (
+            <div className="row">
+              <Input
+                aria-label="RunningHub 工作流 ID"
+                inputMode="numeric"
+                placeholder="RunningHub 工作流 ID（工作流页面地址末尾的数字）"
+                value={runningHubId}
+                onChange={(event) => setRunningHubId(event.target.value)}
+              />
+              <Button
+                small
+                disabled={view.busy || !runningHubId.trim()}
+                onClick={fetchRunningHubWorkflow}
+              >
+                <Download size={14} />
+                {draft.runningHubWorkflowId ? '重新获取' : '获取工作流'}
+              </Button>
+            </div>
+          )}
+          {usesRunningHub && draft.runningHubWorkflowId && (
+            <p className="muted">
+              已获取 RunningHub 工作流 {draft.runningHubWorkflowId}
+              ，任务会提交到这个工作流；该工作流需在 RunningHub 上保存并手动运行过一次。
+            </p>
+          )}
           <Textarea
             className="code-input"
             aria-label="工作流 API JSON"
             rows={5}
             value={json}
             onChange={(event) => applyJson(event.target.value)}
-            placeholder="粘贴 ComfyUI 导出的 API 格式工作流 JSON"
+            placeholder={
+              usesRunningHub
+                ? '填写 RunningHub 工作流 ID 后点“获取工作流”'
+                : '粘贴 ComfyUI 导出的 API 格式工作流 JSON'
+            }
           />
         </section>
         <ParameterBindingSection

@@ -28,6 +28,7 @@ import type {
   Workspace,
 } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { workflowAcceptsAudio } from '../../shared/segment-voices';
 import {
   resolveSelectableVideoGenerationTarget,
   resolveVideoGenerationSettings,
@@ -963,6 +964,18 @@ function BoardSession({
     if (run.requestId) await unwrap(window.studio.authoring.cancel({ requestId: run.requestId }));
   }
 
+  /** 音色覆盖不影响分镜内容，先保存未保存的修改，再按最新段落写入覆盖。 */
+  function changeVoiceOverrides(segment: Segment, voiceOverrides: Segment['voiceOverrides']) {
+    return shotAction(segment.planSource?.boardShotId ?? current!.id, 'voice', async () => {
+      await save();
+      const latest = await unwrap(window.studio.videos.get({ videoId: workspace.video.id }));
+      const saved = latest.segments.find((item) => item.id === segment.id);
+      if (!saved) return;
+      await unwrap(window.studio.segments.save({ ...saved, voiceOverrides }));
+      await reload();
+    });
+  }
+
   function adoptVideo(segment: Segment, resultId: string) {
     return shotAction(segment.planSource?.boardShotId ?? current!.id, 'adopt-video', async () => {
       await save();
@@ -1197,6 +1210,11 @@ function BoardSession({
               onCopy={() => setCopyOpen(true)}
               onPickReferences={() => setReferencePickerOpen(true)}
               onZoomReference={(fileId, name) => setZoom({ fileId, title: `素材预览：${name}` })}
+              voiceSegment={currentSegments[Math.min(historyPartIndex, currentSegments.length - 1)]}
+              acceptsAudio={workflowAcceptsAudio(generationFor(modeOf(current))?.workflow)}
+              onVoiceOverridesChange={(segment, voiceOverrides) =>
+                void changeVoiceOverrides(segment, voiceOverrides)
+              }
               onSupplement={() => void openSupplement()}
               selectedBeatId={selectedBeatId}
               keyframeThumbnail={(beat) => {

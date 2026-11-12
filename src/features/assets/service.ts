@@ -1,3 +1,4 @@
+import { isLibraryAsset, isVoiceAsset } from '../../shared/asset-content';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { unlink } from 'node:fs/promises';
@@ -37,9 +38,9 @@ export class AssetService {
         '资产已更新，请刷新后再删除。',
       );
       assert(
-        !asset.deletedAt && asset.type !== 'frame',
+        !asset.deletedAt && isLibraryAsset(asset),
         'INVALID_ASSET',
-        '请选择未删除的角色、场景或道具。',
+        '请选择未删除的角色、场景、道具或音色。',
       );
       assert(
         !this.db
@@ -230,13 +231,52 @@ export class AssetService {
     });
   }
 
+  /**
+   * 角色默认音色指向音色素材而不是版本：音色换采用版本时角色无需变动，也不产生新版本。
+   * 共享角色只能引用共享音色，避免其他集引用到看不见的本集音色。
+   */
+  setDefaultVoice(input: {
+    assetId: string;
+    expectedRevision: number;
+    voiceAssetId?: string;
+  }): Asset {
+    return this.db.transaction(() => {
+      const character = this.db.require<Asset>('asset', input.assetId);
+      assert(!character.deletedAt, 'ASSET_DELETED', '资产已删除。');
+      assert(character.type === 'character', 'INVALID_ASSET_TYPE', '只有角色可以设置默认音色。');
+      assert(
+        character.revision === input.expectedRevision,
+        'REVISION_CONFLICT',
+        '素材已更新，请刷新后再设置音色。',
+      );
+      if (input.voiceAssetId) {
+        const voice = this.db.get<Asset>('asset', input.voiceAssetId)?.data;
+        assert(
+          voice &&
+            isVoiceAsset(voice) &&
+            !voice.deletedAt &&
+            voice.projectId === character.projectId &&
+            (!voice.videoId || voice.videoId === character.videoId),
+          'INVALID_VOICE',
+          '请选择本项目中可用的音色。',
+        );
+      }
+      return this.db.put(
+        'asset',
+        character.id,
+        { ...character, defaultVoiceAssetId: input.voiceAssetId || undefined },
+        character.revision,
+      ).data;
+    });
+  }
+
   share(input: { assetId: string; expectedRevision: number }): Asset {
     return this.db.transaction(() => {
       const source = this.db.require<Asset>('asset', input.assetId);
       assert(
-        !source.deletedAt && source.type !== 'frame',
+        !source.deletedAt && isLibraryAsset(source),
         'INVALID_SOURCE',
-        '请选择未删除的角色、场景或道具。',
+        '请选择未删除的角色、场景、道具或音色。',
       );
       if (!source.videoId && source.originVideoId) return source;
       assert(source.videoId, 'INVALID_SOURCE', '请选择本集素材。');
@@ -267,7 +307,7 @@ export class AssetService {
   list(projectId: string) {
     const assets = this.db
       .list<Asset>('asset', projectId)
-      .filter((asset) => !asset.deletedAt && asset.type !== 'frame' && !asset.videoId);
+      .filter((asset) => !asset.deletedAt && isLibraryAsset(asset) && !asset.videoId);
     const sharedIds = new Set(assets.map((asset) => asset.id));
     const linkedVersions = new Set(assets.map((asset) => asset.sourceAssetVersionId));
     const versions = this.db

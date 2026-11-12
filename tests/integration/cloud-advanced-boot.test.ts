@@ -6,6 +6,8 @@ import { CloudService } from '../../src/features/cloud/service';
 import { XiangongClient } from '../../src/features/cloud/xiangong-client';
 import { StudioError } from '../../src/shared/domain';
 import { isBootRetryActive } from '../../src/features/cloud/types';
+import { GenerationService } from '../../src/features/jobs/service';
+import type { Job } from '../../src/shared/domain';
 async function fixture(f: any) {
   const vault = new EncryptedSecretStore(f.db, Buffer.alloc(32, 3)),
     settings = new SettingsService(f.db, f.root, vault),
@@ -311,6 +313,121 @@ test('cancel also invalidates an initial start queued behind a separate refresh'
       await vi.advanceTimersByTimeAsync(9000);
       expect(isBootRetryActive(x.state())).toBe(false);
       expect(x.boot).not.toHaveBeenCalled();
+    } finally {
+      x.cloud.dispose();
+      vi.useRealTimers();
+    }
+  }));
+
+test('a task that finds no GPU keeps waiting and the boot is retried every three seconds', async () =>
+  withContinuousFixture(async (f) => {
+    vi.useFakeTimers();
+    const x = await fixture(f);
+    try {
+      x.boot.mockRejectedValueOnce(noGpu()).mockResolvedValue(undefined);
+      await expect(x.cloud.prepare(x.service.id)).resolves.toBe('waiting_instance');
+      expect(x.boot).toHaveBeenCalledTimes(1);
+      expect(x.state().bootRetry).toMatchObject({ status: 'waiting', attempts: 1 });
+      expect(x.cloud.isWaitingForGpu(x.service.id)).toBe(true);
+      // 重试期间再次准备不另发开机命令。
+      await expect(x.cloud.prepare(x.service.id)).resolves.toBe('waiting_instance');
+      expect(x.boot).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(x.boot).toHaveBeenCalledTimes(2);
+      expect(x.state().bootRetry?.status).toBe('accepted');
+      expect(x.cloud.isWaitingForGpu(x.service.id)).toBe(false);
+    } finally {
+      x.cloud.dispose();
+      vi.useRealTimers();
+    }
+  }));
+
+test('cancelling fails tasks that were already waiting, while later tasks and restarts boot again', async () =>
+  withContinuousFixture(async (f) => {
+    vi.useFakeTimers();
+    const x = await fixture(f);
+    try {
+      x.boot.mockRejectedValue(noGpu());
+      const waitingSince = new Date().toISOString();
+      await x.cloud.prepare(x.service.id, waitingSince);
+      await vi.advanceTimersByTimeAsync(1000);
+      x.cloud.cancelBoot(x.service.id);
+      await expect(x.cloud.prepare(x.service.id, waitingSince)).rejects.toMatchObject({
+        code: 'CLOUD_BOOT_CANCELLED',
+      });
+      expect(x.boot).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(x.cloud.prepare(x.service.id, new Date().toISOString())).resolves.toBe(
+        'waiting_instance',
+      );
+      expect(x.boot).toHaveBeenCalledTimes(2);
+      expect(isBootRetryActive(x.state())).toBe(true);
+      // 应用重启只停止重试，不记录结束时间；等待中的任务下一轮继续开机。
+      x.cloud.dispose();
+      const restarted = x.make();
+      try {
+        expect(restarted.list().runtimes[0].bootRetry?.status).toBe('stopped');
+        await expect(restarted.prepare(x.service.id, waitingSince)).resolves.toBe(
+          'waiting_instance',
+        );
+        expect(x.boot).toHaveBeenCalledTimes(3);
+      } finally {
+        restarted.dispose();
+      }
+    } finally {
+      x.cloud.dispose();
+      vi.useRealTimers();
+    }
+  }));
+
+test('waiting for a GPU does not count towards the fifteen-minute start timeout', async () =>
+  withContinuousFixture(async (f) => {
+    vi.useFakeTimers();
+    const x = await fixture(f);
+    try {
+      x.boot.mockRejectedValue(noGpu());
+      const settings = new SettingsService(
+        f.db,
+        f.root,
+        new EncryptedSecretStore(f.db, Buffer.alloc(32, 3)),
+      );
+      const workflow = f.db.put('workflow', 'wf', {
+        name: 'video',
+        serviceId: x.service.id,
+        outputType: 'image',
+        enabled: true,
+        modes: ['T2VA'],
+        template: { '1': { class_type: 'MissingNode', inputs: {} } },
+        mappings: [],
+        outputNodes: ['1'],
+        maxSeconds: 10,
+        durationOptions: [],
+        maxReferences: 0,
+      }).data;
+      const jobs = new GenerationService(f.db, f.projects, f.assets, settings, () => {}, x.cloud);
+      const job = jobs.trial({
+        projectId: f.project.id,
+        workflowId: workflow.id,
+        parameters: { prompt: 'hello' },
+      });
+      await jobs.tick();
+      expect(f.db.require<Job>('job', job.id).status).toBe('waiting_instance');
+      await vi.advanceTimersByTimeAsync(20 * 60 * 1000);
+      await jobs.tick();
+      expect(f.db.require<Job>('job', job.id)).toMatchObject({ status: 'waiting_instance' });
+      // 拿到 GPU 后从那时起计时，不会因前面排队的 20 分钟立即超时。
+      x.boot.mockResolvedValue(undefined);
+      await vi.advanceTimersByTimeAsync(3000);
+      x.setStatus('booting');
+      await jobs.tick();
+      expect(f.db.require<Job>('job', job.id).status).toBe('waiting_instance');
+      await vi.advanceTimersByTimeAsync(16 * 60 * 1000);
+      await jobs.tick();
+      expect(f.db.require<Job>('job', job.id)).toMatchObject({
+        status: 'failed',
+        error: expect.stringContaining('15 分钟'),
+      });
+      jobs.stop();
     } finally {
       x.cloud.dispose();
       vi.useRealTimers();

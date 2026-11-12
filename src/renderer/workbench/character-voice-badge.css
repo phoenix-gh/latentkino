@@ -1,0 +1,30 @@
+/* 角色素材卡上的音色喇叭：叠在缩略图右下角，和移除按钮同样的圆形深色底，不占卡片布局。 */
+.character-voice-badge {
+  display: flex;
+  padding: 3px;
+  border: none;
+  border-radius: 50%;
+  color: white;
+  background: #000b;
+  cursor: pointer;
+}
+.character-voice-badge.is-muted {
+  color: #fffa;
+}
+.character-voice-badge.has-warning {
+  color: var(--warning, #f59e0b);
+}
+.character-voice-badge:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.character-voice-badge:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.character-voice-warning-text {
+  max-width: 260px;
+  color: var(--warning, #b45309);
+  font-weight: normal;
+  white-space: normal;
+}

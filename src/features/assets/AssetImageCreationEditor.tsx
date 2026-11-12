@@ -37,6 +37,7 @@ import { promptWithReferenceLabels } from './reference-description';
 import { ImageDescriptionComposer } from './ImageDescriptionComposer';
 import { ImageTemplateTools } from './ImageTemplateTools';
 import { CharacterTraitsField } from './CharacterTraitsField';
+import { CharacterVoiceField } from './CharacterVoiceField';
 import './asset-image-creation.css';
 import { ImageViewer } from '../../renderer/ImageViewer';
 
@@ -299,7 +300,10 @@ export function AssetImageCreationEditor({
         }
       />
       {asset.type === 'character' && (
-        <CharacterTraitsField asset={asset} disabled={!ready} onSaved={onRefresh} />
+        <>
+          <CharacterTraitsField asset={asset} disabled={!ready} onSaved={onRefresh} />
+          <CharacterVoiceField asset={asset} disabled={!ready} onSaved={onRefresh} />
+        </>
       )}
       <ImageCreationDraftNote />
     </>

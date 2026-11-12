@@ -5,6 +5,7 @@ import { validateGenerationSettings } from '../settings/video-settings';
 import { validateImageGenerationTarget } from '../settings/image-generation';
 import { videoProgress } from '../../shared/video-progress';
 import { videoSpecWithAspectRatio } from '../../shared/video-aspect-ratio';
+import { VIDEO_RESOLUTION_VALUES } from '../../shared/video-resolution';
 import { editSignature } from '../editing/service';
 import type { EditDocument, EditOutput } from '../editing/types';
 import { assertMode } from '../../shared/generation-modes';
@@ -25,6 +26,7 @@ import {
   type Video,
   type Segment,
   type VideoSpec,
+  type VideoResolution,
   type Workspace,
   type Shot,
 } from '../../shared/domain';
@@ -37,6 +39,7 @@ const specSchema = z.object({
   height: z.number().int().min(64).max(8192),
   fps: z.number().min(1).max(120),
   targetSeconds: z.union([z.number().min(1).max(3600), z.literal('auto')]),
+  resolution: z.enum(VIDEO_RESOLUTION_VALUES).optional(),
 });
 export class ProjectService {
   constructor(private db: StudioDb) {}
@@ -192,6 +195,7 @@ export class ProjectService {
       videoId: string;
       expectedRevision: number;
       aspectRatio?: string;
+      resolution?: VideoResolution;
       visualStyle?: VideoVisualStyle;
     } & import('../../shared/domain').VideoGenerationSettings,
   ): Video {
@@ -208,7 +212,11 @@ export class ProjectService {
       'videoGenerationByMode',
     ].some((field) => Object.hasOwn(input, field));
     const appearanceOnly =
-      !hasGenerationInput && (input.aspectRatio !== undefined || input.visualStyle !== undefined);
+      !hasGenerationInput &&
+      (input.aspectRatio !== undefined ||
+        input.resolution !== undefined ||
+        input.visualStyle !== undefined);
+    if (input.resolution !== undefined) specSchema.shape.resolution.parse(input.resolution);
     const value = {
       // 画幅与风格独立保存，不能清空或重新校验已隐藏的旧生成绑定。
       ...(appearanceOnly ? {} : validateGenerationSettings(this.db, input)),
@@ -222,11 +230,24 @@ export class ProjectService {
       return this.saveVideo({
         ...old,
         ...value,
-        spec: videoSpecWithAspectRatio(old.spec, input.aspectRatio),
+        spec: {
+          ...videoSpecWithAspectRatio(old.spec, input.aspectRatio),
+          ...(input.resolution !== undefined ? { resolution: input.resolution } : {}),
+        },
       });
     }
     assert(!old.deletedAt, 'NOT_FOUND', '视频已删除。');
-    return this.db.put('video', old.id, { ...old, ...value }, old.revision).data;
+    return this.db.put(
+      'video',
+      old.id,
+      {
+        ...old,
+        ...value,
+        spec:
+          input.resolution === undefined ? old.spec : { ...old.spec, resolution: input.resolution },
+      },
+      old.revision,
+    ).data;
   }
   listVideos(projectId: string) {
     return this.db.list<Video>('video', projectId).filter((v) => !v.deletedAt);
@@ -280,8 +301,10 @@ export class ProjectService {
       return {
         videoId: video.id,
         progress,
-        coverFileId: result?.thumbnailId ?? result?.fileId ?? reference?.fileId,
-        coverIsVideo: !!result && !result.thumbnailId,
+        // 采用过的封面优先；没有时取第一段的结果或参考图。
+        coverFileId:
+          video.cover?.adoptedFileId ?? result?.thumbnailId ?? result?.fileId ?? reference?.fileId,
+        coverIsVideo: !video.cover?.adoptedFileId && !!result && !result.thumbnailId,
         segmentCount: segments.filter(
           (s) => video.productionMode !== 'continuous' || s.continuousPlanned || s.adoptedResultId,
         ).length,
@@ -420,6 +443,9 @@ export class ProjectService {
       description: input.description,
       prompts,
       references: input.references,
+      // 音色覆盖只影响下次提交带入的参考音频，不使已生成结果失效；提示词另有重新适配提醒。
+      voiceOverrides: input.voiceOverrides,
+      promptsVoiceSignature: input.promptsVoiceSignature,
       confirmedRevision: changed
         ? undefined
         : old.confirmedRevision === old.revision

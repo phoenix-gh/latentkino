@@ -576,14 +576,26 @@
     margin-bottom: 17px;
     min-height: 151px;
   }
+  /* 卡片外包一层，角色音色喇叭叠在缩略图右上角，避免按钮嵌套按钮。 */
+  .reference-item-wrap {
+    position: relative;
+    display: flex;
+    flex: 0 0 calc((100% - 20px) / 3);
+    min-width: 100px;
+  }
   .reference-item {
     border: 0;
     background: transparent;
     padding: 0;
     text-align: left;
-    flex: 0 0 calc((100% - 20px) / 3);
-    min-width: 100px;
+    flex: 1 1 auto;
+    min-width: 0;
     color: var(--primary);
+  }
+  .reference-item-voice {
+    position: absolute;
+    top: 6px;
+    right: 6px;
   }
   .reference-item .media-image,
   .reference-item .media-placeholder {

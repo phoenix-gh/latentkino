@@ -276,8 +276,9 @@ test('英语情景剧：剧本用英文台词嵌入目标表达，分镜一镜�
   expect(storyboard).toContain('台词原文照抄');
   expect(storyboard).toContain('每秒约 2 个英文单词');
   expect(storyboard).toContain('不出现字幕');
-  // 带声音的模型每段重新选声音，每段第一次开口时带上角色特点里的声音描述。
-  expect(storyboard).toContain('角色特点（traits）里的声音描述');
+  // 角色固有的声音由改写环节从角色特点和参考音色带上，分镜台词前不再重复声音描述。
+  expect(storyboard).toContain('不写角色固有的声音');
+  expect(storyboard).not.toContain('慈祥的老年女声');
   // 角色设定只写看得见的部分，性格和声音写在角色特点里，不进入出图提示词。
   const design = file('english-sitcom/asset-character-design.md');
   expect(design).toContain('锁定特征');

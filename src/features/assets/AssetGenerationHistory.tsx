@@ -1,4 +1,5 @@
 import { ZoomIn } from 'lucide-react';
+import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
 import { NO_COMPOSITION } from '../../shared/asset-template';
 import type { Asset, AssetEditableContent, AssetVersion, Job } from '../../shared/domain';
 import { assetSummary } from '../../shared/asset-content';
@@ -12,13 +13,6 @@ type AssetGenerationHistoryProps = {
   jobs: Job[];
   onClose: () => void;
   onPreview: (version: AssetVersion) => void;
-};
-
-const ASSET_TYPE_LABELS: Record<Asset['type'], string> = {
-  character: '角色',
-  scene: '场景',
-  prop: '道具',
-  frame: '镜头画面',
 };
 
 function HistoryField({ label, value }: { label: string; value?: string }) {

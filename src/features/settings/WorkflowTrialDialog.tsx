@@ -15,6 +15,7 @@ import { Button, Field, Modal, Status, unwrap, type ViewProps } from '../../rend
 import { AssetPicker } from '../assets/AssetLibrary';
 import { PreviewModal } from '../history/HistoryDrawer';
 import { WorkflowWarning } from '../workflows/WorkflowWarning';
+import { videoResolution } from '../../shared/video-resolution';
 
 type WorkflowTrialDialogProps = ViewProps & {
   workflow: Workflow;
@@ -37,6 +38,7 @@ export function WorkflowTrialDialog({
     JSON.stringify(
       {
         prompt: '清晨阳光照进森林，镜头缓慢前进。',
+        resolution: videoResolution(project.defaultSpec),
         width: project.defaultSpec.width,
         height: project.defaultSpec.height,
         fps: project.defaultSpec.fps,

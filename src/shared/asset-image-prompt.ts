@@ -1,7 +1,8 @@
 import type { Asset, Project, Video } from './domain';
+import { isDesignAssetType, type DesignAssetType } from './asset-content';
 import { resolveVisualStyle } from './visual-style';
 
-const PURPOSES: Record<Exclude<Asset['type'], 'frame'>, string> = {
+const PURPOSES: Record<DesignAssetType, string> = {
   character:
     '制作角色参考图：同一角色的正面、90°侧面、背面水平排列，完整展示全身，纯白背景；各视图的外貌、体型、服装和配饰保持一致，不加入其他角色或剧情动作。',
   scene:
@@ -18,7 +19,7 @@ export function assembleAssetImagePrompt(input: {
   video?: Pick<Video, 'visualStyle'>;
 }): string {
   // Storyboard frames already contain a complete shot prompt and have a separate authoring flow.
-  if (input.type === 'frame' || input.promptFormat === 'complete') return input.prompt;
+  if (!isDesignAssetType(input.type) || input.promptFormat === 'complete') return input.prompt;
   const style = resolveVisualStyle(input.video ?? {}, input.project).trim();
   return [
     style ? `风格：${style}` : '',

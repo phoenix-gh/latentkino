@@ -98,10 +98,15 @@ export function ComfySettings({ settings, onCloud, onNotice, ...view }: ComfySet
                           <Cloud size={13} />云 GPU · 仙宫云
                         </Badge>
                       )}
+                      {service.runningHub && (
+                        <Badge variant="secondary">
+                          <Cloud size={13} />云 GPU · RunningHub
+                        </Badge>
+                      )}
                     </h3>
                     <p className="muted settings-endpoint">{service.baseUrl}</p>
                   </div>
-                  {service.cloud ? (
+                  {service.cloud || service.runningHub ? (
                     <Button small onClick={onCloud} disabled={!onCloud}>
                       管理云 GPU
                     </Button>
@@ -117,6 +122,12 @@ export function ComfySettings({ settings, onCloud, onNotice, ...view }: ComfySet
                     <span>实例：{service.cloud.instanceId}</span>
                     <span>GPU：{cloudConnection?.gpuModel ?? service.name}</span>
                     <span>{INSTANCE_STATUS[cloudConnection?.status ?? ''] ?? '尚未读取状态'}</span>
+                    <span>由云 GPU 管理 · 只读</span>
+                  </div>
+                )}
+                {service.runningHub && (
+                  <div className="workflow-summary">
+                    <span>按任务排队计费，无需开机</span>
                     <span>由云 GPU 管理 · 只读</span>
                   </div>
                 )}

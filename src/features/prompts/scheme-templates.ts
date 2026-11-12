@@ -20,7 +20,14 @@ import { getOperation } from './operations';
 import type { PromptPresetVersion, VideoPromptConfig } from './preset-types';
 
 const TOOLS_DIRECTORY = 'tools';
-const TOOL_OPERATIONS = ['translate', 'workflowBinding'];
+const TOOL_OPERATIONS = [
+  'translate',
+  'workflowBinding',
+  'coverBrief',
+  'coverDescription',
+  'coverTranslation',
+  'coverStyle',
+];
 
 export interface SchemeOption {
   id: string;

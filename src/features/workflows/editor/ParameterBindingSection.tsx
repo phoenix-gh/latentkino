@@ -8,7 +8,8 @@ import { Input } from '../../../components/ui/input';
 import { NativeSelect } from '../../../components/ui/native-select';
 import { Badge } from '../../../components/ui/badge';
 import { Button } from '../../../renderer/ui';
-import type { ApiWorkflow, Mapping, Workflow } from '../../../shared/domain';
+import type { ApiWorkflow, Mapping, VideoResolution, Workflow } from '../../../shared/domain';
+import { VIDEO_RESOLUTIONS } from '../../../shared/video-resolution';
 import { BINDING_SOURCE_INFO, modesRequiring, type BindingSourceInfo } from '../binding-rules';
 import { nodeDisplayName } from '../template-nodes';
 
@@ -200,6 +201,13 @@ function MappingTargetRow({
   const nodeMissing = !!mapping.nodeId && !template[mapping.nodeId];
   const supportsAspectMap = mapping.source === 'aspectRatio';
   const supportsFrames = mapping.source === 'durationSeconds';
+  const supportsResolutionMap = mapping.source === 'resolution';
+  const numericInput = typeof nodeInputs[mapping.input] === 'number';
+
+  /** 切换转换方式时保留已填写的档位，不推测工作流支持哪些分辨率。 */
+  function changeTransform(transform: Mapping['transform']) {
+    onChange({ transform });
+  }
 
   function selectNode(nodeId: string) {
     const firstScalar = Object.entries(template[nodeId]?.inputs ?? {}).find(
@@ -243,17 +251,16 @@ function MappingTargetRow({
             </option>
           ))}
         </NativeSelect>
-        {(supportsAspectMap || supportsFrames) && (
+        {(supportsAspectMap || supportsFrames || supportsResolutionMap) && (
           <NativeSelect
             aria-label={`${label} 转换`}
             value={mapping.transform ?? 'identity'}
-            onChange={(event) =>
-              onChange({ transform: event.target.value as Mapping['transform'] })
-            }
+            onChange={(event) => changeTransform(event.target.value as Mapping['transform'])}
           >
             <option value="identity">直接写入</option>
             {supportsAspectMap && <option value="aspectRatioMap">比例值映射</option>}
             {supportsFrames && <option value="secondsToFrames">秒 → 帧数</option>}
+            {supportsResolutionMap && <option value="resolutionMap">分辨率映射</option>}
           </NativeSelect>
         )}
         {mapping.source === 'referenceImages' && (
@@ -289,6 +296,69 @@ function MappingTargetRow({
       {mapping.transform === 'aspectRatioMap' && (
         <AspectRatioValues label={label} mapping={mapping} onChange={onChange} />
       )}
+      {mapping.transform === 'resolutionMap' && (
+        <ResolutionValues
+          label={label}
+          mapping={mapping}
+          numericInput={numericInput}
+          onChange={onChange}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * 分辨率映射：每个档位一行，填工作流实际接收的值（如 megapixels）。
+ * 留空表示此工作流不支持该档位，选到这个档位时提交会被拦下并提示。
+ * 值的类型跟随节点输入当前的类型，避免把数字写成文本让节点校验失败。
+ */
+function ResolutionValues({
+  label,
+  mapping,
+  numericInput,
+  onChange,
+}: {
+  label: string;
+  mapping: Mapping;
+  numericInput: boolean;
+  onChange: (change: Partial<Mapping>) => void;
+}) {
+  const rows = mapping.resolutionValues ?? [];
+
+  function valueText(resolution: VideoResolution) {
+    const row = rows.find((item) => item.resolution === resolution);
+    return row === undefined ? '' : String(row.value);
+  }
+
+  function changeValue(resolution: VideoResolution, text: string) {
+    const others = rows.filter((item) => item.resolution !== resolution);
+    const trimmed = text.trim();
+    const nextRows = trimmed
+      ? [...others, { resolution, value: numericInput ? Number(trimmed) : trimmed }]
+      : others;
+    // 按档位顺序保存，方便阅读和比较。
+    const ordered = VIDEO_RESOLUTIONS.flatMap((item) =>
+      nextRows.filter((row) => row.resolution === item.value),
+    );
+    onChange({ resolutionValues: ordered });
+  }
+
+  return (
+    <div className="binding-transform binding-resolution-values">
+      <p className="muted">只填写工作流支持的档位及对应值，留空表示不支持。</p>
+      {VIDEO_RESOLUTIONS.map((item) => (
+        <label className="binding-inline-field" key={item.value}>
+          <span className="binding-resolution-label">{item.label}</span>
+          <Input
+            aria-label={`${label} ${item.label} 工作流值`}
+            type={numericInput ? 'number' : 'text'}
+            step="any"
+            value={valueText(item.value)}
+            onChange={(event) => changeValue(item.value, event.target.value)}
+          />
+        </label>
+      ))}
     </div>
   );
 }

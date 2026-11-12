@@ -166,6 +166,19 @@
   margin: 0;
 }
 
+.binding-resolution-values {
+  flex-wrap: wrap;
+}
+
+.binding-resolution-values > p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.binding-resolution-label {
+  min-width: 40px;
+}
+
 /* 参考素材列表 */
 .binding-list-empty {
   margin: 0;

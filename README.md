@@ -26,6 +26,8 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 
 「待核实」任务可选择「停止跟进」，确认后停止本地查询、保留历史和已有结果，解除该任务对素材或段落再次生成的本地限制。此操作不会取消远端任务，也不代表请求未被服务接收或计费；原始待确认状态继续用于云实例关机检查。停止后不会自动重提，重启也不恢复跟进。只有待核实状态提供此操作，其他状态变化后需刷新再决定。
 
+任务列表提供单个「取消任务」和「取消全部当前任务」，包括排队、进行中及其他项目、分页中的未完成任务；已完成记录保留。ComfyUI 和 RunningHub 按任务编号请求远端取消，API 请求中止本地提交、轮询与下载；远端取消无法确认时在任务详情提示。取消后的迟到响应不会恢复任务状态或继续采用结果。
+
 云 GPU 页集中管理资源，任务入口统一移到顶栏。生成历史继续提供结果预览、下载、采用与参数恢复。
 
 ## ComfyUI 模块
@@ -35,6 +37,8 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 新建工作流默认「使用系统默认服务」，无需绑定连接也能导入和保存；在「服务连接」设置默认服务后即可执行。也可在工作流编辑中明确指定服务，已有工作流的指定服务保持不变。执行优先级为：本次执行位置 > 工作流指定服务 > 系统默认服务。生成或试运行中的本次选择不修改系统默认。没有默认服务时，继承模式工作流提交会提示配置；明确指定的连接不可用时不会静默切换到另一台机器。
 
 新任务固定实际执行服务及连接快照，更改默认服务不会影响已创建任务。手动依赖检查和生成警示使用相同的服务选择规则，检查结果按服务分别保留。
+
+视频制作页面的「视频设置」可选择生成分辨率 480p／720p，创意与脚本页也可选择；档位随视频保存，与成片尺寸独立。ComfyUI 工作流可以绑定「分辨率档位」：接收文本档位的输入直接写入，接收 `megapixels` 等数值的输入使用「分辨率映射」，只填写实际支持的档位及对应值；留空表示不支持该档位，提交前会明确提示。AI 绑定到数值输入时也需要手动填写支持的档位。试运行的统一参数同样提供 `resolution`。API 视频模型从已配置尺寸中匹配所选档位与画面比例，不支持的档位会阻止提交。旧视频未选择档位时，ComfyUI 按 720p 传参，API 保留原有尺寸选择。
 
 ## 提示词模板
 
@@ -130,29 +134,30 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 
 先按“页面 → 接口 → 业务 → 数据”追一条具体操作，不必从头读完全部文件：
 
-| 位置 | 负责什么 | 什么时候看 |
-| --- | --- | --- |
-| `src/renderer/App.tsx` | 应用导航、当前项目和视频、页面切换 | 找某个功能的页面入口 |
-| `src/components/ui/`、`src/renderer/ui.tsx` | shadcn/Base UI 公共组件、主题样式和业务兼容封装 | 修改按钮、弹窗、下拉框、菜单和表单交互 |
-| `src/features/<功能>/*Workbench.tsx`、其他页面组件 | 按钮、表单、局部编辑状态 | 看用户操作怎样触发 |
-| `src/features/assets/ImageCreationEditor.tsx`、`ImageCreationEditorFrame.tsx` | 共享素材、本集素材与独立图片创作共用的页面编辑器及嵌入布局 | 修改素材编辑入口、标题工具栏与页面布局 |
-| `src/features/settings/SettingsPage.tsx`、`*Settings.tsx` | 设置分类导航、未保存保护，以及提供商、图片生成和存储的独立配置区 | 修改设置界面或查找某类配置的操作 |
-| `src/features/comfy/ComfyPage.tsx`、`src/features/settings/ComfySettings.tsx`、`WorkflowSettings.tsx` | ComfyUI 独立模块的导航、服务连接与工作流管理 | 查找默认服务、工作流绑定、检查和试运行入口 |
-| `src/features/settings/credentials.ts`、`model-discovery.ts` | 凭据保存/解析规则、模型发现请求；由 SettingsService 统一调用 | 检查密钥保留与脱敏占位符，或追踪获取模型列表 |
-| `src/shared/image-generation.ts`、`src/features/settings/image-generation.ts` | 统一图片目标优先级、尺寸匹配及配置能力校验 | 检查系统默认、项目覆盖与旧工作流兼容 |
-| `src/features/jobs/image-api-runner.ts`、`openai-image-client.ts` | API 图片任务、回执下载恢复及 Images 协议；与 ComfyUI 共用结果和素材版本 | 排查提交结果不明、参考图上传和下载恢复 |
-| `src/renderer/workbench/` | 持续镜头、视频制作的页面与编辑器 | 看视频制作流程 |
-| `src/features/storyboard/shot-beats.ts`、`keyframe-service.ts`、`plan-source.ts` | 分镜段的镜头列表规则、逐镜头关键帧操作、分镜段同步为视频段落（ADR-0006） | 修改镜头编辑、关键帧来源或视频提交的图片顺序 |
-| `src/preload.ts`、`src/shared/api.ts` | 页面可以调用的接口 | 跟踪 `window.studio` 调用 |
-| `src/main.ts`、`src/main/runner-host.ts`、`src/main/desktop-dialogs.ts`、`src/main/native-file-dialogs.ts` | 桌面窗口、系统原生文件对话框、退出保护及后台转发 | 看文件选择、窗口退出、进程通信 |
-| `scripts/dev-desktop.mjs`、`scripts/development/`、`src/main/development-control.ts` | 开发服务、构建成功后的正常重启，以及父子进程控制 | 排查开发启动、旧进程和退出问题 |
-| `src/renderer/main.tsx`、`workspace-loading.ts`、`workspace.tsx` | 独立加载兜底、异步加载工作台和真实挂载通知 | 排查加载文字不消失或入口模块失败 |
-| `src/runner/router.ts` | 把接口请求交给对应业务服务 | 找某个接口的实现位置 |
-| `src/features/<功能>/service.ts` | 业务校验、保存、生成任务等处理 | 理解“为什么允许或拒绝操作” |
-| `src/shared/`、`src/storage/` | 共享数据定义和规则、数据库与文件存储 | 查数据含义及保存方式 |
-| `src/prompts/builtin/` | 系统内置提示词（创作方案、工具环节、模型适配）的 Markdown 文件 | 修改内置提示词；格式见该目录 README |
-| `src/features/prompts/operations/`、`prompt-resolver.ts` | 提示词环节注册表、变量说明、输出约定与唯一的请求入口 | 新增环节或查找某次请求用了哪份模板 |
-| `tests/unit/`、`tests/integration/`、`tests/e2e/` | 规则测试、服务协作测试、真实窗口操作测试 | 确认预期行为和边界情况 |
+| 位置                                                                                                       | 负责什么                                                                                                                                                                                                                                                           | 什么时候看                                   |
+| ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------- |
+| `src/renderer/App.tsx`                                                                                     | 应用导航、当前项目和视频、页面切换                                                                                                                                                                                                                                 | 找某个功能的页面入口                         |
+| `src/components/ui/`、`src/renderer/ui.tsx`                                                                | shadcn/Base UI 公共组件、主题样式和业务兼容封装                                                                                                                                                                                                                    | 修改按钮、弹窗、下拉框、菜单和表单交互       |
+| `src/features/<功能>/*Workbench.tsx`、其他页面组件                                                         | 按钮、表单、局部编辑状态                                                                                                                                                                                                                                           | 看用户操作怎样触发                           |
+| `src/features/assets/ImageCreationEditor.tsx`、`ImageCreationEditorFrame.tsx`                              | 共享素材、本集素材与独立图片创作共用的页面编辑器及嵌入布局                                                                                                                                                                                                         | 修改素材编辑入口、标题工具栏与页面布局       |
+| `src/features/settings/SettingsPage.tsx`、`*Settings.tsx`                                                  | 设置分类导航、未保存保护，以及提供商、图片生成和存储的独立配置区                                                                                                                                                                                                   | 修改设置界面或查找某类配置的操作             |
+| `src/features/comfy/ComfyPage.tsx`、`src/features/settings/ComfySettings.tsx`、`WorkflowSettings.tsx`      | ComfyUI 独立模块的导航、服务连接与工作流管理                                                                                                                                                                                                                       | 查找默认服务、工作流绑定、检查和试运行入口   |
+| `src/features/settings/credentials.ts`、`model-discovery.ts`                                               | 凭据保存/解析规则、模型发现请求；由 SettingsService 统一调用                                                                                                                                                                                                       | 检查密钥保留与脱敏占位符，或追踪获取模型列表 |
+| `src/shared/image-generation.ts`、`src/features/settings/image-generation.ts`                              | 统一图片目标优先级、尺寸匹配及配置能力校验                                                                                                                                                                                                                         | 检查系统默认、项目覆盖与旧工作流兼容         |
+| `src/features/jobs/image-api-runner.ts`、`openai-image-client.ts`                                          | API 图片任务、回执下载恢复及 Images 协议；与 ComfyUI 共用结果和素材版本                                                                                                                                                                                            | 排查提交结果不明、参考图上传和下载恢复       |
+| `src/renderer/workbench/`                                                                                  | 持续镜头、视频制作的页面与编辑器                                                                                                                                                                                                                                   | 看视频制作流程                               |
+| `src/features/storyboard/shot-beats.ts`、`keyframe-service.ts`、`plan-source.ts`                           | 分镜段的镜头列表规则、逐镜头关键帧操作、分镜段同步为视频段落（ADR-0006）                                                                                                                                                                                           | 修改镜头编辑、关键帧来源或视频提交的图片顺序 |
+| `src/features/cover/`、`src/shared/cover/`                                                                 | 视频封面编辑器：系列模板与本集封面的元素（文字、图片）、Konva 画布（选中、变换、吸附、框选）、属性面板与图层、AI 封面方案与底图生成、多语言简介、采用与按平台导出；元素规则、排版、旧数据迁移在 `shared/cover/`，编辑操作在 `features/cover/cover-editor-state.ts` | 修改封面元素、版式、编辑操作或导出尺寸       |
+| `src/preload.ts`、`src/shared/api.ts`                                                                      | 页面可以调用的接口                                                                                                                                                                                                                                                 | 跟踪 `window.studio` 调用                    |
+| `src/main.ts`、`src/main/runner-host.ts`、`src/main/desktop-dialogs.ts`、`src/main/native-file-dialogs.ts` | 桌面窗口、系统原生文件对话框、退出保护及后台转发                                                                                                                                                                                                                   | 看文件选择、窗口退出、进程通信               |
+| `scripts/dev-desktop.mjs`、`scripts/development/`、`src/main/development-control.ts`                       | 开发服务、构建成功后的正常重启，以及父子进程控制                                                                                                                                                                                                                   | 排查开发启动、旧进程和退出问题               |
+| `src/renderer/main.tsx`、`workspace-loading.ts`、`workspace.tsx`                                           | 独立加载兜底、异步加载工作台和真实挂载通知                                                                                                                                                                                                                         | 排查加载文字不消失或入口模块失败             |
+| `src/runner/router.ts`                                                                                     | 把接口请求交给对应业务服务                                                                                                                                                                                                                                         | 找某个接口的实现位置                         |
+| `src/features/<功能>/service.ts`                                                                           | 业务校验、保存、生成任务等处理                                                                                                                                                                                                                                     | 理解“为什么允许或拒绝操作”                   |
+| `src/shared/`、`src/storage/`                                                                              | 共享数据定义和规则、数据库与文件存储                                                                                                                                                                                                                               | 查数据含义及保存方式                         |
+| `src/prompts/builtin/`                                                                                     | 系统内置提示词（创作方案、工具环节、模型适配）的 Markdown 文件                                                                                                                                                                                                     | 修改内置提示词；格式见该目录 README          |
+| `src/features/prompts/operations/`、`prompt-resolver.ts`                                                   | 提示词环节注册表、变量说明、输出约定与唯一的请求入口                                                                                                                                                                                                               | 新增环节或查找某次请求用了哪份模板           |
+| `tests/unit/`、`tests/integration/`、`tests/e2e/`                                                          | 规则测试、服务协作测试、真实窗口操作测试                                                                                                                                                                                                                           | 确认预期行为和边界情况                       |
 
 例如阅读“自动保存素材草稿”：先在 `src/features/assets/useAssetDraft.ts` 找 `window.studio.assets.saveDraft`，再到 `src/runner/router.ts` 找 `assets.saveDraft` 的转发，最后看 `src/features/assets/draft-service.ts` 的 `save` 方法。共享素材和本集素材共用这条保存路径。
 

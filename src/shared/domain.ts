@@ -5,6 +5,7 @@ import type {
   AssetTemplateSelection,
 } from './asset-template';
 import type { VideoVisualStyle, StylePreset } from './visual-style';
+import type { CoverTemplate, VideoCover } from './cover';
 import type {
   ContinuousSettings,
   FramePoint,
@@ -21,6 +22,7 @@ export const STAGES = [
   'plan',
   'review',
   'export',
+  'cover',
 ] as const;
 export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS = [
@@ -31,6 +33,7 @@ export const STAGE_LABELS = [
   '视频生成',
   '镜头验收',
   '成片剪辑',
+  '封面',
 ];
 export type StageStatus = 'editing' | 'pending_confirmation' | 'confirmed' | 'needs_update';
 export interface Entity {
@@ -39,6 +42,8 @@ export interface Entity {
   createdAt: string;
   updatedAt: string;
 }
+/** 分辨率档位；1080p 及以上通过放大工作流得到，见 shared/video-resolution。 */
+export type VideoResolution = '480p' | '720p' | '1080p' | '2k' | '4k';
 export interface VideoSpec {
   aspectRatio: string;
   width: number;
@@ -46,6 +51,8 @@ export interface VideoSpec {
   fps: number;
   /** 目标时长（秒）；'auto' 表示不固定，由剧本按剧情需要决定。 */
   targetSeconds: number | 'auto';
+  /** 生成档位；旧视频没有此字段，按 720p 处理。 */
+  resolution?: VideoResolution;
 }
 export const DEFAULT_SPEC: VideoSpec = {
   aspectRatio: '16:9',
@@ -99,6 +106,8 @@ export interface Project extends Entity, VideoGenerationSettings {
   creativeSchemeId?: string;
   /** 项目的制作方式，新建项目时选定、之后不可改；旧项目没有该字段，按故事创作处理。 */
   productionMode?: ProjectProductionMode;
+  /** 封面系列模板：各集封面共用的固定文字、样式、布局与画面风格。 */
+  coverTemplate?: CoverTemplate;
 }
 export interface Video extends Entity, VideoGenerationSettings {
   visualStyle?: VideoVisualStyle;
@@ -112,6 +121,8 @@ export interface Video extends Entity, VideoGenerationSettings {
   continuous?: ContinuousSettings;
   /** 使用的创作方案（内置默认提示词的一套选择，见 ADR-0003）。 */
   creativeSchemeId?: string;
+  /** 本集封面：画面描述、标题、布局、底图与采用的渲染结果。 */
+  cover?: VideoCover;
 }
 export interface Shot extends Entity {
   videoId: Id;
@@ -133,6 +144,8 @@ export interface AssetRef {
   slot: number;
   /** 关键帧所属的镜头序号（从 0 起）；只有分镜关键帧有。 */
   shotIndex?: number;
+  /** 音色引用（role 为 voice）对应的角色素材，用于写出 <Audio N> 属于哪个 <Subject N>。 */
+  speakerAssetId?: Id;
 }
 export interface Segment extends Entity {
   continuousPlanned?: boolean;
@@ -165,6 +178,13 @@ export interface Segment extends Entity {
   adoptedSelection?: ClipSelection;
   candidateSelection?: ClipSelection;
   continuityState?: 'draft' | 'confirmed' | 'needs_review';
+  /**
+   * 本段对角色默认音色的修改：键为角色素材 id，值为改用的音色素材 id，或 'none' 表示本段不带音色。
+   * 没有键的角色沿用默认音色；带入结果在显示和提交时实时推导，不写回段落。
+   */
+  voiceOverrides?: Record<Id, Id | 'none'>;
+  /** 最近一次适配提示词时的音色签名；与当前推导不一致时提示重新适配。 */
+  promptsVoiceSignature?: string;
 }
 export interface Asset extends Entity {
   deletedAt?: string;
@@ -173,7 +193,7 @@ export interface Asset extends Entity {
   sourceAssetVersionId?: Id;
   adoptedVersionId?: Id;
   projectId: Id;
-  type: 'character' | 'scene' | 'prop' | 'frame';
+  type: 'character' | 'scene' | 'prop' | 'frame' | 'voice';
   name: string;
   /** 角色内容字段；场景、道具及镜头画面使用 description。 */
   brief?: string;
@@ -191,6 +211,12 @@ export interface Asset extends Entity {
   promptFormat?: AssetPromptFormat;
   promptDesignRevision?: string;
   referenceImages?: ReferenceImage[];
+  /** 音色素材：参考音频的逐字文本，可不填。音色描述复用 description。 */
+  voiceTranscript?: string;
+  /** 音色素材：语言代码，例如 zh、en。 */
+  voiceLanguage?: string;
+  /** 角色的默认音色（音色素材 id）；提交时取该音色当前采用的版本，换音色版本不影响角色版本。 */
+  defaultVoiceAssetId?: Id;
 }
 export type AssetEditableContent = Pick<
   Asset,
@@ -219,6 +245,10 @@ export interface AssetVersion extends Entity {
   sourceFrame?: 'last';
   sourceFramePoint?: FramePoint;
   contentSnapshot?: AssetEditableContent;
+  /** 音色版本从来源音频或视频截取的区间（秒）。 */
+  sourceRange?: { startSeconds: number; endSeconds: number };
+  /** 音色版本的音频时长（秒）。 */
+  durationSeconds?: number;
 }
 export interface ReferenceImage extends Entity {
   projectId: Id;
@@ -265,6 +295,8 @@ export interface ModelConfig {
 export interface ComfyService extends Entity {
   deletedAt?: string;
   cloud?: import('../features/cloud/types').CloudBinding;
+  /** 由云 GPU 的 RunningHub 设置创建：任务改走 RunningHub 任务接口，不在 ComfyUI 设置中编辑。 */
+  runningHub?: boolean;
   name: string;
   baseUrl: string;
   headers: HeaderConfig[];
@@ -281,8 +313,10 @@ export interface Mapping {
   nodeId: string;
   input: string;
   required?: boolean;
-  transform?: 'identity' | 'secondsToFrames' | 'aspectRatioMap';
+  transform?: 'identity' | 'secondsToFrames' | 'aspectRatioMap' | 'resolutionMap';
   aspectRatioValues?: { ratio: string; value: string | number }[];
+  /** 分辨率映射：档位 → 工作流实际接收的值（如 megapixels）；表里没有的档位表示此工作流不支持。 */
+  resolutionValues?: { resolution: VideoResolution; value: string | number }[];
   referenceIndex?: number;
   multiplier?: number;
   offset?: number;
@@ -324,6 +358,8 @@ export interface Workflow extends Entity {
   enabled: boolean;
   /** 视频提示词写法（内置模型适配编号）；未指定时按节点类型识别，见 adapter-templates。 */
   promptAdapterId?: string;
+  /** 从 RunningHub 获取的工作流编号；在 RunningHub 执行时提交到这个工作流。 */
+  runningHubWorkflowId?: string;
 }
 export type JobStatus =
   | 'waiting_instance'
@@ -364,7 +400,7 @@ export interface GenerationSnapshot {
     maxReferences: number;
   };
   execution?: {
-    provider: 'xiangong' | 'comfyui' | 'openai';
+    provider: 'xiangong' | 'runninghub' | 'comfyui' | 'openai';
     serviceName: string;
     baseUrl: string;
     accountId?: string;
@@ -385,6 +421,8 @@ export interface GenerationSnapshot {
   dependencyResultId?: Id;
   continuationSource?: FrameSource;
   firstSource?: import('../features/continuous/types').FirstSource;
+  /** 提交时带入的角色音色（Reference 且工作流接收音频）；重试与恢复以此为准，不重新推导。 */
+  voices?: import('./segment-voices').SegmentVoice[];
 }
 export interface Job extends Entity {
   /** 只停止本地跟进，不代表远端取消；云资源保护仍依据原始 status。 */
@@ -392,6 +430,10 @@ export interface Job extends Entity {
   cancelRequested?: boolean;
   resultRecoveryNeeded?: boolean;
   resourceStartedAt?: string;
+  /** 云实例启动超时的起算时间；排队等 GPU 期间不断后移，缺省按 resourceStartedAt。 */
+  startTimeoutFrom?: string;
+  /** 平台繁忙时下一次重新提交的时间；之前同一服务的任务都保持等待。 */
+  nextAttemptAt?: string;
   videoId?: Id;
   segmentId?: Id;
   assetId?: Id;

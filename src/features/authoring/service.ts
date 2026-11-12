@@ -1,4 +1,14 @@
-import { assetSummary, assetSummaryFields, videoReferenceText } from '../../shared/asset-content';
+import {
+  resolveSegmentVoices,
+  voiceSignature,
+  workflowAcceptsAudio,
+} from '../../shared/segment-voices';
+import {
+  assetSummary,
+  assetSummaryFields,
+  videoReferenceText,
+  isDesignAsset,
+} from '../../shared/asset-content';
 import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { resolveVisualStyle } from '../../shared/visual-style';
@@ -272,9 +282,7 @@ export class AuthoringService {
         if (input.stage === 'assets')
           content = this.db
             .list<Asset>('asset', v.projectId)
-            .filter(
-              (a) => !a.deletedAt && a.type !== 'frame' && (!a.videoId || a.videoId === v.id),
-            );
+            .filter((a) => !a.deletedAt && isDesignAsset(a) && (!a.videoId || a.videoId === v.id));
         if (input.stage === 'plan') content = this.projects.workspace(v.id).segments;
         r = this.save({ videoId: v.id, stage: input.stage, content });
       }
@@ -382,7 +390,7 @@ export class AuthoringService {
     return values;
   }
   private availableAssets(w: Workspace) {
-    return w.assets.filter((asset) => !asset.deletedAt && asset.type !== 'frame');
+    return w.assets.filter((asset) => !asset.deletedAt && isDesignAsset(asset));
   }
   private model(project: Project) {
     return this.settings.resolveModel(project.defaultModelRef);
@@ -849,6 +857,8 @@ export class AuthoringService {
     videoId: string;
     segmentId: string;
     generationMode?: import('../../shared/domain').Mode;
+    workflowId?: string;
+    videoGeneration?: VideoGenerationTarget;
   }) {
     const workspace = this.projects.workspace(input.videoId);
     const selectedSegment = workspace.segments.find((segment) => segment.id === input.segmentId);
@@ -917,6 +927,13 @@ export class AuthoringService {
           : {}),
       };
     });
+    const { voices, referenceAudios } = this.promptVoices(
+      input,
+      workspace,
+      selectedSegment,
+      mode,
+      references,
+    );
     const source = selectedSegment.planSource
       ? this.db.get<StageRevision>('stage', selectedSegment.planSource.stageId)?.data
       : undefined;
@@ -986,6 +1003,7 @@ export class AuthoringService {
       shot_description: selectedSegment.description,
       segment_seconds: selectedSegment.plannedSeconds,
       reference_assets: JSON.stringify(references),
+      reference_audios: JSON.stringify(referenceAudios),
       generation_mode: mode,
       mode_requirements: modeRequirements,
       h3_format: H3_FORMATS[mode],
@@ -1015,7 +1033,66 @@ export class AuthoringService {
         next: neighborSummary(workspace.segments[segmentIndex + 1]),
       },
     });
-    return { workspace, selectedSegment, mode, inputs, values, references, boardShot };
+    return {
+      workspace,
+      selectedSegment,
+      mode,
+      inputs,
+      values,
+      references,
+      boardShot,
+      voices,
+      referenceAudios,
+    };
+  }
+
+  /**
+   * 本段写进提示词的参考音频：与提交时同一份推导规则，工作流不接收音频时为空。
+   * subjectNumber 取说话角色第一张图片的编号，对应提示词中的 <Subject N>。
+   */
+  private promptVoices(
+    input: { workflowId?: string; videoGeneration?: VideoGenerationTarget },
+    workspace: ReturnType<ProjectService['workspace']>,
+    segment: Segment,
+    mode: Mode,
+    references: readonly { number: number; assetVersionId: string }[],
+  ) {
+    const workflow = resolveStoredVideoSettings(
+      this.db,
+      workspace.video,
+      workspace.project,
+      input.videoGeneration ?? input.workflowId,
+      mode,
+    ).workflow;
+    const voices = workflowAcceptsAudio(workflow)
+      ? resolveSegmentVoices({
+          mode,
+          references: segment.references,
+          voiceOverrides: segment.voiceOverrides,
+          assets: workspace.assets,
+          versions: workspace.assetVersions,
+        }).voices
+      : [];
+    const referenceAudios = voices.map((voice) => {
+      const subject = references.find(
+        (reference) =>
+          workspace.assetVersions.find((version) => version.id === reference.assetVersionId)
+            ?.assetId === voice.speakerAssetId,
+      );
+      const speaker = workspace.assets.find((asset) => asset.id === voice.speakerAssetId);
+      const voiceAsset = workspace.assets.find((asset) => asset.id === voice.voiceAssetId);
+      return {
+        audio: `<Audio ${voice.audioNumber}>`,
+        audioNumber: voice.audioNumber,
+        speaker: voice.speaker,
+        subject: subject ? `<Subject ${subject.number}>` : '',
+        subjectNumber: subject?.number ?? 0,
+        name: speaker?.name ?? '',
+        voiceDescription: voiceAsset?.description ?? '',
+        language: voiceAsset?.voiceLanguage ?? '',
+      };
+    });
+    return { voices, referenceAudios };
   }
 
   /**
@@ -1113,6 +1190,7 @@ export class AuthoringService {
       ...selectedSegment,
       generationMode: mode,
       promptsForMode: mode,
+      promptsVoiceSignature: voiceSignature(context.voices),
       prompts: mergeWrittenPrompts(selectedSegment.prompts, parsed),
     });
   }
@@ -1139,7 +1217,8 @@ export class AuthoringService {
    * 英文版由翻译按钮另外生成；已有英文时标记为需要重新翻译。
    */
   private writeFixedH3Prompt(context: ReturnType<AuthoringService['segmentPromptContext']>) {
-    const { selectedSegment, mode, references, boardShot, values } = context;
+    const { selectedSegment, mode, references, boardShot, values, voices, referenceAudios } =
+      context;
     const zh = writeH3FixedPrompt({
       mode,
       seconds: selectedSegment.plannedSeconds,
@@ -1163,6 +1242,12 @@ export class AuthoringService {
           ('description' in reference ? reference.description : undefined) ??
           '',
       })),
+      voices: referenceAudios.map((audio) => ({
+        audioNumber: audio.audioNumber,
+        subjectNumber: audio.subjectNumber,
+        speaker: audio.speaker,
+        description: audio.voiceDescription,
+      })),
     });
     assert(
       this.db.require<Segment>('segment', selectedSegment.id).revision === selectedSegment.revision,
@@ -1173,6 +1258,7 @@ export class AuthoringService {
       ...selectedSegment,
       generationMode: mode,
       promptsForMode: mode,
+      promptsVoiceSignature: voiceSignature(voices),
       prompts: {
         ...selectedSegment.prompts,
         zh,
@@ -1357,7 +1443,7 @@ export class AuthoringService {
         ? undefined
         : assetDrafts.readAsset({ assetId: input.assetId, expectedRevision: input.draftRevision });
     const asset = draftState?.asset ?? this.db.require<Asset>('asset', input.assetId);
-    assert(!asset.deletedAt && asset.type !== 'frame', 'INVALID_ASSET', '请选择角色、场景或道具。');
+    assert(!asset.deletedAt && isDesignAsset(asset), 'INVALID_ASSET', '请选择角色、场景或道具。');
     if (input.videoId) {
       assert(
         isEpisodeAsset(asset, input.videoId),

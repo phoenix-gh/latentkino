@@ -192,6 +192,8 @@ export class ContinuousAuthoringService {
       target_seconds: workspace.video.continuous?.targetSeconds ?? '',
       generation_mode: mode ?? '',
       reference_assets: refs,
+      // 持续镜头只有 T2VA/I2VA，不带参考音频；与分镜共用的写法模板仍需要这个占位符。
+      reference_audios: [],
       first_frame: refs[0] ?? null,
       previous_prompt: previous?.prompts[previous.prompts.submitLanguage] ?? '',
       source_frame: selectedSegment.continuationSource ?? null,

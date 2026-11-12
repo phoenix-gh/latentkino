@@ -398,15 +398,18 @@ export function VideoWorkbench({
             ? '目标时长自动'
             : `目标 ${w.video.spec.targetSeconds} 秒`}
         </span>
-        <span>
-          <Clock3 size={17} />
-          预计{' '}
-          {w.segments.reduce(
-            (n, s) => n + (s.id === draft?.id ? draft.plannedSeconds : s.plannedSeconds),
-            0,
-          )}{' '}
-          秒
-        </span>
+        {/* 预计时长按现有视频段累加；剧本阶段的分段可能来自旧版剧本，不显示以免误导。 */}
+        {stage !== 'script' && (
+          <span>
+            <Clock3 size={17} />
+            预计{' '}
+            {w.segments.reduce(
+              (n, s) => n + (s.id === draft?.id ? draft.plannedSeconds : s.plannedSeconds),
+              0,
+            )}{' '}
+            秒
+          </span>
+        )}
         <button className="text-button project-settings-link" onClick={onProjectSettings}>
           <Settings2 size={17} />
           项目设置
@@ -617,7 +620,17 @@ export function VideoWorkbench({
           project={w.project}
           settings={settings}
           onDirtyChange={setSettingsDirty}
-          onSaved={view.refresh}
+          onSaved={async () => {
+            await view.refresh();
+            const fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id }));
+            // 同步创意页草稿，避免随后保存创意时把新分辨率覆盖回旧值。
+            setVideoDraft((current) => ({
+              ...current,
+              spec: fresh.video.spec,
+              visualStyle: fresh.video.visualStyle,
+              revision: fresh.video.revision,
+            }));
+          }}
           onClose={() => setVideoSettings(false)}
         />
       )}

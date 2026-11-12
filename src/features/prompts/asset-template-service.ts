@@ -7,7 +7,7 @@
 import { parseCustomTemplatePath } from './creative-scheme-store';
 import type { StudioDb } from '../../storage/database';
 import { assert, type Asset, type Project, type Video } from '../../shared/domain';
-import { assetSummary } from '../../shared/asset-content';
+import { assetSummary, isDesignAssetType } from '../../shared/asset-content';
 import { characterInfoJson } from './context';
 import { resolveVisualStyle } from '../../shared/visual-style';
 import { imageSizePromptText } from '../../shared/image-generation';
@@ -194,7 +194,7 @@ export class AssetTemplateService {
     previous?: AssetTemplateSelection,
   ) {
     if (!selections) return;
-    assert(assetType !== 'frame', 'ASSET_TEMPLATE_MISMATCH', '镜头画面不使用资产模板。');
+    assert(isDesignAssetType(assetType), 'ASSET_TEMPLATE_MISMATCH', '镜头画面不使用资产模板。');
     assert(typeof selections === 'object' && !Array.isArray(selections), 'INVALID_TEMPLATE');
     assertCompositionSelection(this.db, assetType, selections.composition, previous?.composition);
     const known = knownAssetTemplates(this.db);

@@ -10,12 +10,16 @@ import { Textarea } from '../../components/ui/textarea';
 import React from 'react';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { Button, Field } from '../../renderer/ui';
-import type { Stage, Video } from '../../shared/domain';
+import type { Stage, Video, VideoResolution } from '../../shared/domain';
 import {
   COMMON_VIDEO_ASPECT_RATIOS,
   videoSpecWithAspectRatio,
 } from '../../shared/video-aspect-ratio';
+import { VIDEO_RESOLUTIONS, videoResolution } from '../../shared/video-resolution';
 import './creative-composer.css';
+
+/** 生成时只能选直接出片的档位；1080p 及以上由放大工作流从原始视频得到。 */
+const GENERATION_RESOLUTIONS = VIDEO_RESOLUTIONS.filter((item) => item.generation);
 export function StageEditor({
   stage,
   text,
@@ -131,6 +135,25 @@ export function StageEditor({
                         </option>
                       ),
                     )}
+                  </NativeSelect>
+                </Field>
+                <Field label="分辨率">
+                  <NativeSelect
+                    aria-label="生成分辨率"
+                    title="生成视频时提交给工作流的分辨率档位；1080p 及以上需要从生成的视频放大得到"
+                    value={videoResolution(video.spec)}
+                    onChange={(event) =>
+                      onVideoChange({
+                        ...video,
+                        spec: { ...video.spec, resolution: event.target.value as VideoResolution },
+                      })
+                    }
+                  >
+                    {GENERATION_RESOLUTIONS.map((item) => (
+                      <option key={item.value} value={item.value}>
+                        {item.label}
+                      </option>
+                    ))}
                   </NativeSelect>
                 </Field>
                 <Field label="帧率">

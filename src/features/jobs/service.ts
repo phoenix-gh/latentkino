@@ -1,10 +1,16 @@
-import { assetSummary } from '../../shared/asset-content';
+import {
+  resolveSegmentVoices,
+  workflowAcceptsAudio,
+  type SegmentVoice,
+} from '../../shared/segment-voices';
+import { assetSummary, isDesignAsset } from '../../shared/asset-content';
 import { assetEditableContent } from '../../shared/asset-editing';
 import { ReferenceImageService } from '../assets/reference-image-service';
 import { AssetDraftService } from '../assets/draft-service';
 import { assembleAssetImagePrompt } from '../../shared/asset-image-prompt';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { CloudService } from '../cloud/service';
+import type { RunningHubService } from '../cloud/runninghub-service';
 import type { LlmLogger } from '../logs/console';
 import { assertBoardPlanSource } from '../storyboard/plan-source';
 import { assertStoryboardSource } from '../storyboard/continuation';
@@ -23,6 +29,7 @@ import {
   assert,
   StudioError,
   type Job,
+  type ComfyService,
   type Workflow,
   type Project,
   type Segment,
@@ -42,6 +49,7 @@ import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { ComfyClient } from './comfy-client';
 import { probeMedia } from '../media/process';
 import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
+import { videoResolution } from '../../shared/video-resolution';
 import { ImageApiJobRunner } from './image-api-runner';
 import { VideoApiJobRunner } from './video-api-runner';
 import {
@@ -49,6 +57,12 @@ import {
   resolveVideoTarget,
   videoModelTimeoutMs,
 } from '../../shared/video-generation';
+/** 平台繁忙时重新提交的间隔；RunningHub 文档建议等待 30–120 秒。 */
+const REMOTE_BUSY_RETRY_MS = 30 * 1000;
+type ExecutionClient = Pick<
+  ComfyClient,
+  'upload' | 'submit' | 'findAccepted' | 'query' | 'outputs' | 'download' | 'cancelTask'
+>;
 const ACTIVE = [
   'created',
   'waiting_instance',
@@ -75,6 +89,7 @@ export class GenerationService {
     private notify: (event: unknown) => void,
     private cloud?: CloudService,
     logs?: LlmLogger,
+    private runningHub?: RunningHubService,
   ) {
     // API 生图请求与文字请求写同一份控制台日志。
     this.imageApi = new ImageApiJobRunner(
@@ -225,9 +240,79 @@ export class GenerationService {
     // 停止本地核查不代表远端取消；保留 unknown 让云关机继续核实未确认提交。
     return this.update(job, { followUpStoppedAt: new Date().toISOString() });
   }
+  async cancel(input: { jobId: string }) {
+    let job = this.db.require<Job>('job', input.jobId);
+    if (!isJobFollowUpActive(job)) return job;
+    const submissionUncertain = ['submitting', 'unknown'].includes(job.status);
+    job = this.update(job, {
+      cancelRequested: true,
+      status: 'interrupted',
+      error: '用户取消任务。',
+    });
+    this.imageApi.cancel(job.id);
+    this.videoApi.cancel(job.id);
+    const key = job.snapshot.serviceId;
+    if (key && !job.snapshot.imageApi && !job.snapshot.videoApi) {
+      await this.inFlight.get(key);
+      job = this.db.require<Job>('job', job.id);
+      const service = this.settings.resolveComfyForManagement(key);
+      if (job.remotePromptId) {
+        try {
+          await this.executionClient(service, job.snapshot.workflow!).cancelTask(
+            job.remotePromptId,
+          );
+        } catch (error) {
+          // 本地已经停止；远端取消失败必须保留明确提示，不能宣称远端已停止。
+          const current = this.db.require<Job>('job', job.id);
+          this.db.put(
+            'job',
+            job.id,
+            {
+              ...current,
+              error: `本地已取消，远端取消未确认：${error instanceof Error ? error.message : String(error)}`,
+            },
+            current.revision,
+          );
+        }
+      } else if (service.runningHub || submissionUncertain) {
+        const current = this.db.require<Job>('job', job.id);
+        this.db.put(
+          'job',
+          job.id,
+          { ...current, error: '本地已取消，请在生成服务核对远端任务是否仍在执行。' },
+          current.revision,
+        );
+      }
+    } else if (job.snapshot.imageApi || job.snapshot.videoApi) {
+      const current = this.db.require<Job>('job', job.id);
+      this.db.put(
+        'job',
+        job.id,
+        { ...current, error: '本地请求已取消；提供商可能仍在执行已接收的生成任务。' },
+        current.revision,
+      );
+    }
+    this.notify({ type: 'job.updated', entityId: job.id });
+    return this.db.require<Job>('job', job.id);
+  }
+  async cancelAll() {
+    const targets = this.db.list<Job>('job').filter(isJobFollowUpActive);
+    return Promise.allSettled(targets.map((job) => this.cancel({ jobId: job.id })));
+  }
   private update(job: Job, patch: Partial<Job>): Job {
     const current = this.db.require<Job>('job', job.id),
-      saved = this.db.put('job', job.id, { ...current, ...patch }, current.revision).data;
+      saved = this.db.put(
+        'job',
+        job.id,
+        {
+          ...current,
+          ...patch,
+          ...(current.cancelRequested && current.status === 'interrupted'
+            ? { status: current.status, error: current.error }
+            : {}),
+        },
+        current.revision,
+      ).data;
     this.notify({
       type: 'job.updated',
       entityId: saved.id,
@@ -368,6 +453,7 @@ export class GenerationService {
         }
         const prompt = segment.prompts[segment.prompts.submitLanguage];
         assert(prompt.trim(), 'EMPTY_PROMPT');
+        const voices = this.segmentVoices(workspace, segment, mode, workflow);
         const snapshot: Job['snapshot'] = {
           mode,
           videoSpec: structuredClone(workspace.video.spec),
@@ -375,6 +461,7 @@ export class GenerationService {
           prompts: structuredClone(segment.prompts),
           description: segment.description,
           references: structuredClone(references),
+          ...(voices.length ? { voices: structuredClone(voices) } : {}),
           plannedSeconds: segment.plannedSeconds,
           seed: randomInt(0, 2147483647),
           ...(segment.continuationSource
@@ -392,6 +479,7 @@ export class GenerationService {
             this.parameters(
               snapshot,
               references.map((_, index) => `input-${index}.png`),
+              voices.map((_, index) => `voice-${index}.wav`),
             ),
           );
         } else {
@@ -536,9 +624,7 @@ export class GenerationService {
     });
     const videoSpec = structuredClone(video?.spec ?? project.defaultSpec);
     const parameters =
-      input.parameters && asset.type !== 'frame'
-        ? { ...input.parameters, prompt }
-        : input.parameters;
+      input.parameters && isDesignAsset(asset) ? { ...input.parameters, prompt } : input.parameters;
     const snapshot: Job['snapshot'] = {
       // 保存提交时的编辑内容；任务完成时继续输入的草稿不能改变图片对应的设定。
       assetContent: structuredClone(assetEditableContent(asset)),
@@ -690,7 +776,43 @@ export class GenerationService {
       p.id,
     ).data as Job;
   }
-  private parameters(snapshot: Job['snapshot'], names: string[]): Record<string, unknown> {
+  /**
+   * 本段提交时带入的角色音色：只有 Reference 模式且 ComfyUI 工作流有音频列表绑定时才带入。
+   * 音色文件缺失时阻止提交并指明角色，避免模型静默丢掉音色参考。
+   */
+  private segmentVoices(
+    workspace: ReturnType<ProjectService['workspace']>,
+    segment: Segment,
+    mode: Mode,
+    workflow: Workflow | undefined,
+  ): SegmentVoice[] {
+    if (!workflow || !workflowAcceptsAudio(workflow)) return [];
+    const { voices } = resolveSegmentVoices({
+      mode,
+      references: segment.references,
+      voiceOverrides: segment.voiceOverrides,
+      assets: workspace.assets,
+      versions: workspace.assetVersions,
+    });
+    for (const voice of voices) {
+      const version = this.db.require<AssetVersion>('asset_version', voice.voiceVersionId);
+      const speaker = workspace.assets.find((asset) => asset.id === voice.speakerAssetId);
+      try {
+        this.assets.media.resolve(version.fileId);
+      } catch {
+        throw new StudioError(
+          'MISSING_INPUT',
+          `${speaker?.name ?? '角色'} 的音色文件不存在，请重新导入。`,
+        );
+      }
+    }
+    return voices;
+  }
+  private parameters(
+    snapshot: Job['snapshot'],
+    names: string[],
+    audioNames: string[] = [],
+  ): Record<string, unknown> {
     const referenceSlots = [
       ...snapshot.references,
       ...(snapshot.referenceImageIds ?? []).map((id, index) => ({
@@ -705,9 +827,12 @@ export class GenerationService {
       prompt: snapshot.prompt,
       negativePrompt: '',
       ...snapshot.videoSpec,
+      // 旧视频规格没有档位，按默认档位提交，绑定了分辨率映射的工作流仍能取到值。
+      resolution: videoResolution(snapshot.videoSpec),
       durationSeconds: snapshot.plannedSeconds,
       seed: snapshot.seed,
       referenceImages: names,
+      referenceAudios: audioNames,
       firstFrame:
         snapshot.mode && !['I2VA', 'FL2VA'].includes(snapshot.mode) ? undefined : names[first],
       lastFrame:
@@ -817,6 +942,12 @@ export class GenerationService {
         )
           continue;
         busy.add(candidateServiceId);
+        // 平台繁忙后等到约定时间再重新提交；占住该服务，后面的任务保持原有顺序。
+        if (
+          currentCandidate.nextAttemptAt &&
+          Date.parse(currentCandidate.nextAttemptAt) > Date.now()
+        )
+          continue;
         try {
           const processing = this.process(candidate);
           this.inFlight.set(candidateServiceId, processing);
@@ -858,6 +989,13 @@ export class GenerationService {
       this.ticking = false;
     }
   }
+  /** RunningHub 服务走平台任务接口，其余服务直接调用 ComfyUI；两者提供相同的方法。 */
+  private executionClient(service: ComfyService, workflow: Workflow): ExecutionClient {
+    if (!service.runningHub) return new ComfyClient(service);
+    assert(this.runningHub, 'RUNNINGHUB_NOT_CONFIGURED', '请先在云 GPU 中配置 RunningHub。');
+    // 每个工作流提交到自己在 RunningHub 上的工作流；本地导入的工作流没有编号，提交时提示。
+    return this.runningHub.client(workflow.runningHubWorkflowId);
+  }
   private async process(job: Job) {
     const serviceId = job.snapshot.serviceId;
     const workflow = job.snapshot.workflow;
@@ -865,18 +1003,28 @@ export class GenerationService {
       serviceId && workflow && !job.snapshot.imageApi && !job.snapshot.videoApi,
       'INVALID_WORKFLOW',
     );
-    const service = this.settings.resolveComfy(serviceId),
-      client = new ComfyClient(service);
+    const service = this.settings.resolveComfy(serviceId);
+    const client = this.executionClient(service, workflow);
     if (['created', 'waiting_instance', 'waiting_service', 'uploading'].includes(job.status)) {
       if (this.cloud && service.cloud) {
         if (!job.resourceStartedAt) {
           this.cloud.armAutoShutdown(serviceId);
           job = this.update(job, { resourceStartedAt: new Date().toISOString() });
         }
-        const preparation = await this.cloud.prepare(serviceId);
+        const preparation = await this.cloud.prepare(serviceId, job.resourceStartedAt);
         if (preparation !== 'ready') {
+          // 平台暂无 GPU 时任务一直排队等待，不算启动超时；拿到 GPU 后从那时起重新计 15 分钟。
+          if (this.cloud.isWaitingForGpu(serviceId)) {
+            this.update(job, {
+              status: preparation,
+              startTimeoutFrom: new Date().toISOString(),
+              error: undefined,
+            });
+            return;
+          }
+          const startTimeoutFrom = job.startTimeoutFrom ?? job.resourceStartedAt!;
           assert(
-            Date.now() - Date.parse(job.resourceStartedAt!) < 15 * 60 * 1000,
+            Date.now() - Date.parse(startTimeoutFrom) < 15 * 60 * 1000,
             'CLOUD_START_TIMEOUT',
             '等待实例或 ComfyUI 就绪超过 15 分钟，请在云 GPU 中检查状态。',
           );
@@ -898,13 +1046,31 @@ export class GenerationService {
       )) {
         names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
       }
-      const prompt = compileWorkflow(workflow, this.parameters(job.snapshot, names));
+      // 参考音频按快照顺序（S1、S2…）上传，与提示词中的 <Audio N> 编号一致。
+      const audioNames: string[] = [];
+      for (const voice of job.snapshot.voices ?? []) {
+        const version = this.db.require<AssetVersion>('asset_version', voice.voiceVersionId);
+        assert(version.projectId === job.projectId, 'PROJECT_MISMATCH');
+        const file = this.db.require<MediaFile>('file', version.fileId);
+        audioNames.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+      }
+      const prompt = compileWorkflow(workflow, this.parameters(job.snapshot, names, audioNames));
+      if (this.db.require<Job>('job', job.id).cancelRequested) return;
       job = this.update(job, { status: 'submitting' });
       try {
         const remotePromptId = await client.submit(prompt, job.correlationId);
-        this.update(job, { remotePromptId, status: 'queued' });
+        this.update(job, { remotePromptId, status: 'queued', nextAttemptAt: undefined });
       } catch (error) {
         const e = error as any;
+        // 平台明确表示资源或并发已满、任务未被接受：保持等待，稍后重新提交。
+        if (e.code === 'REMOTE_BUSY') {
+          this.update(job, {
+            status: 'waiting_service',
+            nextAttemptAt: new Date(Date.now() + REMOTE_BUSY_RETRY_MS).toISOString(),
+            error: e.message,
+          });
+          return;
+        }
         this.update(job, {
           status: e.code === 'COMFY_REJECTED' ? 'failed' : 'unknown',
           error: e.message,
@@ -914,7 +1080,10 @@ export class GenerationService {
     }
     if (!job.remotePromptId) {
       const id = await client.findAccepted(job.correlationId);
-      if (this.db.require<Job>('job', job.id).followUpStoppedAt) {
+      if (
+        this.db.require<Job>('job', job.id).followUpStoppedAt ||
+        this.db.require<Job>('job', job.id).cancelRequested
+      ) {
         // 核查请求可能早于停止操作；迟到编号只补全历史，不能恢复轮询或下载。
         if (id) this.update(job, { remotePromptId: id });
         return;
@@ -929,11 +1098,15 @@ export class GenerationService {
       job = this.update(job, { remotePromptId: id, status: 'queued', error: undefined });
     }
     const remote = await client.query(job.remotePromptId!);
-    if (this.db.require<Job>('job', job.id).followUpStoppedAt) return;
+    if (
+      this.db.require<Job>('job', job.id).followUpStoppedAt ||
+      this.db.require<Job>('job', job.id).cancelRequested
+    )
+      return;
     if (remote.state === 'failed') {
       this.update(job, {
         status: 'failed',
-        error: 'ComfyUI 执行失败，请检查服务日志中的报错节点和模型依赖。',
+        error: remote.error ?? 'ComfyUI 执行失败，请检查服务日志中的报错节点和模型依赖。',
       });
       return;
     }
@@ -942,7 +1115,9 @@ export class GenerationService {
       // 标记失败并放开同一服务的队列；不自动重新提交，避免重复付费。
       this.update(job, {
         status: 'failed',
-        error: 'ComfyUI 的队列和历史里都找不到这个任务（服务可能重启过），请重新生成本段。',
+        error: service.runningHub
+          ? 'RunningHub 找不到这个任务（可能已过期或被清理），请重新生成本段。'
+          : 'ComfyUI 的队列和历史里都找不到这个任务（服务可能重启过），请重新生成本段。',
       });
       return;
     }
@@ -980,6 +1155,7 @@ export class GenerationService {
       try {
         await client.download(out, temp);
         const info = await probeMedia(temp);
+        if (this.db.require<Job>('job', job.id).cancelRequested) return;
         const isImage = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(extension);
         assert(
           workflow.outputType === 'image' ? isImage : !isImage && info.durationSeconds > 0,
@@ -988,6 +1164,7 @@ export class GenerationService {
         );
         await rename(temp, path);
         const file = await this.assets.media.register(path);
+        if (this.db.require<Job>('job', job.id).cancelRequested) return;
         this.db.transaction(() => {
           const result = this.db.put(
             'result',

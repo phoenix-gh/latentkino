@@ -196,6 +196,7 @@ export function exampleValues() {
     shot_description: '女孩轻轻推开木门',
     segment_seconds: 5,
     reference_assets: '[]',
+    reference_audios: '[]',
     source_prompt: '女孩推开木门，森林中传来鸟鸣。',
     source_language: '中文',
     target_language: '英文',

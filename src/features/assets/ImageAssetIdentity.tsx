@@ -1,10 +1,9 @@
 import type { Asset } from '../../shared/domain';
+import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import './asset-image-creation.css';
-
-const TYPE_LABELS = { character: '角色', scene: '场景', prop: '道具', frame: '镜头画面' };
 
 export function ImageCreationDraftNote() {
   return (
@@ -32,7 +31,7 @@ export function ImageAssetHeading({
       <span className="image-asset-separator" aria-hidden="true">
         |
       </span>
-      <Badge variant="secondary">{TYPE_LABELS[type]}</Badge>
+      <Badge variant="secondary">{ASSET_TYPE_LABELS[type]}</Badge>
       <span className="image-draft-status muted" title={statusTitle}>
         {status}
       </span>

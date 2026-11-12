@@ -20,6 +20,8 @@ import type { Workspace, Segment } from '../../shared/domain';
 import { GENERATION_MODES, MODE_REQUIREMENTS, modeInputError } from '../../shared/generation-modes';
 import { Button, MediaImage, CopyButton, Status, STATUS } from '../ui';
 import { SegmentResultThumbnail, segmentResult } from './SegmentResultThumbnail';
+import { CharacterVoiceBadge, segmentVoiceStates, withVoiceOverride } from './CharacterVoiceBadge';
+import { promptVoicesChanged, workflowAcceptsAudio } from '../../shared/segment-voices';
 export function SegmentCards({
   workspace: w,
   selectedId,
@@ -160,12 +162,28 @@ export function SegmentEditor({
     result = segmentResult(w, draft),
     resultId = previewResultId ?? result?.id,
     disabled = busy && !continuous;
-  const adapter = adapterName(
-    workflowAdapterId(settings?.workflows.find((item) => item.id === workflowId)),
-  );
+  const workflow = settings?.workflows.find((item) => item.id === workflowId);
+  const adapter = adapterName(workflowAdapterId(workflow));
+  const acceptsAudio = workflowAcceptsAudio(workflow);
+  // 角色音色显示在引用素材卡片的喇叭上，按当前草稿实时推导。
+  const voiceStates = segmentVoiceStates({
+    workspace: w,
+    mode,
+    references: draft.references,
+    voiceOverrides: draft.voiceOverrides,
+    acceptsAudio,
+  });
   const warnings = [
     (draft.prompts.zh || draft.prompts.en) && (draft.promptsForMode ?? 'T2VA') !== mode
       ? '生成类型已改变，请重新编写或核对最终提示词。'
+      : undefined,
+    promptVoicesChanged({
+      segment: draft,
+      acceptsAudio,
+      assets: w.assets,
+      versions: w.assetVersions,
+    })
+      ? '角色音色已变化，建议重新编写最终提示词。'
       : undefined,
     continuous
       ? mode !== 'T2VA' && !draft.references.length
@@ -253,26 +271,46 @@ export function SegmentEditor({
                       w.assetVersions
                         .filter((v) => v.assetId === asset?.id)
                         .findIndex((v) => v.id === version?.id) + 1;
+                  const voiceState = asset ? voiceStates.byCharacter.get(asset.id) : undefined;
                   return (
-                    <button
-                      disabled={busy || (!onPick && !onReferencePreview)}
-                      className="reference-item"
-                      key={ref.assetVersionId}
-                      onClick={() => {
-                        if (onPick) onPick();
-                        else if (version?.fileId) onReferencePreview?.(version.fileId);
-                      }}
-                    >
-                      <MediaImage fileId={version?.fileId} />
-                      <span>
-                        {asset?.type === 'character'
-                          ? '角色'
-                          : asset?.type === 'scene'
-                            ? '场景'
-                            : '素材'}{' '}
-                        · {asset?.name ?? '素材不可用'} v{number}
-                      </span>
-                    </button>
+                    <span className="reference-item-wrap" key={ref.assetVersionId}>
+                      <button
+                        disabled={busy || (!onPick && !onReferencePreview)}
+                        className="reference-item"
+                        onClick={() => {
+                          if (onPick) onPick();
+                          else if (version?.fileId) onReferencePreview?.(version.fileId);
+                        }}
+                      >
+                        <MediaImage fileId={version?.fileId} />
+                        <span>
+                          {asset?.type === 'character'
+                            ? '角色'
+                            : asset?.type === 'scene'
+                              ? '场景'
+                              : '素材'}{' '}
+                          · {asset?.name ?? '素材不可用'} v{number}
+                        </span>
+                      </button>
+                      {voiceState && (
+                        <CharacterVoiceBadge
+                          className="reference-item-voice"
+                          state={voiceState}
+                          voiceAssets={voiceStates.voiceAssets}
+                          disabled={busy}
+                          onChange={(value) =>
+                            onChange({
+                              ...draft,
+                              voiceOverrides: withVoiceOverride(
+                                draft.voiceOverrides,
+                                voiceState.character.id,
+                                value,
+                              ),
+                            })
+                          }
+                        />
+                      )}
+                    </span>
                   );
                 })}
                 {!draft.references.length && (

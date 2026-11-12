@@ -26,6 +26,10 @@ interface ImageReceipt {
 /** API 生图只提交一次；收到回执后独立恢复下载，沿用 Job/Result/AssetVersion 的版本追溯。 */
 export class ImageApiJobRunner {
   private controllers = new Set<AbortController>();
+  private taskControllers = new Map<string, AbortController>();
+  cancel(jobId: string) {
+    this.taskControllers.get(jobId)?.abort();
+  }
   private disposed = false;
 
   constructor(
@@ -85,6 +89,7 @@ export class ImageApiJobRunner {
     const target = job.snapshot.imageApi;
     const controller = new AbortController();
     this.controllers.add(controller);
+    this.taskControllers.set(job.id, controller);
     let receipt = this.db.get<ImageReceipt>(
       'image_job_receipt',
       `image-job-receipt:${job.id}`,
@@ -131,7 +136,7 @@ export class ImageApiJobRunner {
           logContext: imageLogContext(this.db, job),
         });
         resultReceived = true;
-        if (this.disposed) return;
+        if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
         await mkdir(this.assets.media.root, { recursive: true });
         const receiptPath = join(this.assets.media.root, job.id + '.job-image-response.json');
         // 先记录路径，再原子落盘；启动恢复只承认完整 JSON，避免把部分写入当成可恢复结果。
@@ -146,7 +151,7 @@ export class ImageApiJobRunner {
         await writeFile(receiptPath + '.part', JSON.stringify(items));
         await rename(receiptPath + '.part', receiptPath);
       }
-      if (this.disposed) return;
+      if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
       job = this.update(job, { status: 'downloading', resultRecoveryNeeded: true });
       const resultIds: string[] = [];
       for (const [index, item] of items.entries()) {
@@ -161,16 +166,16 @@ export class ImageApiJobRunner {
           continue;
         }
         const downloaded = await OpenAiImageClient.download(item, controller.signal);
-        if (this.disposed) return;
+        if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
         const filePath = join(this.assets.media.root, randomUUID() + downloaded.extension);
         const temporaryPath = filePath + '.part';
         try {
           await writeFile(temporaryPath, downloaded.bytes);
           const info = await probeMedia(temporaryPath);
           await rename(temporaryPath, filePath);
-          if (this.disposed) return;
+          if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
           const file = await this.assets.media.register(filePath);
-          if (this.disposed) return;
+          if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
           this.db.transaction(() => {
             const result = this.db.put(
               'result',
@@ -195,7 +200,7 @@ export class ImageApiJobRunner {
           await unlink(temporaryPath).catch(() => {});
         }
       }
-      if (this.disposed) return;
+      if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
       this.update(job, {
         status: 'succeeded',
         resultIds,
@@ -204,7 +209,7 @@ export class ImageApiJobRunner {
       });
       if (receipt) await unlink(receipt.path).catch(() => {});
     } catch (error) {
-      if (this.disposed) return;
+      if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
       const recoverable = !!receipt && existsSync(receipt.path);
       const knownFailure =
         error instanceof StudioError || resultReceived || job.status === 'created';
@@ -219,6 +224,7 @@ export class ImageApiJobRunner {
       });
     } finally {
       this.controllers.delete(controller);
+      this.taskControllers.delete(job.id);
     }
   }
 
