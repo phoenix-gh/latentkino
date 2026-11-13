@@ -1,13 +1,14 @@
 module.exports = {
   outDir: process.env.MK_STUDIO_BUILD_DIR || 'out',
   packagerConfig: {
-    asar: true,
+    asar: { unpack: '**/node_modules/onnxruntime-node/**' },
     executableName: 'mk-video-studio',
     name: 'MK Video Studio',
-    extraResource: ['resources/media-tools'],
+    extraResource: ['resources/media-tools', 'resources/speech'],
     ignore: [
       /^\/(out|docs|tests|test-results|\.superpowers|scripts|\.cache|src)(\/|$)/,
       /^\/resources\/media-tools(\/|$)/,
+      /^\/resources\/speech(\/|$)/,
     ],
   },
   makers: [

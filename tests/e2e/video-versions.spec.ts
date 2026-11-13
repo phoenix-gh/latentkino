@@ -82,6 +82,16 @@ test('视频版本只显示最近 3 个和已采用的', async () => {
     await expect(page.getByRole('button', { name: '预览视频版本 2', exact: true })).toHaveClass(
       /selected/,
     );
+    const resolution = page.getByLabel('视频实际分辨率');
+    await expect(resolution).toHaveText('320 × 180');
+    const stageBox = await page.locator('.board-video-stage').boundingBox();
+    const resolutionBox = await resolution.boundingBox();
+    expect(resolutionBox!.x - stageBox!.x).toBeGreaterThanOrEqual(0);
+    expect(resolutionBox!.x - stageBox!.x).toBeLessThan(20);
+    expect(resolutionBox!.y - stageBox!.y).toBeGreaterThanOrEqual(0);
+    expect(resolutionBox!.y - stageBox!.y).toBeLessThan(20);
+    await page.getByRole('button', { name: '预览视频版本 6', exact: true }).click();
+    await expect(resolution).toHaveText('320 × 180');
     await page
       .locator('.board-video-versions')
       .screenshot({ path: 'docs/verification/screenshots/video-versions.png' });

@@ -36,6 +36,7 @@ for (const name of ['main', 'preload', 'runner'])
       rollupOptions: {
         external: [
           'electron',
+          'onnxruntime-node',
           'electron-squirrel-startup',
           ...builtinModules,
           ...builtinModules.map((n) => 'node:' + n),

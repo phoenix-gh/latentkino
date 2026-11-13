@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFrameFixture } from '../helpers/continuous-fixture';
+import { resolveToolPath, runMediaTool } from '../../src/features/media/process';
 import {
   apiTranscribe,
   transcriptionCues,
@@ -71,14 +72,31 @@ const provider = () => ({
 });
 const model = { id: 'm', name: 'Whisper', model: 'whisper-1', timeoutMs: 30000 };
 
-test('上传片段裁剪范围内的音频，按 verbose_json 的分句时间生成字幕', async () => {
-  const video = await createFrameFixture({ directory, kind: 'cfr', audio: true });
-  const cues = await apiTranscribe(provider(), model, { path: video, inUs: 0, outUs: 900000 });
-  expect(cues).toEqual([
-    // 有声时段覆盖整段，开始时间不变；短句至少显示 1 秒（超出片段的部分放到时间轴时截掉）。
-    { startMs: 200, endMs: 1100, text: 'Hello there.' },
-    { startMs: 1600, endMs: 2400, text: 'How are you?' },
+async function speechFixture() {
+  const path = join(directory, 'speech.wav');
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    "flite=text='This is a test of automatic subtitles with several words spoken clearly':voice=slt",
+    '-af',
+    'apad',
+    '-t',
+    '6',
+    path,
   ]);
+  return path;
+}
+
+test('上传片段裁剪范围内的音频，按 verbose_json 的分句时间生成字幕', async () => {
+  const video = await speechFixture();
+  const cues = await apiTranscribe(provider(), model, { path: video, inUs: 0, outUs: 6_000_000 });
+  expect(cues.map((cue) => cue.text)).toEqual(['Hello there.', 'How are you?']);
+  expect(cues[0].startMs).toBeGreaterThanOrEqual(200);
+  expect(cues[0].endMs).toBeLessThanOrEqual(1100);
+  expect(cues[1].startMs).toBeGreaterThanOrEqual(1600);
+  expect(cues[1].endMs).toBeLessThanOrEqual(2400);
   expect(requests).toHaveLength(1);
   expect(requests[0].path).toBe('/v1/audio/transcriptions');
   expect(requests[0].authorization).toBe('Bearer secret');
@@ -89,9 +107,12 @@ test('上传片段裁剪范围内的音频，按 verbose_json 的分句时间生
 
 test('模型不支持分句时间时退回纯文字，整段作为一条字幕', async () => {
   rejectVerbose = true;
-  const video = await createFrameFixture({ directory, kind: 'cfr', audio: true });
-  const cues = await apiTranscribe(provider(), model, { path: video, inUs: 0, outUs: 900000 });
-  expect(cues).toEqual([{ startMs: 0, endMs: 900, text: 'Hello there. How are you?' }]);
+  const video = await speechFixture();
+  const cues = await apiTranscribe(provider(), model, { path: video, inUs: 0, outUs: 6_000_000 });
+  expect(cues).toHaveLength(1);
+  expect(cues[0].text).toBe('Hello there. How are you?');
+  expect(cues[0].startMs).toBeGreaterThan(0);
+  expect(cues[0].endMs).toBeLessThan(5500);
   expect(requests).toHaveLength(2);
   expect(requests[1].body).not.toContain('verbose_json');
 });

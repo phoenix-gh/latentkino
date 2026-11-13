@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clapperboard,
   Layers,
+  ListPlus,
   Music,
   PanelLeftClose,
   Plus,
@@ -39,6 +40,8 @@ interface Props {
   onLocate: (source: EditSource) => void;
   // 双击视频素材：按默认区间插到时间轴上选中的视频片段之后（没有选中时追加到末尾）。
   onInsert: (source: EditSource) => void;
+  onAppendAdopted: () => void;
+  appendAdoptedCount: number;
   onImport: (kind: EditSource['kind']) => void;
   onCollapse: () => void;
   onThumbnail: (sourceId: string, fileId: string) => void;
@@ -84,6 +87,8 @@ export function EditingSourceLibrary({
   onPreview,
   onLocate,
   onInsert,
+  onAppendAdopted,
+  appendAdoptedCount,
   onImport,
   onCollapse,
   onThumbnail,
@@ -288,6 +293,20 @@ export function EditingSourceLibrary({
       ) : (
         <>
           <div className="edit-library-toolbar">
+            <button
+              className="edit-library-tool"
+              disabled={busy || appendAdoptedCount === 0}
+              onClick={onAppendAdopted}
+              aria-label="按分镜补入主轨"
+              title={
+                appendAdoptedCount
+                  ? `按分镜顺序将 ${appendAdoptedCount} 个已采用视频追加到 V1，跳过已有段落，可撤销`
+                  : '可铺入主轨的已采用视频均已在 V1，无需补入'
+              }
+            >
+              <ListPlus size={13} />
+              补入主轨
+            </button>
             <button
               className="edit-library-tool"
               disabled={busy}

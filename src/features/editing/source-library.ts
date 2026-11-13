@@ -124,6 +124,27 @@ function compareTakes(left: VideoSourceTake, right: VideoSourceTake) {
   return (left.source.version ?? 0) - (right.source.version ?? 0);
 }
 
+/** 候选沿用服务端的分镜顺序和可铺主轨规则；同段任一版本已在 V1 时不重复补入。 */
+export function missingMainTrackClips(
+  clips: EditClip[],
+  candidates: EditClip[],
+  sources: EditSource[],
+): EditClip[] {
+  const sourceById = new Map(sources.map((source) => [source.id, source]));
+  const mainClips = clips.filter((clip) => clip.track === 'video');
+  const usedSources = new Set(mainClips.map((clip) => clip.sourceId));
+  const usedSegments = new Set(
+    mainClips.map((clip) => sourceById.get(clip.sourceId)?.segmentId).filter(Boolean),
+  );
+  return candidates.filter((clip) => {
+    const segmentId = sourceById.get(clip.sourceId)?.segmentId;
+    if (usedSources.has(clip.sourceId) || (segmentId && usedSegments.has(segmentId))) return false;
+    usedSources.add(clip.sourceId);
+    if (segmentId) usedSegments.add(segmentId);
+    return true;
+  });
+}
+
 /** 插到选中视频片段之后；选中的不是视频片段或没有选中时，追加到视频轨末尾。 */
 export function insertVideoClipAfter(
   clips: EditClip[],

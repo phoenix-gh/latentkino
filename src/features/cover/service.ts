@@ -21,10 +21,12 @@ import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { resolveApiImageSize } from '../../shared/image-generation';
 import {
   COVER_SIZE,
+  COVER_LAYOUTS,
   coverImagePrompt,
   defaultCoverTemplate,
   emptyVideoCover,
   normalizeHeadline,
+  setCoverScene,
   coverTemplateInputSchema,
   coverPublishTexts,
   MAIN_PUBLISH_LANGUAGE,
@@ -32,6 +34,7 @@ import {
   publishLanguageLabel,
   videoCoverInputSchema,
   type CoverElement,
+  type CoverLayoutId,
   type CoverElementPatch,
   type CoverTemplate,
   type PublishText,
@@ -167,7 +170,7 @@ export class CoverService {
 
   private writeCover(video: Video, expectedRevision: number, input: VideoCover): Video {
     const cover: VideoCover = {
-      ...input,
+      ...setCoverScene(input, input.scene),
       headline: normalizeHeadline(input.headline),
       headlines: input.headlines.map(normalizeHeadline),
     };
@@ -177,9 +180,13 @@ export class CoverService {
   /** 按剧本写封面画面、出场角色与标题备选；没有剧本时用创意简介。 */
   async writeBrief(input: {
     videoId: string;
+    layout?: CoverLayoutId;
   }): Promise<Pick<VideoCover, 'scene' | 'characterNames' | 'headlines'>> {
     const workspace = this.projects.workspace(input.videoId);
     const template = this.getTemplate({ projectId: workspace.project.id });
+    const layout = videoCoverInputSchema.shape.layout.parse(
+      input.layout ?? this.get({ videoId: input.videoId }).layout,
+    );
     const characters = this.episodeCharacters(workspace.video.id);
     const script = String(this.latestStage(workspace.video.id, 'script')?.content ?? '');
     assert(
@@ -192,7 +199,7 @@ export class CoverService {
       video_title: workspace.video.title,
       brief: workspace.video.brief,
       script,
-      cover_template: coverTemplateJson(template),
+      cover_template: coverTemplateJson(template, layout),
       episode_characters: JSON.stringify(characters.map(promptAssetSummary)),
     };
     const request = resolvePrompt(this.db, {
@@ -675,10 +682,11 @@ export function seriesFixedTexts(template: CoverTemplate): string[] {
   return texts.map((text) => (text ?? '').replace(/\n/g, ' ').trim()).filter(Boolean);
 }
 
-function coverTemplateJson(template: CoverTemplate) {
+function coverTemplateJson(template: CoverTemplate, layout?: CoverLayoutId) {
   return JSON.stringify({
     fixedTexts: seriesFixedTexts(template),
     imageStyle: template.imageStyle,
+    ...(layout ? { currentLayout: { id: layout, ...COVER_LAYOUTS[layout] } } : {}),
   });
 }
 

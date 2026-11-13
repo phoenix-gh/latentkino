@@ -133,6 +133,8 @@ export interface CoverTemplate {
 export interface VideoCover {
   /** 画面描述（中文），只写画面，不写文字内容。 */
   scene: string;
+  /** 各版式的底图画面描述；scene 是当前版式正在编辑的内容，旧数据只归属当前版式。 */
+  scenesByLayout?: Partial<Record<CoverLayoutId, string>>;
   characterNames: string[];
   /** AI 给出的标题备选。 */
   headlines: CoverHeadline[];

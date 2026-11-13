@@ -39,6 +39,7 @@
     "electron-squirrel-startup": "1.0.1",
     "konva": "10.9.1",
     "lucide-react": "1.60.0",
+    "onnxruntime-node": "1.23.2",
     "openai": "7.43.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",

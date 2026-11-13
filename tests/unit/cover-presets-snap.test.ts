@@ -11,6 +11,7 @@ import {
   newTextElement,
   resolveCoverElements,
   snapMove,
+  setCoverScene,
   type CoverMeasure,
   type CoverTemplate,
   type VideoCover,
@@ -55,6 +56,48 @@ function docs() {
 }
 
 describe('套用版式', () => {
+  test('异步生成结果只写回原版式，不覆盖切换后正在编辑的提示词', () => {
+    const { template, cover } = docs();
+    const left = applyLayoutPreset({
+      template,
+      cover: { ...cover, scene: '底部旧提示词' },
+      layout: 'left',
+      measure,
+    });
+    const edited = { ...left, scene: '左侧手动提示词' };
+    const completed = setCoverScene(edited, '底部新生成提示词', 'bottom');
+    expect(completed.layout).toBe('left');
+    expect(completed.scene).toBe('左侧手动提示词');
+    expect(applyLayoutPreset({ template, cover: completed, layout: 'bottom', measure }).scene).toBe(
+      '底部新生成提示词',
+    );
+  });
+  test('画面描述随版式保存，首次切换为空，手改和主动清空也能恢复', () => {
+    const { template, cover } = docs();
+    const original = { ...cover, scene: '旧封面的底部留白画面' };
+    const left = applyLayoutPreset({ template, cover: original, layout: 'left', measure });
+    expect(left.scene).toBe('');
+    const bottom = applyLayoutPreset({
+      template,
+      cover: { ...left, scene: '人物在右边，左侧留白' },
+      layout: 'bottom',
+      measure,
+    });
+    expect(bottom.scene).toBe(original.scene);
+    const restoredLeft = applyLayoutPreset({ template, cover: bottom, layout: 'left', measure });
+    expect(restoredLeft.scene).toBe('人物在右边，左侧留白');
+    const cleared = applyLayoutPreset({
+      template,
+      cover: { ...restoredLeft, scene: '' },
+      layout: 'bottom',
+      measure,
+    });
+    expect(applyLayoutPreset({ template, cover: cleared, layout: 'left', measure }).scene).toBe('');
+    expect(applyLayoutPreset({ template, cover: bottom, layout: 'bottom', measure }).scene).toBe(
+      original.scene,
+    );
+    expect(original.scene).toBe('旧封面的底部留白画面');
+  });
   test('套用左侧版式把内置元素放回左侧并清掉旋转', () => {
     const { template, cover } = docs();
     const rotated: VideoCover = {

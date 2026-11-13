@@ -6,7 +6,12 @@ export default defineConfig({
   plugins: [builtinPromptsPlugin()],
   build: {
     rollupOptions: {
-      external: ['electron', ...builtinModules, ...builtinModules.map((x) => 'node:' + x)],
+      external: [
+        'electron',
+        'onnxruntime-node',
+        ...builtinModules,
+        ...builtinModules.map((x) => 'node:' + x),
+      ],
     },
   },
 });

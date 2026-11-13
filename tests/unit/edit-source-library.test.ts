@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  missingMainTrackClips,
   groupVideoSources,
   insertVideoClipAfter,
   insertVideoClipAt,
@@ -39,6 +40,31 @@ function makeClip(id: string, track: EditClip['track'] = 'video'): EditClip {
     volume: 1,
   };
 }
+
+describe('missingMainTrackClips', () => {
+  test('按候选顺序补入，主轨使用旧版本也跳过；上层轨不阻止补入', () => {
+    const sources = [
+      makeSource({ id: 'old', segmentId: 'a' }),
+      makeSource({ id: 'new', segmentId: 'a' }),
+      makeSource({ id: 'b', segmentId: 'b' }),
+      makeSource({ id: 'c', segmentId: 'c' }),
+    ];
+    const existing = [
+      { ...makeClip('existing'), sourceId: 'old' },
+      { ...makeClip('overlay', 'video2'), sourceId: 'b' },
+    ];
+    const candidates = ['new', 'b', 'c'].map((sourceId) => ({
+      ...makeClip(sourceId),
+      sourceId,
+      inUs: 250_000,
+      outUs: 750_000,
+    }));
+    const missing = missingMainTrackClips(existing, candidates, sources);
+    expect(missing).toEqual(candidates.slice(1));
+    expect(missingMainTrackClips([...existing, ...missing], candidates, sources)).toEqual([]);
+    expect(existing).toHaveLength(2);
+  });
+});
 
 describe('groupVideoSources', () => {
   const segments = [

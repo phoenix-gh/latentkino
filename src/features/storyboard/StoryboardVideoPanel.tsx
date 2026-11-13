@@ -111,6 +111,11 @@ function SegmentVideo({
   playback,
 }: StoryboardVideoPanelProps & { segment: Segment }) {
   const [selectedResultId, setSelectedResultId] = useState('');
+  const [videoDimensions, setVideoDimensions] = useState<{
+    resultId: string;
+    width: number;
+    height: number;
+  }>();
   const videoRef = useRef<HTMLVideoElement>(null);
   const language: Language = segment.prompts.submitLanguage;
   const mode = segment.generationMode ?? 'T2VA';
@@ -181,13 +186,30 @@ function SegmentVideo({
         style={{ aspectRatio: workspace.video.spec.aspectRatio.replace(':', '/') }}
       >
         {result ? (
-          <video
-            key={result.id}
-            ref={videoRef}
-            controls
-            src={mediaUrl(result.fileId)}
-            aria-label="分镜段视频预览"
-          />
+          <>
+            <video
+              key={result.id}
+              ref={videoRef}
+              controls
+              src={mediaUrl(result.fileId)}
+              aria-label="分镜段视频预览"
+              onLoadedMetadata={(event) => {
+                const video = event.currentTarget;
+                setVideoDimensions({
+                  resultId: result.id,
+                  width: video.videoWidth,
+                  height: video.videoHeight,
+                });
+              }}
+            />
+            {videoDimensions?.resultId === result.id &&
+              videoDimensions.width > 0 &&
+              videoDimensions.height > 0 && (
+                <span className="board-video-resolution" aria-label="视频实际分辨率">
+                  {videoDimensions.width} × {videoDimensions.height}
+                </span>
+              )}
+          </>
         ) : (
           <div className="board-video-placeholder">
             <Play size={28} />

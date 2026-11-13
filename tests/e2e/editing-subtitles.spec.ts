@@ -166,11 +166,27 @@ test('语音识别 API：提供商里勾选语音识别模型，字幕识别切�
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
     const port = (server.address() as any).port;
-    await adoptVideo(
-      f,
-      await createFrameFixture({ directory: f.root, kind: 'cfr', audio: true }),
-      1000000,
-    );
+    // API 测试也使用实际语音；纯音调应被人声检测过滤，不能再充当台词音频。
+    const speech = join(f.root, 'api-speech.mp4');
+    await runMediaTool(resolveToolPath('ffmpeg'), [
+      '-y',
+      '-f',
+      'lavfi',
+      '-i',
+      'color=c=black:s=160x90:r=24:d=1',
+      '-f',
+      'lavfi',
+      '-i',
+      "flite=text='Nice to meet you':voice=slt",
+      '-t',
+      '1',
+      '-c:v',
+      'libx264',
+      '-c:a',
+      'aac',
+      speech,
+    ]);
+    await adoptVideo(f, speech, 1000000);
     f.db.put('provider', 'speech', {
       name: '语音服务',
       baseUrl: `http://127.0.0.1:${port}/v1`,

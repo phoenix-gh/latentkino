@@ -48,6 +48,7 @@ import { ClipStrip } from './ClipStrip';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import {
   draggedSourceKind,
+  missingMainTrackClips,
   editSourceDragType,
   insertVideoClipAfter,
   insertVideoClipAt,
@@ -1084,6 +1085,16 @@ export function EditingWorkbench({
     edit({ ...doc, clips: insertVideoClipAfter(doc.clips, clip, anchorId) });
     setSelectedId(clip.id);
   }
+  function appendAdoptedVideos() {
+    if (!doc || !state || busy) return;
+    const missing = missingMainTrackClips(doc.clips, state.initialClips, state.sources);
+    if (!missing.length) return;
+    // 每次补入都生成新片段标识，作为一次编辑进入撤销记录。
+    const additions = missing.map((clip) => ({ ...clip, id: crypto.randomUUID() }));
+    edit({ ...doc, clips: [...doc.clips, ...additions] });
+    setSelectedId(additions[0].id);
+    setMonitorMode('program');
+  }
   function replaceSelectedRange(range: ClipRange) {
     if (!doc || !selected || !isVideoTrack(selected.track)) return;
     edit({ ...doc, clips: replaceClipRange(doc.clips, selected.id, range) });
@@ -1661,6 +1672,10 @@ export function EditingWorkbench({
             previewSourceId={showSourceMonitor ? previewSourceId : ''}
             onPreview={previewInMonitor}
             onLocate={locateSource}
+            onAppendAdopted={appendAdoptedVideos}
+            appendAdoptedCount={
+              missingMainTrackClips(doc.clips, state.initialClips, state.sources).length
+            }
             onInsert={(source) =>
               insertVideoRange({
                 sourceId: source.id,

@@ -82,6 +82,55 @@ test('未保存时给默认值', async () =>
     expect(service.get({ videoId: fixture.video.id }).layout).toBe(template.defaultLayout);
   }));
 
+test('编写封面方案使用当前版式的构图要求', async () =>
+  withContinuousFixture(async (fixture) => {
+    const reply = JSON.stringify({
+      scene: 'Leo 在右半边',
+      characters: [],
+      headlines: [{ text: 'RUN LEO RUN!', emphasis: [] }],
+    });
+    const seen: unknown[] = [];
+    const service = coverService(fixture, reply, seen);
+    const cover = service.get({ videoId: fixture.video.id });
+    service.save({
+      videoId: fixture.video.id,
+      expectedRevision: fixture.projects.workspace(fixture.video.id).video.revision,
+      cover: { ...cover, layout: 'left' },
+    });
+    await service.writeBrief({ videoId: fixture.video.id });
+    expect(JSON.stringify(seen[0])).toContain('左侧竖排');
+    expect(JSON.stringify(seen[0])).toContain('人物主体放在画面右半边');
+    await service.writeBrief({ videoId: fixture.video.id, layout: 'right' });
+    expect(JSON.stringify(seen[1])).toContain('右侧竖排');
+    expect(service.get({ videoId: fixture.video.id }).layout).toBe('left');
+  }));
+
+test('封面保存保留各版式提示词，当前描述优先并校验历史描述类型', async () =>
+  withContinuousFixture(async (fixture) => {
+    const service = coverService(fixture);
+    const cover = service.get({ videoId: fixture.video.id });
+    const saved = service.save({
+      videoId: fixture.video.id,
+      expectedRevision: fixture.projects.workspace(fixture.video.id).video.revision,
+      cover: {
+        ...cover,
+        scene: '当前底部描述',
+        scenesByLayout: { bottom: '旧底部描述', left: '左侧描述' },
+      },
+    });
+    expect(service.get({ videoId: fixture.video.id }).scenesByLayout).toEqual({
+      bottom: '当前底部描述',
+      left: '左侧描述',
+    });
+    expect(() =>
+      service.save({
+        videoId: fixture.video.id,
+        expectedRevision: saved.revision,
+        cover: { ...saved.cover!, scenesByLayout: { left: 42 as unknown as string } },
+      }),
+    ).toThrow('封面数据不正确');
+  }));
+
 test('模板保存有版本检查', async () =>
   withContinuousFixture(async (fixture) => {
     const service = coverService(fixture);

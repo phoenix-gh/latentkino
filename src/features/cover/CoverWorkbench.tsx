@@ -27,6 +27,7 @@ import {
   newTextElement,
   publishLanguageLabel,
   resolveCoverElements,
+  setCoverScene,
   type CoverElement,
   type CoverElementPatch,
   type CoverHeadline,
@@ -99,6 +100,7 @@ export interface CoverWorkbenchProps {
 type CoverEdits = Pick<
   VideoCover,
   | 'scene'
+  | 'scenesByLayout'
   | 'characterNames'
   | 'headlines'
   | 'headline'
@@ -113,6 +115,7 @@ type CoverEdits = Pick<
 function coverEdits(cover: VideoCover): CoverEdits {
   return {
     scene: cover.scene,
+    scenesByLayout: cover.scenesByLayout,
     characterNames: cover.characterNames,
     headlines: cover.headlines,
     headline: cover.headline,
@@ -344,7 +347,8 @@ function CoverEditor({
   function update(patch: Partial<VideoCover>, group = Object.keys(patch).sort().join(',')) {
     history.current.record(coverEdits(latestCover.current), group, Date.now());
     syncHistory();
-    write({ ...latestCover.current, ...patch });
+    const next = { ...latestCover.current, ...patch };
+    write(patch.scene === undefined ? next : setCoverScene(next, patch.scene));
   }
 
   /** 每次调用都是独立的一步（画布拖动、添加删除等）。 */
@@ -697,12 +701,13 @@ function CoverEditor({
   /** AI 写画面与标题备选；当前标题还是默认值（视频名）时直接用第一个备选。 */
   function writeBrief() {
     return runAction('brief', async () => {
-      const brief = await unwrap(window.studio.covers.writeBrief({ videoId: video.id }));
+      const layout = latestCover.current.layout;
+      const brief = await unwrap(window.studio.covers.writeBrief({ videoId: video.id, layout }));
       const untouched =
         !latestCover.current.headline.text.trim() ||
         latestCover.current.headline.text === video.title.trim().toUpperCase();
       update({
-        scene: brief.scene,
+        ...setCoverScene(latestCover.current, brief.scene, layout),
         characterNames: brief.characterNames,
         headlines: brief.headlines,
         ...(untouched && brief.headlines[0] ? { headline: brief.headlines[0] } : {}),

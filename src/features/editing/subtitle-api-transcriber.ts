@@ -148,7 +148,7 @@ export async function apiTranscribe(
         throw requestError(retryError);
       }
     }
-    // 识别服务给的句子时间同样可能从片头算起，按实际有声音的时段修正。
+    // 识别服务给的句子时间同样可能从片头算起，按实际人声范围收紧。
     const cues = transcriptionCues(response, (input.outUs - input.inUs) / 1000);
     return cues.length ? refineCueTiming(cues, await detectSpeechRegions(input)) : [];
   } finally {

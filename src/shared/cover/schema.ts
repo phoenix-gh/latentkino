@@ -88,6 +88,15 @@ const groupsSchema = z.array(z.array(z.string()).max(50)).max(50);
 export const videoCoverInputSchema = z
   .object({
     scene: z.string(),
+    scenesByLayout: z
+      .object({
+        bottom: z.string().optional(),
+        left: z.string().optional(),
+        right: z.string().optional(),
+        top: z.string().optional(),
+      })
+      .strict()
+      .optional(),
     characterNames: z.array(z.string()),
     headlines: z.array(z.object({ text: z.string(), emphasis: z.array(z.number()) })),
     headline: z.object({ text: z.string(), emphasis: z.array(z.number()) }),

@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
   buildAss,
-  parseSpeechRegions,
   refineCueTiming,
   parseWhisperJson,
   placeTranscript,
@@ -111,7 +110,27 @@ describe('buildAss', () => {
 });
 
 describe('refineCueTiming', () => {
-  test('starts each sentence where speech actually begins and caps its length by word count', () => {
+  test('检测到的人声范围决定时长，不按词数截短或延长短句', () => {
+    expect(
+      refineCueTiming(
+        [{ startMs: 0, endMs: 9000, text: 'Hello there' }],
+        [{ startMs: 2000, endMs: 7000, text: '' }],
+      ),
+    ).toEqual([{ startMs: 2000, endMs: 7000, text: 'Hello there' }]);
+    expect(
+      refineCueTiming(
+        [{ startMs: 0, endMs: 4000, text: 'Yes!' }],
+        [{ startMs: 2000, endMs: 2300, text: '' }],
+      ),
+    ).toEqual([{ startMs: 2000, endMs: 2300, text: 'Yes!' }]);
+  });
+
+  test('成功检测且没有人声，或句子只落在非人声部分时不生成字幕', () => {
+    const sentences = [{ startMs: 0, endMs: 1000, text: 'Thank you!' }];
+    expect(refineCueTiming(sentences, [])).toEqual([]);
+    expect(refineCueTiming(sentences, [{ startMs: 2000, endMs: 3000, text: '' }])).toEqual([]);
+  });
+  test('starts and ends each sentence within the overlapping speech', () => {
     const sentences = [
       { startMs: 0, endMs: 7000, text: 'It is Saturday!' },
       { startMs: 7000, endMs: 8000, text: 'Yeah!' },
@@ -122,10 +141,10 @@ describe('refineCueTiming', () => {
       { startMs: 7520, endMs: 12000, text: 'Yeah, dad, we need to talk.' },
     ];
     expect(refineCueTiming(sentences, speech)).toEqual([
-      // 前面 5.95 秒没有人声；3 个词最多显示 1 + 3 × 0.45 秒。
+      // 前面 5.95 秒没有人声，字幕从实际开口处开始。
       { startMs: 5950, endMs: 7000, text: 'It is Saturday!' },
       { startMs: 7000, endMs: 8000, text: 'Yeah!' },
-      // 7 个词最多 4.15 秒：8 + 4.15 = 12.15，再被人声结束时间 12 收紧。
+      // 字幕在人声结束时收起。
       { startMs: 8000, endMs: 12000, text: 'Dad, we need to talk to you.' },
     ]);
   });
@@ -137,50 +156,14 @@ describe('refineCueTiming', () => {
   });
 });
 
-describe('parseSpeechRegions', () => {
-  // 按 50 毫秒一个窗口生成 ametadata 打印的响度日志。
-  function loudnessLog(levels: number[]) {
-    return levels
-      .flatMap((level, index) => [
-        `[Parsed_ametadata_3 @ 0] frame:${index} pts:${index * 800} pts_time:${(index * 0.05).toFixed(2)}`,
-        `[Parsed_ametadata_3 @ 0] lavfi.astats.Overall.RMS_level=${level === -Infinity ? '-inf' : level}`,
-      ])
-      .join('\n');
-  }
-
-  test('keeps loud speech, drops short or quiet sounds and bridges short pauses', () => {
-    const quiet = Array<number>(8).fill(-80);
-    const levels = [
-      // 0.10–0.15 秒一声短促的响动：太短。
-      ...[-80, -48, -28, -42, -80, -80],
-      // 0.30–0.60 秒持续但偏轻：平均不到 -30 dB。
-      ...[-33, -34, -33, -34, -33, -34],
-      ...quiet,
-      // 1.00–1.30 秒说话，中间 0.1 秒停顿接起来。
-      ...[-18, -20, -60, -60, -19, -17],
-      ...quiet,
-      // 1.70–1.90 秒一个短词。
-      ...[-22, -21, -20, -19, -Infinity],
-    ];
-    expect(parseSpeechRegions(loudnessLog(levels))).toEqual([
-      { startMs: 1000, endMs: 1300, text: '' },
-      { startMs: 1700, endMs: 1900, text: '' },
-    ]);
-  });
-
-  test('no loudness output means no speech regions', () => {
-    expect(parseSpeechRegions('')).toEqual([]);
-  });
-});
-
 describe('refineCueTiming readability', () => {
-  test('keeps a short exclamation on screen for at least a second within its sentence', () => {
+  test('drops a tail shorter than the minimum subtitle duration', () => {
     expect(
       refineCueTiming(
         [{ startMs: 7000, endMs: 8000, text: 'Yeah!' }],
         [{ startMs: 6900, endMs: 7140, text: '' }],
       ),
-    ).toEqual([{ startMs: 7000, endMs: 8000, text: 'Yeah!' }]);
+    ).toEqual([]);
   });
 });
 

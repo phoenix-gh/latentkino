@@ -40,6 +40,20 @@ test('素材栏只放工作素材，从版本弹窗加入其他版本，截取�
       const firstTake = page.getByRole('button', { name: '预览素材：开场 · 第 1 版' });
       await expect(firstTake).toHaveCount(0);
       await expect(videoClips).toHaveCount(1);
+      const appendAdopted = page.getByRole('button', { name: '按分镜补入主轨', exact: true });
+      await expect(appendAdopted).toBeDisabled();
+      await videoClips.first().click();
+      await page.keyboard.press('Delete');
+      await expect(videoClips).toHaveCount(0);
+      await expect(appendAdopted).toBeEnabled();
+      await appendAdopted.click();
+      await expect(videoClips).toHaveCount(1);
+      await expect(videoClips.first()).toHaveAccessibleName('选择剪辑片段：开场 · 第 2 版');
+      await expect(appendAdopted).toBeDisabled();
+      await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+      await expect(videoClips).toHaveCount(0);
+      await page.getByRole('button', { name: '重做剪辑', exact: true }).click();
+      await expect(videoClips).toHaveCount(1);
       await page.getByRole('button', { name: '选择版本：01 · 开场', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: '选择生成版本' });
       await expect(

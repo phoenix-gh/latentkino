@@ -245,7 +245,7 @@ const graphicAssetSchema = z.object({
   ...graphicContentShape,
 });
 // 识别结果缓存的版本：时间修正规则变化后旧缓存不再使用。
-const TRANSCRIPT_CACHE_VERSION = 3;
+const TRANSCRIPT_CACHE_VERSION = 4;
 /** 字幕识别：每次识别前按设置取当前识别方式（本地 whisper 或 API）；测试可替换成假的识别。 */
 export interface SubtitleRecognition {
   recognizer: () => SubtitleRecognizer;

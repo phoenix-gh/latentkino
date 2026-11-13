@@ -37,6 +37,61 @@ async function openCover(page: Page) {
     .toBe(true);
 }
 
+test('底图提示词按版式保存，首次切换为空，切回、撤销和重新打开均恢复对应内容', async () =>
+  withContinuousFixture(async (fixture) => {
+    storyboardMode(fixture);
+    const covers = coverService(fixture);
+    covers.save({
+      videoId: fixture.video.id,
+      expectedRevision: fixture.db.require<Video>('video', fixture.video.id).revision,
+      cover: {
+        ...covers.get({ videoId: fixture.video.id }),
+        layout: 'bottom',
+        scene: '底部版式的画面描述',
+        scenesByLayout: { right: '右侧版式已有的画面描述' },
+      },
+    });
+    const app = await launchDesktop(fixture.root);
+    try {
+      const page = await app.firstWindow();
+      await openCover(page);
+      await page.getByRole('tab', { name: '画面', exact: true }).click();
+      const scene = page.getByLabel('画面描述', { exact: true });
+      await expect(scene).toHaveValue('底部版式的画面描述');
+      await page.getByRole('button', { name: '左侧竖排', exact: true }).click();
+      await expect(scene).toHaveValue('');
+      await expect(page.getByRole('button', { name: '生成画面', exact: true })).toBeDisabled();
+      await scene.fill('左侧版式的画面描述');
+      await page.getByRole('button', { name: '底部横排', exact: true }).click();
+      await expect(scene).toHaveValue('底部版式的画面描述');
+      await page.getByRole('button', { name: '右侧竖排', exact: true }).click();
+      await expect(scene).toHaveValue('右侧版式已有的画面描述');
+      await page.getByRole('button', { name: '左侧竖排', exact: true }).click();
+      await expect(scene).toHaveValue('左侧版式的画面描述');
+      await page.getByRole('button', { name: '撤销封面修改', exact: true }).click();
+      await expect(scene).toHaveValue('右侧版式已有的画面描述');
+      await page.getByRole('button', { name: '重做封面修改', exact: true }).click();
+      await expect(scene).toHaveValue('左侧版式的画面描述');
+      await expect
+        .poll(
+          () => fixture.db.require<Video>('video', fixture.video.id).cover?.scenesByLayout?.left,
+        )
+        .toBe('左侧版式的画面描述');
+      // 左侧描述可能在撤销前就已保存，还要等待重做后的当前版式写入再刷新。
+      await expect
+        .poll(() => fixture.db.require<Video>('video', fixture.video.id).cover?.layout)
+        .toBe('left');
+      await page.reload();
+      await openCover(page);
+      await page.getByRole('tab', { name: '画面', exact: true }).click();
+      await expect(scene).toHaveValue('左侧版式的画面描述');
+      await page.getByRole('button', { name: '底部横排', exact: true }).click();
+      await expect(scene).toHaveValue('底部版式的画面描述');
+    } finally {
+      await app.close();
+    }
+  }));
+
 test('封面页编辑标题与模板并采用封面', async () =>
   withContinuousFixture(async (fixture) => {
     test.setTimeout(90000);

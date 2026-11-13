@@ -77,92 +77,39 @@ export function parseWhisperJson(text: string): TranscriptCue[] {
 // 一句话最长显示时长：1 秒起步，每个词再加 0.45 秒（慢速英语约每秒 2.2 个词）。
 const BASE_DISPLAY_MS = 1000;
 const PER_WORD_MS = 450;
-// 字幕至少显示 1 秒才读得过来（不超出整句识别给出的结束时间）。
-const MIN_READABLE_MS = 1000;
-// 句子与说话时段重叠不足 0.2 秒时，多半是上一句的尾音落进了这一句，不算重叠。
-const MIN_OVERLAP_MS = 200;
-/** 送去测响度的窗口长度（毫秒），与 detectSpeechRegions 的 asetnsamples 对应。 */
-export const LOUDNESS_WINDOW_MS = 50;
-// 窗口响度达到 -35 dB 算有声音；相隔不超过 0.3 秒的有声窗口连成一段。
-const VOICED_DB = -35;
-const MAX_PAUSE_MS = 300;
-// 一段声音至少 0.2 秒、平均响度达到 -30 dB 才当作说话：
-// 脚步、碰撞等音效通常只有零点几秒，环境声则明显比人声轻。
-const MIN_SPEECH_MS = 200;
-const MIN_SPEECH_DB = -30;
+const MIN_OVERLAP_MS = MIN_SUBTITLE_US / 1000;
 
 /**
- * 解析 astats + ametadata 打印的逐窗口响度（RMS_level），得到说话时段（相对送检音频开头，毫秒）。
- * 没有响度输出时返回空数组，调用方按“没有说话时段”只做时长修正。
- */
-export function parseSpeechRegions(log: string): TranscriptCue[] {
-  const regions: { startMs: number; endMs: number; powers: number[] }[] = [];
-  let windowStartMs = 0;
-  for (const line of log.split(/\r?\n/)) {
-    const time = /pts_time:(-?[\d.]+)/.exec(line);
-    if (time) {
-      windowStartMs = Math.round(Number(time[1]) * 1000);
-      continue;
-    }
-    const level = /RMS_level=(-?[\d.]+|-inf)/.exec(line);
-    if (!level) continue;
-    const db = level[1] === '-inf' ? -Infinity : Number(level[1]);
-    if (db < VOICED_DB) continue;
-    const last = regions.at(-1);
-    const power = 10 ** (db / 10);
-    if (last && windowStartMs - last.endMs <= MAX_PAUSE_MS) {
-      last.endMs = windowStartMs + LOUDNESS_WINDOW_MS;
-      last.powers.push(power);
-    } else {
-      regions.push({
-        startMs: windowStartMs,
-        endMs: windowStartMs + LOUDNESS_WINDOW_MS,
-        powers: [power],
-      });
-    }
-  }
-  return regions
-    .filter((region) => {
-      const meanPower = region.powers.reduce((sum, value) => sum + value, 0) / region.powers.length;
-      return (
-        region.endMs - region.startMs >= MIN_SPEECH_MS &&
-        10 * Math.log10(meanPower) >= MIN_SPEECH_DB
-      );
-    })
-    .map((region) => ({ startMs: region.startMs, endMs: region.endMs, text: '' }));
-}
-
-/**
- * 修正整句识别的时间。whisper 一次听完整段时句子文字最准，但常把前面的环境声、音效
- * 也算进第一句，句子结束时间也偏晚，字幕会在开口前好几秒就出现。
- * sounds 是按响度检测出的说话时段（见 parseSpeechRegions），精确到 50 毫秒：
- * 每句的开始取它与有声时段重叠部分的最早时刻，结束取重叠部分的最晚时刻，
- * 再按词数限制最长显示时长，并保证至少显示 1 秒。没有有声时段时只做时长限制。
+ * 将句子边界收紧到实际人声范围，避免按词数截短或为可读性越过人声结尾。
+ * 空数组表示没有检测到人声；undefined 仅兼容未提供检测结果的调用。
+ * 用户设置的提前/延后量由 placeTranscript 统一应用。
  */
 export function refineCueTiming(
   sentences: TranscriptCue[],
-  sounds: TranscriptCue[] | undefined,
+  speech: TranscriptCue[] | undefined,
 ): TranscriptCue[] {
-  return sentences.map((sentence) => {
-    const overlapping = (sounds ?? []).filter(
+  if (speech === undefined) {
+    return sentences.map((sentence) => {
+      const words = sentence.text.split(/\s+/).filter(Boolean).length;
+      return {
+        ...sentence,
+        endMs: Math.min(sentence.endMs, sentence.startMs + BASE_DISPLAY_MS + words * PER_WORD_MS),
+      };
+    });
+  }
+  return sentences.flatMap((sentence) => {
+    const overlapping = speech.filter(
       (region) =>
         Math.min(region.endMs, sentence.endMs) - Math.max(region.startMs, sentence.startMs) >=
         MIN_OVERLAP_MS,
     );
-    let startMs = sentence.startMs;
-    let endMs = sentence.endMs;
-    if (overlapping.length) {
-      startMs = Math.max(startMs, Math.min(...overlapping.map((region) => region.startMs)));
-      endMs = Math.min(endMs, Math.max(...overlapping.map((region) => region.endMs)));
-    }
-    const words = sentence.text.split(/\s+/).filter(Boolean).length;
-    endMs = Math.min(endMs, startMs + BASE_DISPLAY_MS + words * PER_WORD_MS);
-    endMs = Math.max(endMs, Math.min(sentence.endMs, startMs + MIN_READABLE_MS));
-    return {
-      startMs,
-      endMs: Math.max(endMs, startMs + MIN_SUBTITLE_US / 1000),
-      text: sentence.text,
-    };
+    if (!overlapping.length) return [];
+    const startMs = Math.max(
+      sentence.startMs,
+      Math.min(...overlapping.map((region) => region.startMs)),
+    );
+    const endMs = Math.min(sentence.endMs, Math.max(...overlapping.map((region) => region.endMs)));
+    return [{ startMs, endMs, text: sentence.text }];
   });
 }
 

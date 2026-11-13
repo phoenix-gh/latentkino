@@ -1,5 +1,6 @@
 /** 版式：生图时画面留白的说明，以及“套用版式”时内置元素的摆放。 */
 import { resolveCoverElements } from './elements';
+import { switchCoverSceneLayout } from './scenes';
 import { legacyRoleElements } from './migrate';
 import type { CoverMeasure } from './text-layout';
 import type {
@@ -87,7 +88,7 @@ export function applyLayoutPreset(input: {
     const patch = position('headline', element);
     return patch ? { ...element, ...patch } : element;
   });
-  return { ...cover, layout, elements, overrides };
+  return { ...switchCoverSceneLayout(cover, layout), elements, overrides };
 }
 
 export const COVER_LAYOUTS: Record<CoverLayoutId, { label: string; emptyArea: string }> = {

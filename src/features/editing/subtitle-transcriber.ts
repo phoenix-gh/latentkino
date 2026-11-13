@@ -2,20 +2,15 @@
  * 用 ffmpeg 自带的 whisper 滤镜识别一个片段的台词。
  * 只截取片段裁剪范围内的原声，转成 whisper 需要的 16 kHz 后送去识别：
  * queue=30 让模型一次听完最多 30 秒再分句，句子文字最完整，但开始时间常被提前到片头。
- * 再按响度找出真正在说话的时段，修正每句的起止（见 parseSpeechRegions、refineCueTiming）。
+ * 再用人声检测修正每句的起止，避免音乐和音效拉长字幕。
  * 识别结果写到临时 JSON 文件，读完即删除。
  */
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpegFilterPath, resolveToolPath, runMediaTool } from '../media/process';
-import {
-  LOUDNESS_WINDOW_MS,
-  parseSpeechRegions,
-  parseWhisperJson,
-  refineCueTiming,
-  type TranscriptCue,
-} from './subtitles';
+import { parseWhisperJson, refineCueTiming, type TranscriptCue } from './subtitles';
+import { pcmSpeechRegions } from './speech-regions';
 
 export interface TranscribeInput {
   /** 素材文件的本地路径。 */
@@ -28,46 +23,39 @@ export interface TranscribeInput {
 
 export type TranscribeAudio = (input: TranscribeInput) => Promise<TranscriptCue[]>;
 
-// 转成 16 kHz 后每 50 毫秒一个窗口，逐窗口打印 RMS 响度到 ffmpeg 日志。
-const LOUDNESS_FILTER = [
-  'aresample=16000',
-  `asetnsamples=${(16000 * LOUDNESS_WINDOW_MS) / 1000}`,
-  'astats=metadata=1:reset=1',
-  'ametadata=print:key=lavfi.astats.Overall.RMS_level',
-].join(',');
-
 /**
- * 片段裁剪范围内在说话的时段（相对入点，毫秒）。响度写在 ffmpeg 的日志里。
- * 检测失败时返回 undefined，只按时长规则修正。
+ * 片段裁剪范围内的人声时段（相对入点，毫秒）。
+ * 检测失败时让本次生成报错，避免静默退回响度判断而产生错误时间。
  */
 export async function detectSpeechRegions(input: { path: string; inUs: number; outUs: number }) {
-  let log = '';
+  const directory = await mkdtemp(join(tmpdir(), 'mk-speech-regions-'));
+  const output = join(directory, 'audio.pcm');
   try {
-    await runMediaTool(
-      resolveToolPath('ffmpeg'),
-      [
-        '-hide_banner',
-        '-nostdin',
-        '-nostats',
-        '-ss',
-        String(input.inUs / 1e6),
-        '-t',
-        String((input.outUs - input.inUs) / 1e6),
-        '-i',
-        input.path,
-        '-vn',
-        '-af',
-        LOUDNESS_FILTER,
-        '-f',
-        'null',
-        '-',
-      ],
-      { onProgress: (chunk) => (log += chunk) },
-    );
-  } catch {
-    return undefined;
+    await runMediaTool(resolveToolPath('ffmpeg'), [
+      '-hide_banner',
+      '-nostdin',
+      '-y',
+      '-ss',
+      String(input.inUs / 1e6),
+      '-t',
+      String((input.outUs - input.inUs) / 1e6),
+      '-i',
+      input.path,
+      '-vn',
+      '-ac',
+      '1',
+      '-ar',
+      '16000',
+      '-c:a',
+      'pcm_s16le',
+      '-f',
+      's16le',
+      output,
+    ]);
+    return await pcmSpeechRegions(await readFile(output));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
-  return parseSpeechRegions(log);
 }
 
 async function runWhisper(input: TranscribeInput, output: string, useGpu: boolean) {
