@@ -1,11 +1,12 @@
 /**
- * 参考素材列表区：展示已启用的可变数组绑定，以及从工作流中识别但尚未启用的输入组。
+ * 参数绑定中的参考素材列表：概览显示状态，节点详情和启停操作放在独立弹窗中。
  * 启用后，提交时按实际素材数量复制加载节点并连到 {n} 槽位，导出时留下的槽位会被替换。
  */
 import React from 'react';
 import { Badge } from '../../../components/ui/badge';
-import { Button } from '../../../renderer/ui';
-import type { ApiWorkflow, ListBinding } from '../../../shared/domain';
+import { Settings2 } from 'lucide-react';
+import { Button, Modal } from '../../../renderer/ui';
+import type { ApiWorkflow, ListBinding, Mapping } from '../../../shared/domain';
 import { existingSlots, slotInputName } from '../list-bindings';
 import { nodeDisplayName } from '../template-nodes';
 
@@ -24,15 +25,22 @@ export function ListBindingSection({
   listBindings,
   detected,
   onChange,
+  fixedReferenceSettings,
+  fixedMappings,
 }: {
   template: ApiWorkflow;
   listBindings: ListBinding[];
   detected: ListBinding[];
   onChange: (listBindings: ListBinding[]) => void;
+  fixedReferenceSettings: React.ReactNode;
+  fixedMappings: Mapping[];
 }) {
+  const [activeKind, setActiveKind] = React.useState<ListBinding['mediaKind'] | null>(null);
+  const statusId = React.useId();
   const suggestions = detected.filter(
     (candidate) => !listBindings.some((binding) => sameGroup(binding, candidate)),
   );
+  const mediaKinds: ListBinding['mediaKind'][] = ['image', 'audio', 'video'];
 
   function updateBinding(index: number, change: Partial<ListBinding>) {
     onChange(
@@ -43,52 +51,138 @@ export function ListBindingSection({
   }
 
   return (
-    <section className="workflow-editor-section" aria-label="参考素材列表">
-      <div className="workflow-editor-section-heading">
-        <h3>参考素材列表</h3>
-      </div>
-      <p className="muted workflow-editor-hint">
-        用于数量可变的素材输入，例如
-        ref_images.ref_image_0、ref_image_1……。提交时有几份素材就生成几个槽位， 顺序即提示词中
-        Picture 1、Picture 2 的顺序。
-      </p>
-      {!listBindings.length && !suggestions.length && (
-        <p className="muted binding-list-empty">
-          {Object.keys(template).length
-            ? '未在工作流中识别到可变素材输入。固定数量的图片请在上方“图片输入”中按序号绑定。'
-            : '导入工作流后自动识别。'}
-        </p>
-      )}
-      {listBindings.map((binding, index) => (
-        <ListBindingCard
-          key={`${binding.nodeId}:${binding.inputPattern}`}
-          template={template}
-          binding={binding}
-          onRequiredChange={(required) => updateBinding(index, { required })}
-          action={
-            <Button
-              small
-              onClick={() => onChange(listBindings.filter((_, current) => current !== index))}
+    <>
+      {mediaKinds.map((mediaKind) => {
+        const label = mediaKind === 'image' ? '参考图' : `${MEDIA_LABELS[mediaKind]}列表`;
+        const fixedCount =
+          mediaKind === 'image'
+            ? fixedMappings.filter((mapping) => mapping.nodeId && mapping.input).length
+            : 0;
+        const incompleteCount = mediaKind === 'image' ? fixedMappings.length - fixedCount : 0;
+        const enabledCount = listBindings.filter(
+          (binding) => binding.mediaKind === mediaKind,
+        ).length;
+        const detectedCount = suggestions.filter(
+          (binding) => binding.mediaKind === mediaKind,
+        ).length;
+        return (
+          <div className="binding-parameter" aria-label={`参数：${label}`} key={mediaKind}>
+            <button
+              type="button"
+              className="binding-parameter-heading"
+              aria-label={`设置${label}绑定`}
+              aria-haspopup="dialog"
+              aria-describedby={`${statusId}-${mediaKind}`}
+              onClick={() => setActiveKind(mediaKind)}
             >
-              停用
+              <strong>{label}</strong>
+              <span className="binding-parameter-status" id={`${statusId}-${mediaKind}`}>
+                <Badge
+                  variant={
+                    incompleteCount
+                      ? 'warning'
+                      : enabledCount || fixedCount
+                        ? mediaKind === 'image'
+                          ? 'success'
+                          : 'warning'
+                        : 'outline'
+                  }
+                >
+                  {incompleteCount
+                    ? '待完善'
+                    : enabledCount
+                      ? mediaKind === 'image'
+                        ? `已启用 ${enabledCount} 项`
+                        : '已启用 · 暂无来源'
+                      : fixedCount
+                        ? `已绑定 ${fixedCount} 项`
+                        : detectedCount
+                          ? '已识别，未启用'
+                          : '未识别输入'}
+                </Badge>
+              </span>
+              <span className="binding-parameter-action">
+                设置
+                <Settings2 size={14} aria-hidden="true" />
+              </span>
+            </button>
+          </div>
+        );
+      })}
+      {activeKind && (
+        <Modal
+          title={`${MEDIA_LABELS[activeKind]}${activeKind === 'image' ? '' : '列表'}绑定设置`}
+          wide
+          onClose={() => setActiveKind(null)}
+        >
+          <div className="binding-parameter-dialog">
+            {activeKind === 'image' && <h4>列表输入（数量可变）</h4>}
+            <p className="muted workflow-editor-hint">
+              用于数量可变的素材输入，例如
+              ref_images.ref_image_0、ref_image_1……。提交时有几份素材就生成几个槽位， 顺序即提示词中
+              Picture 1、Picture 2 的顺序。
+            </p>
+            {![...listBindings, ...suggestions].some(
+              (binding) => binding.mediaKind === activeKind,
+            ) && (
+              <p className="muted binding-list-empty">
+                {Object.keys(template).length
+                  ? `未在工作流中识别到${MEDIA_LABELS[activeKind]}列表输入。${activeKind === 'image' ? '可在下方按固定序号绑定。' : ''}`
+                  : '导入工作流后自动识别。'}
+              </p>
+            )}
+            {listBindings.map(
+              (binding, index) =>
+                binding.mediaKind === activeKind && (
+                  <ListBindingCard
+                    key={`${binding.nodeId}:${binding.inputPattern}`}
+                    template={template}
+                    binding={binding}
+                    onRequiredChange={(required) => updateBinding(index, { required })}
+                    action={
+                      <Button
+                        small
+                        onClick={() =>
+                          onChange(listBindings.filter((_, current) => current !== index))
+                        }
+                      >
+                        停用
+                      </Button>
+                    }
+                  />
+                ),
+            )}
+            {suggestions
+              .filter((candidate) => candidate.mediaKind === activeKind)
+              .map((candidate) => (
+                <ListBindingCard
+                  key={`${candidate.nodeId}:${candidate.inputPattern}`}
+                  template={template}
+                  binding={candidate}
+                  suggested
+                  action={
+                    <Button small primary onClick={() => onChange([...listBindings, candidate])}>
+                      启用列表绑定
+                    </Button>
+                  }
+                />
+              ))}
+            {activeKind === 'image' && (
+              <section aria-label="固定序号输入">
+                <h4>固定序号输入</h4>
+                {fixedReferenceSettings}
+              </section>
+            )}
+          </div>
+          <div className="modal-actions binding-parameter-dialog-actions">
+            <span className="muted">更改将随工作流一并保存</span>
+            <Button primary onClick={() => setActiveKind(null)}>
+              完成
             </Button>
-          }
-        />
-      ))}
-      {suggestions.map((candidate) => (
-        <ListBindingCard
-          key={`${candidate.nodeId}:${candidate.inputPattern}`}
-          template={template}
-          binding={candidate}
-          suggested
-          action={
-            <Button small primary onClick={() => onChange([...listBindings, candidate])}>
-              启用列表绑定
-            </Button>
-          }
-        />
-      ))}
-    </section>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }
 

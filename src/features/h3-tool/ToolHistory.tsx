@@ -5,6 +5,7 @@ import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { type H3ToolInput, type ToolHistoryItem } from './types';
 import { ToolHistoryCard } from './ToolHistoryCard';
 import { ToolPromptDialog } from './ToolPromptDialog';
+import { ToolVideoComparison } from './ToolVideoComparison';
 import { FavoriteButton } from '../favorites/FavoriteButton';
 
 export function ToolHistory({
@@ -36,6 +37,9 @@ export function ToolHistory({
   const [removing, setRemoving] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [promptItem, setPromptItem] = useState<ToolHistoryItem>();
+  const [comparing, setComparing] = useState(false);
+  const [comparisonItems, setComparisonItems] = useState<ToolHistoryItem[]>([]);
+  const [comparisonPair, setComparisonPair] = useState<[ToolHistoryItem, ToolHistoryItem]>();
   const videoRef = useRef<HTMLVideoElement>(null);
   const activeRange = useRef<typeof playbackRange>(undefined);
   const rangePlayRequested = useRef(false);
@@ -111,6 +115,7 @@ export function ToolHistory({
     }
     try {
       const removed = await unwrap(window.studio.h3Tool.remove({ jobId: deleting.id }));
+      setComparisonItems((current) => current.filter((item) => item.id !== deleting.id));
       setDeleting(undefined);
       onNotice(
         removed.failedFiles.length
@@ -127,6 +132,23 @@ export function ToolHistory({
     } finally {
       setRemoving(false);
     }
+  }
+
+  function toggleComparison(item: ToolHistoryItem) {
+    setComparisonItems((current) =>
+      current.some((selected) => selected.id === item.id)
+        ? current.filter((selected) => selected.id !== item.id)
+        : current.length < 2
+          ? [...current, item]
+          : current,
+    );
+  }
+
+  function openComparison() {
+    if (comparisonItems.length !== 2) return;
+    videoRef.current?.pause();
+    activeRange.current = undefined;
+    setComparisonPair([comparisonItems[0], comparisonItems[1]]);
   }
 
   return (
@@ -247,7 +269,26 @@ export function ToolHistory({
             <History size={17} />
             生成历史
           </h2>
-          <small className="muted">{total} 次生成</small>
+          <div className="h3-history-comparison-actions">
+            <small className="muted">
+              {comparing ? `已选 ${comparisonItems.length}/2` : `${total} 次生成`}
+            </small>
+            {comparing && (
+              <Button small disabled={comparisonItems.length !== 2} onClick={openComparison}>
+                同步对比
+              </Button>
+            )}
+            <Button
+              small
+              disabled={!comparing && !items.some((item) => item.results[0]?.fileId)}
+              onClick={() => {
+                setComparing(!comparing);
+                setComparisonItems([]);
+              }}
+            >
+              {comparing ? '取消对比' : '对比视频'}
+            </Button>
+          </div>
         </div>
         <div className="h3-history-list">
           {items.map((item) => (
@@ -256,6 +297,18 @@ export function ToolHistory({
               item={item}
               selected={current?.id === item.id}
               onSelect={() => onSelect(item.id)}
+              comparison={
+                comparing
+                  ? {
+                      selected: comparisonItems.some((selected) => selected.id === item.id),
+                      disabled:
+                        !item.results[0]?.fileId ||
+                        (comparisonItems.length >= 2 &&
+                          !comparisonItems.some((selected) => selected.id === item.id)),
+                      onToggle: () => toggleComparison(item),
+                    }
+                  : undefined
+              }
               onDelete={() => {
                 setDeleteError('');
                 setDeleting(item);
@@ -284,6 +337,13 @@ export function ToolHistory({
       </section>
       {promptItem && (
         <ToolPromptDialog item={promptItem} onClose={() => setPromptItem(undefined)} />
+      )}
+      {comparisonPair && (
+        <ToolVideoComparison
+          items={comparisonPair}
+          onClose={() => setComparisonPair(undefined)}
+          onNotice={onNotice}
+        />
       )}
       {deleting && (
         <Modal

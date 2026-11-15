@@ -1,22 +1,26 @@
 /**
- * 参数绑定区：按统一参数逐项列出，每项下面是它写入的节点输入。
- * 状态徽标固定在每项标题行，缺少当前生成方式所需的绑定时直接在该项标出，不另插提示行。
+ * 参数绑定区：概览只展示系统参数与状态，具体设置在独立弹窗中编辑，避免列表跳动。
+ * 弹窗直接编辑工作流草稿，关闭后保留修改，最终随工作流一起保存或取消。
  */
 import React from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Settings2, Plus, Trash2 } from 'lucide-react';
 import { Input } from '../../../components/ui/input';
 import { NativeSelect } from '../../../components/ui/native-select';
 import { Badge } from '../../../components/ui/badge';
-import { Button } from '../../../renderer/ui';
+import { Button, Modal } from '../../../renderer/ui';
 import type { ApiWorkflow, Mapping, VideoResolution, Workflow } from '../../../shared/domain';
 import { VIDEO_RESOLUTIONS } from '../../../shared/video-resolution';
 import { BINDING_SOURCE_INFO, modesRequiring, type BindingSourceInfo } from '../binding-rules';
 import { nodeDisplayName } from '../template-nodes';
+import {
+  DEFAULT_ASPECT_RATIO_VALUES,
+  withDefaultAspectRatioValues,
+} from '../aspect-ratio-defaults';
 
 const GROUPS: { key: BindingSourceInfo['group']; title: string }[] = [
   { key: 'content', title: '内容' },
   { key: 'spec', title: '画面与时长' },
-  { key: 'image', title: '图片输入（固定槽位）' },
+  { key: 'image', title: '参考素材' },
   { key: 'advanced', title: '其他' },
 ];
 
@@ -25,6 +29,7 @@ type ParameterBindingSectionProps = {
   draft: Pick<Workflow, 'outputType' | 'modes' | 'mappings' | 'listBindings'>;
   onMappingsChange: (mappings: Mapping[]) => void;
   toolbar: React.ReactNode;
+  children?: (fixedReferenceSettings: React.ReactNode) => React.ReactNode;
 };
 
 export function ParameterBindingSection({
@@ -32,7 +37,10 @@ export function ParameterBindingSection({
   draft,
   onMappingsChange,
   toolbar,
+  children,
 }: ParameterBindingSectionProps) {
+  const [activeSource, setActiveSource] = React.useState<string | null>(null);
+
   // 只有含标量输入的节点可作为目标；连线输入由其他节点提供，写入会破坏工作流结构。
   const bindableNodes = Object.entries(template).filter(([, node]) =>
     Object.values(node.inputs ?? {}).some((value) => !isNodeLink(value)),
@@ -64,25 +72,46 @@ export function ParameterBindingSection({
         {toolbar}
       </div>
       <p className="muted workflow-editor-hint">
-        每个统一参数可写入一个或多个节点输入；未绑定的参数保持工作流原值。比例默认传入 16:9
-        这样的文本，节点要求其他写法时选择“比例值映射”。
+        以下是系统可提供的参数，点击参数设置绑定；同一参数可写入多个节点输入。
       </p>
       {GROUPS.map((group) => (
-        <div className="binding-group" key={group.key}>
+        <div className="binding-group" key={group.key} aria-label={group.title}>
           <h4>{group.title}</h4>
           <div className="binding-group-items">
-            {BINDING_SOURCE_INFO.filter((info) => info.group === group.key).map((info) => (
+            {BINDING_SOURCE_INFO.filter(
+              (info) =>
+                info.group === group.key && (!children || info.source !== 'referenceImages'),
+            ).map((info) => (
               <ParameterBlock
                 key={info.source}
                 info={info}
                 template={template}
                 bindableNodes={bindableNodes}
                 draft={draft}
+                open={activeSource === info.source}
+                onOpen={() => setActiveSource(info.source)}
+                onClose={() => setActiveSource(null)}
                 onAdd={() => addTarget(info.source)}
                 onUpdate={updateTarget}
                 onRemove={removeTarget}
               />
             ))}
+            {group.key === 'image' &&
+              children?.(
+                <ParameterBlock
+                  info={BINDING_SOURCE_INFO.find((info) => info.source === 'referenceImages')!}
+                  template={template}
+                  bindableNodes={bindableNodes}
+                  draft={draft}
+                  embedded
+                  open={false}
+                  onOpen={() => {}}
+                  onClose={() => {}}
+                  onAdd={() => addTarget('referenceImages')}
+                  onUpdate={updateTarget}
+                  onRemove={removeTarget}
+                />,
+              )}
           </div>
         </div>
       ))}
@@ -95,18 +124,27 @@ function ParameterBlock({
   template,
   bindableNodes,
   draft,
+  open,
+  onOpen,
+  onClose,
   onAdd,
   onUpdate,
   onRemove,
+  embedded = false,
 }: {
   info: BindingSourceInfo;
+  embedded?: boolean;
   template: ApiWorkflow;
   bindableNodes: [string, ApiWorkflow[string]][];
   draft: ParameterBindingSectionProps['draft'];
+  open: boolean;
+  onOpen: () => void;
+  onClose: () => void;
   onAdd: () => void;
   onUpdate: (index: number, change: Partial<Mapping>) => void;
   onRemove: (index: number) => void;
 }) {
+  const statusId = React.useId();
   const targets = draft.mappings
     .map((mapping, index) => ({ mapping, index }))
     .filter(({ mapping }) => mapping.source === info.source);
@@ -115,28 +153,34 @@ function ParameterBlock({
   const coveredByList = (draft.listBindings ?? []).some(
     (binding) => binding.source === info.source,
   );
+  const bindingStatus = (
+    <BindingStatus
+      targetCount={targets.length}
+      completeCount={completeCount}
+      coveredByList={coveredByList}
+      requiredBy={requiredBy}
+    />
+  );
 
-  return (
-    <div
-      className={targets.length ? 'binding-parameter has-targets' : 'binding-parameter'}
-      aria-label={`参数：${info.label}`}
-    >
-      <div className="binding-parameter-heading">
-        <div>
-          <strong>{info.label}</strong>
-          <span className="muted">{info.hint}</span>
-        </div>
-        <BindingStatus
-          targetCount={targets.length}
-          completeCount={completeCount}
-          coveredByList={coveredByList}
-          requiredBy={requiredBy}
-        />
+  const targetEditor = (
+    <div className="binding-parameter-dialog">
+      <div className="binding-parameter-toolbar">
+        <p className="muted workflow-editor-hint">
+          {info.hint}
+          {info.source === 'aspectRatio' && '；节点要求其他写法时选择“比例值映射”。'}
+        </p>
         <Button small disabled={!bindableNodes.length} onClick={onAdd}>
           <Plus size={14} />
           添加目标
         </Button>
       </div>
+      {!targets.length && (
+        <p className="muted workflow-editor-hint">
+          {bindableNodes.length
+            ? '点击“添加目标”选择接收此参数的节点和输入。'
+            : '请先导入含可绑定输入的 API 格式工作流。'}
+        </p>
+      )}
       {targets.map(({ mapping, index }, order) => (
         <MappingTargetRow
           key={index}
@@ -148,6 +192,41 @@ function ParameterBlock({
           onRemove={() => onRemove(index)}
         />
       ))}
+    </div>
+  );
+  if (embedded) return targetEditor;
+
+  return (
+    <div className="binding-parameter" aria-label={`参数：${info.label}`}>
+      <button
+        type="button"
+        className="binding-parameter-heading"
+        aria-label={`设置${info.label}绑定`}
+        aria-describedby={statusId}
+        aria-haspopup="dialog"
+        onClick={onOpen}
+      >
+        <strong title={info.hint}>{info.label}</strong>
+        <span className="binding-parameter-status" id={statusId}>
+          {bindingStatus}
+        </span>
+        <span className="binding-parameter-action">
+          设置
+          <Settings2 size={14} aria-hidden="true" />
+        </span>
+      </button>
+      {open && (
+        <Modal title={`${info.label}绑定设置`} wide onClose={onClose}>
+          {targetEditor}
+          <div className="modal-actions binding-parameter-dialog-actions">
+            {bindingStatus}
+            <span className="muted">更改将随工作流一并保存</span>
+            <Button primary onClick={onClose}>
+              完成
+            </Button>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -163,11 +242,16 @@ function BindingStatus({
   coveredByList: boolean;
   requiredBy: string[];
 }) {
+  if (targetCount > completeCount)
+    return <Badge variant="warning">待完善 · {targetCount - completeCount} 项</Badge>;
   if (coveredByList) return <Badge variant="success">由参考素材列表提供</Badge>;
   if (completeCount) return <Badge variant="success">已绑定 {completeCount} 项</Badge>;
-  if (targetCount) return <Badge variant="outline">待选择节点输入</Badge>;
   if (requiredBy.length)
-    return <Badge variant="warning">未绑定 · {requiredBy.join('、')} 需要</Badge>;
+    return (
+      <Badge variant="warning" title={`${requiredBy.join('、')} 需要此参数`}>
+        未绑定 · 必需
+      </Badge>
+    );
   return <Badge variant="outline">未绑定</Badge>;
 }
 
@@ -203,10 +287,18 @@ function MappingTargetRow({
   const supportsFrames = mapping.source === 'durationSeconds';
   const supportsResolutionMap = mapping.source === 'resolution';
   const numericInput = typeof nodeInputs[mapping.input] === 'number';
+  const supportsDefaultAspectValues = typeof nodeInputs[mapping.input] === 'string';
 
-  /** 切换转换方式时保留已填写的档位，不推测工作流支持哪些分辨率。 */
+  /** 仅为首次启用的文本比例映射填入默认表；切换方式不得覆盖已编辑的映射。 */
   function changeTransform(transform: Mapping['transform']) {
-    onChange({ transform });
+    const initializeAspectValues =
+      transform === 'aspectRatioMap' &&
+      supportsDefaultAspectValues &&
+      !mapping.aspectRatioValues?.length;
+    onChange({
+      transform,
+      ...(initializeAspectValues ? { aspectRatioValues: withDefaultAspectRatioValues([]) } : {}),
+    });
   }
 
   function selectNode(nodeId: string) {
@@ -294,7 +386,13 @@ function MappingTargetRow({
         <FrameOptions label={label} mapping={mapping} onChange={onChange} />
       )}
       {mapping.transform === 'aspectRatioMap' && (
-        <AspectRatioValues label={label} mapping={mapping} onChange={onChange} />
+        <AspectRatioValues
+          label={label}
+          mapping={mapping}
+          numericInput={numericInput}
+          supportsDefaults={supportsDefaultAspectValues}
+          onChange={onChange}
+        />
       )}
       {mapping.transform === 'resolutionMap' && (
         <ResolutionValues
@@ -401,12 +499,17 @@ function FrameOptions({
 function AspectRatioValues({
   label,
   mapping,
+  numericInput,
+  supportsDefaults,
   onChange,
 }: {
   label: string;
   mapping: Mapping;
+  numericInput: boolean;
+  supportsDefaults: boolean;
   onChange: (change: Partial<Mapping>) => void;
 }) {
+  const ratioSuggestionsId = React.useId();
   const rows = mapping.aspectRatioValues ?? [];
 
   function updateRow(rowIndex: number, change: Partial<(typeof rows)[number]>) {
@@ -424,50 +527,104 @@ function AspectRatioValues({
 
   return (
     <div className="binding-transform binding-aspect-values">
-      <p className="muted">未配置的比例会阻止提交。</p>
-      {rows.map((row, rowIndex) => (
-        <div className="row" key={rowIndex}>
-          <Input
-            aria-label={`${label} 比例 ${rowIndex + 1}`}
-            placeholder="16:9"
-            value={row.ratio}
-            onChange={(event) => updateRow(rowIndex, { ratio: event.target.value.trim() })}
-          />
-          <NativeSelect
-            aria-label={`${label} 值类型 ${rowIndex + 1}`}
-            value={typeof row.value}
-            onChange={(event) =>
-              updateRow(rowIndex, {
-                value: event.target.value === 'number' ? 0 : String(row.value),
-              })
-            }
-          >
-            <option value="string">文本</option>
-            <option value="number">数字</option>
-          </NativeSelect>
-          <Input
-            aria-label={`${label} 工作流值 ${rowIndex + 1}`}
-            placeholder="工作流实际接收值"
-            type={typeof row.value === 'number' ? 'number' : 'text'}
-            value={row.value}
-            onChange={(event) =>
-              updateRow(rowIndex, { value: parseValue(row.value, event.target.value) })
-            }
-          />
-          <Button
-            small
-            onClick={() =>
-              onChange({ aspectRatioValues: rows.filter((_, current) => current !== rowIndex) })
-            }
-          >
-            移除比例
-          </Button>
-        </div>
-      ))}
+      <div className="binding-aspect-toolbar">
+        <p className="muted">每行一个比例，直接修改对应值即可。未配置的比例会阻止提交。</p>
+        <Button
+          small
+          disabled={!supportsDefaults}
+          title={
+            supportsDefaults
+              ? '使用 MiniMax H3 Base 8steps lora 的 8 项默认表，只补充缺失比例，不覆盖已有值'
+              : '默认表用于文本输入，请先选择接收文本的节点输入'
+          }
+          onClick={() => onChange({ aspectRatioValues: withDefaultAspectRatioValues(rows) })}
+        >
+          补全默认比例
+        </Button>
+      </div>
+      <datalist id={ratioSuggestionsId}>
+        {DEFAULT_ASPECT_RATIO_VALUES.map((row) => (
+          <option key={row.ratio} value={row.ratio} />
+        ))}
+      </datalist>
+      <div className="binding-aspect-table-scroll">
+        <table className="binding-aspect-table" aria-label={`${label} 比例映射表`}>
+          <thead>
+            <tr>
+              <th scope="col">系统比例</th>
+              <th scope="col">工作流接收值</th>
+              <th scope="col">值类型</th>
+              <th scope="col">
+                <span className="sr-only">操作</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              <tr className="binding-aspect-row" key={rowIndex}>
+                <td>
+                  <Input
+                    aria-label={`${label} 比例 ${rowIndex + 1}`}
+                    list={ratioSuggestionsId}
+                    placeholder="16:9"
+                    value={row.ratio}
+                    onChange={(event) => updateRow(rowIndex, { ratio: event.target.value.trim() })}
+                  />
+                </td>
+                <td>
+                  <Input
+                    aria-label={`${label} 工作流值 ${rowIndex + 1}`}
+                    placeholder="工作流实际接收值"
+                    type={typeof row.value === 'number' ? 'number' : 'text'}
+                    value={
+                      typeof row.value === 'number' && !Number.isFinite(row.value) ? '' : row.value
+                    }
+                    onChange={(event) =>
+                      updateRow(rowIndex, { value: parseValue(row.value, event.target.value) })
+                    }
+                  />
+                </td>
+                <td>
+                  <NativeSelect
+                    aria-label={`${label} 值类型 ${rowIndex + 1}`}
+                    value={typeof row.value}
+                    onChange={(event) =>
+                      updateRow(rowIndex, {
+                        value: event.target.value === 'number' ? 0 : String(row.value),
+                      })
+                    }
+                  >
+                    <option value="string">文本</option>
+                    <option value="number">数字</option>
+                  </NativeSelect>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`移除${label} 比例 ${rowIndex + 1}`}
+                    title="移除此比例"
+                    onClick={() =>
+                      onChange({
+                        aspectRatioValues: rows.filter((_, current) => current !== rowIndex),
+                      })
+                    }
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       <Button
         small
-        onClick={() => onChange({ aspectRatioValues: [...rows, { ratio: '', value: '' }] })}
+        onClick={() =>
+          onChange({ aspectRatioValues: [...rows, { ratio: '', value: numericInput ? 0 : '' }] })
+        }
       >
+        <Plus size={14} />
         添加比例映射
       </Button>
     </div>

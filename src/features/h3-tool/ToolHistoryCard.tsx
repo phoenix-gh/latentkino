@@ -10,11 +10,13 @@ export function ToolHistoryCard({
   selected,
   onSelect,
   onDelete,
+  comparison,
 }: {
   item: ToolHistoryItem;
   selected: boolean;
   onSelect: () => void;
   onDelete: () => void;
+  comparison?: { selected: boolean; disabled: boolean; onToggle: () => void };
 }) {
   const [thumbnail, setThumbnail] = useState<{ sourceId: string; fileId: string }>();
   const [failedSource, setFailedSource] = useState<string>();
@@ -22,6 +24,7 @@ export function ToolHistoryCard({
   const thumbnailId = thumbnail?.sourceId === sourceId ? thumbnail?.fileId : undefined;
   const failed = sourceId !== undefined && failedSource === sourceId;
   const mode = H3_TOOL_MODES.find((option) => option.mode === item.snapshot.mode)?.label ?? 'H3';
+  const highlighted = comparison?.selected ?? selected;
 
   useEffect(() => {
     let live = true;
@@ -43,11 +46,14 @@ export function ToolHistoryCard({
     <div className="h3-history-card">
       <button
         type="button"
-        className={`h3-history-item${selected ? ' selected' : ''}`}
-        aria-pressed={selected}
-        title={failed ? '首帧暂不可用，点击预览视频' : '点击预览视频'}
-        aria-label={`预览历史视频 ${item.id}`}
-        onClick={onSelect}
+        className={`h3-history-item${highlighted ? ' selected' : ''}`}
+        aria-pressed={highlighted}
+        disabled={comparison?.disabled}
+        title={
+          comparison ? '点击选择或取消对比' : failed ? '首帧暂不可用，点击预览视频' : '点击预览视频'
+        }
+        aria-label={`${comparison ? '选择对比视频' : '预览历史视频'} ${item.id}`}
+        onClick={comparison ? comparison.onToggle : onSelect}
       >
         <div className="h3-history-cover">
           {thumbnailId && !failed ? (
@@ -78,16 +84,30 @@ export function ToolHistoryCard({
           <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
         </div>
       </button>
-      <button
-        type="button"
-        className="h3-history-delete"
-        aria-label="删除历史记录"
-        title={isJobFollowUpActive(item) ? '任务结束后可删除' : '删除历史记录和生成文件'}
-        disabled={isJobFollowUpActive(item)}
-        onClick={onDelete}
-      >
-        <Trash2 size={14} />
-      </button>
+      {comparison && (
+        <label className="h3-history-compare-select">
+          <input
+            type="checkbox"
+            aria-label={`选择对比视频 ${item.id}`}
+            checked={comparison.selected}
+            disabled={comparison.disabled}
+            onChange={comparison.onToggle}
+          />
+          对比
+        </label>
+      )}
+      {!comparison && (
+        <button
+          type="button"
+          className="h3-history-delete"
+          aria-label="删除历史记录"
+          title={isJobFollowUpActive(item) ? '任务结束后可删除' : '删除历史记录和生成文件'}
+          disabled={isJobFollowUpActive(item)}
+          onClick={onDelete}
+        >
+          <Trash2 size={14} />
+        </button>
+      )}
     </div>
   );
 }

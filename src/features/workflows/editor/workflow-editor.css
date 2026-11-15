@@ -62,11 +62,6 @@
   gap: 6px;
 }
 
-/* 已有目标的参数需要整行放置节点和输入下拉，未绑定的参数两列并排以缩短页面。 */
-.binding-parameter.has-targets {
-  grid-column: 1 / -1;
-}
-
 .binding-group > h4 {
   margin: 6px 0 0;
   font-size: 12px;
@@ -77,8 +72,6 @@
 .binding-parameter {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--card);
@@ -86,28 +79,94 @@
 
 .binding-parameter-heading {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(90px, 1fr) minmax(0, auto) auto;
   align-items: center;
   gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-.binding-parameter-heading > div {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
+.binding-parameter-heading:hover {
+  background: var(--accent);
+}
+
+.binding-parameter-heading:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 .binding-parameter-heading strong {
   font-size: 13px;
+  min-width: 0;
+}
+
+.binding-parameter-status {
+  min-width: 0;
+  max-width: 240px;
+}
+
+.binding-parameter-status [data-slot='badge'] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.binding-parameter-action {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted-foreground);
+  font-size: 12px;
   white-space: nowrap;
 }
 
-.binding-parameter-heading .muted {
-  overflow: hidden;
+.binding-parameter-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 200px;
+}
+
+/* 绑定设置使用独立滚动区，打开、增删目标和关闭均不改变后方参数列表布局。 */
+.studio-dialog:has(> .modal-body > .binding-parameter-dialog) {
+  max-width: min(960px, calc(100% - 48px));
+}
+
+.modal-body:has(> .binding-parameter-dialog) {
+  padding-bottom: 0;
+}
+
+.binding-parameter-dialog-actions {
+  align-items: center;
+}
+
+.binding-parameter-dialog-actions > .muted {
+  margin-right: auto;
   font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.binding-parameter-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.binding-parameter-toolbar > button {
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .binding-group-items {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .binding-target {
@@ -156,14 +215,64 @@
 
 .binding-aspect-values {
   flex-direction: column;
+  min-width: 0;
 }
 
 .binding-aspect-values > button {
   align-self: flex-start;
 }
 
-.binding-aspect-values > p {
+.binding-aspect-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.binding-aspect-toolbar > p {
   margin: 0;
+}
+
+/* 每组比例和值始终同一行；窄窗口只在表格内横向滚动，不拉宽整个设置弹窗。 */
+.binding-aspect-table-scroll {
+  overflow-x: auto;
+}
+
+.binding-aspect-table {
+  width: 100%;
+  min-width: 460px;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.binding-aspect-table th {
+  text-align: left;
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+.binding-aspect-table th,
+.binding-aspect-table td {
+  padding: 4px 8px 4px 0;
+  vertical-align: middle;
+}
+
+.binding-aspect-table th:first-child {
+  width: 112px;
+}
+
+.binding-aspect-table th:nth-child(3) {
+  width: 96px;
+}
+
+.binding-aspect-table th:last-child {
+  width: 32px;
+}
+
+.binding-aspect-table th:last-child,
+.binding-aspect-table td:last-child {
+  padding-right: 0;
 }
 
 .binding-resolution-values {

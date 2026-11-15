@@ -42,7 +42,12 @@ test('resolution maps remain editable and trial parameters include the project t
       await trial.getByRole('button', { name: '关闭工作流试运行', exact: true }).click();
       await card.getByRole('button', { name: '编辑', exact: true }).click();
       const resolution = page.getByLabel('参数：分辨率档位', { exact: true });
-      await resolution.getByRole('button', { name: '添加目标', exact: true }).click();
+      const resolutionDialog = page.getByRole('dialog', {
+        name: '分辨率档位绑定设置',
+        exact: true,
+      });
+      await resolution.getByRole('button', { name: '设置分辨率档位绑定', exact: true }).click();
+      await resolutionDialog.getByRole('button', { name: '添加目标', exact: true }).click();
       await selectOption(page.getByLabel('分辨率档位 目标 1 节点', { exact: true }), '9');
       await selectOption(
         page.getByLabel('分辨率档位 目标 1 转换', { exact: true }),
@@ -55,6 +60,7 @@ test('resolution maps remain editable and trial parameters include the project t
       }
       await page.getByLabel('分辨率档位 目标 1 480p 工作流值').fill('0.4');
       await page.getByLabel('分辨率档位 目标 1 720p 工作流值').fill('1');
+      await resolutionDialog.getByRole('button', { name: '完成', exact: true }).click();
       await page.getByRole('button', { name: '保存修改', exact: true }).click();
       await expect(page.getByRole('dialog')).toHaveCount(0);
       expect(fixture.db.require<typeof workflow>('workflow', workflow.id).mappings).toEqual([
@@ -70,6 +76,8 @@ test('resolution maps remain editable and trial parameters include the project t
         }),
       ]);
       await card.getByRole('button', { name: '编辑', exact: true }).click();
+      await expect(page.getByLabel('分辨率档位 目标 1 720p 工作流值')).toHaveCount(0);
+      await resolution.getByRole('button', { name: '设置分辨率档位绑定', exact: true }).click();
       await expect(page.getByLabel('分辨率档位 目标 1 720p 工作流值')).toHaveValue('1');
       await expect(page.getByLabel('分辨率档位 目标 1 4K 工作流值')).toHaveValue('');
       await page.getByLabel('分辨率档位 目标 1 480p 工作流值').scrollIntoViewIfNeeded();

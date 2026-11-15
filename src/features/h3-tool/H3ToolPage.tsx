@@ -1,12 +1,18 @@
 /** H3 独立工具单页：本地草稿负责输入，任务服务负责持久化执行与历史，不读取当前项目。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Sparkles, WandSparkles } from 'lucide-react';
+import { ChevronDown, Copy, Sparkles, WandSparkles } from 'lucide-react';
 import type { Settings } from '../../shared/domain';
-import { Button, unwrap } from '../../renderer/ui';
+import { Button, copyText, unwrap } from '../../renderer/ui';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { Input } from '../../components/ui/input';
 import { ReferenceDescriptionEditor } from '../assets/ReferenceDescriptionEditor';
-import { toolMentionChoices } from './references';
+import { toolMentionChoices, toolPrompt } from './references';
 import { toolGenerationInput, toolGenerationSeconds } from './shot-selection';
 import { ToolShotEditor } from './ToolShotEditor';
 import { ToolSeedControl } from './ToolSeedControl';
@@ -147,6 +153,19 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
       return { ...current, ...patch };
     });
     setInvalidField('');
+  }
+  async function copyGeneralPrompt() {
+    try {
+      const prompt = toolPrompt(latestInput.current).trim();
+      if (!prompt) {
+        showNotice('请先填写提示词或镜头内容。');
+        return;
+      }
+      await copyText(prompt);
+      showNotice('已复制通用提示词');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error));
+    }
   }
   function addMedia(media: ToolMedia[], destination: ImageDestination) {
     setInput((current) =>
@@ -501,15 +520,32 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
                 />
                 <span>自动 H3</span>
               </label>
-              <Button
-                primary
-                disabled={controlsBusy || importing}
-                loading={pending}
-                onClick={generate}
-              >
-                <Sparkles size={17} />
-                {pending ? (input.autoRewrite ? '整理提示词并提交…' : '正在提交…') : '生成视频'}
-              </Button>
+              <div className="h3-generate-button-group">
+                <Button
+                  primary
+                  disabled={controlsBusy || importing}
+                  loading={pending}
+                  onClick={generate}
+                >
+                  <Sparkles size={17} />
+                  {pending ? (input.autoRewrite ? '整理提示词并提交…' : '正在提交…') : '生成视频'}
+                </Button>
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button primary className="h3-generate-menu" aria-label="更多视频生成操作" />
+                    }
+                  >
+                    <ChevronDown size={14} />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="top">
+                    <DropdownMenuItem onSelect={() => void copyGeneralPrompt()}>
+                      <Copy size={15} />
+                      复制通用提示词
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
           </footer>
         </section>

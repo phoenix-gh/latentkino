@@ -6,6 +6,7 @@ import { Textarea } from '../../components/ui/textarea';
 import { useToolHistory } from './useToolHistory';
 import type { ToolMedia } from './types';
 import { FavoriteButton } from '../favorites/FavoriteButton';
+import { ToolImageComparison, type ComparisonImage } from './ToolImageComparison';
 import type { Settings, ImageGenerationTarget } from '../../shared/domain';
 import { imageModelChoices } from '../../shared/image-generation';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -49,6 +50,9 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   const [selectedId, setSelectedId] = useState('');
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
+  const [comparing, setComparing] = useState(false);
+  const [comparisonImages, setComparisonImages] = useState<ComparisonImage[]>([]);
+  const [comparisonOpen, setComparisonOpen] = useState(false);
   const history = useToolHistory('h3-image', offset, { successfulOnly: true, selectedId });
   const current =
     history.items.find((item) => item.id === selectedId) ??
@@ -128,6 +132,13 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
     }
+  }
+  function toggleComparison(image: ComparisonImage) {
+    setComparisonImages((current) =>
+      current.some((selected) => selected.id === image.id)
+        ? current.filter((selected) => selected.id !== image.id)
+        : [...current, image],
+    );
   }
   return (
     <section className="h3-tool-page image-tool-page">
@@ -328,26 +339,68 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
           <section className="h3-history-panel" aria-label="图片生成历史">
             <div className="h3-section-heading">
               <h2>生成历史</h2>
-              <small className="muted">{history.total} 次生成</small>
+              <div className="h3-history-comparison-actions">
+                <small className="muted">
+                  {comparing ? `已选 ${comparisonImages.length} 张` : `${history.total} 次生成`}
+                </small>
+                {comparing && (
+                  <Button
+                    small
+                    disabled={comparisonImages.length < 2}
+                    onClick={() => setComparisonOpen(true)}
+                  >
+                    滑动对比
+                  </Button>
+                )}
+                <Button
+                  small
+                  disabled={!comparing && !history.items.some((item) => item.results[0])}
+                  onClick={() => {
+                    setComparing(!comparing);
+                    setComparisonImages([]);
+                  }}
+                >
+                  {comparing ? '取消对比' : '对比图片'}
+                </Button>
+              </div>
             </div>
             <div className="h3-history-list">
-              {history.items.map((item) => (
-                <button
-                  key={item.id}
-                  className={`h3-history-item${current?.id === item.id ? ' selected' : ''}`}
-                  aria-pressed={current?.id === item.id}
-                  onClick={() => setSelectedId(item.id)}
-                >
-                  <div className="h3-history-cover">
-                    {item.results[0] && (
-                      <img src={mediaUrl(item.results[0].fileId)} alt="历史生成图片" />
-                    )}
-                  </div>
-                  <div className="h3-history-caption">
-                    <small>{item.snapshot.mode === 'Reference' ? '参考生图' : '文生图'}</small>
-                    <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
-                  </div>
-                </button>
+              {history.items.map((item, index) => (
+                <div key={item.id} className="h3-history-card">
+                  <button
+                    className={`h3-history-item${current?.id === item.id ? ' selected' : ''}`}
+                    aria-pressed={current?.id === item.id}
+                    onClick={() => setSelectedId(item.id)}
+                  >
+                    <div className="h3-history-cover">
+                      {item.results[0] && (
+                        <img src={mediaUrl(item.results[0].fileId)} alt="历史生成图片" />
+                      )}
+                    </div>
+                    <div className="h3-history-caption">
+                      <small>{item.snapshot.mode === 'Reference' ? '参考生图' : '文生图'}</small>
+                      <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
+                    </div>
+                  </button>
+                  {comparing && (
+                    <label className="h3-history-compare-select">
+                      <input
+                        type="checkbox"
+                        aria-label={`选择对比图片 ${item.id}`}
+                        checked={comparisonImages.some((image) => image.id === item.id)}
+                        disabled={!item.results[0]}
+                        onChange={() =>
+                          toggleComparison({
+                            id: item.id,
+                            fileId: item.results[0].fileId,
+                            label: `图片 ${offset + index + 1} · ${new Date(item.createdAt).toLocaleString('zh-CN')}`,
+                          })
+                        }
+                      />
+                      对比
+                    </label>
+                  )}
+                </div>
               ))}
             </div>
             {history.total > 20 && (
@@ -368,6 +421,9 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
         </aside>
       </div>
       <NoticeToast key={notice.sequence} message={notice.message} />
+      {comparisonOpen && (
+        <ToolImageComparison images={comparisonImages} onClose={() => setComparisonOpen(false)} />
+      )}
     </section>
   );
 }

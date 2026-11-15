@@ -1,0 +1,169 @@
+import { test, expect } from '@playwright/test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { launchDesktop, closeDesktop } from './helpers/desktop';
+import { selectOption } from './helpers/select';
+import { openDatabase } from '../../src/storage/database';
+import { AssetService } from '../../src/features/assets/service';
+import { SettingsService } from '../../src/features/settings/service';
+import { WorkflowService } from '../../src/features/workflows/service';
+import { GenerationService } from '../../src/features/jobs/service';
+import { ProjectService } from '../../src/features/projects/service';
+import { H3ToolService } from '../../src/features/h3-tool/service';
+import { LlmClient } from '../../src/features/authoring/llm-client';
+import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
+
+test('image history compares multiple images with a draggable wipe and keeps the input draft', async () => {
+  test.setTimeout(120000);
+  const directory = mkdtempSync(join(tmpdir(), 'mk-image-compare-'));
+  const database = openDatabase(join(directory, 'studio.sqlite'));
+  const assets = new AssetService(database, join(directory, 'media'));
+  const settings = new SettingsService(database, directory, { get: () => '', set: () => {} });
+  const service = settings.saveComfyService({
+    name: 'offline',
+    baseUrl: 'http://127.0.0.1:1',
+    headers: [],
+    enabled: true,
+  });
+  const workflow = new WorkflowService(database).save({
+    name: 'Image compare',
+    serviceId: service.id,
+    outputType: 'image',
+    modes: ['T2VA'],
+    template: { '1': { class_type: 'SaveImage', inputs: { text: '' } } },
+    mappings: [{ source: 'prompt', nodeId: '1', input: 'text' }],
+    outputNodes: ['1'],
+  });
+  const jobs = new GenerationService(
+    database,
+    new ProjectService(database),
+    assets,
+    settings,
+    () => {},
+  );
+  const tool = new H3ToolService(database, assets.media, settings, jobs, new LlmClient(), () => {});
+  const ids: string[] = [];
+  try {
+    for (const [index, color] of ['red', 'blue', 'green'].entries()) {
+      const path = join(directory, `${index}.png`);
+      await runMediaTool(resolveToolPath('ffmpeg'), [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        `color=c=${color}:s=${index === 2 ? '180x320' : '320x180'}`,
+        '-vf',
+        'drawbox=x=100:y=50:w=50:h=50:color=yellow:t=fill',
+        '-frames:v',
+        '1',
+        '-threads',
+        '1',
+        path,
+      ]);
+      const file = await assets.media.importFile(path);
+      const job = await tool.generateImage({
+        prompt: `图片 ${index}`,
+        target: { source: 'workflow', workflowId: workflow.id },
+      });
+      const resultId = randomUUID();
+      database.put(
+        'result',
+        resultId,
+        { jobId: job.id, projectId: job.projectId, fileId: file.id },
+        0,
+        job.id,
+      );
+      database.put(
+        'job',
+        job.id,
+        { ...job, status: 'succeeded', resultIds: [resultId] },
+        job.revision,
+      );
+      ids.push(job.id);
+    }
+  } finally {
+    database.close();
+  }
+  const app = await launchDesktop(directory);
+  try {
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    await page.getByRole('tab', { name: '工具箱', exact: true }).click();
+    await page.locator('.sidebar').getByRole('button', { name: '图片生成', exact: true }).click();
+    await page.getByRole('textbox', { name: '图片提示词', exact: true }).fill('保留当前输入');
+    await page.getByRole('button', { name: '对比图片', exact: true }).click();
+    const open = page.getByRole('button', { name: '滑动对比', exact: true });
+    await expect(open).toBeDisabled();
+    await page.getByRole('checkbox', { name: `选择对比图片 ${ids[0]}`, exact: true }).check();
+    await expect(open).toBeDisabled();
+    for (const id of ids.slice(1))
+      await page.getByRole('checkbox', { name: `选择对比图片 ${id}`, exact: true }).check();
+    await open.click();
+    const dialog = page.getByRole('dialog', { name: '图片滑动对比', exact: true });
+    const slider = dialog.getByRole('slider', { name: '对比图片分隔位置', exact: true });
+    const leftImage = dialog.getByRole('img', { name: '对比左图', exact: true });
+    const rightImage = dialog.getByRole('img', { name: '对比右图', exact: true });
+    await expect(slider).toBeEnabled();
+    await expect(slider).toHaveValue('50');
+    await expect(dialog).toHaveCSS('opacity', '1');
+    const initialSource = await leftImage.getAttribute('src');
+    const initialBounds = await leftImage.boundingBox();
+    const bounds = (await slider.boundingBox())!;
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width * 0.8, bounds.y + bounds.height / 2, {
+      steps: 8,
+    });
+    await page.mouse.up();
+    await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(79);
+    expect(await leftImage.boundingBox()).toEqual(initialBounds);
+    await slider.focus();
+    await slider.press('Home');
+    await expect(slider).toHaveValue('0');
+    await expect(dialog.locator('.tool-image-comparison-left')).toHaveCSS(
+      'clip-path',
+      'inset(0px 100% 0px 0px)',
+    );
+    await slider.press('End');
+    await expect(slider).toHaveValue('100');
+    await dialog.getByRole('button', { name: '居中', exact: true }).click();
+    await expect(slider).toHaveValue('50');
+    const leftSelect = dialog.getByRole('combobox', { name: '对比左图', exact: true });
+    const rightSelect = dialog.getByRole('combobox', { name: '对比右图', exact: true });
+    await selectOption(rightSelect, ids[2]);
+    await expect(rightSelect).toHaveAttribute('data-value', ids[2]);
+    await expect(slider).toBeEnabled();
+    await selectOption(leftSelect, ids[2]);
+    await expect(rightSelect).toHaveAttribute('data-value', ids[0]);
+    await dialog.getByRole('button', { name: '交换左右图片', exact: true }).click();
+    await expect(leftImage).toHaveAttribute('src', initialSource!);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await expect(dialog).toHaveCSS('opacity', '1');
+    await page.screenshot({
+      path: join(tmpdir(), 'mk-image-comparison.png'),
+      animations: 'disabled',
+    });
+    await rightImage.dispatchEvent('error');
+    await expect(slider).toBeDisabled();
+    await expect(dialog.getByRole('status')).toContainText('图片无法读取');
+    await selectOption(rightSelect, ids[1]);
+    await expect(slider).toBeEnabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('textbox', { name: '图片提示词', exact: true })).toHaveValue(
+      '保留当前输入',
+    );
+    await open.click();
+    await expect(slider).toHaveValue('50');
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: '取消对比', exact: true }).click();
+    await expect(page.getByRole('checkbox', { name: /^选择对比图片/ })).toHaveCount(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await closeDesktop(app);
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

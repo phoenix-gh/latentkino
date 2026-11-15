@@ -328,14 +328,21 @@ export function WorkflowEditor({
           draft={draft}
           onMappingsChange={(mappings) => patch({ mappings })}
           toolbar={autoBindToolbar}
-        />
+        >
+          {(fixedReferenceSettings) => (
+            <ListBindingSection
+              fixedReferenceSettings={fixedReferenceSettings}
+              fixedMappings={draft.mappings.filter(
+                (mapping) => mapping.source === 'referenceImages',
+              )}
+              template={template}
+              listBindings={listBindings}
+              detected={detectedLists}
+              onChange={changeListBindings}
+            />
+          )}
+        </ParameterBindingSection>
         {analysis && <BindingAnalysisDetails analysis={analysis} />}
-        <ListBindingSection
-          template={template}
-          listBindings={listBindings}
-          detected={detectedLists}
-          onChange={changeListBindings}
-        />
         <CapabilitySection
           draft={draft}
           durationOptionsText={durationOptionsText}
