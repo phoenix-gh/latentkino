@@ -83,6 +83,7 @@ type BindingView = Pick<Workflow, 'outputType' | 'modes' | 'mappings' | 'listBin
 /** 当前勾选的生成方式中需要此参数的方式；图片工作流只要求提示词。 */
 export function modesRequiring(workflow: Pick<Workflow, 'outputType' | 'modes'>, source: string) {
   if (workflow.outputType === 'image') return source === 'prompt' ? ['图片'] : [];
+  if (workflow.outputType === 'audio') return source === 'prompt' ? ['语音'] : [];
   return workflow.modes.filter((mode) => (MODE_INPUTS[mode] as string[]).includes(source));
 }
 

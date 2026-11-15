@@ -32,6 +32,7 @@ export function CapabilitySection({
   onDurationOptionsChange: (text: string) => void;
 }) {
   const isVideo = draft.outputType === 'video';
+  if (draft.outputType === 'audio') return null;
 
   function toggleMode(mode: Mode, checked: boolean) {
     onChange({

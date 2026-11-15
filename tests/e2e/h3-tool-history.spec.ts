@@ -16,6 +16,7 @@ import { createFrameFixture } from '../helpers/continuous-fixture';
 
 import { createServer } from 'vite';
 import { resolve } from 'node:path';
+import { WorkflowService } from '../../src/features/workflows/service';
 
 // 冷启动时依赖预构建、媒体探测和首帧提取会串行执行，等待实际就绪而非固定延迟。
 const expect = playwrightExpect.configure({ timeout: 30_000 });
@@ -107,6 +108,20 @@ test('H3 history uses first-frame grid cards and selects previews without replac
     { ...failedJob, status: 'failed', error: '测试错误' },
     failedJob.revision,
   );
+  const speechWorkflows = new WorkflowService(db);
+  const speechFirst = speechWorkflows.save({
+    name: '语音工作流甲',
+    outputType: 'audio',
+    serviceId: service.id,
+    template: { '1': { class_type: 'SaveAudio', inputs: { text: '' } } },
+    mappings: [{ source: 'prompt', nodeId: '1', input: 'text' }],
+    modes: [],
+  });
+  const speechSecond = speechWorkflows.save({
+    ...speechFirst,
+    id: undefined,
+    name: '语音工作流乙',
+  });
   db.close();
   const server = await createServer({
     configFile: resolve('vite.renderer.config.ts'),
@@ -125,6 +140,96 @@ test('H3 history uses first-frame grid cards and selects previews without replac
       'http://127.0.0.1:' + address.port,
     );
     await page.getByRole('tab', { name: '工具箱', exact: true }).click({ timeout: 60_000 });
+    await page.locator('.sidebar').getByRole('button', { name: '语音生成', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '语音生成', exact: true })).toBeVisible();
+    const speechComposer = page.locator('.speech-tool-page .image-tool-composer');
+    await expect(speechComposer.locator('label')).toHaveText('配音文本');
+    await expect(
+      speechComposer.getByRole('button', { name: '生成语音', exact: true }),
+    ).toBeVisible();
+    await expect(
+      speechComposer.getByRole('combobox', { name: '语音工作流', exact: true }),
+    ).toBeVisible();
+    await expect(speechComposer.getByRole('textbox')).toHaveCSS('border-top-width', '0px');
+    await expect(speechComposer.getByRole('textbox')).toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    );
+    await expect(page.locator('.speech-tool-page .image-tool-footer')).toHaveCount(0);
+    await page.getByLabel('配音文本', { exact: true }).fill('需要保留的配音文本');
+    await expect(page.getByRole('button', { name: '生成语音', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+    await page.getByRole('tab', { name: '工作流', exact: true }).click();
+    await expect(page.getByRole('button', { name: '新增工作流', exact: true })).toBeVisible();
+    for (const name of ['语音工作流甲', '语音工作流乙']) {
+      const workflowCard = page.getByRole('region', { name: `工作流：${name}`, exact: true });
+      await expect(workflowCard.getByRole('button', { name: '编辑', exact: true })).toBeVisible();
+    }
+    await page.getByRole('button', { name: '打开设置', exact: true }).click();
+    await page.getByRole('tab', { name: '语音生成', exact: true }).click();
+    const speechSettings = page.getByRole('region', { name: '语音生成设置', exact: true });
+    await expect(page.getByRole('button', { name: '添加语音工作流', exact: true })).toHaveCount(0);
+    await expect(speechSettings.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
+    await expect(speechSettings).toContainText('语音工作流甲');
+    await expect(speechSettings).toContainText('语音工作流乙');
+    await speechSettings
+      .locator('.row')
+      .filter({ hasText: '语音工作流甲' })
+      .getByRole('button', { name: '设为默认', exact: true })
+      .click();
+    await expect(
+      speechSettings.getByRole('button', { name: '默认工作流', exact: true }),
+    ).toBeDisabled();
+    await page.locator('.sidebar').getByRole('button', { name: '语音生成', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: '语音工作流', exact: true })).toContainText(
+      '语音工作流甲',
+    );
+    await expect(page.getByLabel('配音文本', { exact: true })).toHaveValue('需要保留的配音文本');
+    await page.getByRole('combobox', { name: '语音工作流', exact: true }).click();
+    await page.getByRole('option', { name: '语音工作流乙', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: '语音工作流', exact: true })).toContainText(
+      '语音工作流乙',
+    );
+    await expect(page.getByRole('button', { name: '生成语音', exact: true })).toBeEnabled();
+    await page.locator('.sidebar').getByRole('button', { name: '图片生成', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '图片生成', exact: true })).toBeVisible();
+    const imageComposer = page.locator('.image-tool-composer');
+    await expect(imageComposer.locator('label')).toHaveText('画面描述');
+    await expect(imageComposer.getByRole('textbox', { name: '图片提示词', exact: true })).toHaveCSS(
+      'border-top-width',
+      '0px',
+    );
+    await expect(imageComposer.getByRole('textbox', { name: '图片提示词', exact: true })).toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    );
+    await expect(
+      imageComposer.getByRole('button', { name: '生成图片', exact: true }),
+    ).toBeVisible();
+    await expect(page.locator('.image-tool-footer')).toHaveCount(0);
+    await expect(
+      imageComposer.getByRole('combobox', { name: '生图方式', exact: true }),
+    ).toBeVisible();
+    await page.getByRole('combobox', { name: '图片比例', exact: true }).click();
+    await page.getByRole('option', { name: '16:9', exact: true }).click();
+    await page.getByRole('combobox', { name: '图片分辨率', exact: true }).click();
+    await page.getByRole('option', { name: '4K', exact: true }).click();
+    await expect(page.getByRole('combobox', { name: '图片分辨率', exact: true })).toContainText(
+      '4K',
+    );
+    await expect(
+      page.getByRole('radiogroup', { name: '图片生成模式' }).getByRole('radio'),
+    ).toHaveCount(2);
+    await expect(page.getByRole('button', { name: '添加镜头', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '生成图片', exact: true }).click();
+    await expect(page.getByText('请先填写图片提示词。', { exact: true })).toBeVisible();
+    await page.getByLabel('图片提示词', { exact: true }).fill('图片工具草稿');
+    await page.getByRole('radio', { name: '参考生图', exact: true }).click();
+    await page.getByRole('button', { name: '生成图片', exact: true }).click();
+    await expect(page.getByText('请至少选择一张参考图片。', { exact: true })).toBeVisible();
+    await page.getByRole('radio', { name: '文生图', exact: true }).click();
+    await expect(page.getByRole('button', { name: '选择素材', exact: true })).toHaveCount(0);
+    await page.locator('.sidebar').getByRole('button', { name: '视频生成', exact: true }).click();
     const history = page.getByRole('region', { name: '生成历史', exact: true });
     await expect(history.locator('.h3-history-list')).toHaveCSS('display', 'grid');
     await expect(history.locator('.h3-history-item')).toHaveCount(2);
@@ -164,6 +269,8 @@ test('H3 history uses first-frame grid cards and selects previews without replac
     await expect(firstCard).toHaveAttribute('aria-pressed', 'true');
     const preview = page.getByLabel('生成视频预览', { exact: true });
     await expect(preview).toHaveAttribute('src', new RegExp(firstFile.id));
+    await page.getByRole('button', { name: '收藏', exact: true }).click();
+    await expect(page.getByRole('button', { name: '已收藏', exact: true })).toBeDisabled();
     const previewBounds = await page.locator('.h3-video-preview').boundingBox();
     expect(previewBounds!.width / previewBounds!.height).toBeCloseTo(16 / 9, 2);
     await expect(page.locator('.h3-preview-toolbar')).toHaveCSS('flex-wrap', 'nowrap');
@@ -245,6 +352,18 @@ test('H3 history uses first-frame grid cards and selects previews without replac
     await secondCard.click();
     await expect(preview).toHaveAttribute('src', new RegExp(secondFile.id));
     await expect(prompt).toHaveText('保留正在编辑的内容');
+    await page.locator('.sidebar').getByRole('button', { name: '收藏库', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '收藏库', exact: true })).toBeVisible();
+    await expect(page.locator('.favorites-card')).toHaveCount(1);
+    await page.getByRole('tab', { name: '图片 · 0', exact: true }).click();
+    await expect(page.locator('.favorites-card')).toHaveCount(0);
+    await page.getByRole('tab', { name: '视频 · 1', exact: true }).click();
+    await expect(page.locator('.favorites-card img')).toBeVisible();
+    await page.getByRole('button', { name: '移除收藏', exact: true }).click();
+    const removeFavorite = page.getByRole('alertdialog');
+    await expect(removeFavorite).toContainText('原生成记录不受影响');
+    await removeFavorite.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(page.locator('.favorites-card')).toHaveCount(1);
   } finally {
     await closeDesktop(app);
     await server.close();

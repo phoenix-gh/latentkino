@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Film, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { AudioLines, Film, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { Button, Empty, Modal, Status, unwrap } from '../../renderer/ui';
@@ -270,14 +270,21 @@ function TaskCard({
   const created = new Date(task.createdAt);
   const time = created.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   const location = task.videoName ? `${task.projectName} / ${task.videoName}` : task.projectName;
-  const MediaIcon = task.mediaType === 'video' ? Film : ImageIcon;
+  const MediaIcon =
+    task.mediaType === 'audio' ? AudioLines : task.mediaType === 'video' ? Film : ImageIcon;
   const canStop = task.status === 'unknown' && !stopped;
 
   return (
     <section className="task-drawer-card" aria-label={`任务：${task.targetName}`}>
       <span
         className="task-drawer-card-icon"
-        title={task.mediaType === 'video' ? '视频任务' : '图片任务'}
+        title={
+          task.mediaType === 'audio'
+            ? '语音任务'
+            : task.mediaType === 'video'
+              ? '视频任务'
+              : '图片任务'
+        }
       >
         <MediaIcon size={16} />
       </span>

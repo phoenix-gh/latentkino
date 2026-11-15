@@ -228,7 +228,12 @@ export class ComfyClient {
   outputs(history: any, nodeIds: string[]): RemoteOutput[] {
     return nodeIds.flatMap((nodeId) => {
       const out = history.outputs?.[nodeId] ?? {};
-      return [...(out.images ?? []), ...(out.gifs ?? []), ...(out.videos ?? [])]
+      return [
+        ...(out.images ?? []),
+        ...(out.gifs ?? []),
+        ...(out.videos ?? []),
+        ...(out.audio ?? []),
+      ]
         .filter((x) => typeof x.filename === 'string')
         .map((x) => ({
           nodeId,

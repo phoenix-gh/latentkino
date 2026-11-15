@@ -56,7 +56,11 @@ export function WorkflowEditor({
   settings,
   onClose,
   ...view
-}: ViewProps & { workflow?: Workflow; settings: Settings; onClose: () => void }) {
+}: ViewProps & {
+  workflow?: Workflow;
+  settings: Settings;
+  onClose: () => void;
+}) {
   const [draft, setDraft] = useState<WorkflowDraft>(() =>
     workflow ? { ...workflow, listBindings: workflow.listBindings ?? [] } : newWorkflowDraft(),
   );
@@ -265,6 +269,7 @@ export function WorkflowEditor({
               >
                 <option value="video">视频</option>
                 <option value="image">图片</option>
+                <option value="audio">语音 / 音频</option>
               </NativeSelect>
             </Field>
           </div>

@@ -314,6 +314,16 @@ export class SettingsService {
     this.db.put('preference', 'image-generation-defaults', { value });
     return value;
   }
+  setSpeechWorkflow(input: { workflowId: string }) {
+    const workflow = this.db.require<Workflow>('workflow', input.workflowId);
+    assert(
+      workflow.enabled && workflow.outputType === 'audio',
+      'INVALID_WORKFLOW',
+      '请选择已启用的语音工作流。',
+    );
+    this.db.put('preference', 'speech-workflow', { value: workflow.id });
+    return { workflowId: workflow.id };
+  }
   resolveImageGeneration(
     project: Pick<Project, 'imageGeneration' | 'imageWorkflowId'>,
     override?: ImageGenerationTarget,
@@ -359,6 +369,7 @@ export class SettingsService {
       .filter((service) => !service.deletedAt);
     const workflows = this.db.list<Workflow>('workflow');
     return {
+      speechWorkflowId: this.db.get<{ value: string }>('preference', 'speech-workflow')?.data.value,
       imageGenerationDefaults: this.db.get<{ value?: ImageGenerationTarget }>(
         'preference',
         'image-generation-defaults',

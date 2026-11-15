@@ -40,7 +40,7 @@ export class WorkflowAutoBinder {
   ) {}
   async analyze(input: {
     template: ApiWorkflow;
-    outputType: 'image' | 'video';
+    outputType: 'image' | 'video' | 'audio';
     modelRef?: ModelRef;
   }) {
     const { template } = input;

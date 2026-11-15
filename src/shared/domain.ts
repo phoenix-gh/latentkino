@@ -342,7 +342,7 @@ export interface ListBinding {
 export interface Workflow extends Entity {
   name: string;
   serviceId?: Id;
-  outputType: 'image' | 'video';
+  outputType: 'image' | 'video' | 'audio';
   modes: Mode[];
   template: ApiWorkflow;
   mappings: Mapping[];
@@ -455,7 +455,7 @@ export interface GenerationTaskSummary {
   id: Id;
   source: 'job' | 'image-creation';
   /** 生成的是图片还是视频，任务列表据此显示图标。 */
-  mediaType: 'image' | 'video';
+  mediaType: 'image' | 'video' | 'audio';
   status: JobStatus;
   followUpStoppedAt?: string;
   projectId: Id;
@@ -553,6 +553,7 @@ export interface Settings {
   inspections?: import('../features/workflows/inspection').WorkflowInspection[];
   activeComfyServiceId?: Id;
   generationDefaults?: VideoGenerationSettings;
+  speechWorkflowId?: string;
   providers: Provider[];
   services: ComfyService[];
   workflows: Workflow[];

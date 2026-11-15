@@ -22,6 +22,10 @@ import type { Job, Workflow } from '../../src/shared/domain';
 import { adapterTemplatePath } from '../../src/features/prompts/adapter-templates';
 import { effectiveTemplate } from '../../src/features/prompts/overrides';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
+import { WorkflowService } from '../../src/features/workflows/service';
+import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
+import { copyFile } from 'node:fs/promises';
+import { FavoritesService } from '../../src/features/favorites/service';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -87,6 +91,119 @@ function fixture() {
   });
   return { root, db, assets, settings, jobs, llm, tool, workflow };
 }
+
+test.each(['png', 'mp4', 'wav'])(
+  'favorites keep independent %s files and deduplicate concurrent requests',
+  async (extension) => {
+    const { root, db, assets, tool } = fixture();
+    const path = join(root, `result.${extension}`);
+    writeFileSync(path, 'fixture media');
+    const source = await assets.media.importFile(path);
+    const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '收藏测试' });
+    const result = db.put(
+      'result',
+      randomUUID(),
+      { jobId: job.id, fileId: source.id },
+      undefined,
+      job.id,
+    ).data;
+    const favorites = new FavoritesService(db, assets.media);
+    await expect(favorites.add({ resultId: result.id })).rejects.toThrow('只能收藏');
+    db.put('job', job.id, { ...job, status: 'succeeded' }, job.revision);
+    const [first, duplicate] = await Promise.all([
+      favorites.add({ resultId: result.id }),
+      favorites.add({ resultId: result.id }),
+    ]);
+    expect(first.id).toBe(duplicate.id);
+    expect(first.fileId).not.toBe(source.id);
+    expect(favorites.list()).toHaveLength(1);
+    const copyPath = assets.media.resolve(first.fileId);
+    await tool.remove({ jobId: job.id });
+    expect(existsSync(join(source.root, source.relativePath))).toBe(false);
+    expect(existsSync(copyPath)).toBe(true);
+    expect(new FavoritesService(db, assets.media).list()[0].id).toBe(first.id);
+    const removed = await favorites.remove({ favoriteId: first.id });
+    expect(removed.failedFiles).toEqual([]);
+    expect(existsSync(copyPath)).toBe(false);
+    expect(favorites.list()).toEqual([]);
+  },
+);
+
+test('removing a favorite keeps its original generation result and file', async () => {
+  const { root, db, assets, tool } = fixture();
+  const path = join(root, 'original.png');
+  writeFileSync(path, 'fixture media');
+  const source = await assets.media.importFile(path);
+  const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '保留原结果' });
+  db.put('job', job.id, { ...job, status: 'succeeded' }, job.revision);
+  const result = db.put(
+    'result',
+    randomUUID(),
+    { jobId: job.id, fileId: source.id },
+    undefined,
+    job.id,
+  ).data;
+  const favorites = new FavoritesService(db, assets.media);
+  const favorite = await favorites.add({ resultId: result.id });
+  await favorites.remove({ favoriteId: favorite.id });
+  expect(db.get('result', result.id)).toBeDefined();
+  expect(existsSync(assets.media.resolve(source.id))).toBe(true);
+});
+
+test('speech workflows coexist, defaults are validated and real audio output is persisted', async () => {
+  const { root, db, settings, tool, jobs, workflow } = fixture();
+  const workflows = new WorkflowService(db);
+  const first = workflows.save({
+    name: '中文音色',
+    outputType: 'audio',
+    serviceId: workflow.serviceId,
+    template: {
+      '1': { class_type: 'SpeechSynthesis', inputs: { text: '', voice: 'one' } },
+      '2': { class_type: 'SaveAudio', inputs: { audio: ['1', 0] } },
+    },
+    mappings: [{ source: 'prompt', nodeId: '1', input: 'text', required: true }],
+    modes: [],
+  });
+  const second = workflows.save({ ...first, id: undefined, name: '英文音色' });
+  expect(second.id).not.toBe(first.id);
+  expect(first.outputNodes).toEqual(['2']);
+  expect(() => settings.setSpeechWorkflow({ workflowId: workflow.id })).toThrow('语音');
+  settings.setSpeechWorkflow({ workflowId: first.id });
+  expect(settings.list().speechWorkflowId).toBe(first.id);
+  expect(() => tool.generateSpeech({ text: ' ' })).toThrow('配音');
+  const selected = tool.generateSpeech({ text: 'Hello', workflowId: second.id });
+  expect(selected.snapshot.workflow?.id).toBe(second.id);
+  await jobs.cancel({ jobId: selected.id });
+  const job = tool.generateSpeech({ text: '你好世界' });
+  const submit = vi.spyOn(ComfyClient.prototype, 'submit').mockResolvedValue('speech-remote');
+  await jobs.tick();
+  expect(submit.mock.calls[0][0]['1'].inputs.text).toBe('你好世界');
+  const source = join(root, 'speech.wav');
+  await runMediaTool(resolveToolPath('ffmpeg'), [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'sine=frequency=440:duration=1',
+    source,
+  ]);
+  vi.spyOn(ComfyClient.prototype, 'query').mockResolvedValue({
+    state: 'completed',
+    history: {
+      outputs: { '2': { audio: [{ filename: 'speech.wav', type: 'output', subfolder: '' }] } },
+    },
+  });
+  vi.spyOn(ComfyClient.prototype, 'download').mockImplementation(async (_, target) => {
+    await copyFile(source, target);
+  });
+  await jobs.tick();
+  expect(db.require<Job>('job', job.id).status).toBe('succeeded');
+  const history = tool.list({ kind: 'speech', successfulOnly: true });
+  expect(history.total).toBe(1);
+  expect(history.items[0].results[0].info?.hasAudio).toBe(true);
+  expect(history.items[0].results[0].info?.durationSeconds).toBeCloseTo(1, 1);
+  expect(db.list('project')).toHaveLength(0);
+});
 
 test('removes tool history, generated files and derived caches while preserving input files', async () => {
   const { root, db, assets, tool } = fixture();
@@ -409,6 +526,48 @@ test('image dialog tasks use the system image default without requiring a projec
   expect(tool.list({ kind: 'h3-image' }).items[0].id).toBe(job.id);
   expect(tool.list({}).items).toHaveLength(0);
   expect(db.list('project')).toHaveLength(0);
+});
+
+test('image tool submits chosen workflow and dimensions without changing global defaults', async () => {
+  const { tool, db, settings, workflow, jobs } = fixture();
+  const defaultWorkflow = db.put('workflow', randomUUID(), {
+    ...workflow,
+    outputType: 'image',
+  }).data;
+  const chosenWorkflow = db.put('workflow', randomUUID(), {
+    ...workflow,
+    outputType: 'image',
+    name: 'Chosen image workflow',
+  }).data;
+  settings.setImageGenerationDefaults({ source: 'workflow', workflowId: defaultWorkflow.id });
+  const target = { source: 'workflow' as const, workflowId: chosenWorkflow.id };
+  const job = await tool.generateImage({
+    prompt: '横幅',
+    aspectRatio: '16:9',
+    resolution: '4K',
+    target,
+  });
+  expect(job.snapshot.workflow?.id).toBe(chosenWorkflow.id);
+  expect(job.snapshot.videoSpec).toMatchObject({ width: 4096, height: 2304, aspectRatio: '16:9' });
+  expect(job.snapshot.tool?.imageOptions).toEqual({
+    aspectRatio: '16:9',
+    resolution: '4K',
+    target,
+  });
+  expect(settings.list().imageGenerationDefaults).toEqual({
+    source: 'workflow',
+    workflowId: defaultWorkflow.id,
+  });
+  const submit = vi.spyOn(ComfyClient.prototype, 'submit').mockResolvedValue('image-remote');
+  await jobs.tick();
+  expect(submit.mock.calls[0][0]['1'].inputs).toMatchObject({ width: 4096, height: 2304 });
+  const portrait = await tool.generateImage({
+    prompt: '竖幅',
+    aspectRatio: '9:16',
+    resolution: '2K',
+  });
+  expect(portrait.snapshot.videoSpec).toMatchObject({ width: 1152, height: 2048 });
+  await expect(tool.generateImage({ prompt: '无效', aspectRatio: '0:1' })).rejects.toThrow();
 });
 
 test('board image references bind to a scalar firstFrame regardless of video mode', async () => {

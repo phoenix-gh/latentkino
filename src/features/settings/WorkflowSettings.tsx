@@ -65,10 +65,7 @@ export function WorkflowSettings({
         <h3>已配置工作流</h3>
       </div>
       {!visibleWorkflows.length ? (
-        <Empty
-          title="导入生成工作流"
-          description="为图片与视频工作流设置统一参数映射，再绑定到项目。"
-        >
+        <Empty title="导入生成工作流" description="统一配置图片、视频与语音工作流及参数映射。">
           <Button primary onClick={() => setEditingWorkflow(null)}>
             新增工作流
           </Button>
@@ -144,7 +141,12 @@ function WorkflowSettingsCard({
         <div>
           <h2>{workflow.name}</h2>
           <p className="muted">
-            {workflow.outputType === 'image' ? '图片' : '视频'} ·{' '}
+            {workflow.outputType === 'audio'
+              ? '语音'
+              : workflow.outputType === 'image'
+                ? '图片'
+                : '视频'}{' '}
+            ·{' '}
             {workflow.serviceId
               ? `指定服务：${serviceName ?? '服务不可用'}`
               : `系统默认：${serviceName ?? '尚未设置'}`}{' '}

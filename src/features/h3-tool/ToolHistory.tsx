@@ -5,6 +5,7 @@ import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { type H3ToolInput, type ToolHistoryItem } from './types';
 import { ToolHistoryCard } from './ToolHistoryCard';
 import { ToolPromptDialog } from './ToolPromptDialog';
+import { FavoriteButton } from '../favorites/FavoriteButton';
 
 export function ToolHistory({
   items,
@@ -178,6 +179,9 @@ export function ToolHistory({
                 </span>
               </div>
               <div className="h3-preview-actions">
+                {current.status === 'succeeded' && result && (
+                  <FavoriteButton key={result.id} resultId={result.id} onNotice={onNotice} />
+                )}
                 {current.results.length > 1 && (
                   <select
                     aria-label="选择生成结果"

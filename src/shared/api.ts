@@ -11,12 +11,14 @@ export type StudioApi = Facade<Routes> & {
   desktop: DesktopApi;
 };
 export const API_METHODS = {
+  favorites: ['list', 'find', 'add', 'remove'],
   h3Tool: [
     'list',
     'remove',
     'create',
     'importMedia',
     'generateImage',
+    'generateSpeech',
     'rewriteShots',
     'writeBoardPrompt',
     'generateBoardImage',
@@ -160,6 +162,7 @@ export const API_METHODS = {
   ],
   settings: [
     'setImageGenerationDefaults',
+    'setSpeechWorkflow',
     'removeComfyService',
     'setActiveComfyService',
     'setGenerationDefaults',

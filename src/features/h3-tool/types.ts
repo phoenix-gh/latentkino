@@ -53,9 +53,14 @@ export interface H3ToolInput {
 
 /** 工具输入独立保存，不创建项目或素材库；执行快照只携带当前模式实际使用的文件。 */
 export interface ToolSnapshot {
-  kind: 'h3-video' | 'h3-image' | 'h3-board';
+  kind: 'h3-video' | 'h3-image' | 'h3-board' | 'speech';
   input: H3ToolInput;
   media: ToolMedia[];
+  imageOptions?: {
+    aspectRatio: string;
+    resolution: import('./image-options').ImageToolResolution;
+    target?: import('../../shared/domain').ImageGenerationTarget;
+  };
   board?: { sessionId: string; target: ToolBoardTarget; signature: string };
 }
 

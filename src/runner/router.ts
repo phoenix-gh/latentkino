@@ -56,6 +56,7 @@ import { CompositionService } from '../features/media/composition-service';
 import { stopMediaTools } from '../features/media/process';
 import { H3ToolService } from '../features/h3-tool/service';
 import { ToolStoryboardService } from '../features/h3-tool/storyboard-service';
+import { FavoritesService } from '../features/favorites/service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -140,9 +141,16 @@ export function createRouter(
   });
   const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
   const h3Tool = new H3ToolService(db, assets.media, settings, jobs, llm, notify);
+  const favorites = new FavoritesService(db, assets.media);
   const toolStoryboard = new ToolStoryboardService(db, assets.media, settings, llm, h3Tool);
   const styles = new StylePresetService(db);
   const routes = {
+    favorites: {
+      list: () => favorites.list(),
+      find: (input: Parameters<FavoritesService['find']>[0]) => favorites.find(input),
+      add: (input: Parameters<FavoritesService['add']>[0]) => favorites.add(input),
+      remove: (input: Parameters<FavoritesService['remove']>[0]) => favorites.remove(input),
+    },
     h3Tool: {
       writeBoardPrompt: (input: Parameters<ToolStoryboardService['writePrompt']>[0]) =>
         toolStoryboard.writePrompt(input),
@@ -153,6 +161,8 @@ export function createRouter(
       rewriteShots: (input: Parameters<H3ToolService['rewriteShots']>[0]) =>
         h3Tool.rewriteShots(input),
       list: (input: Parameters<H3ToolService['list']>[0]) => h3Tool.list(input),
+      generateSpeech: (input: Parameters<H3ToolService['generateSpeech']>[0]) =>
+        h3Tool.generateSpeech(input),
       remove: (input: Parameters<H3ToolService['remove']>[0]) =>
         media.withExclusiveAccess(() => h3Tool.remove(input)),
       create: (input: Parameters<H3ToolService['create']>[0]) => h3Tool.create(input),
@@ -608,6 +618,7 @@ export function createRouter(
       },
     },
     settings: {
+      setSpeechWorkflow: (input: { workflowId: string }) => settings.setSpeechWorkflow(input),
       setImageGenerationDefaults: (input?: import('../shared/domain').ImageGenerationTarget) =>
         settings.setImageGenerationDefaults(input),
       removeComfyService: (input: { serviceId: string; revision: number }) =>

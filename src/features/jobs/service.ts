@@ -47,7 +47,7 @@ import type { ImageCreation } from '../assets/image-types';
 import { compileWorkflow } from '../workflows/compiler';
 import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { ComfyClient } from './comfy-client';
-import { probeMedia } from '../media/process';
+import { probeMedia, probeAudioSource } from '../media/process';
 import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
 import { videoResolution } from '../../shared/video-resolution';
 import { toolMediaParameters } from '../h3-tool/rules';
@@ -160,7 +160,9 @@ export class GenerationService {
         mediaType:
           job.snapshot.videoApi || job.snapshot.workflow?.outputType === 'video'
             ? 'video'
-            : 'image',
+            : job.snapshot.workflow?.outputType === 'audio'
+              ? 'audio'
+              : 'image',
         status: job.status,
         followUpStoppedAt: job.followUpStoppedAt,
         projectId: job.projectId,
@@ -1169,22 +1171,45 @@ export class GenerationService {
       }
       const extension = extname(out.filename).toLowerCase();
       assert(
-        ['.mp4', '.webm', '.mov', '.mkv', '.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(
-          extension,
-        ),
+        [
+          '.mp4',
+          '.webm',
+          '.mov',
+          '.mkv',
+          '.png',
+          '.jpg',
+          '.jpeg',
+          '.webp',
+          '.gif',
+          '.wav',
+          '.mp3',
+          '.flac',
+          '.ogg',
+          '.m4a',
+          '.aac',
+        ].includes(extension),
         'INVALID_OUTPUT',
       );
       const path = join(this.assets.media.root, randomUUID() + extension),
         temp = path + '.part';
       try {
         await client.download(out, temp);
-        const info = await probeMedia(temp);
+        const audio = workflow.outputType === 'audio' ? await probeAudioSource(temp) : undefined;
+        const info = audio
+          ? { ...audio, width: 0, height: 0, fps: 0, videoCodec: '' }
+          : await probeMedia(temp);
         if (this.db.require<Job>('job', job.id).cancelRequested) return;
         const isImage = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(extension);
         assert(
-          workflow.outputType === 'image' ? isImage : !isImage && info.durationSeconds > 0,
+          workflow.outputType === 'audio'
+            ? ['.wav', '.mp3', '.flac', '.ogg', '.m4a', '.aac'].includes(extension) &&
+                !!audio?.hasAudio &&
+                audio.durationSeconds > 0
+            : workflow.outputType === 'image'
+              ? isImage
+              : !isImage && info.durationSeconds > 0,
           'OUTPUT_TYPE_MISMATCH',
-          '工作流输出与声明的图片/视频类型不一致，请检查输出节点。',
+          '工作流输出与声明的图片、视频或音频类型不一致，请检查输出节点。',
         );
         await rename(temp, path);
         const file = await this.assets.media.register(path);

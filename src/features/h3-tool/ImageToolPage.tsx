@@ -1,0 +1,373 @@
+import { useEffect, useState } from 'react';
+import { Download, ImagePlus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Button, Status, mediaUrl, unwrap } from '../../renderer/ui';
+import { NoticeToast } from '../../renderer/NoticeToast';
+import { Textarea } from '../../components/ui/textarea';
+import { useToolHistory } from './useToolHistory';
+import type { ToolMedia } from './types';
+import { FavoriteButton } from '../favorites/FavoriteButton';
+import type { Settings, ImageGenerationTarget } from '../../shared/domain';
+import { imageModelChoices } from '../../shared/image-generation';
+import { NativeSelect } from '../../components/ui/native-select';
+import {
+  IMAGE_TOOL_RATIOS,
+  IMAGE_TOOL_RESOLUTIONS,
+  type ImageToolResolution,
+} from './image-options';
+
+type ImageDraft = {
+  mode: 'text' | 'reference';
+  prompt: string;
+  references: ToolMedia[];
+  aspectRatio: string;
+  resolution: ImageToolResolution;
+  target?: ImageGenerationTarget;
+};
+const DRAFT_KEY = 'image-tool-draft-v1';
+function readDraft(): ImageDraft {
+  try {
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
+    if (
+      draft &&
+      ['text', 'reference'].includes(draft.mode) &&
+      typeof draft.prompt === 'string' &&
+      Array.isArray(draft.references)
+    )
+      return {
+        ...draft,
+        aspectRatio: IMAGE_TOOL_RATIOS.includes(draft.aspectRatio) ? draft.aspectRatio : '1:1',
+        resolution: IMAGE_TOOL_RESOLUTIONS.includes(draft.resolution) ? draft.resolution : '1K',
+      };
+  } catch {}
+  return { mode: 'text', prompt: '', references: [], aspectRatio: '1:1', resolution: '1K' };
+}
+
+export function ImageToolPage({ settings }: { settings: Settings }) {
+  const [draft, setDraft] = useState(readDraft);
+  const [pending, setPending] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [selectedId, setSelectedId] = useState('');
+  const [offset, setOffset] = useState(0);
+  const [notice, setNotice] = useState({ message: '', sequence: 0 });
+  const history = useToolHistory('h3-image', offset, { successfulOnly: true, selectedId });
+  const current =
+    history.items.find((item) => item.id === selectedId) ??
+    (history.selected?.id === selectedId ? history.selected : undefined) ??
+    history.items[0];
+  const fileId = current?.results[0]?.fileId;
+  const targets = [
+    ...settings.workflows
+      .filter((workflow) => workflow.enabled && workflow.outputType === 'image')
+      .map((workflow) => ({
+        label: `ComfyUI · ${workflow.name}`,
+        value: JSON.stringify({ source: 'workflow', workflowId: workflow.id }),
+      })),
+    ...imageModelChoices(settings).map(({ provider, model }) => ({
+      label: `${provider.name} · ${model.name || model.model}`,
+      value: JSON.stringify({
+        source: 'openai',
+        modelRef: { providerId: provider.id, modelId: model.id },
+      }),
+    })),
+  ];
+  useEffect(() => {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch {}
+  }, [draft]);
+  useEffect(() => {
+    if (history.error) showNotice(history.error);
+  }, [history.error]);
+  function showNotice(message: string) {
+    setNotice((current) => ({ message, sequence: current.sequence + 1 }));
+  }
+  async function pickReferences() {
+    if (importing || draft.mode !== 'reference') return;
+    setImporting(true);
+    try {
+      const selection = await unwrap(
+        window.studio.desktop.chooseFiles({
+          title: '选择参考图片',
+          kind: 'open',
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+          multiple: true,
+        }),
+      );
+      if (!selection?.paths.length) return;
+      const media = await unwrap(
+        window.studio.h3Tool.importMedia({ paths: selection.paths, kind: 'image' }),
+      );
+      setDraft((current) => ({ ...current, references: [...current.references, ...media] }));
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setImporting(false);
+    }
+  }
+  async function generate() {
+    if (pending) return;
+    if (!draft.prompt.trim()) return showNotice('请先填写图片提示词。');
+    if (draft.mode === 'reference' && !draft.references.length)
+      return showNotice('请至少选择一张参考图片。');
+    setPending(true);
+    try {
+      const job = await unwrap(window.studio.h3Tool.generateImage(draft));
+      setSelectedId(job.id);
+      setOffset(0);
+      showNotice('图片任务已加入队列。');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setPending(false);
+    }
+  }
+  async function save() {
+    if (!fileId) return;
+    try {
+      await unwrap(window.studio.media.saveAs({ fileId, defaultName: '生成图片.png' }));
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error));
+    }
+  }
+  return (
+    <section className="h3-tool-page image-tool-page">
+      <div className="page-heading">
+        <h1>图片生成</h1>
+      </div>
+      <div className="h3-tool-layout">
+        <section className="h3-tool-controls" aria-label="图片生成输入">
+          <div className="h3-mode-cards" role="radiogroup" aria-label="图片生成模式">
+            {(['text', 'reference'] as const).map((mode) => (
+              <button
+                key={mode}
+                role="radio"
+                aria-checked={draft.mode === mode}
+                className={draft.mode === mode ? 'selected' : ''}
+                onClick={() => setDraft((current) => ({ ...current, mode }))}
+              >
+                {mode === 'text' ? '文生图' : '参考生图'}
+              </button>
+            ))}
+          </div>
+          <div className="image-tool-editor">
+            {draft.mode === 'reference' && (
+              <section aria-label="参考图片">
+                <div className="h3-section-heading">
+                  <h2>参考图片</h2>
+                  <Button small disabled={importing} onClick={pickReferences}>
+                    <ImagePlus size={14} />
+                    选择素材
+                  </Button>
+                </div>
+                <div className="image-tool-references">
+                  {draft.references.map((media, index) => (
+                    <div key={`${media.fileId}-${index}`}>
+                      <img src={mediaUrl(media.fileId)} alt={media.name} />
+                      <button
+                        aria-label={`移除参考图片 ${index + 1}`}
+                        onClick={() =>
+                          setDraft((current) => ({
+                            ...current,
+                            references: current.references.filter(
+                              (_, position) => position !== index,
+                            ),
+                          }))
+                        }
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+            <div className="image-tool-prompt">
+              <div className="image-tool-composer">
+                <label className="image-tool-composer-label" htmlFor="image-tool-prompt">
+                  画面描述
+                </label>
+                <Textarea
+                  className="rounded-none border-0 bg-transparent px-4 shadow-none focus-visible:ring-0 dark:bg-transparent"
+                  id="image-tool-prompt"
+                  aria-label="图片提示词"
+                  value={draft.prompt}
+                  onChange={(event) =>
+                    setDraft((current) => ({ ...current, prompt: event.target.value }))
+                  }
+                  placeholder="描述画面内容、构图、风格；使用参考图时说明希望保留和修改的部分"
+                />
+                <div className="image-tool-composer-toolbar">
+                  <div className="image-tool-options">
+                    <NativeSelect
+                      className="border-0 bg-transparent shadow-none dark:bg-transparent"
+                      aria-label="生图方式"
+                      value={draft.target ? JSON.stringify(draft.target) : ''}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          target: event.target.value ? JSON.parse(event.target.value) : undefined,
+                        }))
+                      }
+                    >
+                      <option value="">默认生图方式</option>
+                      {targets.map((target) => (
+                        <option key={target.value} value={target.value}>
+                          {target.label}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                    <NativeSelect
+                      className="border-0 bg-transparent shadow-none dark:bg-transparent"
+                      aria-label="图片比例"
+                      value={draft.aspectRatio}
+                      onChange={(event) =>
+                        setDraft((current) => ({ ...current, aspectRatio: event.target.value }))
+                      }
+                    >
+                      {IMAGE_TOOL_RATIOS.map((ratio) => (
+                        <option key={ratio} value={ratio}>
+                          {ratio}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                    <NativeSelect
+                      className="border-0 bg-transparent shadow-none dark:bg-transparent"
+                      aria-label="图片分辨率"
+                      title="按长边计算分辨率"
+                      value={draft.resolution}
+                      onChange={(event) =>
+                        setDraft((current) => ({
+                          ...current,
+                          resolution: event.target.value as ImageToolResolution,
+                        }))
+                      }
+                    >
+                      {IMAGE_TOOL_RESOLUTIONS.map((resolution) => (
+                        <option key={resolution} value={resolution}>
+                          {resolution}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </div>
+                  <Button
+                    primary
+                    loading={pending}
+                    disabled={pending || importing}
+                    onClick={generate}
+                  >
+                    <Sparkles size={16} />
+                    生成图片
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <aside className="h3-tool-output" aria-label="图片预览与生成历史">
+          <section className="h3-preview-panel">
+            <div className="h3-section-heading">
+              <h2>图片预览</h2>
+            </div>
+            <div className="h3-video-preview">
+              {fileId ? (
+                <img className="image-tool-preview" src={mediaUrl(fileId)} alt="生成图片预览" />
+              ) : (
+                <div className="h3-preview-empty">
+                  <ImagePlus size={32} />
+                  <span>生成的图片会显示在这里</span>
+                </div>
+              )}
+            </div>
+            <div className="h3-preview-toolbar">
+              {current && (
+                <>
+                  <Status value={current.status} />
+                  <div className="h3-preview-actions">
+                    {current.status === 'succeeded' && current.results[0] && (
+                      <FavoriteButton
+                        key={current.results[0].id}
+                        resultId={current.results[0].id}
+                        onNotice={showNotice}
+                      />
+                    )}
+                    <Button
+                      small
+                      title="恢复本次输入"
+                      onClick={() => {
+                        const input = current.snapshot.tool!.input;
+                        setDraft({
+                          mode: input.mode === 'Reference' ? 'reference' : 'text',
+                          prompt: input.prompt,
+                          references: input.references,
+                          aspectRatio: current.snapshot.tool?.imageOptions?.aspectRatio ?? '1:1',
+                          resolution: current.snapshot.tool?.imageOptions?.resolution ?? '1K',
+                          target: current.snapshot.tool?.imageOptions?.target,
+                        });
+                      }}
+                    >
+                      <RotateCcw size={14} />
+                      恢复输入
+                    </Button>
+                    {fileId && (
+                      <Button small onClick={save}>
+                        <Download size={14} />
+                        保存图片
+                      </Button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            {current?.error && (
+              <details>
+                <summary>查看任务详情</summary>
+                {current.error}
+              </details>
+            )}
+          </section>
+          <section className="h3-history-panel" aria-label="图片生成历史">
+            <div className="h3-section-heading">
+              <h2>生成历史</h2>
+              <small className="muted">{history.total} 次生成</small>
+            </div>
+            <div className="h3-history-list">
+              {history.items.map((item) => (
+                <button
+                  key={item.id}
+                  className={`h3-history-item${current?.id === item.id ? ' selected' : ''}`}
+                  aria-pressed={current?.id === item.id}
+                  onClick={() => setSelectedId(item.id)}
+                >
+                  <div className="h3-history-cover">
+                    {item.results[0] && (
+                      <img src={mediaUrl(item.results[0].fileId)} alt="历史生成图片" />
+                    )}
+                  </div>
+                  <div className="h3-history-caption">
+                    <small>{item.snapshot.mode === 'Reference' ? '参考生图' : '文生图'}</small>
+                    <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
+                  </div>
+                </button>
+              ))}
+            </div>
+            {history.total > 20 && (
+              <div className="h3-history-paging">
+                <Button small disabled={!offset} onClick={() => setOffset(offset - 20)}>
+                  上一页
+                </Button>
+                <Button
+                  small
+                  disabled={offset + 20 >= history.total}
+                  onClick={() => setOffset(offset + 20)}
+                >
+                  下一页
+                </Button>
+              </div>
+            )}
+          </section>
+        </aside>
+      </div>
+      <NoticeToast key={notice.sequence} message={notice.message} />
+    </section>
+  );
+}

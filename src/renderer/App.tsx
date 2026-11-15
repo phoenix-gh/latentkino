@@ -2,6 +2,9 @@ import { registerUnsavedChanges } from './dialogs';
 import { readEditingSession, restoredStage, writeEditingSession } from './editing-session';
 import { ComfyPage } from '../features/comfy/ComfyPage';
 import { H3ToolPage } from '../features/h3-tool/H3ToolPage';
+import { ImageToolPage } from '../features/h3-tool/ImageToolPage';
+import { SpeechToolPage } from '../features/h3-tool/SpeechToolPage';
+import { FavoritesPage } from '../features/favorites/FavoritesPage';
 import { TaskDrawer } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
 import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
@@ -36,6 +39,9 @@ import {
   CheckCircle2,
   ListTodo,
   Wrench,
+  ImagePlus,
+  AudioLines,
+  Star,
 } from 'lucide-react';
 import type { Project, Video, Workspace, Settings, Stage } from '../shared/domain';
 import { STAGES, STAGE_LABELS } from '../shared/domain';
@@ -65,7 +71,8 @@ export default function App() {
     if (['projects', 'videos', 'assets', 'project-settings', 'workspace'].includes(page)) {
       lastProjectPage.current = page;
       setNavigationScope('project');
-    } else if (page === 'tools') setNavigationScope('tools');
+    } else if (['tools', 'image-tool', 'speech-tool', 'favorites'].includes(page))
+      setNavigationScope('tools');
   }, [page]);
   // 新建项目时选的制作方式；新建视频统一沿用所属项目的方式。
   const [productionMode, setProductionMode] = useState<ProjectProductionMode>('storyboard'),
@@ -271,7 +278,13 @@ export default function App() {
           {navigationScope === 'tools'
             ? page === 'tools'
               ? '工具箱 / H3 视频生成'
-              : '工具箱'
+              : page === 'image-tool'
+                ? '工具箱 / 图片生成'
+                : page === 'speech-tool'
+                  ? '工具箱 / 语音生成'
+                  : page === 'favorites'
+                    ? '工具箱 / 收藏库'
+                    : '工具箱'
             : (project?.name ?? '项目')}
           {page === 'workspace' && workspace && (
             <>
@@ -417,6 +430,27 @@ export default function App() {
                   <Film />
                   视频生成
                 </button>
+                <button
+                  className={page === 'image-tool' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('image-tool'))}
+                >
+                  <ImagePlus />
+                  图片生成
+                </button>
+                <button
+                  className={page === 'speech-tool' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('speech-tool'))}
+                >
+                  <AudioLines />
+                  语音生成
+                </button>
+                <button
+                  className={page === 'favorites' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('favorites'))}
+                >
+                  <Star />
+                  收藏库
+                </button>
               </nav>
             </>
           )}
@@ -482,6 +516,9 @@ export default function App() {
       </aside>
       <main className="main-workspace">
         {page === 'tools' && settings && <H3ToolPage settings={settings} />}
+        {page === 'image-tool' && settings && <ImageToolPage settings={settings} />}
+        {page === 'speech-tool' && settings && <SpeechToolPage settings={settings} />}
+        {page === 'favorites' && <FavoritesPage />}
         {page === 'comfy' && settings && (
           <ComfyPage
             initialTab={comfyInitialTab}

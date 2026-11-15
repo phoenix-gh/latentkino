@@ -21,6 +21,6 @@ export function nodeDisplayName(template: ApiWorkflow, nodeId: string) {
 
 export function detectOutputNodes(template: ApiWorkflow) {
   return Object.entries(template)
-    .filter(([, node]) => /saveimage|savevideo|videocombine/i.test(node.class_type))
+    .filter(([, node]) => /saveimage|savevideo|videocombine|saveaudio/i.test(node.class_type))
     .map(([nodeId]) => nodeId);
 }

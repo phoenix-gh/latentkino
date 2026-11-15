@@ -2,6 +2,7 @@ import { confirmAction } from '../../renderer/dialogs';
 import { useEffect, useRef, useState } from 'react';
 import {
   BrainCircuit,
+  AudioLines,
   Captions,
   HardDrive,
   Image,
@@ -22,12 +23,14 @@ import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { ImageGenerationSettings } from './ImageGenerationSettings';
 import { GenerationDefaults } from './GenerationDefaults';
 import { H3PromptSettings } from './H3PromptSettings';
+import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import './settings.css';
 
 const SETTINGS_CATEGORIES = [
   { key: 'llm', label: 'LLM 提供商', icon: BrainCircuit },
   { key: 'images', label: '图片生成', icon: Image },
   { key: 'videos', label: '视频生成', icon: Video },
+  { key: 'speech', label: '语音生成', icon: AudioLines },
   { key: 'prompts', label: '提示词模板', icon: MessageSquareText },
   { key: 'styles', label: '视频风格', icon: Palette },
   { key: 'subtitles', label: '字幕识别', icon: Captions },
@@ -140,6 +143,9 @@ export function SettingsPage({
               {...view}
             />
             <H3PromptSettings settings={settings} onNotice={showNotice} {...view} />
+          </TabsContent>
+          <TabsContent value="speech" className="settings-panel">
+            <SpeechGenerationSettings settings={settings} onNotice={showNotice} {...view} />
           </TabsContent>
           <TabsContent value="prompts" className="settings-panel settings-prompt-panel">
             <SettingsSectionHeading

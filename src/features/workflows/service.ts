@@ -85,7 +85,7 @@ export class WorkflowService {
       Number.isInteger(input.maxReferences ?? 4) && (input.maxReferences ?? 4) >= 0,
       'REFERENCE_LIMIT',
     );
-    assert(['image', 'video'].includes(input.outputType), 'INVALID_OUTPUT');
+    assert(['image', 'video', 'audio'].includes(input.outputType), 'INVALID_OUTPUT');
     assert(
       !input.runningHubWorkflowId || /^\d+$/.test(input.runningHubWorkflowId),
       'INVALID_WORKFLOW_ID',

@@ -2,6 +2,13 @@
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { z } from 'zod';
+import {
+  IMAGE_TOOL_RATIOS,
+  IMAGE_TOOL_RESOLUTIONS,
+  imageToolSpec,
+  type ImageToolResolution,
+} from './image-options';
+import type { ImageGenerationTarget } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import {
@@ -73,7 +80,7 @@ export class H3ToolService {
     input: {
       offset?: number;
       limit?: number;
-      kind?: 'h3-video' | 'h3-image' | 'h3-board';
+      kind?: 'h3-video' | 'h3-image' | 'h3-board' | 'speech';
       sessionId?: string;
       targetKey?: string;
       successfulOnly?: boolean;
@@ -178,9 +185,74 @@ export class H3ToolService {
     return this.enqueue(snapshot);
   }
 
-  async generateImage(input: { prompt: string }): Promise<Job> {
+  async generateImage(input: {
+    prompt: string;
+    mode?: 'text' | 'reference';
+    references?: ToolMedia[];
+    aspectRatio?: string;
+    resolution?: ImageToolResolution;
+    target?: ImageGenerationTarget;
+  }): Promise<Job> {
     const prompt = z.string().trim().min(1, '请填写图片提示词。').max(100_000).parse(input.prompt);
-    return this.queueToolImage({ prompt });
+    const mode = z.enum(['text', 'reference']).parse(input.mode ?? 'text');
+    const aspectRatio = z.enum(IMAGE_TOOL_RATIOS).parse(input.aspectRatio ?? '1:1');
+    const resolution = z.enum(IMAGE_TOOL_RESOLUTIONS).parse(input.resolution ?? '1K');
+    const references =
+      mode === 'reference' ? inputSchema.shape.references.parse(input.references ?? []) : [];
+    assert(
+      mode !== 'reference' || references.length > 0,
+      'MISSING_REFERENCE',
+      '请至少选择一张参考图片。',
+    );
+    return this.queueToolImage({
+      prompt,
+      media: references,
+      spec: imageToolSpec(aspectRatio, resolution),
+      imageOptions: { aspectRatio, resolution, target: input.target },
+      toolInput: {
+        ...DEFAULT_H3_INPUT,
+        prompt,
+        mode: mode === 'reference' ? 'Reference' : 'T2VA',
+        references,
+      },
+    });
+  }
+
+  generateSpeech(raw: { text: string; workflowId?: string }): Job {
+    const input = z
+      .object({
+        text: z.string().trim().min(1, '请填写配音文本。').max(100_000),
+        workflowId: z.string().uuid().optional(),
+      })
+      .parse(raw);
+    const workflowId = input.workflowId ?? this.settings.list().speechWorkflowId;
+    assert(workflowId, 'WORKFLOW_NOT_CONFIGURED', '请先在设置中添加并选择语音工作流。');
+    const workflow = this.db.require<Workflow>('workflow', workflowId);
+    assert(
+      workflow.enabled && workflow.outputType === 'audio',
+      'INVALID_WORKFLOW',
+      '请选择已启用的语音工作流。',
+    );
+    assert(
+      workflow.mappings.some((mapping) => mapping.source === 'prompt'),
+      'MISSING_BINDING',
+      '语音工作流必须将配音文本绑定到 prompt 参数。',
+    );
+    const snapshot: GenerationSnapshot = {
+      tool: { kind: 'speech', input: { ...DEFAULT_H3_INPUT, prompt: input.text }, media: [] },
+      workflow: structuredClone(workflow),
+      serviceId: this.settings.generationServiceId(workflow.serviceId),
+      execution: this.settings.generationTarget(workflow.serviceId),
+      prompt: input.text,
+      prompts: { zh: input.text, en: '', submitLanguage: 'zh', syncState: 'synced' },
+      description: '语音生成',
+      references: [],
+      plannedSeconds: 0,
+      videoSpec: { width: 0, height: 0, aspectRatio: '1:1', fps: 24, targetSeconds: 0 },
+      seed: randomInt(0, 2147483647),
+    };
+    compileWorkflow(workflow, this.parameters(snapshot, []));
+    return this.enqueue(snapshot);
   }
 
   queueToolImage(input: {
@@ -189,6 +261,7 @@ export class H3ToolService {
     toolInput?: H3ToolInput;
     board?: import('./types').ToolSnapshot['board'];
     spec?: { width: number; height: number; aspectRatio: string };
+    imageOptions?: import('./types').ToolSnapshot['imageOptions'];
   }): Job {
     const prompt = input.prompt;
     const media = structuredClone(input.media ?? []);
@@ -198,13 +271,14 @@ export class H3ToolService {
       'INVALID_MEDIA',
       '分镜图只接受图片参考。',
     );
-    const target = this.settings.resolveImageGeneration({});
+    const target = this.settings.resolveImageGeneration({}, input.imageOptions?.target);
     const snapshot: GenerationSnapshot = {
       tool: {
         kind: input.board ? 'h3-board' : 'h3-image',
         input: structuredClone(input.toolInput ?? { ...DEFAULT_H3_INPUT, prompt }),
         media,
         board: input.board,
+        imageOptions: structuredClone(input.imageOptions),
       },
       prompt,
       prompts: { zh: prompt, en: '', submitLanguage: 'zh', syncState: 'synced' },
@@ -258,7 +332,13 @@ export class H3ToolService {
         modelId: target.model.id,
         model: target.model.model,
         modelName: target.model.name,
-        size: resolveApiImageSize(target.model, snapshot.videoSpec, target.size),
+        size: resolveApiImageSize(
+          target.model,
+          snapshot.videoSpec,
+          input.imageOptions
+            ? `${snapshot.videoSpec.width}x${snapshot.videoSpec.height}`
+            : target.size,
+        ),
         timeoutMs: imageModelTimeoutMs(target.model),
         supportsReferences: target.model.imageOptions?.supportsReferences ?? false,
         maxReferences: target.model.imageOptions?.maxReferences ?? 1,
