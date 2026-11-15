@@ -48,6 +48,10 @@ export class MediaService {
   thumbnail(input: { fileId: string }): Promise<{ fileId: string }> {
     return this.queued(`thumbnail-${input.fileId}`, () => this.createThumbnail(input.fileId));
   }
+  /** 删除与派生文件生成串行执行，避免首帧尚未落盘时清理遗漏。 */
+  withExclusiveAccess<T>(action: () => Promise<T>): Promise<T> {
+    return this.queued(`cleanup-${randomUUID()}`, action);
+  }
   filmstrip(input: { fileId: string }): Promise<Filmstrip> {
     return this.queued(`filmstrip-${input.fileId}`, () => this.createFilmstrip(input.fileId));
   }
@@ -171,7 +175,12 @@ export class MediaService {
     this.db.put('thumbnail', key, { fileId: thumbnail.id });
     return { fileId: thumbnail.id };
   }
-  async preview(input: { resultId?: string; fileId?: string; forceProxy?: boolean }) {
+  preview(input: { resultId?: string; fileId?: string; forceProxy?: boolean }) {
+    return this.queued(`preview-${input.fileId ?? input.resultId}-${!!input.forceProxy}`, () =>
+      this.createPreview(input),
+    );
+  }
+  private async createPreview(input: { resultId?: string; fileId?: string; forceProxy?: boolean }) {
     const id =
       input.fileId ??
       (input.resultId

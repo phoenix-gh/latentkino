@@ -9,12 +9,14 @@ export function ExecutionTarget({
   serviceId,
   onServiceChange,
   inheritLabel,
+  compact = false,
 }: {
   settings?: Settings;
   workflowId?: string;
   serviceId?: string;
   onServiceChange: (serviceId: string | undefined) => void;
   inheritLabel?: string;
+  compact?: boolean;
 }) {
   if (!settings) return null;
   const workflow = settings.workflows.find((item) => item.id === workflowId);
@@ -29,8 +31,15 @@ export function ExecutionTarget({
   return (
     <div className="execution-target">
       <label>
-        执行位置
+        <span>{compact ? '执行' : '执行位置'}</span>
         <NativeSelect
+          selectedLabel={
+            compact
+              ? serviceId
+                ? (service?.name ?? '不可用')
+                : (inheritedService?.name ?? '默认')
+              : undefined
+          }
           aria-label="本次执行位置"
           value={serviceId ?? ''}
           onChange={(event) => onServiceChange(event.target.value || undefined)}

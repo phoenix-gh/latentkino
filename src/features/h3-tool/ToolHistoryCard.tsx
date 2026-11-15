@@ -1,0 +1,93 @@
+import { useEffect, useState } from 'react';
+import { Film, Trash2 } from 'lucide-react';
+import { mediaUrl, unwrap } from '../../renderer/ui';
+import { H3_TOOL_MODES, type ToolHistoryItem } from './types';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { ToolModeIcon } from './ToolModeIcon';
+
+export function ToolHistoryCard({
+  item,
+  selected,
+  onSelect,
+  onDelete,
+}: {
+  item: ToolHistoryItem;
+  selected: boolean;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  const [thumbnail, setThumbnail] = useState<{ sourceId: string; fileId: string }>();
+  const [failedSource, setFailedSource] = useState<string>();
+  const sourceId = item.results[0]?.fileId;
+  const thumbnailId = thumbnail?.sourceId === sourceId ? thumbnail?.fileId : undefined;
+  const failed = sourceId !== undefined && failedSource === sourceId;
+  const mode = H3_TOOL_MODES.find((option) => option.mode === item.snapshot.mode)?.label ?? 'H3';
+
+  useEffect(() => {
+    let live = true;
+    // 复用原生首帧提取和磁盘缓存，历史列表不同时加载多路视频。
+    if (sourceId)
+      void unwrap(window.studio.media.thumbnail({ fileId: sourceId }))
+        .then((value) => {
+          if (live) setThumbnail({ sourceId, fileId: value.fileId });
+        })
+        .catch(() => {
+          if (live) setFailedSource(sourceId);
+        });
+    return () => {
+      live = false;
+    };
+  }, [sourceId]);
+
+  return (
+    <div className="h3-history-card">
+      <button
+        type="button"
+        className={`h3-history-item${selected ? ' selected' : ''}`}
+        aria-pressed={selected}
+        title={failed ? '首帧暂不可用，点击预览视频' : '点击预览视频'}
+        aria-label={`预览历史视频 ${item.id}`}
+        onClick={onSelect}
+      >
+        <div className="h3-history-cover">
+          {thumbnailId && !failed ? (
+            <img
+              src={mediaUrl(thumbnailId)}
+              alt="生成视频首帧"
+              loading="lazy"
+              onError={() => setFailedSource(sourceId)}
+            />
+          ) : (
+            <span className="h3-history-placeholder">
+              <Film size={24} />
+              <span>{sourceId ? (failed ? '首帧暂不可用' : '正在读取首帧') : '暂无视频'}</span>
+            </span>
+          )}
+          <span
+            className="h3-history-mode"
+            role="img"
+            aria-label={`生成方式：${mode}`}
+            title={mode}
+          >
+            <ToolModeIcon mode={item.snapshot.mode} />
+          </span>
+          <span className="h3-history-duration">{item.snapshot.plannedSeconds.toFixed(2)}s</span>
+        </div>
+        <div className="h3-history-caption">
+          <small>{item.snapshot.videoSpec.resolution}</small>
+          <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
+        </div>
+      </button>
+      <button
+        type="button"
+        className="h3-history-delete"
+        aria-label="删除历史记录"
+        title={isJobFollowUpActive(item) ? '任务结束后可删除' : '删除历史记录和生成文件'}
+        disabled={isJobFollowUpActive(item)}
+        onClick={onDelete}
+      >
+        <Trash2 size={14} />
+      </button>
+    </div>
+  );
+}

@@ -1,7 +1,8 @@
+// 先建立 Tailwind 层顺序，避免功能页面先声明 components 后被 base 重置覆盖。
+import './styles.css';
 import React, { useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
-import './styles.css';
 import { ThemeProvider } from './theme';
 import { DialogHost } from './dialogs';
 import { DesktopDialogs, DesktopFailure } from './DesktopDialogs';

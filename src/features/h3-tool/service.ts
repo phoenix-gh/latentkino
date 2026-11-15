@@ -1,0 +1,479 @@
+/** 独立 H3 工具：只保存输入和生成快照，远端执行、恢复与取消统一交给任务服务。 */
+import { createHash, randomInt, randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
+import { z } from 'zod';
+import type { StudioDb } from '../../storage/database';
+import type { MediaStore } from '../../storage/media-store';
+import {
+  assert,
+  type GenerationResult,
+  type GenerationSnapshot,
+  type Job,
+  type MediaFile,
+  type ModelConfig,
+  type Provider,
+  type Workflow,
+} from '../../shared/domain';
+import { H3_FORMATS } from '../prompts/h3-catalog';
+import { MODE_REQUIREMENTS } from '../../shared/generation-modes';
+import { BUILTIN_ADAPTER_IDS } from '../../shared/prompt-adapter';
+import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
+import type { SettingsService } from '../settings/service';
+import type { GenerationService } from '../jobs/service';
+import type { LlmClient } from '../authoring/llm-client';
+import { parseGeneratedPrompts } from '../authoring/parse-prompts';
+import { buildRewriteRequest } from '../prompts/adapter-runtime';
+import { operationVariableKeys, ADAPTER_REWRITE_OPERATION_KEY } from '../prompts/operations';
+import { compileWorkflow } from '../workflows/compiler';
+import { probeMedia } from '../media/process';
+import { toolPrompt, toolReferences, toolDescription } from './references';
+import { beatsIssue } from '../storyboard/shot-beats';
+import { h3ToolInputSchema as inputSchema } from './schema';
+import { acceptsReferenceSlot } from '../workflows/binding-rules';
+import { boardTargetKey } from './storyboard-state';
+import { toolGenerationInput } from './shot-selection';
+import { removeToolHistory } from './history-removal';
+import {
+  activeToolMedia,
+  resolveH3Workflow,
+  toolMediaParameters,
+  toolVideoSpec,
+  validateH3Input,
+  validateToolWorkflow,
+} from './rules';
+import {
+  DEFAULT_H3_INPUT,
+  H3_TOOL_SCOPE,
+  type H3ToolInput,
+  type ToolMedia,
+  type ToolMediaKind,
+  type ToolHistoryItem,
+} from './types';
+
+export class H3ToolService {
+  private readonly inFlightRewrites = new Map<string, Promise<string>>();
+
+  constructor(
+    private db: StudioDb,
+    private media: MediaStore,
+    private settings: SettingsService,
+    private jobs: GenerationService,
+    private llm: LlmClient,
+    private notify: (event: unknown) => void,
+  ) {}
+
+  async remove(input: { jobId: string }) {
+    const parsed = z.object({ jobId: z.string().uuid() }).parse(input);
+    const removed = await removeToolHistory(this.db, parsed);
+    this.notify({ type: 'job.updated', payload: { jobId: parsed.jobId, removed: true } });
+    return removed;
+  }
+
+  list(
+    input: {
+      offset?: number;
+      limit?: number;
+      kind?: 'h3-video' | 'h3-image' | 'h3-board';
+      sessionId?: string;
+      targetKey?: string;
+      successfulOnly?: boolean;
+      selectedId?: string;
+    } = {},
+  ): {
+    items: ToolHistoryItem[];
+    total: number;
+    selected?: ToolHistoryItem;
+  } {
+    const offset = Math.max(0, Math.trunc(input.offset ?? 0));
+    const limit = Math.min(50, Math.max(1, Math.trunc(input.limit ?? 20)));
+    const rows = this.db
+      .list<Job>('job')
+      .filter((job) => job.snapshot.tool?.kind === (input.kind ?? 'h3-video'))
+      .filter((job) => !input.sessionId || job.snapshot.tool?.board?.sessionId === input.sessionId)
+      .filter(
+        (job) =>
+          !input.targetKey ||
+          (job.snapshot.tool?.board &&
+            boardTargetKey(job.snapshot.tool.board.target) === input.targetKey),
+      )
+      .sort(
+        (left, right) =>
+          right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id),
+      );
+    const visible = input.successfulOnly ? rows.filter((job) => job.status === 'succeeded') : rows;
+    const selected = rows.find((job) => job.id === input.selectedId);
+    return {
+      total: visible.length,
+      selected: selected
+        ? { ...selected, results: this.db.list<GenerationResult>('result', selected.id) }
+        : undefined,
+      items: visible
+        .slice(offset, offset + limit)
+        .map((job) => ({ ...job, results: this.db.list<GenerationResult>('result', job.id) })),
+    };
+  }
+
+  async importMedia(input: { paths: string[]; kind: ToolMediaKind }): Promise<ToolMedia[]> {
+    const parsed = z
+      .object({
+        paths: z.array(z.string().min(1)).min(1).max(9),
+        kind: z.enum(['image', 'video', 'audio']),
+      })
+      .parse(input);
+    const selected: ToolMedia[] = [];
+    for (const path of parsed.paths) {
+      const file = await this.media.importFile(path);
+      assert(
+        file.mime.startsWith(`${parsed.kind}/`),
+        'INVALID_MEDIA',
+        '选择的文件类型与素材用途不一致。',
+      );
+      // 音频没有视频轨；图片和视频先探测可解码性，避免空壳文件进入生成请求。
+      if (parsed.kind !== 'audio') await probeMedia(this.media.resolve(file.id));
+      selected.push({ fileId: file.id, name: basename(path), kind: parsed.kind });
+    }
+    return selected;
+  }
+
+  async create(rawInput: H3ToolInput): Promise<Job> {
+    const input = inputSchema.parse(rawInput);
+    validateH3Input(input);
+    const generated = toolGenerationInput(input);
+    const media = structuredClone(activeToolMedia(input));
+    this.assertFiles(media);
+    const workflow = resolveH3Workflow(this.settings.list(), input.mode);
+    assert(
+      workflow,
+      'H3_NOT_CONFIGURED',
+      '当前模式尚无可用的 H3 配置，请先在 ComfyUI 中导入并启用对应模式的 H3 工作流。',
+    );
+    validateToolWorkflow(generated, workflow);
+    const prompt = toolPrompt(input);
+    const snapshot: GenerationSnapshot = {
+      tool: { kind: 'h3-video', input: structuredClone(input), media },
+      workflow: structuredClone(workflow),
+      serviceId: this.settings.generationServiceId(workflow.serviceId, input.serviceId),
+      execution: this.settings.generationTarget(workflow.serviceId, input.serviceId),
+      mode: input.mode,
+      videoSpec: toolVideoSpec(generated, workflow),
+      prompt,
+      prompts: { zh: prompt, en: '', submitLanguage: 'zh', syncState: 'synced' },
+      description: 'H3 视频生成',
+      references: [],
+      plannedSeconds: generated.seconds,
+      seed: input.seed === -1 ? randomInt(0, 2147483647) : input.seed,
+    };
+    // 先编译占位文件名，所有输入和绑定错误都在调用改写模型之前发现。
+    compileWorkflow(
+      workflow,
+      this.parameters(
+        snapshot,
+        media.map((item) => item.name),
+      ),
+    );
+    if (input.autoRewrite) {
+      snapshot.prompt = await this.rewrite(input, workflow, media);
+      snapshot.prompts = { zh: '', en: snapshot.prompt, submitLanguage: 'en', syncState: 'synced' };
+    }
+    return this.enqueue(snapshot);
+  }
+
+  async generateImage(input: { prompt: string }): Promise<Job> {
+    const prompt = z.string().trim().min(1, '请填写图片提示词。').max(100_000).parse(input.prompt);
+    return this.queueToolImage({ prompt });
+  }
+
+  queueToolImage(input: {
+    prompt: string;
+    media?: ToolMedia[];
+    toolInput?: H3ToolInput;
+    board?: import('./types').ToolSnapshot['board'];
+    spec?: { width: number; height: number; aspectRatio: string };
+  }): Job {
+    const prompt = input.prompt;
+    const media = structuredClone(input.media ?? []);
+    this.assertFiles(media);
+    assert(
+      media.every((item) => item.kind === 'image'),
+      'INVALID_MEDIA',
+      '分镜图只接受图片参考。',
+    );
+    const target = this.settings.resolveImageGeneration({});
+    const snapshot: GenerationSnapshot = {
+      tool: {
+        kind: input.board ? 'h3-board' : 'h3-image',
+        input: structuredClone(input.toolInput ?? { ...DEFAULT_H3_INPUT, prompt }),
+        media,
+        board: input.board,
+      },
+      prompt,
+      prompts: { zh: prompt, en: '', submitLanguage: 'zh', syncState: 'synced' },
+      description: input.board ? 'H3 工具 · 分镜图' : 'H3 工具 · 图片素材',
+      references: [],
+      plannedSeconds: 5,
+      videoSpec: {
+        width: 1024,
+        height: 1024,
+        aspectRatio: '1:1',
+        ...input.spec,
+        fps: 24,
+        targetSeconds: 5,
+      },
+      seed: randomInt(0, 2147483647),
+    };
+    if (target.source === 'workflow') {
+      assert(
+        media.length <= target.workflow.maxReferences,
+        'REFERENCE_LIMIT',
+        '图片生成配置支持的参考图数量不足。',
+      );
+      for (const index of media.keys())
+        assert(
+          acceptsReferenceSlot(target.workflow, index, media.length),
+          'MISSING_BINDING',
+          `图片生成配置未绑定第 ${index + 1} 张参考图。`,
+        );
+      snapshot.workflow = structuredClone(target.workflow);
+      snapshot.serviceId = this.settings.generationServiceId(target.workflow.serviceId);
+      snapshot.execution = this.settings.generationTarget(target.workflow.serviceId);
+      compileWorkflow(
+        target.workflow,
+        this.parameters(
+          snapshot,
+          media.map((item) => item.name),
+        ),
+      );
+    } else {
+      assert(
+        !media.length ||
+          (target.model.imageOptions?.supportsReferences &&
+            media.length <= (target.model.imageOptions.maxReferences ?? 1)),
+        'REFERENCE_LIMIT',
+        '默认图片模型不支持当前参考图数量，请调整图片生成配置。',
+      );
+      snapshot.imageApi = {
+        providerId: target.provider.id,
+        providerName: target.provider.name,
+        baseUrl: target.provider.baseUrl,
+        modelId: target.model.id,
+        model: target.model.model,
+        modelName: target.model.name,
+        size: resolveApiImageSize(target.model, snapshot.videoSpec, target.size),
+        timeoutMs: imageModelTimeoutMs(target.model),
+        supportsReferences: target.model.imageOptions?.supportsReferences ?? false,
+        maxReferences: target.model.imageOptions?.maxReferences ?? 1,
+      };
+      snapshot.execution = {
+        provider: 'openai',
+        serviceName: target.provider.name,
+        baseUrl: target.provider.baseUrl,
+      };
+    }
+    return this.enqueue(snapshot);
+  }
+
+  async rewriteShots(rawInput: H3ToolInput) {
+    const input = inputSchema.parse(rawInput);
+    assert(input.prompt.trim(), 'EMPTY_PROMPT', '请先填写本段简述。');
+    assert(
+      input.seconds >= 1 && input.seconds <= 15,
+      'INVALID_DURATION',
+      '请先设置 1～15 秒的生成时长。',
+    );
+    this.assertFiles(activeToolMedia(input));
+    const { provider, model } = this.settings.resolveModel();
+    const raw = await this.llm.generate(
+      provider,
+      model,
+      [
+        {
+          role: 'system',
+          content:
+            '根据用户简述写视频镜头。只输出 JSON：{"shots":[{"start":0,"end":4,"text":"画面、动作、运镜、表演和声音"}]}。使用中文描述，保留对白原文。所有镜头从 0 秒起首尾相接，最后准确结束于给定总时长。只使用给定素材标签，不虚构素材，不把全部素材强制塞进镜头。不添加说明或 Markdown。',
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            seconds: input.seconds,
+            description: toolPrompt({ ...input, shots: undefined }),
+            references: toolReferences(input).map(({ label, tag }) => ({ name: label, tag })),
+          }),
+        },
+      ],
+      { stage: 'H3 工具 · 按简述重写镜头' },
+    );
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(
+        raw
+          .trim()
+          .replace(/^```(?:json)?\s*\n?/, '')
+          .replace(/\s*```$/, ''),
+      );
+    } catch {
+      assert(false, 'INVALID_SHOTS', '模型未返回有效镜头列表，原有内容已保留。');
+    }
+    const parsed = z
+      .object({
+        shots: z
+          .array(
+            z.object({
+              start: z.number().nonnegative(),
+              end: z.number().positive(),
+              text: z.string().trim().min(1).max(10_000),
+            }),
+          )
+          .min(1)
+          .max(20),
+      })
+      .safeParse(decoded);
+    assert(parsed.success, 'INVALID_SHOTS', '模型返回的镜头格式不完整，原有内容已保留。');
+    const shots = parsed.data.shots.map((shot) => ({
+      ...shot,
+      text: toolDescription(shot.text, input),
+      id: randomUUID(),
+    }));
+    const issue = beatsIssue(shots, input.seconds);
+    assert(!issue, 'INVALID_SHOTS', issue);
+    return { shots };
+  }
+
+  private assertFiles(media: ToolMedia[]) {
+    for (const item of media) {
+      const file = this.db.require<MediaFile>('file', item.fileId);
+      assert(
+        file.mime.startsWith(`${item.kind}/`),
+        'INVALID_MEDIA',
+        `${item.name} 的文件类型不正确，请重新选择。`,
+      );
+      this.media.resolve(item.fileId);
+    }
+  }
+
+  private parameters(snapshot: GenerationSnapshot, names: string[]) {
+    return {
+      ...snapshot.videoSpec,
+      prompt: snapshot.prompt,
+      negativePrompt: '',
+      generationMode: snapshot.mode,
+      durationSeconds: snapshot.plannedSeconds,
+      seed: snapshot.seed,
+      ...toolMediaParameters(
+        snapshot.tool!.input,
+        snapshot.tool!.media,
+        names,
+        snapshot.tool!.kind !== 'h3-video',
+      ),
+    };
+  }
+
+  private async rewrite(input: H3ToolInput, workflow: Workflow, media: ToolMedia[]) {
+    const generated = toolGenerationInput(input);
+    const values = Object.fromEntries(
+      operationVariableKeys(ADAPTER_REWRITE_OPERATION_KEY).map((key) => [key, '']),
+    );
+    const counts = { image: 0, video: 0, audio: 0 };
+    const manifest = media.map((item) => ({
+      label: `<${item.kind === 'image' ? 'Picture' : item.kind === 'video' ? 'Video' : 'Audio'} ${++counts[item.kind]}>`,
+      name: item.name,
+      kind: item.kind,
+    }));
+    Object.assign(values, {
+      generation_mode: input.mode,
+      mode_requirements: MODE_REQUIREMENTS[input.mode],
+      h3_format: H3_FORMATS[input.mode],
+      target_seconds: generated.seconds,
+      video_target_seconds: generated.seconds,
+      segment_seconds_fixed: generated.seconds.toFixed(2),
+      reference_assets: JSON.stringify(manifest.filter((item) => item.kind !== 'audio')),
+      reference_audios: JSON.stringify(manifest.filter((item) => item.kind === 'audio')),
+      first_frame: JSON.stringify(['I2VA', 'FL2VA'].includes(input.mode) ? manifest[0] : null),
+      last_frame: JSON.stringify(
+        input.mode === 'L2VA' ? manifest[0] : input.mode === 'FL2VA' ? manifest[1] : null,
+      ),
+      context_json: JSON.stringify({
+        mode: input.mode,
+        seconds: generated.seconds,
+        prompt: toolPrompt(input),
+        input_manifest: manifest,
+      }),
+    });
+    const request = buildRewriteRequest(this.db, {
+      workflow: { ...workflow, promptAdapterId: BUILTIN_ADAPTER_IDS.h3 },
+      mode: input.mode,
+      values,
+      description: toolPrompt(input),
+      language: 'en',
+    });
+    const { provider, model } = this.settings.resolveModel();
+    // 只比较实际改写请求及其语义依赖；种子、输出尺寸和执行机器不会改变这次文字请求。
+    const signature = createHash('sha256')
+      .update(
+        JSON.stringify({
+          version: 1,
+          source: toolPrompt(input),
+          messages: request.messages,
+          template: request.operationRevision,
+          mode: input.mode,
+          seconds: generated.seconds,
+          media: media.map(({ fileId, kind }) => ({ fileId, kind })),
+          provider: { id: provider.id, baseUrl: provider.baseUrl, apiType: provider.apiType },
+          model: {
+            id: model.id,
+            model: model.model,
+            temperature: model.temperature,
+            maxTokens: model.maxTokens,
+            tokenLimitField: model.tokenLimitField,
+          },
+        }),
+      )
+      .digest('hex');
+    const cacheId = `h3-rewrite:${signature}`;
+    const cached = this.db.get<{ prompt: string }>('h3_tool_rewrite', cacheId)?.data;
+    if (typeof cached?.prompt === 'string' && cached.prompt.trim()) return cached.prompt;
+    const existing = this.inFlightRewrites.get(cacheId);
+    if (existing) return existing;
+    // 并发生成共享同一次整理；只持久化完整成功的结果，失败后允许重新尝试。
+    const pending = this.generateRewrite(request, provider, model)
+      .then((prompt) => {
+        this.db.put('h3_tool_rewrite', cacheId, { prompt });
+        return prompt;
+      })
+      .finally(() => this.inFlightRewrites.delete(cacheId));
+    this.inFlightRewrites.set(cacheId, pending);
+    return pending;
+  }
+
+  private async generateRewrite(
+    request: ReturnType<typeof buildRewriteRequest>,
+    provider: Provider,
+    model: ModelConfig,
+  ) {
+    const raw = await this.llm.generate(provider, model, request.messages, {
+      stage: 'H3 工具 · 提示词整理',
+      template: request.template,
+    });
+    const written = parseGeneratedPrompts(raw, 'en');
+    assert(written.en?.trim(), 'EMPTY_PROMPT', 'H3 格式整理未返回有效提示词。');
+    return written.en!;
+  }
+
+  private enqueue(snapshot: GenerationSnapshot): Job {
+    // projectId 仅保留任务执行接口要求的作用域标识；不创建项目记录，也不挂在项目树下。
+    const job = this.db.put(
+      'job',
+      randomUUID(),
+      {
+        projectId: H3_TOOL_SCOPE,
+        status: 'created',
+        snapshot,
+        correlationId: randomUUID(),
+        sourceRevision: 0,
+        resultIds: [],
+      },
+      0,
+    ).data as Job;
+    this.notify({ type: 'job.updated', payload: { jobId: job.id, status: job.status } });
+    return job;
+  }
+}

@@ -375,6 +375,8 @@ export type JobStatus =
   | 'unknown'
   | 'interrupted';
 export interface GenerationSnapshot {
+  /** 独立工具的原始输入与实际使用文件，不依赖项目、分镜或素材版本。 */
+  tool?: import('../features/h3-tool/types').ToolSnapshot;
   assetContent?: AssetEditableContent;
   videoApi?: {
     providerId: Id;

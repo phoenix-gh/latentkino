@@ -54,6 +54,8 @@ import { HistoryService } from '../features/history/service';
 import { MediaService } from '../features/media/service';
 import { CompositionService } from '../features/media/composition-service';
 import { stopMediaTools } from '../features/media/process';
+import { H3ToolService } from '../features/h3-tool/service';
+import { ToolStoryboardService } from '../features/h3-tool/storyboard-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -137,8 +139,28 @@ export function createRouter(
     paddingMs: () => subtitleModel.status().paddingMs,
   });
   const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
+  const h3Tool = new H3ToolService(db, assets.media, settings, jobs, llm, notify);
+  const toolStoryboard = new ToolStoryboardService(db, assets.media, settings, llm, h3Tool);
   const styles = new StylePresetService(db);
   const routes = {
+    h3Tool: {
+      writeBoardPrompt: (input: Parameters<ToolStoryboardService['writePrompt']>[0]) =>
+        toolStoryboard.writePrompt(input),
+      generateBoardImage: (input: Parameters<ToolStoryboardService['generateImage']>[0]) =>
+        toolStoryboard.generateImage(input),
+      captureBoardFrame: (input: Parameters<ToolStoryboardService['captureFrame']>[0]) =>
+        toolStoryboard.captureFrame(input),
+      rewriteShots: (input: Parameters<H3ToolService['rewriteShots']>[0]) =>
+        h3Tool.rewriteShots(input),
+      list: (input: Parameters<H3ToolService['list']>[0]) => h3Tool.list(input),
+      remove: (input: Parameters<H3ToolService['remove']>[0]) =>
+        media.withExclusiveAccess(() => h3Tool.remove(input)),
+      create: (input: Parameters<H3ToolService['create']>[0]) => h3Tool.create(input),
+      importMedia: (input: Parameters<H3ToolService['importMedia']>[0]) =>
+        h3Tool.importMedia(input),
+      generateImage: (input: Parameters<H3ToolService['generateImage']>[0]) =>
+        h3Tool.generateImage(input),
+    },
     assetTemplates: {
       options: (input: Parameters<AssetTemplateService['options']>[0]) =>
         assetTemplates.options(input),

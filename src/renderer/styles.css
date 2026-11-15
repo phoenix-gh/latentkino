@@ -1,4 +1,5 @@
 @import '../tailwind-sources.css';
+@import '../features/h3-tool/h3-tool.css';
 @import 'tw-animate-css';
 @import '@xzdarcy/react-timeline-editor/dist/react-timeline-editor.css' layer(components);
 @import '../features/editing/editing.css';
@@ -239,8 +240,41 @@
     color: var(--primary-foreground);
     border-color: transparent;
   }
+  .sidebar-scope-panel {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .sidebar-scope-tabs {
+    display: flex;
+    gap: 3px;
+    flex-shrink: 0;
+    padding: 4px;
+    margin: 8px 12px;
+    background: var(--muted);
+    border-radius: 8px;
+  }
+  .sidebar-scope-tabs button {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding: 8px 5px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 13px;
+  }
+  .sidebar-scope-tabs button[aria-selected='true'] {
+    background: var(--selection);
+    color: var(--primary);
+  }
   .sidebar-utilities {
-    margin-top: auto;
+    margin-top: 0;
     padding: 12px;
     display: flex;
     flex-direction: column;

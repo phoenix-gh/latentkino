@@ -119,6 +119,15 @@ export class ImageApiJobRunner {
           const file = this.db.require<MediaFile>('file', version.fileId);
           return { path: this.assets.media.resolve(file.id), mime: file.mime };
         });
+        for (const media of job.snapshot.tool?.media ?? []) {
+          const file = this.db.require<MediaFile>('file', media.fileId);
+          assert(
+            media.kind === 'image' && file.mime.startsWith('image/'),
+            'INVALID_MEDIA',
+            '图片任务的参考素材类型不正确。',
+          );
+          references.push({ path: this.assets.media.resolve(file.id), mime: file.mime });
+        }
         for (const { file } of new ReferenceImageService(this.db, this.assets.media).resolve(
           job.projectId,
           job.snapshot.referenceImageIds ?? [],

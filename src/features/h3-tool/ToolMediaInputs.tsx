@@ -1,0 +1,215 @@
+import { useState } from 'react';
+import { FileAudio, ImagePlus, Plus, X } from 'lucide-react';
+import { Button, Modal, mediaUrl } from '../../renderer/ui';
+import { toolReferences } from './references';
+import { toolFrame } from './storyboard-state';
+import type { H3ToolInput, ToolMedia, ToolMediaKind } from './types';
+
+export type ImageDestination = 'first' | 'last' | 'reference';
+
+/** 素材按提交顺序横向排列；来源选择只负责入口，文件仍从系统原生对话框选择。 */
+export function ToolMediaInputs({
+  input,
+  disabled,
+  onPick,
+  onRemove,
+  onGenerate,
+}: {
+  input: H3ToolInput;
+  disabled: boolean;
+  onPick: (kind: ToolMediaKind, destination: ImageDestination) => void;
+  onRemove: (destination: ImageDestination, index?: number) => void;
+  onGenerate: (destination: ImageDestination) => void;
+}) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const canSelectMedia = input.mode !== 'T2VA';
+  const references = toolReferences(input).slice(
+    0,
+    input.mode === 'Reference' ? input.references.length : undefined,
+  );
+  const firstFrame = toolFrame(input, 'first');
+  const lastFrame = toolFrame(input, 'last');
+  const firstEnabled = ['I2VA', 'FL2VA'].includes(input.mode);
+  const lastEnabled = ['L2VA', 'FL2VA'].includes(input.mode);
+  const defaultDestination =
+    input.mode === 'Reference' ? 'reference' : input.mode === 'L2VA' ? 'last' : 'first';
+
+  function pick(kind: ToolMediaKind, destination: ImageDestination) {
+    setPickerOpen(false);
+    onPick(kind, destination);
+  }
+  function generate(destination: ImageDestination) {
+    setPickerOpen(false);
+    onGenerate(destination);
+  }
+  function removeReference(index: number) {
+    const destination =
+      input.mode === 'Reference'
+        ? 'reference'
+        : input.mode === 'L2VA' || (input.mode === 'FL2VA' && (index > 0 || !firstFrame))
+          ? 'last'
+          : 'first';
+    onRemove(destination, index);
+  }
+
+  return (
+    <section className="h3-tool-materials" aria-label="生成素材" tabIndex={-1}>
+      <div className="h3-editor-section-heading">
+        <span className="h3-editor-step">1</span>
+        <h2>
+          {input.mode === 'Reference'
+            ? '参考素材'
+            : input.mode === 'T2VA'
+              ? '生成素材'
+              : '首尾帧素材'}
+        </h2>
+        <p>
+          {input.mode === 'T2VA'
+            ? '文生视频无需选择素材'
+            : '保持角色、场景与产品外观一致，顺序即提交给模型的素材编号'}
+        </p>
+        <Button small disabled={disabled || !canSelectMedia} onClick={() => setPickerOpen(true)}>
+          <Plus size={16} />
+          选择素材
+        </Button>
+      </div>
+      <div className="h3-reference-list">
+        {references.map((reference, index) => (
+          <MediaCard
+            key={`${reference.id}-${index}`}
+            item={reference.media}
+            label={
+              input.mode === 'Reference'
+                ? reference.badge
+                : input.mode === 'L2VA' || (input.mode === 'FL2VA' && (index > 0 || !firstFrame))
+                  ? '尾帧'
+                  : '首帧'
+            }
+            tag={reference.tag}
+            disabled={disabled}
+            onRemove={() => removeReference(index)}
+          />
+        ))}
+        {firstEnabled && !firstFrame && (
+          <FramePlaceholder
+            label="首帧"
+            disabled={disabled}
+            onPick={() => pick('image', 'first')}
+          />
+        )}
+        {lastEnabled && !lastFrame && (
+          <FramePlaceholder label="尾帧" disabled={disabled} onPick={() => pick('image', 'last')} />
+        )}
+        {!references.length && input.mode === 'Reference' && (
+          <button
+            type="button"
+            className="h3-material-placeholder"
+            disabled={disabled}
+            onClick={() => setPickerOpen(true)}
+          >
+            <Plus size={23} />
+            <span>添加参考素材</span>
+          </button>
+        )}
+      </div>
+      {pickerOpen && canSelectMedia && (
+        <Modal title="选择素材" onClose={() => setPickerOpen(false)}>
+          <div className="h3-material-source-actions">
+            {input.mode === 'Reference' ? (
+              <>
+                <Button onClick={() => pick('image', 'reference')}>添加参考图片</Button>
+                <Button onClick={() => pick('video', 'reference')}>添加参考视频</Button>
+                <Button onClick={() => pick('audio', 'reference')}>添加参考音频</Button>
+              </>
+            ) : (
+              <>
+                {firstEnabled && (
+                  <Button onClick={() => pick('image', 'first')}>选择首帧图片</Button>
+                )}
+                {lastEnabled && <Button onClick={() => pick('image', 'last')}>选择尾帧图片</Button>}
+              </>
+            )}
+            <Button onClick={() => generate(defaultDestination)}>
+              <ImagePlus size={16} />
+              生成图片素材
+            </Button>
+            {input.mode === 'FL2VA' && (
+              <Button onClick={() => generate('last')}>
+                <ImagePlus size={16} />
+                生成尾帧图片
+              </Button>
+            )}
+          </div>
+        </Modal>
+      )}
+    </section>
+  );
+}
+
+function FramePlaceholder({
+  label,
+  disabled,
+  onPick,
+}: {
+  label: string;
+  disabled: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button type="button" className="h3-material-placeholder" disabled={disabled} onClick={onPick}>
+      <ImagePlus size={23} />
+      <span>选择{label}图片</span>
+    </button>
+  );
+}
+
+function MediaCard({
+  item,
+  label,
+  tag,
+  disabled,
+  onRemove,
+}: {
+  item: ToolMedia;
+  label: string;
+  tag: string;
+  disabled: boolean;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="h3-media-card" title={`${item.name} · ${tag}`}>
+      <div className="h3-media-thumbnail">
+        {item.kind === 'image' ? (
+          <img src={mediaUrl(item.fileId)} alt={item.name} />
+        ) : item.kind === 'video' ? (
+          <video
+            src={mediaUrl(item.fileId)}
+            controls
+            preload="metadata"
+            aria-label={`参考视频 ${item.name}`}
+          />
+        ) : (
+          <div className="h3-audio-thumbnail">
+            <FileAudio size={30} />
+            <audio src={mediaUrl(item.fileId)} controls preload="metadata" />
+          </div>
+        )}
+        <span className="h3-media-number" title={tag}>
+          {label}
+        </span>
+        <button
+          type="button"
+          className="h3-media-remove"
+          aria-label={`移除${tag}`}
+          disabled={disabled}
+          onClick={onRemove}
+        >
+          <X size={15} />
+        </button>
+      </div>
+      <div className="h3-media-caption">
+        <span title={item.name}>{item.name}</span>
+      </div>
+    </div>
+  );
+}

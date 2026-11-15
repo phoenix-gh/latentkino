@@ -1,6 +1,7 @@
 import { registerUnsavedChanges } from './dialogs';
 import { readEditingSession, restoredStage, writeEditingSession } from './editing-session';
 import { ComfyPage } from '../features/comfy/ComfyPage';
+import { H3ToolPage } from '../features/h3-tool/H3ToolPage';
 import { TaskDrawer } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
 import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
@@ -34,6 +35,7 @@ import {
   Save,
   CheckCircle2,
   ListTodo,
+  Wrench,
 } from 'lucide-react';
 import type { Project, Video, Workspace, Settings, Stage } from '../shared/domain';
 import { STAGES, STAGE_LABELS } from '../shared/domain';
@@ -43,6 +45,8 @@ import { SettingsPage } from '../features/settings/SettingsPage';
 import { ProjectSettings } from '../features/projects/ProjectSettings';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
 export default function App() {
+  const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
+  const lastProjectPage = useRef('videos');
   const [comfyInitialTab, setComfyInitialTab] = useState('workflow');
   const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]),
@@ -58,6 +62,10 @@ export default function App() {
     [name, setName] = useState('');
   useEffect(() => {
     document.querySelector('.main-workspace')?.scrollTo({ top: 0 });
+    if (['projects', 'videos', 'assets', 'project-settings', 'workspace'].includes(page)) {
+      lastProjectPage.current = page;
+      setNavigationScope('project');
+    } else if (page === 'tools') setNavigationScope('tools');
   }, [page]);
   // 新建项目时选的制作方式；新建视频统一沿用所属项目的方式。
   const [productionMode, setProductionMode] = useState<ProjectProductionMode>('storyboard'),
@@ -194,10 +202,12 @@ export default function App() {
     writeEditingSession({
       projectId,
       videoId: workspace?.video.projectId === projectId ? workspace.video.id : '',
-      page: page as Parameters<typeof writeEditingSession>[0]['page'],
+      page: (navigationScope === 'tools' ? lastProjectPage.current : page) as Parameters<
+        typeof writeEditingSession
+      >[0]['page'],
       stage,
     });
-  }, [sessionReady, projectId, workspace?.video.id, page, stage]);
+  }, [sessionReady, projectId, workspace?.video.id, page, stage, navigationScope]);
   useEffect(() => {
     if (!toast) return;
     notify.error(toast, { duration: 6500 });
@@ -205,6 +215,12 @@ export default function App() {
   }, [toast]);
   function navigate(next: () => void) {
     guard.current ? guard.current(next) : next();
+  }
+  function switchNavigationScope(scope: 'project' | 'tools') {
+    navigate(() => {
+      setNavigationScope(scope);
+      setPage(scope === 'tools' ? 'tools' : lastProjectPage.current);
+    });
   }
   const add = (kind: 'project' | 'video') =>
     navigate(() => {
@@ -252,7 +268,11 @@ export default function App() {
         </button>
         <span className="header-divider" />
         <span className="breadcrumb">
-          {project?.name ?? '项目'}
+          {navigationScope === 'tools'
+            ? page === 'tools'
+              ? '工具箱 / H3 视频生成'
+              : '工具箱'
+            : (project?.name ?? '项目')}
           {page === 'workspace' && workspace && (
             <>
               {' '}
@@ -281,98 +301,158 @@ export default function App() {
         </div>
       </header>
       <aside className="sidebar">
-        <div className="project-switcher">
-          <NativeSelect
-            aria-label="切换项目"
-            value={projectId}
-            onChange={(e) => navigate(() => void run(() => openProject(e.target.value)))}
-          >
-            {!projectId && <option value="">选择项目</option>}
-            {projects.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </NativeSelect>
-          <FolderOpen size={18} aria-hidden="true" />
+        <div
+          className="sidebar-scope-panel"
+          role="tabpanel"
+          id={`${navigationScope}-navigation`}
+          aria-label={navigationScope === 'project' ? '项目导航' : '工具箱导航'}
+        >
+          {navigationScope === 'project' ? (
+            <>
+              <div className="project-switcher">
+                <NativeSelect
+                  aria-label="切换项目"
+                  value={projectId}
+                  onChange={(e) => navigate(() => void run(() => openProject(e.target.value)))}
+                >
+                  {!projectId && <option value="">选择项目</option>}
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <FolderOpen size={18} aria-hidden="true" />
+              </div>
+              <div className="nav-label">
+                项目
+                <button
+                  className="icon-button"
+                  aria-label="新建项目"
+                  onClick={() => add('project')}
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+              <nav className="project-nav">
+                <button
+                  className={page === 'videos' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('videos'))}
+                >
+                  <Film />
+                  视频列表
+                </button>
+                <button
+                  className={page === 'assets' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('assets'))}
+                >
+                  <Folder />
+                  共享素材
+                </button>
+                <button
+                  className={page === 'project-settings' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('project-settings'))}
+                >
+                  <Settings2 />
+                  项目设置
+                </button>
+              </nav>
+              <div className="nav-label video-nav-label">
+                项目视频
+                <button
+                  className="icon-button"
+                  aria-label="新建视频"
+                  disabled={!project}
+                  onClick={() => add('video')}
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+              <div className="video-nav">
+                {videos.map((v, i) => (
+                  <button
+                    key={v.id}
+                    className={workspace?.video.id === v.id ? 'active' : ''}
+                    onClick={() => navigate(() => void run(() => openVideo(v.id)))}
+                    aria-label={v.title}
+                  >
+                    <Film size={18} />
+                    <span className="video-index">{String(i + 1).padStart(2, '0')}</span>
+                    <span>{v.title}</span>
+                  </button>
+                ))}
+                {!videos.length && <p className="nav-empty">还没有视频</p>}
+              </div>
+              <div className="sidebar-rule" />
+              <div className="nav-label">制作步骤</div>
+              <nav className="stage-nav">
+                {getProductionFlow(workspace?.video ?? {}).stages.map((s, i) => (
+                  <button
+                    key={s}
+                    aria-label={getProductionFlow(workspace?.video ?? {}).labels[i]}
+                    disabled={!workspace}
+                    className={page === 'workspace' && pageStage === s ? 'active' : ''}
+                    onClick={() =>
+                      navigate(() => {
+                        setPage('workspace');
+                        setStage(s);
+                      })
+                    }
+                  >
+                    <span className="step-number">{i + 1}</span>
+                    {/* 步骤可以随意跳转，确认状态不代表进度，这里不显示完成钩子；需要处理的问题在各页提示。 */}
+                    <span>{getProductionFlow(workspace?.video ?? {}).labels[i]}</span>
+                  </button>
+                ))}
+              </nav>
+            </>
+          ) : (
+            <>
+              <div className="nav-label">工具箱</div>
+              <nav className="project-nav" aria-label="工具列表">
+                <button
+                  className={page === 'tools' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('tools'))}
+                >
+                  <Film />
+                  视频生成
+                </button>
+              </nav>
+            </>
+          )}
         </div>
-        <div className="nav-label">
-          项目
-          <button className="icon-button" aria-label="新建项目" onClick={() => add('project')}>
-            <Plus size={16} />
-          </button>
-        </div>
-        <nav className="project-nav">
-          <button
-            className={page === 'videos' ? 'active' : ''}
-            onClick={() => navigate(() => setPage('videos'))}
-          >
-            <Film />
-            视频列表
-          </button>
-          <button
-            className={page === 'assets' ? 'active' : ''}
-            onClick={() => navigate(() => setPage('assets'))}
-          >
-            <Folder />
-            共享素材
-          </button>
-          <button
-            className={page === 'project-settings' ? 'active' : ''}
-            onClick={() => navigate(() => setPage('project-settings'))}
-          >
-            <Settings2 />
-            项目设置
-          </button>
-        </nav>
-        <div className="nav-label video-nav-label">
-          项目视频
-          <button
-            className="icon-button"
-            aria-label="新建视频"
-            disabled={!project}
-            onClick={() => add('video')}
-          >
-            <Plus size={16} />
-          </button>
-        </div>
-        <div className="video-nav">
-          {videos.map((v, i) => (
+        <div className="sidebar-scope-tabs" role="tablist" aria-label="导航范围">
+          {(
+            [
+              { scope: 'project', label: '项目', Icon: FolderOpen },
+              { scope: 'tools', label: '工具箱', Icon: Wrench },
+            ] as const
+          ).map(({ scope, label, Icon }) => (
             <button
-              key={v.id}
-              className={workspace?.video.id === v.id ? 'active' : ''}
-              onClick={() => navigate(() => void run(() => openVideo(v.id)))}
-              aria-label={v.title}
+              key={scope}
+              role="tab"
+              aria-selected={navigationScope === scope}
+              aria-controls={`${scope}-navigation`}
+              tabIndex={navigationScope === scope ? 0 : -1}
+              onClick={() => switchNavigationScope(scope)}
+              onKeyDown={(event) => {
+                if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                  event.preventDefault();
+                  const next = scope === 'project' ? 'tools' : 'project';
+                  switchNavigationScope(next);
+                  (
+                    event.currentTarget.parentElement?.querySelector(
+                      `[aria-controls="${next}-navigation"]`,
+                    ) as HTMLElement
+                  )?.focus();
+                }
+              }}
             >
-              <Film size={18} />
-              <span className="video-index">{String(i + 1).padStart(2, '0')}</span>
-              <span>{v.title}</span>
+              <Icon size={16} />
+              {label}
             </button>
           ))}
-          {!videos.length && <p className="nav-empty">还没有视频</p>}
         </div>
-        <div className="sidebar-rule" />
-        <div className="nav-label">制作步骤</div>
-        <nav className="stage-nav">
-          {getProductionFlow(workspace?.video ?? {}).stages.map((s, i) => (
-            <button
-              key={s}
-              aria-label={getProductionFlow(workspace?.video ?? {}).labels[i]}
-              disabled={!workspace}
-              className={page === 'workspace' && pageStage === s ? 'active' : ''}
-              onClick={() =>
-                navigate(() => {
-                  setPage('workspace');
-                  setStage(s);
-                })
-              }
-            >
-              <span className="step-number">{i + 1}</span>
-              {/* 步骤可以随意跳转，确认状态不代表进度，这里不显示完成钩子；需要处理的问题在各页提示。 */}
-              <span>{getProductionFlow(workspace?.video ?? {}).labels[i]}</span>
-            </button>
-          ))}
-        </nav>
         <nav className="sidebar-utilities" aria-label="全局工具">
           <button
             className={`sidebar-utility${page === 'comfy' ? ' active' : ''}`}
@@ -401,6 +481,7 @@ export default function App() {
         </nav>
       </aside>
       <main className="main-workspace">
+        {page === 'tools' && settings && <H3ToolPage settings={settings} />}
         {page === 'comfy' && settings && (
           <ComfyPage
             initialTab={comfyInitialTab}

@@ -20,6 +20,8 @@ export const DERIVED_KINDS = [
   'frame_index',
   'selected_frame',
   'tail_frame_asset',
+  'preview',
+  'waveform',
 ];
 
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;

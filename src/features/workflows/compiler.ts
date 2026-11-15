@@ -78,8 +78,8 @@ export function compileWorkflow(
   // 先按实际素材数量重建列表槽位，再写入单值参数；单值绑定不允许指向列表接管的节点。
   for (const binding of workflow.listBindings ?? [])
     expandListBinding(output, binding, params[binding.source]);
-  const emptyImageNodes = new Set<string>();
-  const suppliedImageNodes = new Set<string>();
+  const emptyMediaNodes = new Set<string>();
+  const suppliedMediaNodes = new Set<string>();
   for (const mapping of workflow.mappings) {
     const node = output[mapping.nodeId];
     assert(
@@ -92,25 +92,31 @@ export function compileWorkflow(
     let value = params[mapping.source] ?? mapping.defaultValue;
     if (mapping.referenceIndex !== undefined)
       value = (value as unknown[] | undefined)?.[mapping.referenceIndex];
-    const image = ['firstFrame', 'lastFrame', 'referenceImages'].includes(mapping.source);
+    const media = [
+      'firstFrame',
+      'lastFrame',
+      'referenceImages',
+      'referenceVideos',
+      'referenceAudios',
+    ].includes(mapping.source);
     const missing =
       value === undefined ||
       value === null ||
       value === '' ||
-      (image &&
+      (media &&
         ((Array.isArray(value) && value.length === 0) ||
           (typeof value === 'string' && !value.trim())));
     if (missing) {
       assert(!mapping.required, 'MISSING_INPUT', `缺少必需参数：${mapping.source}`);
-      if (image) {
-        // API workflows have no UI bypass mode. Remove empty source loaders and
-        // omit their consumer inputs so optional sockets remain unconnected.
-        if (/^LoadImage(?:$|[A-Z_ (])/i.test(node.class_type)) emptyImageNodes.add(mapping.nodeId);
+      if (media) {
+        // 未选择的可选素材必须断开，不能沿用导出模板里的旧图片、视频或音频。
+        if (/^(?:LoadImage(?:$|[A-Z_ (])|LoadAudio|LoadVideo|VHS_LoadVideo)/i.test(node.class_type))
+          emptyMediaNodes.add(mapping.nodeId);
         else delete node.inputs[mapping.input];
       }
       continue;
     }
-    if (image) suppliedImageNodes.add(mapping.nodeId);
+    if (media) suppliedMediaNodes.add(mapping.nodeId);
     if (mapping.transform === 'secondsToFrames')
       value =
         Math.round((Number(value) * Number(params.fps ?? 24)) / (mapping.multiplier ?? 1)) *
@@ -137,8 +143,8 @@ export function compileWorkflow(
     node.inputs[mapping.input] = value;
   }
   applyUnboundSeed(output, workflow.mappings, params.seed);
-  for (const id of suppliedImageNodes) emptyImageNodes.delete(id);
-  for (const id of emptyImageNodes) delete output[id];
+  for (const id of suppliedMediaNodes) emptyMediaNodes.delete(id);
+  for (const id of emptyMediaNodes) delete output[id];
   for (const node of Object.values(output))
     for (const [input, value] of Object.entries(node.inputs)) {
       if (
@@ -146,7 +152,7 @@ export function compileWorkflow(
         value.length === 2 &&
         typeof value[0] === 'string' &&
         Number.isInteger(value[1]) &&
-        emptyImageNodes.has(value[0])
+        emptyMediaNodes.has(value[0])
       )
         delete node.inputs[input];
     }

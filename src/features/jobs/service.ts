@@ -50,6 +50,7 @@ import { ComfyClient } from './comfy-client';
 import { probeMedia } from '../media/process';
 import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
 import { videoResolution } from '../../shared/video-resolution';
+import { toolMediaParameters } from '../h3-tool/rules';
 import { ImageApiJobRunner } from './image-api-runner';
 import { VideoApiJobRunner } from './video-api-runner';
 import {
@@ -163,8 +164,9 @@ export class GenerationService {
         status: job.status,
         followUpStoppedAt: job.followUpStoppedAt,
         projectId: job.projectId,
-        projectName: project?.name || '已删除项目',
+        projectName: job.snapshot.tool ? '工具箱' : project?.name || '已删除项目',
         targetName:
+          (job.snapshot.tool ? job.snapshot.description : undefined) ||
           creation?.name ||
           asset?.name ||
           segment?.title ||
@@ -813,6 +815,22 @@ export class GenerationService {
     names: string[],
     audioNames: string[] = [],
   ): Record<string, unknown> {
+    if (snapshot.tool) {
+      return {
+        ...snapshot.videoSpec,
+        generationMode: snapshot.mode,
+        prompt: snapshot.prompt,
+        negativePrompt: '',
+        durationSeconds: snapshot.plannedSeconds,
+        seed: snapshot.seed,
+        ...toolMediaParameters(
+          snapshot.tool.input,
+          snapshot.tool.media,
+          names,
+          snapshot.tool.kind !== 'h3-video',
+        ),
+      };
+    }
     const referenceSlots = [
       ...snapshot.references,
       ...(snapshot.referenceImageIds ?? []).map((id, index) => ({
@@ -1034,6 +1052,12 @@ export class GenerationService {
       }
       job = this.update(job, { status: 'uploading', error: undefined });
       const names: string[] = [];
+      // 工具文件没有项目素材版本；实际上传顺序由不可变快照决定。
+      for (const reference of job.snapshot.tool?.media ?? []) {
+        const file = this.db.require<MediaFile>('file', reference.fileId);
+        assert(file.mime.startsWith(`${reference.kind}/`), 'INVALID_MEDIA', '工具素材类型不正确。');
+        names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+      }
       for (const ref of job.snapshot.references) {
         const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
         assert(version.projectId === job.projectId, 'PROJECT_MISMATCH');
