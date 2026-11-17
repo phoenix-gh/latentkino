@@ -27,6 +27,7 @@ const boardDraftSchema = z.object({
   role: z.enum(['first', 'last']).optional(),
 });
 export const h3ToolInputSchema = z.object({
+  archiveId: z.string().uuid().optional(),
   mode: z.enum(['T2VA', 'I2VA', 'L2VA', 'FL2VA', 'Reference']),
   prompt: z.string().max(100_000),
   autoRewrite: z.boolean(),

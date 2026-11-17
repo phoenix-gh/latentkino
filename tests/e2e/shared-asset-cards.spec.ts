@@ -206,7 +206,6 @@ test('shared asset generation history previews retained images and exposes their
       brief: '生成时的蓝色雨衣',
       design: '生成时的蓝色雨衣美术设定',
       prompt: 'Generated blue raincoat',
-      promptFormat: 'complete',
     };
     const generatedJob = fixture.db.put(
       'job',

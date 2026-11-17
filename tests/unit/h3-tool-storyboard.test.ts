@@ -44,7 +44,7 @@ test('adopted grid is submitted after manual references with grid-only guidance'
       ...adopted,
       shots: [{ ...adopted.shots![0], text: '改变动作' }, adopted.shots![1]],
     }),
-  ).toThrow('分镜图');
+  ).not.toThrow();
 });
 
 test('keyframe roles satisfy first/last modes and remain in independent tool state', () => {
@@ -103,3 +103,30 @@ test('disabled shots exclude their keyframes without invalidating the remaining 
   expect(toolPrompt(stopped)).not.toContain('停用镜头的图');
   expect(() => validateH3Input(stopped)).not.toThrow();
 });
+
+test.each(['first', 'last'] as const)(
+  'adopted %s frame remains usable after story and reference changes',
+  (role) => {
+    const target = { kind: 'keyframe' as const, shotId: 'shot-one' };
+    const adopted = adoptBoardVersion(
+      input,
+      target,
+      {
+        id: 'selected-frame',
+        fileId: 'selected-image',
+        name: '已采用关键帧',
+        signature: boardSignature(input, target),
+      },
+      role,
+    );
+    const changed = {
+      ...adopted,
+      prompt: '修改后的故事',
+      aspectRatio: '9:16' as const,
+      references: [{ fileId: 'new-reference', name: '新参考图', kind: 'image' as const }],
+      shots: adopted.shots!.map((shot) => ({ ...shot, text: '修改后的动作' })),
+    };
+    expect(() => validateH3Input(changed)).not.toThrow();
+    expect(activeToolMedia(changed).map((media) => media.fileId)).toContain('selected-image');
+  },
+);

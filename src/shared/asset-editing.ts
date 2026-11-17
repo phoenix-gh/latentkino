@@ -18,7 +18,6 @@ export function assetEditableContent(asset: AssetEditableContent): AssetEditable
       updatedAt: image.updatedAt,
     })),
     prompt: asset.prompt,
-    promptFormat: asset.promptFormat,
     promptDesignRevision: asset.promptDesignRevision,
     templateSelections: asset.templateSelections
       ? {

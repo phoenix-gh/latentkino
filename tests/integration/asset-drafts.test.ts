@@ -92,7 +92,6 @@ test('imported asset images freeze the supplied draft instead of the official co
       brief: '图片导入时的简介',
       design: '图片导入时的设定',
       prompt: '图片导入时的提示词',
-      promptFormat: 'complete',
     };
     const importing = fixture.assets.addVersion(asset.id, imagePath, undefined, content);
     content.design = '导入未完成时继续编辑';
@@ -103,7 +102,6 @@ test('imported asset images freeze the supplied draft instead of the official co
       brief: '图片导入时的简介',
       design: '图片导入时的设定',
       prompt: '图片导入时的提示词',
-      promptFormat: 'complete',
     });
     expect(fixture.db.require<Asset>('asset', asset.id)).toMatchObject({
       name: '正式角色',
@@ -141,7 +139,6 @@ test('asset drafts restore the last edit without changing official content or id
         brief: '最近编辑的简介',
         design: '最近编辑的设定',
         prompt: '最近编辑的提示词',
-        promptFormat: 'complete',
       },
     });
     expect(new AssetDraftService(fixture.db).get({ assetId: asset.id })).toEqual(saved);
@@ -201,7 +198,6 @@ test('draft validation rejects identity fields, malformed values and incompatibl
       { ...initial.content, prompt: null },
       { ...initial.content, design: [] },
       { ...initial.content, type: 'frame' },
-      { ...initial.content, promptFormat: 'unknown' },
       { ...initial.content, templateSelections: null },
     ];
     for (const content of invalidContents)
@@ -341,7 +337,6 @@ test('generated asset versions freeze their submitted job content and preserve o
       description: '任务提交时的描述',
       design: '任务提交时的设定',
       prompt: '任务提交时的原始提示词',
-      promptFormat: 'complete',
     };
     const job = fixture.db.put(
       'job',
@@ -398,7 +393,6 @@ test('adoption commits the image snapshot while preserving edits made after gene
         brief: '生成时简介',
         design: '生成时设定',
         prompt: '生成时提示词',
-        promptFormat: 'complete',
       },
     });
     const version = await fixture.assets.addVersion(
@@ -423,7 +417,6 @@ test('adoption commits the image snapshot while preserving edits made after gene
       brief: '生成时简介',
       design: '生成时设定',
       prompt: '生成时提示词',
-      promptFormat: 'complete',
     });
     expect(service.get({ assetId: asset.id })).toEqual(laterDraft);
     expect(() =>
@@ -579,7 +572,6 @@ test('clearing optional draft fields stays cleared after restoring against popul
       name: '  保留名称空格  ',
       prompt: '',
       design: '已有设定',
-      promptFormat: 'complete',
       templateSelections: { design: 'builtin:asset:character:design:v1' },
     });
     const service = new AssetDraftService(fixture.db);
@@ -590,14 +582,12 @@ test('clearing optional draft fields stays cleared after restoring against popul
       content: {
         ...draft.content,
         design: undefined,
-        promptFormat: undefined,
         templateSelections: undefined,
       },
     });
     const restored = service.readAsset({ assetId: asset.id }).asset;
     expect(restored.name).toBe('  保留名称空格  ');
     expect(restored.design).toBeUndefined();
-    expect(restored.promptFormat).toBeUndefined();
     expect(restored.templateSelections).toBeUndefined();
   }));
 

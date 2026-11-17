@@ -6,6 +6,9 @@ import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { ImageCreationService } from '../../src/features/assets/image-service';
 import type { Asset, Job } from '../../src/shared/domain';
+import { AssetTemplateService } from '../../src/features/prompts/asset-template-service';
+import { AuthoringService } from '../../src/features/authoring/service';
+import { NO_COMPOSITION } from '../../src/shared/asset-template';
 import { applyExtractedAssets } from '../../src/features/assets/extraction';
 
 function setup(
@@ -31,12 +34,44 @@ function setup(
   return new GenerationService(f.db, f.projects, f.assets, settings, () => {});
 }
 
+test('new extracted assets use the same template as the editor and respect no composition', async () =>
+  withContinuousFixture(async (fixture) => {
+    const jobs = setup(fixture);
+    applyExtractedAssets(fixture.db, fixture.video, [
+      { name: '雨衣女孩', type: 'character', brief: '活泼', prompt: '黄色雨衣，蓝色雨靴' },
+    ]);
+    const extracted = fixture.db.list<Asset>('asset').find((asset) => asset.name === '雨衣女孩')!;
+    expect(extracted).toMatchObject({ design: '黄色雨衣，蓝色雨靴', prompt: '' });
+    const asset = fixture.assets.save({
+      ...extracted,
+      templateSelections: { composition: NO_COMPOSITION },
+    });
+    const settings = new SettingsService(fixture.db, fixture.assets.media.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const authoring = new AuthoringService(fixture.db, fixture.projects, settings, {} as never);
+    const preview = await authoring.generateImageCreationStage({
+      projectId: asset.projectId,
+      assetId: asset.id,
+      assetType: 'character',
+      name: asset.name,
+      stage: 'imagePrompt',
+    });
+    const job = jobs.generateAsset({ assetId: asset.id });
+    expect(job.snapshot.prompt).toBe(preview.text);
+    expect(job.snapshot.prompt).toContain('黄色雨衣，蓝色雨靴');
+    expect(job.snapshot.prompt).not.toContain('三视图');
+    expect(job.snapshot.prompt).not.toContain('纯白背景');
+    expect(job.snapshot.assetContent?.prompt).toBe(preview.text);
+  }));
+
 test.each([
   { mode: 'inherit', style: '项目水墨画风' },
   { mode: 'custom', style: '毛毡纤维，柔和照明' },
   { mode: 'none', style: '' },
 ] as const)(
-  'asset generation assembles effective $mode style and purpose without rewriting the saved body',
+  'asset generation builds the current template with effective $mode style without rewriting design',
   async ({ mode, style }) =>
     withContinuousFixture(async (f) => {
       const jobs = setup(f);
@@ -56,17 +91,25 @@ test.each([
           videoId: f.video.id,
           type,
           name: label,
-          description: body,
-          prompt: body,
+          description: '简短介绍',
+          design: body,
+          prompt: '',
         });
         const job = jobs.generateAsset({ assetId: asset.id });
         const final = job.snapshot.prompt;
-        expect(final.startsWith(style ? `风格：${style}\n\n目的：` : '目的：')).toBe(true);
-        expect(final).toContain(`制作${label}参考图`);
-        expect(final.endsWith(`\n\n图片提示词：${body}`)).toBe(true);
+        const preview = new AssetTemplateService(f.db).buildImagePrompt({
+          projectId: asset.projectId,
+          assetId: asset.id,
+        });
+        expect(final).toBe(preview);
+        expect(final).toContain(body);
+        if (style) expect(final).toContain(style);
+        else expect(final).not.toContain('项目水墨画风');
+        expect(final.match(/需要保留的主体细节/g)).toHaveLength(1);
+        expect(job.snapshot.assetContent?.prompt).toBe(final);
         expect(job.snapshot.prompts.zh).toBe(final);
-        expect(f.db.require<Asset>('asset', asset.id).prompt).toBe(body);
-        // A second task must start from the original body, never the assembled output.
+        expect(f.db.require<Asset>('asset', asset.id)).toMatchObject({ design: body, prompt: '' });
+        // 重试始终从画面描述组装，不能把上次完整提示词再次套进模板。
         f.db.put('job', job.id, { ...job, status: 'failed' }, job.revision);
         expect(jobs.generateAsset({ assetId: asset.id }).snapshot.prompt).toBe(final);
       }
@@ -81,11 +124,10 @@ test('shared assets use project style and storyboard frames retain their existin
       type: 'prop',
       name: '信封',
       description: '',
-      prompt: '带有红色封蜡的信封',
+      design: '带有红色封蜡的信封',
+      prompt: '',
     });
-    expect(jobs.generateAsset({ assetId: shared.id }).snapshot.prompt).toContain(
-      '风格：项目水墨画风',
-    );
+    expect(jobs.generateAsset({ assetId: shared.id }).snapshot.prompt).toContain('项目水墨画风');
     const frame = f.assets.create({
       projectId: f.project.id,
       videoId: f.video.id,
@@ -117,7 +159,8 @@ test.each(['custom', 'none'] as const)(
           type: 'prop',
           name: '信封',
           description: '',
-          prompt: '封蜡信封',
+          design: '封蜡信封',
+          prompt: '',
         });
         const input = {
           projectId: f.project.id,
@@ -126,12 +169,16 @@ test.each(['custom', 'none'] as const)(
           workflowId: f.projects.workspace(f.video.id).project.imageWorkflowId,
           assetType: asset.type,
           name: asset.name,
-          prompt: asset.prompt,
+          prompt: new AssetTemplateService(f.db).buildImagePrompt({
+            projectId: asset.projectId,
+            assetId: asset.id,
+            imageSize: '1024x1024',
+          }),
           size: '1024x1024',
         };
         const record = images.create(input);
         expect(record.finalPrompt).not.toContain('项目水墨画风');
-        expect(record.finalPrompt?.includes('风格：本集毛毡纤维')).toBe(mode === 'custom');
+        expect(record.finalPrompt?.includes('本集毛毡纤维')).toBe(mode === 'custom');
         expect(f.db.require<Job>('job', record.jobId!).snapshot.prompt).toBe(record.finalPrompt);
         expect(() => images.create({ ...input, assetType: 'character' })).toThrow(
           expect.objectContaining({ code: 'INVALID_TYPE' }),
@@ -160,13 +207,14 @@ test('ComfyUI receives the frozen final prompt, including when parameter overrid
         type: 'character',
         name: '女孩',
         description: '',
-        prompt: '短发，黄色外套',
+        design: '短发，黄色外套',
+        prompt: '',
       });
       const job = jobs.generateAsset({
         assetId: asset.id,
         parameters: { prompt: '不能绕过最终组装', width: 512 },
       });
-      expect(job.snapshot.prompt).toContain('风格：项目水墨画风');
+      expect(job.snapshot.prompt).toContain('项目水墨画风');
       const project = f.projects.workspace(f.video.id).project;
       f.projects.save({ ...project, style: '后来改成的油画' });
       await jobs.tick();
@@ -196,7 +244,6 @@ test('complete template prompts remain complete through jobs, image creation and
       brief: '短发',
       design: '黄色雨衣',
       prompt: '单张头像\n黄色雨衣领口',
-      promptFormat: 'complete',
     });
     try {
       expect(jobs.generateAsset({ assetId: asset.id }).snapshot.prompt).toBe(
@@ -213,7 +260,6 @@ test('complete template prompts remain complete through jobs, image creation and
         size: '1024x1024',
       });
       expect(record.finalPrompt).toBe('单张头像\n黄色雨衣领口');
-      expect(record.promptFormat).toBe('complete');
       const copy = fixture.assets.create({ ...asset, videoId: fixture.video.id });
       expect(copy.design).toBe('黄色雨衣');
       expect(jobs.generateAsset({ assetId: copy.id }).snapshot.prompt).toBe(
@@ -224,8 +270,9 @@ test('complete template prompts remain complete through jobs, image creation and
     }
   }));
 
-test('extracted legacy prompt replacement clears a previous complete marker', async () =>
+test('extracted descriptions replace stale prompts and generate new versions through current templates', async () =>
   withContinuousFixture(async (fixture) => {
+    const jobs = setup(fixture);
     const asset = fixture.assets.create({
       projectId: fixture.project.id,
       videoId: fixture.video.id,
@@ -234,15 +281,29 @@ test('extracted legacy prompt replacement clears a previous complete marker', as
       brief: '旧描述',
       design: '保留设定',
       prompt: '旧头像',
-      promptFormat: 'complete',
     });
     applyExtractedAssets(
       fixture.db,
       fixture.video,
       [{ name: '小雨', type: 'character', brief: '新描述', prompt: '仅主体描述' }],
-      [{ rowIndex: 0, assetId: asset.id, expectedRevision: asset.revision, action: 'overwrite' }],
+      [{ rowIndex: 0, assetId: asset.id, expectedRevision: asset.revision, action: 'new_version' }],
+      (assetId) => jobs.generateAsset({ assetId }),
     );
     const updated = fixture.db.require<Asset>('asset', asset.id);
-    expect(updated.promptFormat).toBe('legacy-body');
-    expect(updated.design).toBe('保留设定');
+    expect(updated.design).toBe('仅主体描述');
+    expect(updated.prompt).toBe('');
+    const job = fixture.db.list<Job>('job').find((item) => item.assetId === asset.id)!;
+    expect(job.snapshot.prompt).toContain('仅主体描述');
+    expect(job.snapshot.prompt).not.toContain('旧头像');
+    expect(job.snapshot.prompt).not.toContain('保留设定');
+    expect(job.snapshot.assetContent).toMatchObject({
+      design: '仅主体描述',
+      prompt: job.snapshot.prompt,
+    });
+    expect(job.snapshot.prompt).toBe(
+      new AssetTemplateService(fixture.db).buildImagePrompt({
+        projectId: asset.projectId,
+        assetId: asset.id,
+      }),
+    );
   }));

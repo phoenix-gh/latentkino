@@ -195,7 +195,11 @@ export class VideoApiJobRunner {
         );
         if (this.stopped(job)) return;
         await rename(temporaryPath, path);
-        const file = await this.assets.media.register(path);
+        const file = await this.assets.media.register(
+          path,
+          undefined,
+          this.assets.media.owner(job),
+        );
         if (this.stopped(job)) return;
         this.db.transaction(() => {
           const result = this.db.put(

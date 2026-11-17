@@ -68,13 +68,14 @@ test.each(['skip', 'overwrite', 'new_version'] as const)(
       author.confirm(input, (id) => jobs.generateAsset({ assetId: id }));
       author.confirm(input, (id) => jobs.generateAsset({ assetId: id }));
       const saved = f.db.require<Asset>('asset', old.id);
-      expect(saved.prompt).toBe(action === 'skip' ? 'old prompt' : 'new prompt');
+      expect(saved.prompt).toBe(action === 'skip' ? 'old prompt' : '');
+      if (action !== 'skip') expect(saved.design).toBe('new prompt');
       expect(saved.adoptedVersionId).toBe(v.id);
       expect(f.db.list('asset_version', old.id)).toHaveLength(1);
       expect(f.db.list<Asset>('asset', f.project.id)).toHaveLength(1);
       const queued = f.db.list<Job>('job').filter((j) => j.assetId === old.id);
       expect(queued).toHaveLength(action === 'new_version' ? 1 : 0);
-      if (queued.length) expect(queued[0].snapshot.prompt).toContain('图片提示词：new prompt');
+      if (queued.length) expect(queued[0].snapshot.prompt).toContain('new prompt');
     }),
 );
 
@@ -202,7 +203,8 @@ test('shared same-name reuse changes only the episode copy; foreign targets cann
       f.db.list<Asset>('asset', f.project.id).find((a) => a.videoId === f.video.id),
     ).toMatchObject({
       name: 'Girl',
-      prompt: 'Episode',
+      design: 'Episode',
+      prompt: '',
       sourceAssetVersionId: v.id,
       adoptedVersionId: v.id,
     });
@@ -248,6 +250,6 @@ test('local candidates take precedence and ambiguous matches require an explicit
     });
     expect(f.db.require('asset', a.id)).toEqual(a);
     expect(f.db.require('asset', shared.id)).toEqual(shared);
-    expect(f.db.require<Asset>('asset', b.id).prompt).toBe('New');
+    expect(f.db.require<Asset>('asset', b.id)).toMatchObject({ design: 'New', prompt: '' });
     expect(f.db.list('asset', f.project.id)).toHaveLength(4);
   }));

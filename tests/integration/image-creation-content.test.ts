@@ -41,7 +41,6 @@ function setup(fixture: Fixture, baseUrl = 'http://127.0.0.1:1') {
     providerId: provider.id,
     model: 'image-model',
     prompt: '已经组装的完整图片要求',
-    promptFormat: 'complete',
     name: '生成时的角色',
     assetType: 'character',
     size: '1024x1024',
@@ -81,7 +80,6 @@ test('API image creation freezes its editable content at submission and saves th
         brief: '生成时的简单描述',
         design: '生成时的画面描述',
         prompt: '已经组装的完整图片要求',
-        promptFormat: 'complete',
         promptDesignRevision: 'generation-design',
         templateSelections: {
           design: 'builtin:asset:character:design:v1',
@@ -104,7 +102,6 @@ test('API image creation freezes its editable content at submission and saves th
         brief: '生成时的简单描述',
         design: '生成时的画面描述',
         prompt: '已经组装的完整图片要求',
-        promptFormat: 'complete',
         promptDesignRevision: 'generation-design',
         templateSelections: {
           design: 'builtin:asset:character:design:v1',
@@ -165,7 +162,6 @@ test('workflow creations freeze the same content on their job and ignore later o
         brief: '生成时的简单描述',
         design: '生成时的画面描述',
         prompt: '已经组装的完整图片要求',
-        promptFormat: 'complete',
       });
       expect(job.snapshot.assetContent).toEqual(creation.contentSnapshot);
       const edited = fixture.assets.save({ ...asset, design: '生成期间修改后的正式设定' });

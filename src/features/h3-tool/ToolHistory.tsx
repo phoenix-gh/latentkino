@@ -18,6 +18,7 @@ export function ToolHistory({
   onOffset,
   onRestore,
   onNotice,
+  onBusyChange,
   playbackRange,
 }: {
   items: ToolHistoryItem[];
@@ -29,6 +30,7 @@ export function ToolHistory({
   onOffset: (offset: number) => void;
   onRestore: (input: H3ToolInput) => void;
   onNotice: (message: string) => void;
+  onBusyChange?: (busy: boolean) => void;
   playbackRange?: { start: number; end: number; sequence: number };
 }) {
   const [selectedResult, setSelectedResult] = useState<{ jobId: string; index: number }>();
@@ -52,6 +54,10 @@ export function ToolHistory({
   const fileId = result?.fileId;
   const preview = previewSource?.fileId === fileId ? previewSource?.url : undefined;
   const active = current && isJobFollowUpActive(current);
+  useEffect(() => {
+    onBusyChange?.(removing);
+    return () => onBusyChange?.(false);
+  }, [removing, onBusyChange]);
   useEffect(() => {
     let live = true;
     if (fileId)

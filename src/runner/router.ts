@@ -56,6 +56,7 @@ import { CompositionService } from '../features/media/composition-service';
 import { stopMediaTools } from '../features/media/process';
 import { H3ToolService } from '../features/h3-tool/service';
 import { ToolStoryboardService } from '../features/h3-tool/storyboard-service';
+import { VideoRecordService } from '../features/video-records/service';
 import { FavoritesService } from '../features/favorites/service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
@@ -144,12 +145,29 @@ export function createRouter(
   const favorites = new FavoritesService(db, assets.media);
   const toolStoryboard = new ToolStoryboardService(db, assets.media, settings, llm, h3Tool);
   const styles = new StylePresetService(db);
+  const videoRecords = new VideoRecordService(db);
   const routes = {
     favorites: {
       list: () => favorites.list(),
       find: (input: Parameters<FavoritesService['find']>[0]) => favorites.find(input),
       add: (input: Parameters<FavoritesService['add']>[0]) => favorites.add(input),
       remove: (input: Parameters<FavoritesService['remove']>[0]) => favorites.remove(input),
+    },
+    videoRecords: {
+      remove: (input: Parameters<VideoRecordService['remove']>[0]) =>
+        media.withExclusiveAccess(async () => {
+          const result = await videoRecords.remove(input);
+          notify({ type: 'job.updated', payload: { recordId: result.recordId } });
+          return result;
+        }),
+      list: () => videoRecords.list(),
+      open: (input: Parameters<VideoRecordService['open']>[0]) => videoRecords.open(input),
+      save: (input: Parameters<VideoRecordService['save']>[0]) => videoRecords.save(input),
+      checkpoint: (input: Parameters<VideoRecordService['checkpoint']>[0]) =>
+        videoRecords.checkpoint(input),
+      leave: (input: Parameters<VideoRecordService['leave']>[0]) => videoRecords.leave(input),
+      prepare: (input: Parameters<VideoRecordService['prepare']>[0]) => videoRecords.prepare(input),
+      status: (input: Parameters<VideoRecordService['status']>[0]) => videoRecords.status(input),
     },
     h3Tool: {
       writeBoardPrompt: (input: Parameters<ToolStoryboardService['writePrompt']>[0]) =>

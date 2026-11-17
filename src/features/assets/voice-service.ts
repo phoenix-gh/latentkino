@@ -17,6 +17,7 @@ import {
   type AssetVersion,
   type GenerationResult,
   type MediaFile,
+  type MediaOwner,
   type Segment,
   type Video,
 } from '../../shared/domain';
@@ -82,7 +83,7 @@ export class VoiceAssetService {
     assert(input.path, 'INVALID_PATH', '请选择音频或视频文件。');
     const source = await probeAudioSource(input.path);
     assert(source.hasAudio, 'VOICE_NO_AUDIO', '所选文件没有音轨。');
-    const file = await this.extractToMedia(input.path);
+    const file = await this.extractToMedia(input.path, { category: '缓存' });
     this.preparedFileIds.add(file.id);
     return { fileId: file.id, durationSeconds: source.durationSeconds, isVideo: false };
   }
@@ -231,7 +232,11 @@ export class VoiceAssetService {
   }
 
   /** 提取音轨（可截取区间）并转成单声道 wav 存入媒体目录。 */
-  private async extractToMedia(sourcePath: string, range?: VoiceRange): Promise<MediaFile> {
+  private async extractToMedia(
+    sourcePath: string,
+    owner: MediaOwner | undefined,
+    range?: VoiceRange,
+  ): Promise<MediaFile> {
     await mkdir(this.assets.media.root, { recursive: true });
     const outputPath = join(this.assets.media.root, `voice-${randomUUID()}.wav`);
     const rangeArgs = range
@@ -252,7 +257,7 @@ export class VoiceAssetService {
         'pcm_s16le',
         outputPath,
       ]);
-      return await this.assets.media.importFile(outputPath);
+      return await this.assets.media.importFile(outputPath, owner);
     } finally {
       await unlink(outputPath).catch(() => {});
     }
@@ -264,7 +269,7 @@ export class VoiceAssetService {
     range: VoiceRange,
     origin: { sourceJobId?: string; sourceResultId?: string },
   ): Promise<AssetVersion> {
-    this.requireVoice(assetId);
+    const voiceAsset = this.requireVoice(assetId);
     const source = await probeAudioSource(sourcePath);
     assert(source.hasAudio, 'VOICE_NO_AUDIO', '所选文件没有音轨。');
     assert(
@@ -276,7 +281,7 @@ export class VoiceAssetService {
       'VOICE_INVALID_RANGE',
       '截取区间无效，请重新选择起止时间。',
     );
-    const file = await this.extractToMedia(sourcePath, range);
+    const file = await this.extractToMedia(sourcePath, this.assets.media.owner(voiceAsset), range);
     const clip = await probeAudioSource(this.assets.media.resolve(file.id));
     // 截取与转码是异步的，写入版本前重新读取素材，避免覆盖期间的其他修改。
     return this.db.transaction(() => {

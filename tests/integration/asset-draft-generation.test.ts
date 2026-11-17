@@ -56,7 +56,6 @@ function createAsset(fixture: Fixture) {
     brief: '正式外观',
     design: '正式美术设定',
     prompt: 'Official portrait',
-    promptFormat: 'complete',
     templateSelections: {
       design: 'builtin:asset:character:design:v1',
       imagePrompt: 'builtin:asset:character:imagePrompt:v1',
@@ -77,7 +76,6 @@ function seedDraft(fixture: Fixture, asset: Asset) {
         brief: '草稿中的发光树林',
         design: '草稿中的蓝色树叶',
         prompt: 'Draft luminous forest',
-        promptFormat: 'complete' as const,
         promptDesignRevision: 'draft-design-signature',
       },
     },
@@ -212,7 +210,6 @@ test('both AI stages use last edit type and content and save only to the draft',
     });
     expect(image.design).toBe(design.design);
     expect(image.prompt).toBe('AI draft image prompt');
-    expect(image.promptFormat).toBe('complete');
     expect(image.templateSelections?.imagePrompt).toBeUndefined();
     expect(requests[1]).toContain('AI 草稿美术设定');
     expect(fixture.db.require<Asset>('asset', asset.id)).toEqual(asset);

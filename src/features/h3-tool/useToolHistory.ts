@@ -7,6 +7,7 @@ export function useToolHistory(
   kind: 'h3-video' | 'h3-image' | 'h3-board' | 'speech',
   offset = 0,
   filter?: {
+    recordId?: string;
     sessionId?: string;
     targetKey?: string;
     successfulOnly?: boolean;
@@ -17,6 +18,9 @@ export function useToolHistory(
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
   const [selected, setSelected] = useState<ToolHistoryItem>();
+  const [loadedScope, setLoadedScope] = useState('');
+  // 制作记录、分镜会话或目标切换后，旧范围的结果不能在新范围里短暂显示。
+  const scope = [kind, filter?.recordId, filter?.sessionId, filter?.targetKey].join(':');
   useEffect(() => {
     let live = true;
     let sequence = 0;
@@ -31,6 +35,7 @@ export function useToolHistory(
         setTotal(history.total);
         setSelected(history.selected);
         setError('');
+        setLoadedScope(scope);
       } catch (failure) {
         if (live && request === sequence)
           setError(failure instanceof Error ? failure.message : String(failure));
@@ -44,13 +49,8 @@ export function useToolHistory(
       live = false;
       unsubscribe();
     };
-  }, [
-    kind,
-    offset,
-    filter?.sessionId,
-    filter?.targetKey,
-    filter?.successfulOnly,
-    filter?.selectedId,
-  ]);
-  return { items, total, error, selected };
+  }, [kind, offset, filter?.successfulOnly, filter?.selectedId, scope]);
+  return loadedScope === scope
+    ? { items, total, error, selected }
+    : { items: [], total: 0, error, selected: undefined };
 }

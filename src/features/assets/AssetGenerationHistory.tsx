@@ -33,14 +33,6 @@ function ContentSnapshot({ content }: { content: AssetEditableContent }) {
       <HistoryField label="画面描述" value={content.design} />
       <HistoryField label="原始图片提示词" value={content.prompt} />
       <HistoryField
-        label="提示词使用方式"
-        value={
-          content.promptFormat === 'complete'
-            ? '完整画面要求，按正文生成'
-            : '主体描述，附加默认展示要求'
-        }
-      />
-      <HistoryField
         label="美术设定模板版本"
         value={content.templateSelections?.design ?? '跟随项目默认，未单独选择模板版本'}
       />

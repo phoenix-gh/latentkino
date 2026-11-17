@@ -30,22 +30,6 @@ export function openDatabase(path: string) {
   sql.exec(`CREATE TABLE IF NOT EXISTS records(id TEXT PRIMARY KEY, kind TEXT NOT NULL, parent_id TEXT REFERENCES records(id), revision INTEGER NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS records_kind_parent ON records(kind,parent_id);
   CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY);INSERT OR IGNORE INTO migrations VALUES(1);`);
-  if (!sql.prepare('SELECT version FROM migrations WHERE version=2').get()) {
-    transaction(() => {
-      // 只升级素材结构，不更改身份、版本号、时间及历史生成请求。
-      const rows = sql
-        .prepare("SELECT id,kind,data FROM records WHERE kind IN ('asset','stage')")
-        .all();
-      const update = sql.prepare('UPDATE records SET data=? WHERE id=?');
-      for (const row of rows) {
-        const migrated = JSON.stringify(
-          normalizeStoredAssetContent(String(row.kind), JSON.parse(String(row.data))),
-        );
-        if (migrated !== row.data) update.run(migrated, row.id);
-      }
-      sql.prepare('INSERT INTO migrations(version) VALUES(2)').run();
-    });
-  }
   function get<T>(kind: string, id: string): RecordRow<T> | undefined {
     const row = sql.prepare('SELECT * FROM records WHERE kind=? AND id=?').get(kind, id) as any;
     return row
@@ -169,6 +153,22 @@ export function openDatabase(path: string) {
               .prepare('SELECT data FROM records WHERE kind=? AND parent_id=? ORDER BY created_at')
               .all(kind, parentId)
       ).map((r: any) => JSON.parse(r.data));
+    },
+    /** 列表摘要只提取需要的 JSON 标量，避免搬运和解析生成请求等大字段。 */
+    listProjection<T>(kind: string, fields: Readonly<Record<string, string>>): T[] {
+      const entries = Object.entries(fields);
+      const validAlias = /^[A-Za-z_][A-Za-z0-9_]*$/;
+      const validPath = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$/;
+      if (
+        entries.length === 0 ||
+        entries.some(([alias, path]) => !validAlias.test(alias) || !validPath.test(path))
+      )
+        throw new StudioError('INVALID_FIELD', '摘要字段名称无效。');
+      const columns = entries.map(([alias]) => `json_extract(data, ?) AS "${alias}"`);
+      const paths = entries.map(([, path]) => `$.${path}`);
+      return sql
+        .prepare(`SELECT ${columns.join(', ')} FROM records WHERE kind=? ORDER BY created_at`)
+        .all(...paths, kind) as T[];
     },
     transaction,
     close() {

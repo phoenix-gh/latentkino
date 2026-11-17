@@ -153,7 +153,7 @@ test('保存时校验变量，内置文件以外的路径不能自定义', () =>
   );
 });
 
-test('视频方案：视频选择 → 旧副本的内置来源方案 → 项目默认 → 通用', () => {
+test('视频方案：视频选择 → 项目默认 → 通用', () => {
   const project = projects.create({ name: 'P' });
   const general = projects.createVideo({ projectId: project.id, title: 'G' });
   const ad = projects.createVideo({
@@ -166,7 +166,7 @@ test('视频方案：视频选择 → 旧副本的内置来源方案 → 项目�
   expect(videoTemplatePath(db, ad.id, 'storyboard')).toBe('schemes/ad/storyboard.md');
   expect(videoTemplatePath(db, ad.id, 'translate')).toBe('tools/translate.md');
 
-  // 旧视频副本只用来确定方案，其中的模板文字不再使用。
+  // 旧副本不再参与方案解析，避免覆盖当前默认方案。
   db.put('prompt_preset_version', 'builtin:scheme:ad:v1', { presetId: AD_SCHEME_ID, bundle: {} });
   db.put('video_prompt_config', `video-prompt:${general.id}`, {
     videoId: general.id,
@@ -176,14 +176,14 @@ test('视频方案：视频选择 → 旧副本的内置来源方案 → 项目�
       operations: { script: { systemPrompt: '旧副本', taskPrompt: '' } },
     },
   });
-  expect(videoSchemeId(db, general.id)).toBe(AD_SCHEME_ID);
+  expect(videoSchemeId(db, general.id)).toBe(GENERAL_SCHEME_ID);
   const request = resolvePrompt(db, {
     operation: 'script',
     videoId: general.id,
     values: buildPromptExampleValues('script'),
   });
   expect(request.messages[0].content).not.toContain('旧副本');
-  expect(request.template).toMatchObject({ source: 'builtin', path: 'schemes/ad/script.md' });
+  expect(request.template).toMatchObject({ source: 'builtin', path: 'schemes/general/script.md' });
 
   const saved = projects.save({
     ...db.require<Project>('project', project.id),

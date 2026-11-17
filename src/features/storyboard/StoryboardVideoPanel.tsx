@@ -53,7 +53,6 @@ type StoryboardVideoPanelProps = {
   onTranslate: (segment: Segment, from: Language) => void;
   onGenerate: (segment: Segment, target: VideoGenerationTarget) => void;
   onAdopt: (segment: Segment, resultId: string) => void;
-  onPartChange: (index: number) => void;
   /** 已采用但内容已改的关键帧，提交前提示复核，不阻止提交。 */
   keyframeNotice?: string;
   playback?: BeatPlayback;
@@ -61,7 +60,6 @@ type StoryboardVideoPanelProps = {
 
 export function StoryboardVideoPanel(props: StoryboardVideoPanelProps) {
   const { segments } = props;
-  const [partIndex, setPartIndex] = useState(0);
   if (!segments.length)
     return (
       <div className="board-video-empty">
@@ -69,30 +67,8 @@ export function StoryboardVideoPanel(props: StoryboardVideoPanelProps) {
         <p>保存分镜段后即可编写提示词并生成视频。</p>
       </div>
     );
-  const segment = segments[Math.min(partIndex, segments.length - 1)];
-  return (
-    <>
-      {segments.length > 1 && (
-        <div className="board-video-parts" role="tablist" aria-label="旧版拆分段落">
-          {segments.map((item, index) => (
-            <button
-              type="button"
-              role="tab"
-              key={item.id}
-              aria-selected={item.id === segment.id}
-              onClick={() => {
-                setPartIndex(index);
-                props.onPartChange(index);
-              }}
-            >
-              第 {index + 1}/{segments.length} 段
-            </button>
-          ))}
-        </div>
-      )}
-      <SegmentVideo key={segment.id} {...props} segment={segment} />
-    </>
-  );
+  const segment = segments[0];
+  return <SegmentVideo key={segment.id} {...props} segment={segment} />;
 }
 
 function SegmentVideo({

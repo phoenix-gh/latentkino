@@ -80,7 +80,7 @@ export class AssetService {
       adoptedVersionId?: string;
       design?: Asset['design'];
       templateSelections?: Asset['templateSelections'];
-      promptFormat?: Asset['promptFormat'];
+
       promptDesignRevision?: Asset['promptDesignRevision'];
       copyFromAssetId?: string;
     },
@@ -125,10 +125,6 @@ export class AssetService {
       input.templateSelections,
       copySource?.templateSelections,
     );
-    assert(
-      !input.promptFormat || ['legacy-body', 'complete'].includes(input.promptFormat),
-      'INVALID_PROMPT_FORMAT',
-    );
     const { copyFromAssetId: _copyFromAssetId, ...assetInput } = input;
     return this.db.put(
       'asset',
@@ -146,10 +142,6 @@ export class AssetService {
       input.type,
       input.templateSelections,
       old.templateSelections,
-    );
-    assert(
-      !input.promptFormat || ['legacy-body', 'complete'].includes(input.promptFormat),
-      'INVALID_PROMPT_FORMAT',
     );
     assert(
       old.projectId === input.projectId &&
@@ -182,7 +174,7 @@ export class AssetService {
     const importSnapshot = sourceJobId
       ? undefined
       : structuredClone(contentSnapshot ?? assetEditableContent(asset));
-    const file = await this.media.importFile(source);
+    const file = await this.media.importFile(source, this.media.owner(asset));
     assert(file.mime.startsWith('image/'), 'INVALID_MEDIA', '参考素材必须是图片。');
     return this.addFileVersion(assetId, file.id, sourceJobId, importSnapshot);
   }
@@ -411,7 +403,10 @@ export class AssetService {
         '1',
         path,
       ]);
-      const file = await this.media.register(path);
+      const file = await this.media.register(path, undefined, {
+        projectId: video.projectId,
+        videoId: video.id,
+      });
       return this.db.transaction(() => {
         const asset = cached ? this.db.get<Asset>('asset', cached.assetId)?.data : undefined;
         const savedAsset =

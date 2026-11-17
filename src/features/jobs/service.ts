@@ -7,8 +7,9 @@ import { assetSummary, isDesignAsset } from '../../shared/asset-content';
 import { assetEditableContent } from '../../shared/asset-editing';
 import { ReferenceImageService } from '../assets/reference-image-service';
 import { AssetDraftService } from '../assets/draft-service';
-import { assembleAssetImagePrompt } from '../../shared/asset-image-prompt';
+import { AssetTemplateService } from '../prompts/asset-template-service';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
+import { listGenerationTasks } from './task-list';
 import type { CloudService } from '../cloud/service';
 import type { RunningHubService } from '../cloud/runninghub-service';
 import type { LlmLogger } from '../logs/console';
@@ -39,11 +40,9 @@ import {
   type MediaFile,
   type GenerationResult,
   type GenerationTaskSummary,
-  type Provider,
   type Mode,
   type VideoGenerationTarget,
 } from '../../shared/domain';
-import type { ImageCreation } from '../assets/image-types';
 import { compileWorkflow } from '../workflows/compiler';
 import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { ComfyClient } from './comfy-client';
@@ -140,98 +139,7 @@ export class GenerationService {
     items: GenerationTaskSummary[];
     total: number;
   } {
-    const offset = Math.max(0, Math.trunc(input?.offset ?? 0));
-    const limit = Math.min(100, Math.max(1, Math.trunc(input?.limit ?? 50)));
-    const creations = this.db.list<ImageCreation>('image_creation');
-    const creationsByJob = new Map(
-      creations.filter((creation) => creation.jobId).map((creation) => [creation.jobId, creation]),
-    );
-    const jobTasks = this.db.list<Job>('job').map((job): GenerationTaskSummary => {
-      const project = this.db.get<Project>('project', job.projectId)?.data;
-      const asset = job.assetId ? this.db.get<Asset>('asset', job.assetId)?.data : undefined;
-      const segment = job.segmentId
-        ? this.db.get<Segment>('segment', job.segmentId)?.data
-        : undefined;
-      const video = job.videoId ? this.db.get<Video>('video', job.videoId)?.data : undefined;
-      const creation = creationsByJob.get(job.id);
-      return {
-        id: job.id,
-        source: 'job',
-        mediaType:
-          job.snapshot.videoApi || job.snapshot.workflow?.outputType === 'video'
-            ? 'video'
-            : job.snapshot.workflow?.outputType === 'audio'
-              ? 'audio'
-              : 'image',
-        status: job.status,
-        followUpStoppedAt: job.followUpStoppedAt,
-        projectId: job.projectId,
-        projectName: job.snapshot.tool ? '工具箱' : project?.name || '已删除项目',
-        targetName:
-          (job.snapshot.tool ? job.snapshot.description : undefined) ||
-          creation?.name ||
-          asset?.name ||
-          segment?.title ||
-          video?.title ||
-          job.snapshot.workflow?.name ||
-          job.snapshot.description ||
-          '生成任务',
-        videoName: video?.title,
-        modelName:
-          job.snapshot.videoApi?.modelName ||
-          job.snapshot.videoApi?.model ||
-          job.snapshot.imageApi?.modelName ||
-          job.snapshot.imageApi?.model ||
-          job.snapshot.workflow?.name ||
-          '生成任务',
-        serviceName:
-          job.snapshot.execution?.serviceName ||
-          job.snapshot.videoApi?.providerName ||
-          job.snapshot.imageApi?.providerName ||
-          (job.snapshot.videoApi ? '视频 API' : job.snapshot.imageApi ? '图片 API' : 'ComfyUI'),
-        createdAt: job.createdAt,
-        updatedAt: job.updatedAt,
-        remotePromptId: job.remotePromptId,
-        error: job.error,
-      };
-    });
-    const imageTasks = creations
-      .filter((creation) => creation.source === 'openai' && !creation.jobId)
-      .map((creation): GenerationTaskSummary => {
-        const project = this.db.get<Project>('project', creation.projectId)?.data;
-        const asset = creation.assetId
-          ? this.db.get<Asset>('asset', creation.assetId)?.data
-          : undefined;
-        const video = asset?.videoId ? this.db.get<Video>('video', asset.videoId)?.data : undefined;
-        const provider = creation.providerId
-          ? this.db.get<Provider>('provider', creation.providerId)?.data
-          : undefined;
-        const model = provider?.models.find((candidate) => candidate.id === creation.modelId);
-        return {
-          id: creation.id,
-          source: 'image-creation',
-          mediaType: 'image',
-          status: creation.status,
-          followUpStoppedAt: creation.followUpStoppedAt,
-          projectId: creation.projectId,
-          projectName: project?.name || '已删除项目',
-          targetName: creation.name || asset?.name || '图片创作',
-          videoName: video?.title,
-          modelName: model?.name || model?.model || creation.model || '图片模型',
-          serviceName: provider?.name || '图片 API',
-          createdAt: creation.createdAt,
-          updatedAt: creation.updatedAt,
-          error: creation.error,
-        };
-      });
-    // 一次创作可同时有界面记录和 Job；只保留执行来源，再统一筛选和分页。
-    const tasks = [...jobTasks, ...imageTasks]
-      .filter((task) => input?.scope !== 'active' || isJobFollowUpActive(task))
-      .sort(
-        (left, right) =>
-          right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id),
-      );
-    return { items: tasks.slice(offset, offset + limit), total: tasks.length };
+    return listGenerationTasks(this.db, input);
   }
   stopFollowUp(input: { jobId: string }): Job {
     const job = this.db.require<Job>('job', input.jobId);
@@ -549,7 +457,6 @@ export class GenerationService {
     const project = this.db.require<Project>('project', asset.projectId);
     const target = this.settings.resolveImageGeneration(project, input.imageGeneration);
     assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
-    assert(asset.prompt.trim(), 'EMPTY_PROMPT', '请先编辑并确认素材提示词。');
     assert(
       !this.db.list<Job>('job').some((job) => job.assetId === asset.id && isJobFollowUpActive(job)),
       'JOB_ACTIVE',
@@ -619,19 +526,25 @@ export class GenerationService {
         );
       }
     }
-    const prompt = assembleAssetImagePrompt({
-      type: asset.type,
-      prompt: asset.prompt,
-      promptFormat: asset.promptFormat,
-      project,
-      video,
-    });
+    // 提取素材只有画面描述；已编写的完整提示词原样提交，不再次附加风格或构图。
+    const prompt = asset.prompt.trim()
+      ? asset.prompt
+      : isDesignAsset(asset)
+        ? new AssetTemplateService(this.db).buildImagePrompt({
+            projectId: project.id,
+            assetId: asset.id,
+            assetType: asset.type,
+            assetOverrides: assetEditableContent(asset),
+            imageSize: target.source === 'openai' ? target.size : undefined,
+          })
+        : '';
+    assert(prompt.trim(), 'EMPTY_PROMPT', '请先编辑并确认素材提示词。');
     const videoSpec = structuredClone(video?.spec ?? project.defaultSpec);
     const parameters =
       input.parameters && isDesignAsset(asset) ? { ...input.parameters, prompt } : input.parameters;
     const snapshot: Job['snapshot'] = {
       // 保存提交时的编辑内容；任务完成时继续输入的草稿不能改变图片对应的设定。
-      assetContent: structuredClone(assetEditableContent(asset)),
+      assetContent: structuredClone({ ...assetEditableContent(asset), prompt }),
       videoSpec,
       prompt,
       prompts: { zh: prompt, en: '', submitLanguage: 'zh', syncState: 'synced' },
@@ -1212,7 +1125,11 @@ export class GenerationService {
           '工作流输出与声明的图片、视频或音频类型不一致，请检查输出节点。',
         );
         await rename(temp, path);
-        const file = await this.assets.media.register(path);
+        const file = await this.assets.media.register(
+          path,
+          undefined,
+          this.assets.media.owner(job),
+        );
         if (this.db.require<Job>('job', job.id).cancelRequested) return;
         this.db.transaction(() => {
           const result = this.db.put(

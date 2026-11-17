@@ -9,14 +9,16 @@ export function ToolImageDialog({
   onClose,
   onUse,
   onNotice,
+  recordId,
 }: {
   onClose: () => void;
   onUse: (media: ToolMedia) => void;
   onNotice: (message: string) => void;
+  recordId?: string;
 }) {
   const [prompt, setPrompt] = useState('');
   const [pending, setPending] = useState(false);
-  const history = useToolHistory('h3-image');
+  const history = useToolHistory('h3-image', 0, { recordId });
   useEffect(() => {
     if (history.error) onNotice(history.error);
   }, [history.error, onNotice]);
@@ -24,7 +26,7 @@ export function ToolImageDialog({
     if (pending) return;
     setPending(true);
     try {
-      await unwrap(window.studio.h3Tool.generateImage({ prompt }));
+      await unwrap(window.studio.h3Tool.generateImage({ prompt, recordId }));
       onNotice('图片任务已加入队列。');
     } catch (error) {
       onNotice(error instanceof Error ? error.message : String(error));

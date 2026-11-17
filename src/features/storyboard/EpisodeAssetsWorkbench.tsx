@@ -70,7 +70,6 @@ type Suggestion = {
   prompt: string;
   design?: Asset['design'];
   templateSelections?: Asset['templateSelections'];
-  promptFormat?: Asset['promptFormat'];
 };
 /** 清单条目：新写设定的素材，或选用共享库中已有的素材。 */
 type ListRow = Suggestion | SharedAssetPick;
@@ -426,7 +425,6 @@ function EpisodeAssetsSession({
       prompt: a.prompt,
       design: a.design,
       templateSelections: a.templateSelections,
-      promptFormat: a.promptFormat,
       promptDesignRevision: a.promptDesignRevision,
       copyFromAssetId: a.id,
       sourceAssetVersionId: v?.id,

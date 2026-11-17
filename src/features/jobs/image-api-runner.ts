@@ -183,7 +183,11 @@ export class ImageApiJobRunner {
           const info = await probeMedia(temporaryPath);
           await rename(temporaryPath, filePath);
           if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
-          const file = await this.assets.media.register(filePath);
+          const file = await this.assets.media.register(
+            filePath,
+            undefined,
+            this.assets.media.owner(job),
+          );
           if (this.disposed || this.db.require<Job>('job', job.id).cancelRequested) return;
           this.db.transaction(() => {
             const result = this.db.put(

@@ -35,6 +35,8 @@ export interface ToolShot extends ShotBeat {
 }
 
 export interface H3ToolInput {
+  /** 视频制作记录 ID，用于关联输入与任务快照。 */
+  archiveId?: string;
   mode: Mode;
   prompt: string;
   autoRewrite: boolean;

@@ -12,6 +12,7 @@ export type StudioApi = Facade<Routes> & {
 };
 export const API_METHODS = {
   favorites: ['list', 'find', 'add', 'remove'],
+  videoRecords: ['list', 'open', 'save', 'checkpoint', 'leave', 'prepare', 'status', 'remove'],
   h3Tool: [
     'list',
     'remove',

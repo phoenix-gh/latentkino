@@ -11,6 +11,7 @@ import type { LlmClient } from '../authoring/llm-client';
 import { attachVisionInputs } from '../authoring/vision-inputs';
 import { resolvePrompt } from '../prompts/prompt-resolver';
 import { operationVariableKeys } from '../prompts/operations';
+import { KEYFRAME_START_RULE, KEYFRAME_END_RULE } from '../prompts/operations/output-contracts';
 import { panelsFromBeats } from '../storyboard/panels';
 import { replaceMentions } from '../assets/reference-description';
 import { probeMedia, runMediaTool, resolveToolPath } from '../media/process';
@@ -62,6 +63,20 @@ export class ToolStoryboardService {
   async writePrompt(rawInput: { input: H3ToolInput; target: ToolBoardTarget }) {
     const context = this.context(rawInput);
     const { input, target, references, text, shot, grid } = context;
+    const shotIndex = shot ? input.shots!.findIndex((item) => item.id === shot.id) : -1;
+    // 与项目分镜使用相同的 shot 结构，给图片提示词模型明确的取帧位置，避免自行选动作高潮。
+    const frameShot =
+      shot && target.kind !== 'grid'
+        ? {
+            summary: text(input.prompt),
+            beat: text(shot.text),
+            frame: target.kind === 'last_frame' ? 'end' : 'start',
+            frameNote: target.kind === 'last_frame' ? KEYFRAME_END_RULE : KEYFRAME_START_RULE,
+            timeSeconds: target.kind === 'last_frame' ? shot.end : shot.start,
+            earlier: input.shots!.slice(0, shotIndex).map((item) => text(item.text)),
+            next: input.shots![shotIndex + 1] ? text(input.shots![shotIndex + 1].text) : undefined,
+          }
+        : undefined;
     const operation = target.kind === 'grid' ? 'storyboardGrid' : 'storyboardImage';
     const values = Object.fromEntries(operationVariableKeys(operation).map((key) => [key, '']));
     Object.assign(values, {
@@ -72,11 +87,12 @@ export class ToolStoryboardService {
         shots: input.shots?.map((item) => ({ ...item, text: text(item.text) })),
         target,
         selectedShot: shot ? { ...shot, text: text(shot.text) } : undefined,
+        shot: frameShot,
         purpose:
           target.kind === 'last_frame'
-            ? '只画最后一个镜头结束时的全画幅画面，作为视频尾帧，不画宫格。'
+            ? KEYFRAME_END_RULE + '只画一张全画幅画面，不画宫格。'
             : target.kind === 'keyframe'
-              ? '只画所选镜头的一张全画幅关键帧，不画宫格、格线或编号。'
+              ? KEYFRAME_START_RULE + '只画一张全画幅画面，不画宫格、格线或编号。'
               : '按给定格数、顺序画黑白素描宫格故事板。',
         references: references.map((item, index) => ({ name: item.name, label: `图${index + 1}` })),
         grid,
@@ -174,7 +190,12 @@ export class ToolStoryboardService {
         '1',
         path,
       ]);
-      const result = await this.media.register(path);
+      // 截帧归入来源视频所在的制作目录，并按图片分类存放。
+      const result = await this.media.register(
+        path,
+        undefined,
+        file.owner ? { ...file.owner, category: undefined } : undefined,
+      );
       return {
         fileId: result.id,
         name: `视频截帧 ${input.seconds.toFixed(2)} 秒`,

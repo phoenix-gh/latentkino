@@ -27,7 +27,6 @@ test('shared asset last edit survives reopening while adoption commits the match
       brief: '生成时的蓝色雨衣',
       design: '生成时的蓝色雨衣美术设定',
       prompt: 'Generated blue raincoat',
-      promptFormat: 'complete',
       promptDesignRevision: 'generated-design',
       templateSelections: {
         design: 'builtin:asset:character:design:v1',

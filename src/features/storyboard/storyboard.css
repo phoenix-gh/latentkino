@@ -908,23 +908,6 @@
   text-align: center;
 }
 
-.board-video-parts {
-  display: flex;
-  gap: 4px;
-}
-
-.board-video-parts button {
-  padding: 2px 10px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  font-size: 12px;
-}
-
-.board-video-parts button[aria-selected='true'] {
-  border-color: var(--primary);
-  color: var(--primary);
-}
-
 .board-video-stage {
   position: relative;
   flex-shrink: 0;

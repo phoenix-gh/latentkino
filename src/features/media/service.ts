@@ -85,7 +85,7 @@ export class MediaService {
       '4',
       output,
     ]);
-    const image = await this.media.register(output);
+    const image = await this.media.register(output, undefined, { category: '缓存' });
     const imageInfo = await probeMedia(this.media.resolve(image.id));
     const strip: Filmstrip = {
       fileId: image.id,
@@ -171,7 +171,7 @@ export class MediaService {
       '3',
       output,
     ]);
-    const thumbnail = await this.media.register(output);
+    const thumbnail = await this.media.register(output, undefined, { category: '缓存' });
     this.db.put('thumbnail', key, { fileId: thumbnail.id });
     return { fileId: thumbnail.id };
   }
@@ -231,7 +231,7 @@ export class MediaService {
       '+faststart',
       proxy,
     ]);
-    const out = await this.media.register(proxy);
+    const out = await this.media.register(proxy, undefined, { category: '缓存' });
     this.db.put('preview', `preview-${id}`, { fileId: out.id });
     return { fileId: out.id, url: `studio-media://media/${out.id}`, image: false };
   }

@@ -47,7 +47,7 @@ test('tool layout survives development stylesheet loading and hot updates', asyn
     await expect(page.locator('.h3-shot-row')).toHaveClass(/is-disabled/);
     expect(
       await page.evaluate(
-        () => JSON.parse(localStorage.getItem('h3-tool-draft-v1')!).shots[0].enabled,
+        () => JSON.parse(localStorage.getItem('h3-video-archive-v1')!).input.shots[0].enabled,
       ),
     ).toBe(false);
     await shotSwitch.click();
@@ -119,7 +119,9 @@ test('tool layout survives development stylesheet loading and hot updates', asyn
     await page.getByRole('option', { name: '随机 · 每次生成新变化', exact: true }).click();
     await expect(seedMode).toContainText('随机');
     expect(
-      await page.evaluate(() => JSON.parse(localStorage.getItem('h3-tool-draft-v1')!).seed),
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem('h3-video-archive-v1')!).input.seed,
+      ),
     ).toBe(-1);
     for (const mode of ['首帧', '尾帧', '首尾帧', '参考']) {
       await page.getByRole('radio', { name: mode, exact: true }).click();

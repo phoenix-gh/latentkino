@@ -60,7 +60,6 @@ test('two asset stages keep editable multiline text and freeze the version used 
     const image = await authoring.generateAssetStage({ assetId: asset.id, stage: 'imagePrompt' });
     expect(image.prompt).toBe('水彩，单张头像\n保留黄色雨衣领口和短发。');
     expect(image.design).toBe(design.design);
-    expect(image.promptFormat).toBe('complete');
     expect(image.templateSelections?.composition).toBe(portrait);
     expect(requests[1]).toContain('单张角色头像近景');
     expect(requests[1]).toContain('袖口有蓝色纽扣');

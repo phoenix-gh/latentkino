@@ -11,7 +11,7 @@ import { BUILTIN_ADAPTER_IDS } from '../../shared/prompt-adapter';
 import type { H3ToolInput, ToolMedia, ToolMediaKind } from './types';
 import { beatsIssue } from '../storyboard/shot-beats';
 import { toolGenerationInput } from './shot-selection';
-import { adoptedBoardVersions, toolFrame, validateBoardAdoptions } from './storyboard-state';
+import { adoptedBoardVersions, toolFrame } from './storyboard-state';
 
 export function resolveH3Workflow(
   settings: Pick<Settings, 'workflows' | 'generationDefaults'>,
@@ -63,7 +63,7 @@ export function validateH3Input(input: H3ToolInput) {
   assertMode(input.mode);
   assert(input.prompt.trim(), 'EMPTY_PROMPT', '请先填写提示词。');
   const generated = toolGenerationInput(input);
-  validateBoardAdoptions(input);
+  // 已采用的分镜图由用户决定是否继续使用；内容或素材变化不阻止视频生成。
   input = generated;
   if (input.shots?.length) {
     const issue = beatsIssue(input.shots, input.seconds);

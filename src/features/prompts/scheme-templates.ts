@@ -17,7 +17,6 @@ import { GENERAL_SCHEME_ID, builtinSchemes } from './scheme-catalog';
 import { builtinAdapters } from './adapter-catalog';
 import { adapterTemplatePath } from './adapter-templates';
 import { getOperation } from './operations';
-import type { PromptPresetVersion, VideoPromptConfig } from './preset-types';
 
 const TOOLS_DIRECTORY = 'tools';
 const TOOL_OPERATIONS = [
@@ -95,19 +94,12 @@ export function schemeTemplatePath(
 }
 
 /**
- * 视频使用的方案：视频记录 → 旧视频副本的来源方案（仅限内置方案）→ 项目默认 → 通用。
- * 旧副本只用来确定方案选择，其中的模板内容不再读取（ADR-0003 迁移规则）。
+ * 视频使用的方案：视频记录 → 项目默认 → 通用。
  */
 export function videoSchemeId(db: StudioDb, videoId: string): string {
   const video = db.require<Video>('video', videoId);
   const known = new Set(schemeOptions(db).map((scheme) => scheme.id));
   if (video.creativeSchemeId && known.has(video.creativeSchemeId)) return video.creativeSchemeId;
-  const legacy = db.get<VideoPromptConfig>('video_prompt_config', `video-prompt:${videoId}`)?.data;
-  const legacyScheme = legacy
-    ? db.get<PromptPresetVersion>('prompt_preset_version', legacy.sourcePresetVersionId)?.data
-        .presetId
-    : undefined;
-  if (legacyScheme && known.has(legacyScheme)) return legacyScheme;
   const project = db.require<Project>('project', video.projectId);
   if (project.creativeSchemeId && known.has(project.creativeSchemeId))
     return project.creativeSchemeId;

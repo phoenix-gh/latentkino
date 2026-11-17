@@ -15,7 +15,6 @@ export interface ImageCreation extends Entity {
   referenceImageIds?: string[];
   jobId?: string;
   finalPrompt?: string;
-  promptFormat?: Asset['promptFormat'];
   brief?: string;
   design?: string;
   templateSelections?: Asset['templateSelections'];
@@ -42,7 +41,6 @@ export type ImageCreationInput = Pick<
       | 'providerId'
       | 'modelId'
       | 'model'
-      | 'promptFormat'
       | 'brief'
       | 'design'
       | 'templateSelections'

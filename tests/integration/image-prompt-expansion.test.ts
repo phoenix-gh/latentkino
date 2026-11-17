@@ -81,9 +81,7 @@ test('unsaved image creation uses both existing template stages without creating
       brief: '黄色雨衣的女孩拿红伞',
       design: design.text,
     });
-    expect(prompt).toMatchObject({
-      promptFormat: 'complete',
-    });
+    expect(prompt).toMatchObject({});
     expect(requests).toHaveLength(1);
     expect(prompt.text).toContain(design.text);
     expect(prompt.text).toContain('黄色雨衣的女孩拿红伞');
@@ -258,7 +256,6 @@ test('image stages can read an existing last edit without saving the returned te
       name: '草稿小屋',
       stage: 'imagePrompt',
     });
-    expect(result.promptFormat).toBe('complete');
     expect(requests).toHaveLength(0);
     expect(result.text).toContain('草稿中的林间小屋');
     expect(result.text).toContain('草稿画面描述，保留原来的木门和青苔。');
@@ -365,9 +362,7 @@ test('image prompt assembly works without any configured text model and never ca
       brief: '森林深处的旧木屋',
       design: '木门半开，石阶上长满青苔，清晨的光从右侧照入。',
     });
-    expect(result).toMatchObject({
-      promptFormat: 'complete',
-    });
+    expect(result).toMatchObject({});
     expect(result.text).toContain('森林深处的旧木屋');
     expect(result.text).toContain('木门半开，石阶上长满青苔');
     expect(result.text).toContain('统一水彩画风');

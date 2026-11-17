@@ -1,5 +1,4 @@
 import { expect, test } from 'vitest';
-import { resolveInitialAssetPrompt } from '../../src/features/assets/image-creation-selection';
 import { DEFAULT_SPEC, type Provider, type Settings } from '../../src/shared/domain';
 import {
   resolveInitialImageConnection,
@@ -7,17 +6,6 @@ import {
   type ImageCreationDraft,
 } from '../../src/features/assets/image-creation-selection';
 
-test('an older image draft keeps its legacy prompt format when the source asset later becomes complete', () => {
-  expect(
-    resolveInitialAssetPrompt(
-      { prompt: '旧主体描述' },
-      { prompt: '新完整头像', promptFormat: 'complete' },
-    ),
-  ).toEqual({ prompt: '旧主体描述', promptFormat: 'legacy-body' });
-  expect(resolveInitialAssetPrompt({}, { prompt: '新完整头像', promptFormat: 'complete' })).toEqual(
-    { prompt: '新完整头像', promptFormat: 'complete' },
-  );
-});
 function fixture() {
   const originalProvider: Provider = {
     id: 'original-provider',
@@ -132,38 +120,33 @@ test('a legacy hand-written draft remains manual while a new session uses the cu
   });
 });
 
-test('old image text becomes the initial picture description without losing its submitted format', () => {
-  expect(resolveInitialImageContent({ prompt: '旧的画面描述' })).toMatchObject({
+test('image content keeps description and final prompt separate', () => {
+  expect(resolveInitialImageContent({})).toMatchObject({
     brief: '',
-    design: '旧的画面描述',
-    finalPrompt: '旧的画面描述',
-    promptFormat: 'legacy-body',
+    design: '',
+    finalPrompt: '',
   });
   expect(
     resolveInitialImageContent({
       brief: '简单描述',
       design: '可编辑画面描述',
       finalPrompt: '保存过的完整提示词',
-      finalPromptFormat: 'complete',
-      prompt: '更旧的主体描述',
     }),
   ).toMatchObject({
     brief: '简单描述',
     design: '可编辑画面描述',
     finalPrompt: '保存过的完整提示词',
-    promptFormat: 'complete',
   });
 });
 
 test('an existing asset is initialized from its database content instead of older local creation text', () => {
   const content = resolveInitialImageContent(
-    { brief: '旧简介', design: '旧描述', prompt: '旧提示词', promptFormat: 'legacy-body' },
+    { brief: '旧简介', design: '旧描述' },
     {
       type: 'character',
       brief: '数据库简介',
       design: '数据库描述',
       prompt: '数据库完整提示词',
-      promptFormat: 'complete',
       templateSelections: { design: 'selected-design' },
     },
   );
@@ -171,7 +154,6 @@ test('an existing asset is initialized from its database content instead of olde
     brief: '数据库简介',
     design: '数据库描述',
     finalPrompt: '数据库完整提示词',
-    promptFormat: 'complete',
     templateSelections: { design: 'selected-design' },
   });
 });

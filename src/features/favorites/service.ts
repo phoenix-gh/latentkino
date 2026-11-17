@@ -56,7 +56,7 @@ export class FavoritesService {
       'INVALID_MEDIA',
       '仅支持收藏图片、视频和音频。',
     );
-    const file = await this.media.importFile(this.media.resolve(source.id));
+    const file = await this.media.importFile(this.media.resolve(source.id), { category: '收藏' });
     return this.db.put('favorite', randomUUID(), {
       name: `${{ image: '图片', video: '视频', audio: '音频' }[kind]} · ${new Date().toLocaleString('zh-CN')}`,
       kind,

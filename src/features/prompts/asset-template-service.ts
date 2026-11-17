@@ -348,6 +348,25 @@ export class AssetTemplateService {
     };
   }
 
+  /** 编辑器预览和直接出图共用模板组装，完整提示词不再经过另一层默认要求拼接。 */
+  buildImagePrompt(input: Omit<AssetTemplateContextInput, 'stage'>): string {
+    const asset = input.assetId ? this.db.require<Asset>('asset', input.assetId) : undefined;
+    const design = input.assetOverrides?.design ?? asset?.design ?? '';
+    assert(design.trim(), 'ASSET_DESIGN_REQUIRED', '请先填写或扩写画面描述。');
+    const request = this.buildRequest({
+      ...input,
+      stage: 'imagePrompt',
+      purpose: 'image-generation',
+    });
+    const text = request.messages
+      .map((message) => message.content.trim())
+      .filter(Boolean)
+      .join('\n\n');
+    assert(text, 'EMPTY_PROMPT', '图片模板组装结果为空，请检查模板和画面描述。');
+    assert(text.length <= 64000, 'GENERATION_TOO_LARGE', '图片提示词超过 64000 字符。');
+    return text;
+  }
+
   buildRequest(
     input: AssetTemplateContextInput & {
       templateOverride?: TemplateContent;

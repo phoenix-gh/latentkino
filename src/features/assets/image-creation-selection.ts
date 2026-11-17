@@ -26,53 +26,35 @@ export interface ImageCreationDraft {
   manualApi?: boolean;
   name?: string;
   type?: Asset['type'];
-  prompt?: string;
-  promptFormat?: Asset['promptFormat'];
   brief?: string;
   design?: string;
   finalPrompt?: string;
-  finalPromptFormat?: Asset['promptFormat'];
   templateSelections?: Asset['templateSelections'];
   referenceImages?: import('../../shared/domain').ReferenceImage[];
   creationIds?: string[];
   size?: string;
 }
 
-/** 旧正文仅在缺少画面描述时迁移；已存在素材始终以数据库最近编辑内容为准。 */
+/** 画面描述与完整提示词分别恢复；已存在素材以数据库最近编辑内容为准。 */
 export function resolveInitialImageContent(
   draft: ImageCreationDraft,
   asset?: Pick<
     Asset,
-    'type' | 'brief' | 'description' | 'design' | 'prompt' | 'promptFormat' | 'templateSelections'
+    'type' | 'brief' | 'description' | 'design' | 'prompt' | 'templateSelections'
   >,
 ) {
   if (asset)
     return {
       brief: assetSummary(asset),
-      design: asset.design ?? asset.prompt,
+      design: asset.design ?? '',
       finalPrompt: asset.prompt,
-      promptFormat: asset.promptFormat ?? ('legacy-body' as const),
       templateSelections: asset.templateSelections,
     };
   return {
     brief: draft.brief ?? '',
-    design: draft.design ?? draft.prompt ?? '',
-    finalPrompt: draft.finalPrompt ?? draft.prompt ?? '',
-    promptFormat: draft.finalPromptFormat ?? draft.promptFormat ?? ('legacy-body' as const),
+    design: draft.design ?? '',
+    finalPrompt: draft.finalPrompt ?? '',
     templateSelections: draft.templateSelections,
-  };
-}
-
-/** 正文与格式必须来自同一份快照，旧草稿不能借用后来资产的 complete 标记。 */
-export function resolveInitialAssetPrompt(
-  draft: Pick<ImageCreationDraft, 'prompt' | 'promptFormat'>,
-  asset?: Pick<Asset, 'prompt' | 'promptFormat'>,
-) {
-  if (draft.prompt !== undefined)
-    return { prompt: draft.prompt, promptFormat: draft.promptFormat ?? ('legacy-body' as const) };
-  return {
-    prompt: asset?.prompt ?? '',
-    promptFormat: asset?.promptFormat ?? ('legacy-body' as const),
   };
 }
 

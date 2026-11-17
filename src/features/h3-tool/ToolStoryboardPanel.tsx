@@ -30,6 +30,7 @@ export function ToolStoryboardPanel({
   onChange,
   onTargetChange,
   onNotice,
+  onBusyChange,
 }: {
   input: H3ToolInput;
   target: ToolBoardTarget;
@@ -37,6 +38,7 @@ export function ToolStoryboardPanel({
   onChange: (input: H3ToolInput) => void;
   onTargetChange: (target: ToolBoardTarget) => void;
   onNotice: (message: string) => void;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const [pending, setPending] = useState('');
   const [selectedId, setSelectedId] = useState('');
@@ -51,6 +53,7 @@ export function ToolStoryboardPanel({
   const language = draft.language ?? 'zh';
   const signature = boardSignature(input, target);
   const history = useToolHistory('h3-board', offset, {
+    recordId: input.archiveId,
     sessionId: input.storyboard!.sessionId,
     targetKey: boardTargetKey(target),
   });
@@ -91,6 +94,10 @@ export function ToolStoryboardPanel({
   const adopted = !!version && draft.adopted?.id === version.id;
   const stale = !!version && version.signature !== signature;
 
+  useEffect(() => {
+    onBusyChange?.(!!pending || captureOpen);
+    return () => onBusyChange?.(false);
+  }, [pending, captureOpen, onBusyChange]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -187,7 +194,12 @@ export function ToolStoryboardPanel({
       );
       if (!selection?.paths.length) return;
       const media = await unwrap(
-        window.studio.h3Tool.importMedia({ paths: selection.paths, kind: 'image' }),
+        window.studio.h3Tool.importMedia({
+          paths: selection.paths,
+          kind: 'image',
+          recordId: input.archiveId,
+          toolKind: 'h3-video',
+        }),
       );
       if (alive.current) addImportedImage(media[0]);
     });
@@ -489,7 +501,13 @@ function ToolFrameCapture({
     }
   }
   return (
-    <Modal title="截取视频画面" wide onClose={onClose}>
+    <Modal
+      title="截取视频画面"
+      wide
+      onClose={() => {
+        if (!pending) onClose();
+      }}
+    >
       {source && (
         <video className="full-preview" src={source} ref={videoRef} controls preload="metadata" />
       )}

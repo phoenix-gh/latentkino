@@ -156,7 +156,6 @@ function BoardSession({
   const [productionCollapsed, setProductionCollapsed] = useState(
     () => readPreference(PRODUCTION_COLLAPSED_KEY) === 'true',
   );
-  const [historyPart, setHistoryPart] = useState({ shotId: '', index: 0 });
   const [productionTab, setProductionTab] = useState<ProductionTab>(() =>
     readPreference(PRODUCTION_TAB_KEY) === 'image' ? 'image' : 'video',
   );
@@ -1061,7 +1060,6 @@ function BoardSession({
 
   const modeOf = (shot: BoardShot) => resolveShotMode(shot, supportsReference);
   const currentSegments = current ? boardSegments(productionWorkspace, current.id) : [];
-  const historyPartIndex = historyPart.shotId === current?.id ? historyPart.index : 0;
 
   return (
     <div className="workbench storyboard-workbench">
@@ -1210,7 +1208,7 @@ function BoardSession({
               onCopy={() => setCopyOpen(true)}
               onPickReferences={() => setReferencePickerOpen(true)}
               onZoomReference={(fileId, name) => setZoom({ fileId, title: `素材预览：${name}` })}
-              voiceSegment={currentSegments[Math.min(historyPartIndex, currentSegments.length - 1)]}
+              voiceSegment={currentSegments[0]}
               acceptsAudio={workflowAcceptsAudio(generationFor(modeOf(current))?.workflow)}
               onVoiceOverridesChange={(segment, voiceOverrides) =>
                 void changeVoiceOverrides(segment, voiceOverrides)
@@ -1240,13 +1238,11 @@ function BoardSession({
               collapsed={productionCollapsed}
               onTabChange={(tab) => {
                 setProductionTab(tab);
-                setHistoryPart({ shotId: current.id, index: 0 });
               }}
               onToggle={() => setProductionCollapsed(!productionCollapsed)}
               historyDisabled={globalBusy || !!currentPending || !currentSegments.length}
               onHistory={() => {
-                const segment =
-                  currentSegments[Math.min(historyPartIndex, currentSegments.length - 1)];
+                const segment = currentSegments[0];
                 if (segment) setHistorySegment(segment);
               }}
               video={
@@ -1267,7 +1263,6 @@ function BoardSession({
                   onTranslate={(segment, from) => void translatePrompt(segment, from)}
                   onGenerate={(segment, workflow) => void generateSegment(segment, workflow)}
                   onAdopt={(segment, resultId) => void adoptVideo(segment, resultId)}
-                  onPartChange={(index) => setHistoryPart({ shotId: current.id, index })}
                   keyframeNotice={keyframeReviewText(current)}
                   playback={beatPlayback?.shotId === current.id ? beatPlayback : undefined}
                 />

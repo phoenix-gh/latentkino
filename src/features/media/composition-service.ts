@@ -214,7 +214,10 @@ export class CompositionService {
       await runMediaTool(resolveToolPath('ffmpeg'), args);
       const info = await probeMedia(temp);
       await rename(temp, final);
-      const file = await this.media.register(final);
+      const file = await this.media.register(final, undefined, {
+        ...this.media.owner(plan),
+        category: '成片',
+      });
       return update({ status: 'succeeded', fileId: file.id, info });
     } catch (error) {
       update({

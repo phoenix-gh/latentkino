@@ -11,6 +11,7 @@ import {
 import type { ImageGenerationTarget } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
+import { toolMediaOwner } from '../../storage/media-layout';
 import {
   assert,
   type GenerationResult,
@@ -85,17 +86,25 @@ export class H3ToolService {
       targetKey?: string;
       successfulOnly?: boolean;
       selectedId?: string;
+      /** 只列出该制作记录的任务；快照中的记录身份沿用 input.archiveId 字段。 */
+      recordId?: string;
     } = {},
   ): {
     items: ToolHistoryItem[];
     total: number;
     selected?: ToolHistoryItem;
   } {
+    const recordId = z.string().uuid().optional().parse(input.recordId);
     const offset = Math.max(0, Math.trunc(input.offset ?? 0));
     const limit = Math.min(50, Math.max(1, Math.trunc(input.limit ?? 20)));
     const rows = this.db
       .list<Job>('job')
       .filter((job) => job.snapshot.tool?.kind === (input.kind ?? 'h3-video'))
+      .filter((job) => !recordId || job.snapshot.tool?.input.archiveId === recordId)
+      // 独立图片工具只显示不属于任何制作记录的图片，制作中的图片留在对应记录里。
+      .filter((job) =>
+        recordId || input.kind !== 'h3-image' ? true : !job.snapshot.tool?.input.archiveId,
+      )
       .filter((job) => !input.sessionId || job.snapshot.tool?.board?.sessionId === input.sessionId)
       .filter(
         (job) =>
@@ -120,16 +129,28 @@ export class H3ToolService {
     };
   }
 
-  async importMedia(input: { paths: string[]; kind: ToolMediaKind }): Promise<ToolMedia[]> {
+  async importMedia(input: {
+    paths: string[];
+    kind: ToolMediaKind;
+    recordId?: string;
+    toolKind?: 'h3-video' | 'h3-image';
+  }): Promise<ToolMedia[]> {
     const parsed = z
       .object({
         paths: z.array(z.string().min(1)).min(1).max(9),
         kind: z.enum(['image', 'video', 'audio']),
+        recordId: z.string().uuid().optional(),
+        toolKind: z.enum(['h3-video', 'h3-image']).optional(),
       })
       .parse(input);
     const selected: ToolMedia[] = [];
+    // 同一批导入共用一个归属；没有制作记录的独立工具以本次导入作为生成身份。
+    const owner = {
+      ...toolMediaOwner(parsed.toolKind ?? 'h3-video', randomUUID(), parsed.recordId),
+      category: '输入素材',
+    };
     for (const path of parsed.paths) {
-      const file = await this.media.importFile(path);
+      const file = await this.media.importFile(path, owner);
       assert(
         file.mime.startsWith(`${parsed.kind}/`),
         'INVALID_MEDIA',
@@ -186,6 +207,8 @@ export class H3ToolService {
   }
 
   async generateImage(input: {
+    /** 从制作记录内生成时传入，结果归入该记录的历史与媒体目录。 */
+    recordId?: string;
     prompt: string;
     mode?: 'text' | 'reference';
     references?: ToolMedia[];
@@ -211,6 +234,7 @@ export class H3ToolService {
       imageOptions: { aspectRatio, resolution, target: input.target },
       toolInput: {
         ...DEFAULT_H3_INPUT,
+        archiveId: z.string().uuid().optional().parse(input.recordId),
         prompt,
         mode: mode === 'reference' ? 'Reference' : 'T2VA',
         references,

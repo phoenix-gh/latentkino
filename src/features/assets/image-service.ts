@@ -20,7 +20,6 @@ import {
   type Video,
   type ModelConfig,
 } from '../../shared/domain';
-import { assembleAssetImagePrompt } from '../../shared/asset-image-prompt';
 import {
   imageModelSizes,
   imageModelTimeoutMs,
@@ -147,16 +146,11 @@ export class ImageCreationService {
         'INVALID_ASSET_CONTENT',
         '简单描述、画面描述和提示词关联信息必须是文字。',
       );
-    assert(
-      !input.promptFormat || ['legacy-body', 'complete'].includes(input.promptFormat),
-      'INVALID_PROMPT_FORMAT',
-    );
     new AssetTemplateService(this.db).validateSelections(
       input.assetType,
       input.templateSelections,
       asset?.templateSelections,
     );
-    const promptFormat = input.promptFormat ?? asset?.promptFormat;
     // 独立创作没有正式素材也必须在提交时留下内容，之后输入或正式设定变化不能影响它。
     const contentSnapshot = structuredClone(
       assetEditableContent({
@@ -166,20 +160,13 @@ export class ImageCreationService {
         design: input.design,
         referenceImages: referenceImages.map(({ image }) => image),
         prompt: input.prompt,
-        promptFormat,
         templateSelections: input.templateSelections,
         promptDesignRevision: input.promptDesignRevision,
       }),
     );
     const video = asset?.videoId ? this.db.require<Video>('video', asset.videoId) : undefined;
     assert(!video || video.projectId === project.id, 'PROJECT_MISMATCH');
-    const finalPrompt = assembleAssetImagePrompt({
-      type: input.assetType,
-      prompt: input.prompt,
-      promptFormat,
-      project,
-      video,
-    });
+    const finalPrompt = input.prompt;
     let jobId: string | undefined;
     let imageModel: ModelConfig | undefined;
     if (input.source === 'workflow') {
@@ -248,7 +235,6 @@ export class ImageCreationService {
         model: imageModel?.model ?? input.model,
         apiTimeoutMs: imageModel ? imageModelTimeoutMs(imageModel) : undefined,
         finalPrompt,
-        promptFormat,
         templateSelections: contentSnapshot.templateSelections
           ? { ...contentSnapshot.templateSelections }
           : undefined,
@@ -362,7 +348,11 @@ export class ImageCreationService {
         await writeFile(path, downloaded.bytes);
         await probeMedia(path);
         if (this.disposed || controller.signal.aborted) return;
-        const file = await this.assets.media.register(path);
+        const file = await this.assets.media.register(
+          path,
+          undefined,
+          this.assets.media.owner(this.db.require<ImageCreation>('image_creation', creationId)),
+        );
         if (this.disposed || controller.signal.aborted) return;
         const current = this.db.require<ImageCreation>('image_creation', creationId);
         this.update(creationId, { fileIds: [...current.fileIds, file.id] });
@@ -392,7 +382,6 @@ export class ImageCreationService {
             ...assetSummaryFields(record.assetType, record.brief ?? ''),
             design: record.design,
             prompt: record.prompt,
-            promptFormat: record.promptFormat,
             templateSelections: record.templateSelections,
             promptDesignRevision: record.promptDesignRevision,
           };
@@ -432,7 +421,10 @@ export class ImageCreationService {
       );
       await probeMedia(path);
       files.push({
-        file: await this.assets.media.importFile(path),
+        file: await this.assets.media.importFile(path, {
+          projectId: input.projectId,
+          assetType: input.type,
+        }),
         name: basename(path, extname(path)),
       });
     }

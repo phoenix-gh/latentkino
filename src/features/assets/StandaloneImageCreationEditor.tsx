@@ -61,7 +61,6 @@ export function StandaloneImageCreationEditor({
   const [design, setDesign] = useState(initialContent.design);
   const [referenceImages, setReferenceImages] = useState(storedDraft.referenceImages ?? []);
   const [finalPrompt, setFinalPrompt] = useState(initialContent.finalPrompt);
-  const [promptFormat, setPromptFormat] = useState(initialContent.promptFormat);
   const [templateSelections, setTemplateSelections] = useState(initialContent.templateSelections);
   const [records, setRecords] = useState<ImageCreation[]>([]);
   const [creationIds, setCreationIds] = useState<string[]>(() =>
@@ -114,10 +113,7 @@ export function StandaloneImageCreationEditor({
           referenceImages,
           creationIds,
           templateSelections,
-          prompt: finalPrompt,
-          promptFormat,
           finalPrompt,
-          finalPromptFormat: promptFormat,
         } satisfies ImageCreationDraft),
       );
     } catch {
@@ -141,7 +137,6 @@ export function StandaloneImageCreationEditor({
     creationIds,
     templateSelections,
     finalPrompt,
-    promptFormat,
   ]);
 
   useEffect(() => {
@@ -257,7 +252,6 @@ export function StandaloneImageCreationEditor({
         );
         if (alive.current) {
           setFinalPrompt(composed.text);
-          setPromptFormat('complete');
         }
         const record = await unwrap(
           window.studio.images.create({
@@ -265,7 +259,6 @@ export function StandaloneImageCreationEditor({
             assetId: asset?.id,
             source: options.source,
             prompt: composed.text,
-            promptFormat: 'complete',
             name,
             assetType: type,
             brief,
@@ -326,7 +319,6 @@ export function StandaloneImageCreationEditor({
         ...assetSummaryFields(type, brief),
         design,
         prompt: finalPrompt,
-        promptFormat,
         templateSelections,
       }
     : undefined;

@@ -5,7 +5,7 @@ import { H3ToolPage } from '../features/h3-tool/H3ToolPage';
 import { ImageToolPage } from '../features/h3-tool/ImageToolPage';
 import { SpeechToolPage } from '../features/h3-tool/SpeechToolPage';
 import { FavoritesPage } from '../features/favorites/FavoritesPage';
-import { TaskDrawer } from '../features/jobs/TaskDrawer';
+import { TaskDrawerButton } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
 import { EpisodeAssetsWorkbench } from '../features/storyboard/EpisodeAssetsWorkbench';
 import { StoryboardWorkbench } from '../features/storyboard/StoryboardWorkbench';
@@ -37,7 +37,6 @@ import {
   FolderOpen,
   Save,
   CheckCircle2,
-  ListTodo,
   Wrench,
   ImagePlus,
   AudioLines,
@@ -54,7 +53,6 @@ export default function App() {
   const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
   const lastProjectPage = useRef('videos');
   const [comfyInitialTab, setComfyInitialTab] = useState('workflow');
-  const [taskDrawerOpen, setTaskDrawerOpen] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]),
     [projectId, setProjectId] = useState(''),
     [videos, setVideos] = useState<Video[]>([]),
@@ -299,10 +297,7 @@ export default function App() {
             <CheckCircle2 size={15} />
             {hasUnsaved ? '有未保存修改' : '已保存'}
           </span>
-          <button className="text-button" aria-label="任务" onClick={() => setTaskDrawerOpen(true)}>
-            <ListTodo size={15} />
-            任务
-          </button>
+          <TaskDrawerButton />
           <button
             className="text-button"
             aria-label="打开设置"
@@ -515,7 +510,15 @@ export default function App() {
         </nav>
       </aside>
       <main className="main-workspace">
-        {page === 'tools' && settings && <H3ToolPage settings={settings} />}
+        {page === 'tools' && settings && (
+          <H3ToolPage
+            settings={settings}
+            onDirtyChange={setHasUnsaved}
+            setGuard={(handler) => {
+              guard.current = handler;
+            }}
+          />
+        )}
         {page === 'image-tool' && settings && <ImageToolPage settings={settings} />}
         {page === 'speech-tool' && settings && <SpeechToolPage settings={settings} />}
         {page === 'favorites' && <FavoritesPage />}
@@ -686,7 +689,6 @@ export default function App() {
       </main>
       {/* 提示浮在顶部栏中间的空白处，不遮挡右下角的生成、采用等操作按钮。 */}
       <Toaster position="top-center" offset={{ top: 8 }} closeButton />
-      {taskDrawerOpen && <TaskDrawer onClose={() => setTaskDrawerOpen(false)} />}
       {modal && (
         <Modal title={modal === 'project' ? '新建项目' : '新建视频'} onClose={() => setModal(null)}>
           <form

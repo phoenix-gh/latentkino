@@ -21,6 +21,10 @@ import { DEFAULT_H3_INPUT } from '../../src/features/h3-tool/types';
 import type { Job, Workflow } from '../../src/shared/domain';
 import { adapterTemplatePath } from '../../src/features/prompts/adapter-templates';
 import { effectiveTemplate } from '../../src/features/prompts/overrides';
+import {
+  KEYFRAME_START_RULE,
+  KEYFRAME_END_RULE,
+} from '../../src/features/prompts/operations/output-contracts';
 import { BUILTIN_ADAPTER_IDS } from '../../src/shared/prompt-adapter';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
@@ -359,6 +363,12 @@ test('storyboard prompts reuse the grid template and image jobs remain outside p
   const generated = await board.writePrompt({ input, target: { kind: 'grid' } });
   expect(generated.prompt.zh).toBe('两格黑白素描');
   expect(JSON.stringify(rewrite.mock.calls[0][2])).toContain('黑白铅笔');
+  const messages = rewrite.mock.calls[0][2];
+  const context = JSON.parse(String(messages.at(-1)?.content).trim().split('\n').at(-1)!);
+  expect(context.target).toEqual({ kind: 'grid' });
+  expect(context).not.toHaveProperty('shot');
+  expect(context.purpose).not.toMatch(/第一瞬间|开始|结束|尾帧/);
+  expect(String(messages[0].content)).not.toMatch(/shot\.frame|第一瞬间|尾帧/);
   const imageWorkflow = db.put('workflow', randomUUID(), { ...workflow, outputType: 'image' }).data;
   settings.setImageGenerationDefaults({ source: 'workflow', workflowId: imageWorkflow.id });
   const withPrompt = setStoryboardTarget(
@@ -414,6 +424,147 @@ test('storyboard prompts reuse the grid template and image jobs remain outside p
       target: { kind: 'grid' },
     }),
   ).toThrow('至少');
+});
+
+test.each([
+  {
+    name: 'selected middle shot start in Chinese',
+    target: { kind: 'keyframe', shotId: 'two' } as const,
+    language: 'zh' as const,
+    selectedShotIndex: 1,
+    frame: 'start',
+    timeSeconds: 2,
+    earlier: ['开门'],
+    next: '检查车门上的凹痕',
+    frameRule: KEYFRAME_START_RULE,
+    prompt: {
+      zh: '人物右手在髋侧握棍，右肘弯曲，棍身斜向地面。',
+      en: 'The figure holds the stick beside the right hip, right elbow bent and stick angled down.',
+    },
+  },
+  {
+    name: 'last shot end in English',
+    target: { kind: 'last_frame' } as const,
+    language: 'en' as const,
+    selectedShotIndex: 2,
+    frame: 'end',
+    timeSeconds: 8,
+    earlier: ['开门', '举棍，挥落，击中车门'],
+    next: undefined,
+    frameRule: KEYFRAME_END_RULE,
+    prompt: {
+      zh: '人物检查完车门上的凹痕，垂手站在车旁。',
+      en: 'Having finished inspecting the dent, the figure stands beside the car with arms down.',
+    },
+  },
+])('storyboard image prompt uses $name and reaches the image job unchanged', async (testCase) => {
+  const { db, assets, settings, tool, llm, workflow } = fixture();
+  const board = new ToolStoryboardService(db, assets.media, settings, llm, tool);
+  settings.resolveModel = vi.fn().mockReturnValue({ provider: {}, model: {} });
+  const rewrite = vi.spyOn(llm, 'generate').mockResolvedValue(JSON.stringify(testCase.prompt));
+  const input = {
+    ...DEFAULT_H3_INPUT,
+    prompt: '人物开门后举棍击中车门，再检查凹痕',
+    seconds: 8,
+    shots: [
+      { id: 'one', start: 0, end: 2, text: '开门' },
+      { id: 'two', start: 2, end: 5, text: '举棍，挥落，击中车门' },
+      { id: 'three', start: 5, end: 8, text: '检查车门上的凹痕' },
+    ],
+    storyboard: emptyStoryboard(randomUUID()),
+  };
+  const generated = await board.writePrompt({ input, target: testCase.target });
+  const messages = rewrite.mock.calls[0][2];
+  const context = JSON.parse(String(messages.at(-1)?.content));
+  expect(context.shot).toEqual({
+    summary: input.prompt,
+    beat: input.shots[testCase.selectedShotIndex].text,
+    frame: testCase.frame,
+    frameNote: testCase.frameRule,
+    timeSeconds: testCase.timeSeconds,
+    earlier: testCase.earlier,
+    ...(testCase.next ? { next: testCase.next } : {}),
+  });
+  expect(context.selectedShot).toEqual(input.shots[testCase.selectedShotIndex]);
+  expect(context.shots).toEqual(input.shots);
+  expect(context.target).toEqual(testCase.target);
+  expect(context.purpose).toContain(testCase.frameRule);
+  expect(String(messages[0].content)).toContain('开始的第一瞬间');
+  expect(String(messages[0].content)).toContain('动作进行中的画面');
+  expect(String(messages[0].content)).toContain('shot.frame 为 end');
+  expect(generated.prompt).toEqual(testCase.prompt);
+  const imageWorkflow = db.put('workflow', randomUUID(), { ...workflow, outputType: 'image' }).data;
+  settings.setImageGenerationDefaults({ source: 'workflow', workflowId: imageWorkflow.id });
+  const withPrompt = setStoryboardTarget(input, testCase.target, {
+    language: testCase.language,
+    prompt: generated.prompt,
+    promptSignatures: { zh: generated.signature, en: generated.signature },
+    imports: [],
+  });
+  const job = board.generateImage({ input: withPrompt, target: testCase.target });
+  expect(job.snapshot.prompt).toBe(testCase.prompt[testCase.language]);
+  expect(job.snapshot.workflow?.id).toBe(imageWorkflow.id);
+  expect(job.snapshot.tool?.board?.target).toEqual(testCase.target);
+  expect(rewrite).toHaveBeenCalledTimes(1);
+});
+
+test('fast opening action keeps the keyframe before the first new action and preserves user edits', async () => {
+  const { db, assets, settings, tool, llm, workflow } = fixture();
+  const board = new ToolStoryboardService(db, assets.media, settings, llm, tool);
+  settings.resolveModel = vi.fn().mockReturnValue({ provider: {}, model: {} });
+  const rewrite = vi.spyOn(llm, 'generate').mockResolvedValue(
+    JSON.stringify({
+      zh: '男子右肘弯曲，持棍手位于右髋旁，女主躯干直立，肩膀位于髋部正上方。',
+      en: 'The man holds the stick at his right hip with elbow bent; the woman stands upright.',
+    }),
+  );
+  const input = {
+    ...DEFAULT_H3_INPUT,
+    prompt: '第一帧就在交手中，没有片头走路对峙。雨巷里女主与黑衣男子近身交手，连续动作快速衔接。',
+    shots: [
+      {
+        id: 'sweep',
+        start: 0,
+        end: 5,
+        text: '黑衣男子右手甩棍向女主太阳穴横扫，女主后仰闪避，随后抬腿反击。',
+      },
+    ],
+    storyboard: emptyStoryboard(randomUUID()),
+  };
+  const target = { kind: 'keyframe', shotId: 'sweep' } as const;
+  const generated = await board.writePrompt({ input, target });
+  const messages = rewrite.mock.calls[0][2];
+  const context = JSON.parse(String(messages.at(-1)?.content));
+  const systemPrompt = String(messages[0].content);
+  expect(context.shot.summary).toBe(input.prompt);
+  expect(context.shot.beat).toBe(input.shots[0].text);
+  expect(context.shot.frame).toBe('start');
+  expect(context.shot.timeSeconds).toBe(0);
+  expect(context.shot.frameNote).toBe(KEYFRAME_START_RULE);
+  expect(context.purpose).toContain(KEYFRAME_START_RULE);
+  // 视频可以直接进入交手，但起始图仍要还原横扫和后仰发生前的关节、持物与重心。
+  expect(context.shot.frameNote).toContain('本镜头第一个新动作发生前的边界状态');
+  expect(context.shot.frameNote).toContain('关节姿态、持物位置与重心');
+  expect(context.shot.frameNote).toContain('不能画成这些动作刚开始或已经进行的姿态');
+  expect(context.shot.frameNote).toContain('开场交手、没有铺垫等要求不改变这个取帧位置');
+  expect(systemPrompt).toContain('手臂尚未伸到两人之间');
+  expect(systemPrompt).toContain('闪避前的主体保持原有躯干和重心，而非已经后仰');
+  expect(systemPrompt).toContain('不能只把“正在”改成“刚开始”');
+  expect(systemPrompt).toContain('不能靠一句“尚未击中”掩盖已经挥击的姿态');
+  expect(systemPrompt).not.toMatch(/如果镜头明确从正在进行的动作切入|不强行回退到动作之前/);
+  const imageWorkflow = db.put('workflow', randomUUID(), { ...workflow, outputType: 'image' }).data;
+  settings.setImageGenerationDefaults({ source: 'workflow', workflowId: imageWorkflow.id });
+  const editedPrompt =
+    '按用户修改：女主上身直立，双脚前后错开；男子屈肘将甩棍握在右髋旁，棍身朝下。';
+  const withPrompt = setStoryboardTarget(input, target, {
+    language: 'zh',
+    prompt: { ...generated.prompt, zh: editedPrompt },
+    promptSignatures: { zh: generated.signature, en: generated.signature },
+    imports: [],
+  });
+  const job = board.generateImage({ input: withPrompt, target });
+  expect(job.snapshot.prompt).toBe(editedPrompt);
+  expect(rewrite).toHaveBeenCalledTimes(1);
 });
 
 test('shot rewrite preserves total duration and rejects invalid model output without changing history', async () => {

@@ -55,9 +55,9 @@ export function applyExtractedAssets(
   resolutions: AssetResolution[] = [],
   generateAsset?: (assetId: string) => unknown,
 ) {
-  const rows = extractedAssetsSchema.parse(content),
-    choices = resolutionSchema.parse(resolutions),
-    assets = db.list<Asset>('asset', video.projectId);
+  const rows = extractedAssetsSchema.parse(content);
+  const choices = resolutionSchema.parse(resolutions);
+  const assets = db.list<Asset>('asset', video.projectId);
   assert(
     new Set(choices.map((c) => c.rowIndex)).size === choices.length,
     'INVALID_ASSET_RESOLUTION',
@@ -106,14 +106,15 @@ export function applyExtractedAssets(
       assets.push(copy);
       continue;
     }
-    const candidates = extractionCandidates(row, assets, video.id),
-      choice = choices.find((c) => c.rowIndex === rowIndex);
+    const candidates = extractionCandidates(row, assets, video.id);
+    const choice = choices.find((candidate) => candidate.rowIndex === rowIndex);
     if (!candidates.length) {
       assert(!choice, 'ASSET_CONFLICT_CHANGED', '同名资产已变化，请重新核对。');
+      // 提取结果是画面描述，不能作为完整提示词提交；出图时使用当前素材模板。
       db.put(
         'asset',
         randomUUID(),
-        { ...row, projectId: video.projectId, videoId: video.id },
+        { ...row, design: row.prompt, prompt: '', projectId: video.projectId, videoId: video.id },
         0,
         video.projectId,
       );
@@ -137,8 +138,9 @@ export function applyExtractedAssets(
       {
         ...asset,
         ...assetSummaryFields(asset.type, assetSummary(row)),
-        prompt: row.prompt,
-        promptFormat: 'legacy-body' as const,
+        // 覆盖描述后清空此前的完整提示词，避免新版本继续使用旧设定。
+        design: row.prompt,
+        prompt: '',
         promptDesignRevision: undefined,
       },
       asset.revision,
@@ -172,7 +174,6 @@ function copySharedIntoEpisode(db: StudioDb, video: Video, target: Asset, name: 
       prompt: target.prompt,
       design: target.design,
       templateSelections: target.templateSelections,
-      promptFormat: target.promptFormat,
       promptDesignRevision: target.promptDesignRevision,
       sourceAssetVersionId: versionId,
       adoptedVersionId: versionId,

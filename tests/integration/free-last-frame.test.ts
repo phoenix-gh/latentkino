@@ -8,6 +8,10 @@ import { ProjectService } from '../../src/features/projects/service';
 import { AssetService } from '../../src/features/assets/service';
 import { StoryboardService } from '../../src/features/storyboard/service';
 import { KeyframeService } from '../../src/features/storyboard/keyframe-service';
+import {
+  KEYFRAME_START_RULE,
+  KEYFRAME_END_RULE,
+} from '../../src/features/prompts/operations/output-contracts';
 import { LAST_FRAME_ID, type BoardShot } from '../../src/features/storyboard/types';
 import type { Asset, Video } from '../../src/shared/domain';
 
@@ -221,7 +225,7 @@ test('保存分镜段时尾帧提示词草稿会保存下来', () => {
   expect(saved.lastFrame?.prompt.zh).toBe('刺猬回头');
 });
 
-test('尾帧的提示词上下文标明画镜头结束时的画面，首帧不标', () => {
+test('首尾帧的提示词上下文分别标明动作开始前与结束后的画面', () => {
   const shot = singleBeatShot(video);
   keyframes.addKeyframe({
     videoId: video.id,
@@ -244,6 +248,7 @@ test('尾帧的提示词上下文标明画镜头结束时的画面，首帧不�
       .context_json as string,
   );
   expect(end.shot.frame).toBe('end');
-  expect(end.shot.frameNote).toContain('结束');
-  expect(start.shot.frame).toBeUndefined();
+  expect(end.shot.frameNote).toBe(KEYFRAME_END_RULE);
+  expect(start.shot.frame).toBe('start');
+  expect(start.shot.frameNote).toBe(KEYFRAME_START_RULE);
 });

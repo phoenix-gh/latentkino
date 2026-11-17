@@ -61,6 +61,8 @@ test('复制分镜段：未保存的修改一起复制到另一个视频的最�
     const rail = page.getByRole('complementary', { name: '分镜段列表' });
     const items = rail.locator('.board-rail-item');
     await expect(items).toHaveCount(2);
+    await expect(page.getByRole('tablist', { name: '旧版拆分段落' })).toHaveCount(0);
+    await expect(page.locator('.board-video-stage')).toBeVisible();
 
     // 改了标题还没保存：复制前会先保存，复制出去的是改过的内容。
     await items.nth(0).click();

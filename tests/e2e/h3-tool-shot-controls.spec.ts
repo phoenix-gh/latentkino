@@ -89,7 +89,7 @@ test('duration fields and drag handles preserve shot identity, duration and enab
     await expect(page.locator('.h3-shot-times input')).toHaveCount(3);
     await expect(page.getByLabel('时长（秒）', { exact: true })).toHaveValue('6');
     const originalIds = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem('h3-tool-draft-v1')!).shots.map(
+      JSON.parse(localStorage.getItem('h3-video-archive-v1')!).input.shots.map(
         (shot: { id: string }) => shot.id,
       ),
     );
@@ -106,7 +106,7 @@ test('duration fields and drag handles preserve shot identity, duration and enab
     await expect(page.getByLabel('镜头 2 持续时间（秒）', { exact: true })).toHaveValue('3.00');
     await expect(page.getByLabel('镜头 3 持续时间（秒）', { exact: true })).toHaveValue('2.00');
     const movedIds = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem('h3-tool-draft-v1')!).shots.map(
+      JSON.parse(localStorage.getItem('h3-video-archive-v1')!).input.shots.map(
         (shot: { id: string }) => shot.id,
       ),
     );

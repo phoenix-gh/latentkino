@@ -6,6 +6,12 @@ import type { AssetTemplateStage } from '../../../shared/asset-template';
 
 export const BILINGUAL_JSON = '只返回 JSON 对象，包含 zh、en 两个非空字符串。';
 
+/** 关键帧取动作边界，不能用“刚开始做”把动作进行中的画面当作起始状态。 */
+export const KEYFRAME_START_RULE =
+  '起始关键帧是本镜头第一个新动作发生前的边界状态：只画出手、举起、移动或闪避之前已经成立的站位、关节姿态、持物位置与重心；不能画成这些动作刚开始或已经进行的姿态。总述中的快速节奏、开场交手、没有铺垫等要求不改变这个取帧位置；前面镜头已经造成的状态应当保留。';
+export const KEYFRAME_END_RULE =
+  '尾帧画本段最后一个镜头结束时、动作完成后的静态状态，保留已经形成的动作结果，不回退到起始姿态。';
+
 /** 两步方式第一步：只写与模型无关的中文描述，结构与语言交给适配器处理。 */
 export const DESCRIPTION_OUTPUT_CONTRACT =
   '只返回中文的本段视频描述正文：写清主体、环境、动作过程、镜头运动、声音与时间安排，只引用实际提供的图片。不写目标模型专用的字段名、结构或英文提示词，不返回 JSON，不添加解释。';
@@ -14,7 +20,10 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
   script: '用中文写一个完整、适合目标时长的简短故事脚本。直接返回脚本正文。',
   storyboardImage:
     BILINGUAL_JSON +
-    '只画这个镜头开始的那一瞬间的静态画面；前后镜头只用于理解衔接，不画进图里。使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不画成多格，不改变素材身份。',
+    KEYFRAME_START_RULE +
+    '只有 shot.frame 为 end 或 target.kind 为 last_frame 时使用尾帧规则：' +
+    KEYFRAME_END_RULE +
+    '前后镜头只用于理解衔接，不画进图里。使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不画成多格，不改变素材身份。',
   storyboardGrid:
     BILINGUAL_JSON +
     '为当前分镜段编写一张宫格故事板的图片提示词：按给定行列与格数排版，每格对应 storyboard_grid 中的一格并在左上角标序号；黑白铅笔素描、背景简洁、除序号外不写文字；依据参考图顺序保持角色、场景与道具身份。',

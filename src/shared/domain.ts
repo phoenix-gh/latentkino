@@ -1,9 +1,5 @@
 import type { ProductionMode, ProjectProductionMode } from './production-flows';
-import type {
-  AssetPromptFormat,
-  AssetTemplateAssetType,
-  AssetTemplateSelection,
-} from './asset-template';
+import type { AssetTemplateAssetType, AssetTemplateSelection } from './asset-template';
 import type { VideoVisualStyle, StylePreset } from './visual-style';
 import type { CoverTemplate, VideoCover } from './cover';
 import type {
@@ -207,8 +203,7 @@ export interface Asset extends Entity {
   /** 美术设定与图片提示词独立保存，编辑其中一项不覆盖另一项。 */
   design?: string;
   templateSelections?: AssetTemplateSelection;
-  /** 旧记录缺省为正文拼接；新模板生成的完整提示词直接提交。 */
-  promptFormat?: AssetPromptFormat;
+  /** 完整提示词对应的画面描述签名，用于判断描述编辑后是否需要重新组装。 */
   promptDesignRevision?: string;
   referenceImages?: ReferenceImage[];
   /** 音色素材：参考音频的逐字文本，可不填。音色描述复用 description。 */
@@ -226,7 +221,6 @@ export type AssetEditableContent = Pick<
   | 'description'
   | 'design'
   | 'prompt'
-  | 'promptFormat'
   | 'promptDesignRevision'
   | 'templateSelections'
   | 'referenceImages'
@@ -255,7 +249,19 @@ export interface ReferenceImage extends Entity {
   fileId: Id;
   name: string;
 }
+/** 视频制作记录的 SQLite kind；沿用历史键名，避免已有制作和任务快照断开关联。 */
+export const VIDEO_RECORD_KIND = 'h3_video_archive';
+export interface MediaOwner {
+  projectId?: string;
+  videoId?: string;
+  assetType?: string;
+  tool?: string;
+  productionId?: string;
+  category?: string;
+}
 export interface MediaFile extends Entity {
+  /** 媒体的原始归属，跨视频引用不会改变实际存储位置。 */
+  owner?: MediaOwner;
   root: string;
   relativePath: string;
   mime: string;

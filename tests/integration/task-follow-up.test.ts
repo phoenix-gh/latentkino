@@ -465,6 +465,109 @@ test('task listing defaults to fifty records and caps requested pages at one hun
     setup.jobs.stop();
   }));
 
+test('task pages avoid full request reads and resolve related names only for the selected page', async () =>
+  withContinuousFixture(async (fixture) => {
+    const setup = environment(fixture);
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2027-01-01T00:00:00Z'));
+      const oldJob = setup.seed({ status: 'succeeded' });
+      for (let index = 0; index < 60; index += 1) setup.seed({ status: 'succeeded' });
+      vi.setSystemTime(new Date('2027-01-02T00:00:00Z'));
+      fixture.db.put('job', 'latest-a', {
+        ...oldJob,
+        createdAt: undefined,
+        status: 'unknown',
+        followUpStoppedAt: '2027-01-02T01:00:00Z',
+      });
+      fixture.db.put('job', 'latest-z', {
+        ...oldJob,
+        createdAt: undefined,
+        status: 'running',
+      });
+      const originalList = fixture.db.list;
+      const fullReads = vi.spyOn(fixture.db, 'list').mockImplementation((kind, parentId) => {
+        if (kind === 'job' || kind === 'image_creation')
+          throw new Error('任务摘要不应读取完整生成请求');
+        return originalList(kind, parentId);
+      });
+      const relatedReads = vi.spyOn(fixture.db, 'get');
+
+      expect(setup.jobs.list({ offset: 1, limit: 1 })).toMatchObject({
+        total: 63,
+        items: [{ id: 'latest-a', projectName: 'P', targetName: '图片工作流' }],
+      });
+      expect(relatedReads.mock.calls).toEqual([['project', fixture.project.id]]);
+      relatedReads.mockClear();
+      expect(setup.jobs.list({ limit: 2 }).items.map((task) => task.id)).toEqual([
+        'latest-z',
+        'latest-a',
+      ]);
+      expect(relatedReads.mock.calls).toEqual([['project', fixture.project.id]]);
+      relatedReads.mockClear();
+      expect(setup.jobs.list({ scope: 'active', limit: 1 })).toMatchObject({
+        total: 1,
+        items: [{ id: 'latest-z', status: 'running' }],
+      });
+      expect(relatedReads.mock.calls).toEqual([['project', fixture.project.id]]);
+      fullReads.mockRestore();
+      relatedReads.mockRestore();
+    } finally {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      setup.jobs.stop();
+    }
+  }));
+
+test('projected task summaries preserve tool priority and API, audio and missing-metadata fallbacks', async () =>
+  withContinuousFixture(async (fixture) => {
+    const setup = environment(fixture);
+    const snapshots = {
+      tool: { tool: { kind: 'h3-image' }, description: '工具任务说明' },
+      video: { videoApi: { modelName: '', model: 'video-model', providerName: '' } },
+      image: { imageApi: { modelName: '', model: 'image-model', providerName: '' } },
+      audio: { workflow: { name: '音频工作流', outputType: 'audio' }, description: '声音段落' },
+      missing: {},
+    };
+    for (const [id, snapshot] of Object.entries(snapshots)) {
+      fixture.db.put('job', id, {
+        projectId: id === 'missing' ? 'deleted-project' : fixture.project.id,
+        status: 'succeeded',
+        snapshot,
+      });
+    }
+    const summaries = Object.fromEntries(setup.jobs.list().items.map((task) => [task.id, task]));
+
+    expect(summaries.tool).toMatchObject({
+      projectName: '工具箱',
+      targetName: '工具任务说明',
+      mediaType: 'image',
+    });
+    expect(summaries.video).toMatchObject({
+      mediaType: 'video',
+      modelName: 'video-model',
+      serviceName: '视频 API',
+    });
+    expect(summaries.image).toMatchObject({
+      mediaType: 'image',
+      modelName: 'image-model',
+      serviceName: '图片 API',
+    });
+    expect(summaries.audio).toMatchObject({
+      mediaType: 'audio',
+      targetName: '音频工作流',
+      modelName: '音频工作流',
+      serviceName: 'ComfyUI',
+    });
+    expect(summaries.missing).toMatchObject({
+      projectName: '已删除项目',
+      targetName: '生成任务',
+      modelName: '生成任务',
+      serviceName: 'ComfyUI',
+    });
+    setup.jobs.stop();
+  }));
+
 test('global task summaries merge image creations before filtering and paging without duplicating linked jobs', async () =>
   withContinuousFixture(async (fixture) => {
     const setup = environment(fixture);

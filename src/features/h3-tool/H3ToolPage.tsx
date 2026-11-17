@@ -1,6 +1,15 @@
-/** H3 独立工具单页：本地草稿负责输入，任务服务负责持久化执行与历史，不读取当前项目。 */
+/** H3 独立工具单页：制作记录管理输入与历史，任务服务负责执行，不读取当前项目。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, Copy, Sparkles, WandSparkles } from 'lucide-react';
+import { VideoRecordPicker } from '../video-records/VideoRecordPicker';
+import {
+  ChevronDown,
+  Copy,
+  FilePlus2,
+  FolderOpen,
+  Save,
+  Sparkles,
+  WandSparkles,
+} from 'lucide-react';
 import type { Settings } from '../../shared/domain';
 import { Button, copyText, unwrap } from '../../renderer/ui';
 import {
@@ -20,13 +29,7 @@ import type { ShotBeat } from '../storyboard/types';
 import { NativeSelect } from '../../components/ui/native-select';
 import { registerUnsavedChanges } from '../../renderer/dialogs';
 import { ExecutionTarget } from '../cloud/ExecutionTarget';
-import {
-  DEFAULT_H3_INPUT,
-  H3_TOOL_MODES,
-  type H3ToolInput,
-  type ToolMedia,
-  type ToolMediaKind,
-} from './types';
+import { H3_TOOL_MODES, type H3ToolInput, type ToolMedia, type ToolMediaKind } from './types';
 import { resolveH3Workflow, toolResolutions, validateH3Input } from './rules';
 import { ToolMediaInputs, type ImageDestination } from './ToolMediaInputs';
 import { ToolHistory } from './ToolHistory';
@@ -35,36 +38,25 @@ import { boardTargetKey, emptyStoryboard } from './storyboard-state';
 import type { ToolBoardTarget } from './types';
 import { ToolImageDialog } from './ToolImageDialog';
 import { useToolHistory } from './useToolHistory';
+import { useVideoRecord } from '../video-records/useVideoRecord';
+import { VideoRecordConfirmation } from '../video-records/VideoRecordConfirmation';
+import { VideoRecordNameDialog } from '../video-records/VideoRecordNameDialog';
 
-const DRAFT_KEY = 'h3-tool-draft-v1';
 const MEDIA_EXTENSIONS: Record<ToolMediaKind, string[]> = {
   image: ['png', 'jpg', 'jpeg', 'webp'],
   video: ['mp4', 'webm', 'mov', 'mkv'],
   audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'],
 };
 
-function readDraft(): H3ToolInput {
-  try {
-    const stored = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
-    if (
-      stored &&
-      H3_TOOL_MODES.some((option) => option.mode === stored.mode) &&
-      typeof stored.prompt === 'string' &&
-      Array.isArray(stored.references)
-    )
-      return {
-        ...DEFAULT_H3_INPUT,
-        ...stored,
-        storyboard: stored.storyboard ?? emptyStoryboard(crypto.randomUUID()),
-      };
-  } catch {
-    /* 损坏的草稿不影响打开工具；历史仍由后台独立保存。 */
-  }
-  return { ...structuredClone(DEFAULT_H3_INPUT), storyboard: emptyStoryboard(crypto.randomUUID()) };
-}
-
-export function H3ToolPage({ settings }: { settings: Settings }) {
-  const [input, setInput] = useState<H3ToolInput>(readDraft);
+export function H3ToolPage({
+  settings,
+  setGuard,
+  onDirtyChange,
+}: {
+  settings: Settings;
+  setGuard?: (guard: ((next: () => void) => void) | null) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const [pending, setPending] = useState(false);
   const [outputTab, setOutputTab] = useState<'video' | 'storyboard'>('video');
   const [boardTarget, setBoardTarget] = useState<ToolBoardTarget>({ kind: 'grid' });
@@ -75,6 +67,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
     sequence: number;
   }>();
   const [importing, setImporting] = useState(false);
+  const [boardBusy, setBoardBusy] = useState(false);
   const [imageDestination, setImageDestination] = useState<ImageDestination>();
   const [selectedId, setSelectedId] = useState('');
   const [offset, setOffset] = useState(0);
@@ -82,13 +75,42 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
   const [invalidField, setInvalidField] = useState('');
   const submitting = useRef(false);
   const promptRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // 制作记录持有输入草稿；切换记录时由 resetRecordView 清理只属于上一条记录的视图状态。
+  const showNotice = useCallback(
+    (message: string) => setNotice((current) => ({ message, sequence: current.sequence + 1 })),
+    [],
+  );
+  const resetRecordView = useCallback((selectedJobId?: string) => {
+    setSelectedId(selectedJobId ?? '');
+    setOffset(0);
+    setPlaybackRange(undefined);
+    setOutputTab('video');
+    setBoardTarget({ kind: 'grid' });
+    setImageDestination(undefined);
+    setInvalidField('');
+    setBoardBusy(false);
+  }, []);
+  const record = useVideoRecord({
+    blocked: pending || rewriting || importing || boardBusy || !!imageDestination,
+    selectedJobId: selectedId,
+    onReset: resetRecordView,
+    onNotice: showNotice,
+  });
+  const input = record.input;
+  const setInput = record.setInput;
   const latestInput = useRef(input);
   latestInput.current = input;
-  const rootRef = useRef<HTMLDivElement>(null);
-  const history = useToolHistory('h3-video', offset, { successfulOnly: true, selectedId });
+  const history = useToolHistory('h3-video', offset, {
+    successfulOnly: true,
+    selectedId,
+    recordId: record.recordId,
+  });
   const workflow = resolveH3Workflow(settings, input.mode);
   const mentionChoices = toolMentionChoices(input);
-  const controlsBusy = pending || rewriting;
+  const controlsBusy = pending || rewriting || record.busy || !record.ready;
+  const recordControlsBusy = controlsBusy || importing || boardBusy || !!imageDestination;
   const generationSeconds = toolGenerationSeconds(input.shots, input.seconds);
   const hasShots = !!input.shots?.length;
   const currentHistory =
@@ -98,19 +120,21 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
   const resolutions = toolResolutions(workflow);
   const durationOptions =
     workflow?.durationOptions.filter((seconds) => seconds >= 1 && seconds <= 15) ?? [];
-  const showNotice = useCallback(
-    (message: string) => setNotice((current) => ({ message, sequence: current.sequence + 1 })),
-    [],
-  );
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(DRAFT_KEY, JSON.stringify(input));
-    } catch {
-      /* 本地存储不可用时保留本次内存输入。 */
-    }
-  }, [input]);
   useEffect(() => registerUnsavedChanges(() => submitting.current), []);
+  useEffect(() => {
+    onDirtyChange?.(record.dirty);
+    return () => onDirtyChange?.(false);
+  }, [record.dirty, onDirtyChange]);
+  useEffect(() => {
+    setGuard?.((next) => {
+      if (!record.canLeave()) {
+        showNotice('正在处理当前视频制作记录，请完成后再切换页面。');
+        return;
+      }
+      next();
+    });
+    return () => setGuard?.(null);
+  }, [record.canLeave, setGuard, showNotice]);
   useEffect(() => {
     if (
       boardTarget.kind === 'keyframe' &&
@@ -188,7 +212,12 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
       );
       if (!selection?.paths.length) return;
       const media = await unwrap(
-        window.studio.h3Tool.importMedia({ paths: selection.paths, kind }),
+        window.studio.h3Tool.importMedia({
+          paths: selection.paths,
+          kind,
+          recordId: record.recordId,
+          toolKind: 'h3-video',
+        }),
       );
       addMedia(media, destination);
     } catch (error) {
@@ -220,6 +249,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
   function restoreInput(restored: H3ToolInput) {
     setInput({
       ...restored,
+      archiveId: input.archiveId,
       storyboard: restored.storyboard ?? emptyStoryboard(crypto.randomUUID()),
     });
     setInvalidField('');
@@ -307,12 +337,29 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
 
   return (
     <div className="h3-tool-page" ref={rootRef}>
-      <header className="page-heading">
+      <header className="page-heading video-record-heading">
         <div>
           <h1>H3 视频生成</h1>
+          <span className="video-record-status" aria-label="视频制作记录状态">
+            {record.name} · {record.dirty || !record.saved ? '未保存' : '已保存'}
+          </span>
+        </div>
+        <div className="video-record-actions">
+          <Button small disabled={recordControlsBusy} onClick={record.newRecord}>
+            <FilePlus2 size={14} />
+            新建
+          </Button>
+          <Button small disabled={recordControlsBusy} onClick={() => record.openRecord()}>
+            <FolderOpen size={14} />
+            打开
+          </Button>
+          <Button small disabled={recordControlsBusy} onClick={record.save}>
+            <Save size={14} />
+            保存
+          </Button>
         </div>
       </header>
-      <div className="h3-tool-layout">
+      <div className="h3-tool-layout" inert={record.busy || !record.ready}>
         <section className="h3-tool-controls" aria-label="视频生成输入">
           <div className="h3-mode-cards" role="radiogroup" aria-label="生成模式">
             {H3_TOOL_MODES.map((option, index) => (
@@ -396,6 +443,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
                 onChange={(shots, seconds) => updateInput({ shots, seconds })}
                 onPlay={playShot}
                 onOpenStoryboard={(shot) => {
+                  if (boardBusy) return;
                   setBoardTarget({ kind: 'keyframe', shotId: shot.id });
                   setOutputTab('storyboard');
                 }}
@@ -553,6 +601,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
           <div className="h3-production-tabs" role="tablist" aria-label="生成结果视图">
             <button
               role="tab"
+              disabled={boardBusy}
               aria-selected={outputTab === 'video'}
               onClick={() => setOutputTab('video')}
             >
@@ -560,6 +609,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
             </button>
             <button
               role="tab"
+              disabled={boardBusy}
               aria-selected={outputTab === 'storyboard'}
               onClick={() => setOutputTab('storyboard')}
             >
@@ -569,6 +619,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
           <div className="h3-production-body">
             {outputTab === 'video' ? (
               <ToolHistory
+                key={record.recordId}
                 items={history.items}
                 selectedId={selectedId}
                 selectedItem={history.selected}
@@ -578,6 +629,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
                 onOffset={setOffset}
                 onRestore={restoreInput}
                 onNotice={showNotice}
+                onBusyChange={setBoardBusy}
                 playbackRange={playbackRange}
               />
             ) : (
@@ -592,6 +644,7 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
                 }}
                 onTargetChange={setBoardTarget}
                 onNotice={showNotice}
+                onBusyChange={setBoardBusy}
               />
             )}
           </div>
@@ -599,9 +652,26 @@ export function H3ToolPage({ settings }: { settings: Settings }) {
       </div>
       {imageDestination && (
         <ToolImageDialog
+          recordId={record.recordId}
           onClose={() => setImageDestination(undefined)}
           onUse={useGeneratedImage}
           onNotice={showNotice}
+        />
+      )}
+      {record.confirmation && <VideoRecordConfirmation onChoose={record.resolveChoice} />}
+      {record.records && (
+        <VideoRecordPicker
+          records={record.records}
+          currentId={record.recordId}
+          onChoose={record.resolveRecord}
+          onRemove={record.removeRecord}
+          removingId={record.removingId}
+        />
+      )}
+      {record.naming && (
+        <VideoRecordNameDialog
+          name={record.name === '未命名制作记录' ? '未命名视频' : record.name}
+          onChoose={record.resolveName}
         />
       )}
       <NoticeToast key={notice.sequence} message={notice.message} />

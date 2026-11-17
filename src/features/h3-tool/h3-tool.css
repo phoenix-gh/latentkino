@@ -1,5 +1,40 @@
 /* 与视频制作页一样，桌面模式只滚动编辑内容和历史，模式与生成操作保持可见。 */
 @layer components {
+  .video-record-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 42px;
+  }
+  .video-record-heading > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+  }
+  .video-record-status {
+    color: var(--muted-foreground);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 260px;
+  }
+  .video-record-actions {
+    display: flex;
+    flex-shrink: 0;
+    gap: 6px;
+  }
+  @media (max-width: 1100px) {
+    .video-record-heading > div:first-child {
+      flex-direction: column;
+      gap: 1px;
+    }
+    .video-record-status {
+      max-width: 180px;
+    }
+  }
   .favorites-page {
     overflow: auto;
   }
@@ -1466,4 +1501,34 @@
   border-left: 1px solid var(--background);
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
+}
+
+/* 记录项复用 Button，需要覆盖按钮工具类的固定高度和不换行，因此放在 layer 之外。 */
+.video-record-list {
+  display: grid;
+  gap: 8px;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+.video-record-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.video-record-row > .video-record-item {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: auto;
+  min-height: 64px;
+  padding: 12px;
+  gap: 6px;
+  text-align: left;
+  white-space: normal;
+}
+.video-record-item > span {
+  font-size: 12px;
+  color: var(--muted-foreground);
 }

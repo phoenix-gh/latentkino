@@ -16,6 +16,15 @@ export const emptyStoryboard = (sessionId: string): ToolStoryboard => ({
   keyframes: {},
   lastFrame: emptyBoardDraft(),
 });
+
+/** 会话编号和默认语言不算编辑内容；未填写主提示词时也要保留分镜里的文字与图片。 */
+export function hasStoryboardContent(storyboard?: ToolStoryboard): boolean {
+  if (!storyboard) return false;
+  return [storyboard.grid, ...Object.values(storyboard.keyframes), storyboard.lastFrame].some(
+    (draft) =>
+      !!(draft.prompt.zh.trim() || draft.prompt.en.trim() || draft.adopted || draft.imports.length),
+  );
+}
 export const boardTargetKey = (target: ToolBoardTarget) =>
   target.kind === 'keyframe' ? `keyframe:${target.shotId}` : target.kind;
 export function storyboardTarget(input: H3ToolInput, target: ToolBoardTarget): ToolBoardDraft {
@@ -96,20 +105,6 @@ export function toolFrame(input: H3ToolInput, role: 'first' | 'last'): ToolMedia
   return (
     manual ?? (adopted ? { fileId: adopted.fileId, name: adopted.name, kind: 'image' } : undefined)
   );
-}
-export function validateBoardAdoptions(input: H3ToolInput) {
-  for (const item of adoptedBoardVersions(input)) {
-    const used =
-      input.mode === 'Reference' ||
-      (['I2VA', 'FL2VA'].includes(input.mode) && item.role === 'first' && !input.firstFrame) ||
-      (['L2VA', 'FL2VA'].includes(input.mode) && item.role === 'last' && !input.lastFrame);
-    if (used)
-      assert(
-        item.version.signature === boardSignature(input, item.target),
-        'STALE_STORYBOARD',
-        '分镜图对应的内容或素材已变化，请重新生成并采用。',
-      );
-  }
 }
 export function adoptBoardVersion(
   input: H3ToolInput,

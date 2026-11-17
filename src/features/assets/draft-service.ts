@@ -40,7 +40,6 @@ const editableContentSchema = z
       )
       .optional(),
     prompt: z.string(),
-    promptFormat: z.enum(['legacy-body', 'complete']).optional(),
     promptDesignRevision: z.string().optional(),
     templateSelections: z
       .object({

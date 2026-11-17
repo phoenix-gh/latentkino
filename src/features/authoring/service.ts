@@ -1323,7 +1323,7 @@ export class AuthoringService {
     assetId?: string;
     draftRevision?: number;
     imageSize?: string;
-  }): Promise<{ text: string; promptFormat?: 'complete' }> {
+  }): Promise<{ text: string }> {
     const parsed = imageCreationStageSchema.safeParse(input);
     assert(parsed.success, 'INVALID_ASSET', '图片创作的类型或输入内容格式无效。');
     const requestInput = parsed.data;
@@ -1373,12 +1373,10 @@ export class AuthoringService {
       templateSelections,
       contextAsset?.templateSelections,
     );
-    const request = templates.buildRequest({
+    const templateInput = {
       projectId: project.id,
       assetId: savedAsset?.id,
       assetType: requestInput.assetType,
-      stage: requestInput.stage,
-      purpose: requestInput.stage === 'imagePrompt' ? 'image-generation' : 'text-generation',
       imageSize: requestInput.imageSize,
       assetOverrides: {
         name: requestInput.name,
@@ -1388,17 +1386,16 @@ export class AuthoringService {
         prompt: requestInput.prompt ?? contextAsset?.prompt ?? '',
         templateSelections,
       },
-    });
+    };
     if (requestInput.stage === 'imagePrompt') {
       // 图片提示词仅填充固定模板，不再额外调用文字模型改写用户确认过的画面描述。
-      const text = request.messages
-        .map((message) => message.content.trim())
-        .filter(Boolean)
-        .join('\n\n');
-      assert(text, 'EMPTY_PROMPT', '图片模板组装结果为空，请检查模板和画面描述。');
-      assert(text.length <= 64000, 'GENERATION_TOO_LARGE', '图片提示词超过 64000 字符。');
-      return { text, promptFormat: 'complete' };
+      return { text: templates.buildImagePrompt(templateInput) };
     }
+    const request = templates.buildRequest({
+      ...templateInput,
+      stage: requestInput.stage,
+      purpose: 'text-generation',
+    });
     const modelSelection = this.model(project);
     const text = await this.llm.generate(
       modelSelection.provider,
@@ -1509,7 +1506,6 @@ export class AuthoringService {
           ? { design: text }
           : {
               prompt: text,
-              promptFormat: 'complete' as const,
               promptDesignRevision: assetDesignSignature(asset.design),
             };
       const editedAsset = { ...asset, ...patch };

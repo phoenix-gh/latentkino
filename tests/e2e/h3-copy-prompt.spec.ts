@@ -12,16 +12,19 @@ test('generate menu copies the current plain prompt without submitting a job', a
     const page = await app.firstWindow();
     await page.evaluate((defaults) => {
       localStorage.setItem(
-        'h3-tool-draft-v1',
+        'h3-video-archive-v1',
         JSON.stringify({
-          ...defaults,
-          autoRewrite: true,
-          prompt: '雨夜追逐',
-          shots: [
-            { id: 'one', start: 0, end: 2, text: '人物奔跑', enabled: true },
-            { id: 'two', start: 2, end: 3, text: '此镜头不复制', enabled: false },
-            { id: 'three', start: 3, end: 5, text: '转身望向街口', enabled: true },
-          ],
+          input: {
+            ...defaults,
+            archiveId: crypto.randomUUID(),
+            autoRewrite: true,
+            prompt: '雨夜追逐',
+            shots: [
+              { id: 'one', start: 0, end: 2, text: '人物奔跑', enabled: true },
+              { id: 'two', start: 2, end: 3, text: '此镜头不复制', enabled: false },
+              { id: 'three', start: 3, end: 5, text: '转身望向街口', enabled: true },
+            ],
+          },
         }),
       );
     }, DEFAULT_H3_INPUT);

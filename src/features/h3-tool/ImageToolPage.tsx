@@ -99,7 +99,11 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
       );
       if (!selection?.paths.length) return;
       const media = await unwrap(
-        window.studio.h3Tool.importMedia({ paths: selection.paths, kind: 'image' }),
+        window.studio.h3Tool.importMedia({
+          paths: selection.paths,
+          kind: 'image',
+          toolKind: 'h3-image',
+        }),
       );
       setDraft((current) => ({ ...current, references: [...current.references, ...media] }));
     } catch (error) {

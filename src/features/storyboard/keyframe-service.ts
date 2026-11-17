@@ -10,6 +10,7 @@ import type { StudioDb } from '../../storage/database';
 import type { AssetService } from '../assets/service';
 import type { StoryboardService } from './service';
 import { keyframeSignature } from './signatures';
+import { KEYFRAME_START_RULE, KEYFRAME_END_RULE } from '../prompts/operations/output-contracts';
 import { shotTextForModel, withoutOffCamera } from './shot-text';
 import { promptShot } from '../prompts/context';
 import {
@@ -32,9 +33,6 @@ type FrameExtractor = {
 };
 
 const EMPTY_PROMPT = { zh: '', en: '' };
-
-const END_FRAME_NOTE =
-  '这张图是本段视频的最后一帧：画这个镜头结束时（动作完成后）的静态画面，不是镜头开始的一瞬间。';
 
 /**
  * 关键帧图片提示词看到的镜头：本段简述、该镜头文字（去掉镜头外的句子），
@@ -169,9 +167,13 @@ export class KeyframeService {
       ? {
           ...keyframePromptShot(shot, beatIndex, text),
           frame: 'end' as const,
-          frameNote: END_FRAME_NOTE,
+          frameNote: KEYFRAME_END_RULE,
         }
-      : keyframePromptShot(shot, beatIndex, text);
+      : {
+          ...keyframePromptShot(shot, beatIndex, text),
+          frame: 'start' as const,
+          frameNote: KEYFRAME_START_RULE,
+        };
     const modelShot = promptShot({ ...shot, referenceVersionIds: referenceIds }, true);
     values.segment = JSON.stringify(modelShot);
     values.shot_description = keyframeShot.beat;

@@ -56,12 +56,13 @@ test('episode image creator submits the assembled template with video style and 
       type: 'character',
       name: '小猫',
       description: '橘猫，蓝色背带裤',
-      prompt: '橘色短毛猫，绿色眼睛，蓝色背带裤',
+      design: '橘色短毛猫，绿色眼睛，蓝色背带裤',
+      prompt: '',
     });
     const app = await launchDesktop(f.root);
     try {
-      const page = await app.firstWindow(),
-        errors: string[] = [];
+      const page = await app.firstWindow();
+      const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.getByRole('button', { name: '素材准备', exact: true }).click();
@@ -73,18 +74,18 @@ test('episode image creator submits the assembled template with video style and 
       await expect.poll(() => submitted).toContain(body);
       expect(submitted).toContain('毛毡纤维，柔和照明');
       expect(submitted).not.toContain('项目水墨');
+      expect(submitted.split(body)).toHaveLength(2);
       const saved = await page.evaluate(async (videoId) => {
         const result = await window.studio.videos.get({ videoId });
         if (!result.ok) throw Error(result.error.message);
         return result.value;
       }, f.video.id);
-      expect(saved.assets.find((item) => item.id === asset.id)?.prompt).toBe(body);
+      expect(saved.assets.find((item) => item.id === asset.id)?.prompt).toBe('');
       const job = saved.jobs.find((item) => item.assetId === asset.id);
       expect(job?.snapshot.prompt).toBe(submitted);
       expect(job?.snapshot.assetContent).toMatchObject({
         design: body,
         prompt: submitted,
-        promptFormat: 'complete',
       });
       await expect(editor.getByLabel('画面描述', { exact: true })).toHaveText(body);
       expect(errors).toEqual([]);

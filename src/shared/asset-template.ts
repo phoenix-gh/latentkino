@@ -10,7 +10,6 @@ export type AssetTemplateSelection = Partial<Record<AssetTemplateStage, string>>
   /** 构图编号；不填用方案默认，NO_COMPOSITION 为无。 */
   composition?: string;
 };
-export type AssetPromptFormat = 'legacy-body' | 'complete';
 
 export const ASSET_TEMPLATE_TYPE_LABELS: Record<AssetTemplateAssetType, string> = {
   character: '角色',

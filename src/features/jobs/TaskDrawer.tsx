@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AudioLines, Film, Image as ImageIcon, RefreshCw } from 'lucide-react';
+import { AudioLines, Film, Image as ImageIcon, ListTodo, RefreshCw } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { Button, Empty, Modal, Status, unwrap } from '../../renderer/ui';
@@ -15,6 +15,20 @@ type TaskScope = 'active' | 'all';
 type TaskDay = { label: string; tasks: TaskItem[] };
 
 const PAGE_SIZE = 50;
+
+/** 开关留在按钮内部，打开任务抽屉不再让当前编辑器和整个 App 跟着重渲染。 */
+export function TaskDrawerButton() {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button className="text-button" aria-label="任务" onClick={() => setOpen(true)}>
+        <ListTodo size={15} />
+        任务
+      </button>
+      {open && <TaskDrawer onClose={() => setOpen(false)} />}
+    </>
+  );
+}
 
 /** 按创建日期分组：今天、昨天，其余写月日（跨年时带年份）。列表已按创建时间倒序。 */
 function groupByDay(tasks: TaskItem[], now = new Date()): TaskDay[] {

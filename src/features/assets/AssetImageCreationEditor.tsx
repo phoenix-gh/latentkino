@@ -217,7 +217,6 @@ export function AssetImageCreationEditor({
     setDraft({
       ...source,
       prompt: assembled.text,
-      promptFormat: 'complete',
       promptDesignRevision: assetDesignSignature(source.design),
     });
     const submitted = await flush();

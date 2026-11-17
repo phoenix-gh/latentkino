@@ -798,7 +798,10 @@ export class EditingService {
       'INVALID_MEDIA',
       '无法读取图片，请选择 PNG、JPG 或 WebP 图片。',
     );
-    const file = await this.media.importFile(input.path);
+    const file = await this.media.importFile(
+      input.path,
+      this.media.owner({ videoId: input.videoId }),
+    );
     return { fileId: file.id, width: info.width, height: info.height, name: basename(input.path) };
   }
   /** 版本选择弹窗加入素材栏，或把手动加入的素材移出素材栏；只改显示标记，不删除生成结果。 */
@@ -866,7 +869,7 @@ export class EditingService {
           '[out]',
           path,
         ]);
-        const file = await this.media.register(path);
+        const file = await this.media.register(path, undefined, { category: '缓存' });
         this.db.put('edit_sound', key, { fileId: file.id }, cached?.revision ?? 0);
         result[name] = file.id;
       } catch (error) {
@@ -920,7 +923,7 @@ export class EditingService {
         '1',
         path,
       ]);
-      const file = await this.media.register(path);
+      const file = await this.media.register(path, undefined, { category: '缓存' });
       this.db.put('edit_mask', key, { fileId: file.id }, cached?.revision ?? 0);
       return file.id;
     } catch (error) {
@@ -951,7 +954,7 @@ export class EditingService {
         '1',
         path,
       ]);
-      const file = await this.media.register(path);
+      const file = await this.media.register(path, undefined, { category: '缓存' });
       return this.db.put('edit_waveform', `waveform-${sourceId}`, { fileId: file.id }).data;
     } catch (error) {
       await unlink(path).catch(() => {});
@@ -992,7 +995,10 @@ export class EditingService {
       'INVALID_MEDIA',
       '素材时长不可读取。',
     );
-    const file = await this.media.importFile(input.path);
+    const file = await this.media.importFile(
+      input.path,
+      this.media.owner({ videoId: input.videoId }),
+    );
     return this.db.put(
       'edit_source',
       randomUUID(),
@@ -1329,8 +1335,11 @@ export class EditingService {
           });
         },
       });
-      const info = await probeMedia(path),
-        file = await this.media.register(path);
+      const info = await probeMedia(path);
+      const file = await this.media.register(path, undefined, {
+        ...this.media.owner({ videoId: doc.videoId }),
+        category: '成片',
+      });
       path = '';
       update({
         status: 'succeeded',
