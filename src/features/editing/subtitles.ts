@@ -104,9 +104,18 @@ const BASE_DISPLAY_MS = 1000;
 const PER_WORD_MS = 450;
 const MIN_OVERLAP_MS = MIN_SUBTITLE_US / 1000;
 
+/** 过短的交集可能只是上一句尾音，不能据此认定已定位到当前台词。 */
+export function speechOverlapsCue(sentence: TranscriptCue, region: TranscriptCue): boolean {
+  return (
+    Math.min(region.endMs, sentence.endMs) - Math.max(region.startMs, sentence.startMs) >=
+    MIN_OVERLAP_MS
+  );
+}
+
 /**
  * 将句子边界收紧到实际人声范围，避免按词数截短或为可读性越过人声结尾。
- * 空数组表示没有检测到人声；undefined 仅兼容未提供检测结果的调用。
+ * 人声检测可能漏掉合成声、喊声和短台词；没有匹配范围时保留识别时间，不能删除已有台词。
+ * undefined 仅兼容未提供检测结果的调用。
  * 用户设置的提前/延后量由 placeTranscript 统一应用。
  */
 export function refineCueTiming(
@@ -123,12 +132,8 @@ export function refineCueTiming(
     });
   }
   return sentences.flatMap((sentence) => {
-    const overlapping = speech.filter(
-      (region) =>
-        Math.min(region.endMs, sentence.endMs) - Math.max(region.startMs, sentence.startMs) >=
-        MIN_OVERLAP_MS,
-    );
-    if (!overlapping.length) return [];
+    const overlapping = speech.filter((region) => speechOverlapsCue(sentence, region));
+    if (!overlapping.length) return [{ ...sentence }];
     const startMs = Math.max(
       sentence.startMs,
       Math.min(...overlapping.map((region) => region.startMs)),

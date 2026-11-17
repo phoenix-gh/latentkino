@@ -8,6 +8,8 @@ test-results/
 playwright-report/
 *.log
 resources/media-tools/*.exe
+resources/speech/whisper/*.exe
+resources/speech/whisper/*.dll
 *.sqlite*
 .env*
 !\.env.example

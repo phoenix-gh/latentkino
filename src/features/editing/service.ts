@@ -251,7 +251,7 @@ const graphicAssetSchema = z.object({
   ...graphicContentShape,
 });
 // 识别结果缓存的版本：时间修正规则变化后旧缓存不再使用。
-const TRANSCRIPT_CACHE_VERSION = 4;
+const TRANSCRIPT_CACHE_VERSION = 7;
 /** 字幕识别：每次识别前按设置取当前识别方式（本地 whisper 或 API）；测试可替换成假的识别。 */
 export interface SubtitleRecognition {
   recognizer: () => SubtitleRecognizer;
@@ -725,7 +725,7 @@ export class EditingService {
           .digest('hex');
         let cues = this.db.get<{ cues: TranscriptCue[] }>('subtitle_transcript', cacheId)?.data
           .cues;
-        if (!cues) {
+        if (!cues?.length) {
           try {
             cues = await recognizer.transcribe({
               path: this.media.resolve(source.fileId),
@@ -738,7 +738,8 @@ export class EditingService {
                 segmentTitle: source.title,
               },
             });
-            this.db.put('subtitle_transcript', cacheId, { cues });
+            // 空结果可能是漏识别，不缓存它，用户重试时才会真正重新处理。
+            if (cues.length) this.db.put('subtitle_transcript', cacheId, { cues });
           } catch (error) {
             failures.push({
               title: source.title,

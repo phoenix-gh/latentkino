@@ -10,6 +10,7 @@ import { EditingService } from '../../src/features/editing/service';
 import type { ClipAudio } from '../../src/features/editing/subtitle-api-transcriber';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 import { noteClip } from '../../src/features/editing/note-clips';
+import { createHash } from 'node:crypto';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
 
@@ -164,6 +165,45 @@ function fakeTranscriber() {
   };
   return { calls, transcribe };
 }
+
+test('旧版本和空字幕缓存不再阻止重新识别', async () =>
+  withContinuousFixture(async (fixture) => {
+    await adoptedClipFixture(fixture);
+    let calls = 0;
+    const editor = new EditingService(
+      fixture.db,
+      fixture.projects,
+      fixture.assets.media,
+      () => {},
+      {
+        recognizer: () => ({
+          cacheKey: 'local:test',
+          transcribe: async () => {
+            calls++;
+            return calls === 1 ? [] : [{ startMs: 0, endMs: 500, text: 'Recovered' }];
+          },
+        }),
+      },
+    );
+    const state = editor.get(fixture.video.id);
+    const clip = state.document.clips[0];
+    const source = state.sources.find((source) => source.id === clip.sourceId)!;
+    const oldKey = createHash('sha256')
+      .update(JSON.stringify([source.fileId, clip.inUs, clip.outUs, 'local:test', 6]))
+      .digest('hex');
+    fixture.db.put('subtitle_transcript', oldKey, {
+      cues: [{ startMs: 0, endMs: 9540, text: 'Old inaccurate timing' }],
+    });
+    expect(
+      (await editor.transcribe({ videoId: fixture.video.id, clips: [clip] })).subtitles,
+    ).toEqual([]);
+    expect(
+      (await editor.transcribe({ videoId: fixture.video.id, clips: [clip] })).subtitles[0].text,
+    ).toBe('Recovered');
+    expect(calls).toBe(2);
+    await editor.transcribe({ videoId: fixture.video.id, clips: [clip] });
+    expect(calls).toBe(2);
+  }));
 
 test('自动字幕：逐个识别 V1 片段的裁剪范围，按时间轴位置放置并缓存识别结果', async () =>
   withContinuousFixture(async (f) => {

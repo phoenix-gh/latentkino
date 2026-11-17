@@ -125,10 +125,12 @@ describe('refineCueTiming', () => {
     ).toEqual([{ startMs: 2000, endMs: 2300, text: 'Yes!' }]);
   });
 
-  test('成功检测且没有人声，或句子只落在非人声部分时不生成字幕', () => {
+  test('人声检测漏检时保留已识别台词及其原始时间', () => {
     const sentences = [{ startMs: 0, endMs: 1000, text: 'Thank you!' }];
-    expect(refineCueTiming(sentences, [])).toEqual([]);
-    expect(refineCueTiming(sentences, [{ startMs: 2000, endMs: 3000, text: '' }])).toEqual([]);
+    expect(refineCueTiming(sentences, [])).toEqual(sentences);
+    expect(refineCueTiming(sentences, [{ startMs: 2000, endMs: 3000, text: '' }])).toEqual(
+      sentences,
+    );
   });
   test('starts and ends each sentence within the overlapping speech', () => {
     const sentences = [
@@ -157,13 +159,13 @@ describe('refineCueTiming', () => {
 });
 
 describe('refineCueTiming readability', () => {
-  test('drops a tail shorter than the minimum subtitle duration', () => {
+  test('人声只覆盖很短的尾音时不丢弃整句台词', () => {
     expect(
       refineCueTiming(
         [{ startMs: 7000, endMs: 8000, text: 'Yeah!' }],
         [{ startMs: 6900, endMs: 7140, text: '' }],
       ),
-    ).toEqual([]);
+    ).toEqual([{ startMs: 7000, endMs: 8000, text: 'Yeah!' }]);
   });
 });
 
