@@ -45,7 +45,13 @@ import {
   GRAPHIC_FONTS,
   type GraphicFont,
 } from './graphics';
-import { buildAss, placeTranscript, type EditSubtitle, type TranscriptCue } from './subtitles';
+import {
+  buildAss,
+  buildSrt,
+  placeTranscript,
+  type EditSubtitle,
+  type TranscriptCue,
+} from './subtitles';
 import {
   MIN_SUBTITLE_BACKGROUND_OPACITY,
   MIN_SUBTITLE_WIDTH,
@@ -1016,17 +1022,42 @@ export class EditingService {
       input.videoId,
     ).data as EditSource;
   }
+  /** 单独导出字幕，不创建成片记录，也不更改剪辑工程。 */
+  async exportSubtitles(input: { videoId: string; expectedRevision: number }) {
+    const state = this.get(input.videoId);
+    assert(
+      state.document.revision === input.expectedRevision,
+      'REVISION_CONFLICT',
+      '剪辑已更新，请保存后重试。',
+    );
+    // 与成片导出共用占位移除规则，避免字幕文件相对视频错位。
+    const document = withoutNoteClips(state.document);
+    const content = buildSrt(document.subtitles ?? [], programDuration(document.clips));
+    assert(content, 'EMPTY_SUBTITLES', '成片时间范围内没有可导出的字幕。');
+    const file = await this.media.writeBuffer(Buffer.from(content, 'utf8'), '.srt', {
+      ...this.media.owner({ videoId: input.videoId }),
+      category: '成片',
+    });
+    return { fileId: file.id };
+  }
+
   /**
-   * subtitleLayouts：界面量好的圆角背景字幕排版（按字幕 id），导出据此画圆角框；
-   * 缺少某条时那条字幕的背景退回直角框，不影响导出。
+   * subtitleLayouts 是界面量好的圆角字幕排版；缺少时背景退回直角框。
+   * includeSubtitles 只影响本次合成副本，图文轨与原字幕轨保持不变。
    */
   render(input: {
     videoId: string;
     expectedRevision: number;
     purpose: 'preview' | 'export';
+    includeSubtitles?: boolean;
     subtitleLayouts?: Record<string, SubtitleLayout>;
   }) {
     assert(input.purpose === 'preview' || input.purpose === 'export', 'INVALID_PURPOSE');
+    assert(
+      input.includeSubtitles === undefined || typeof input.includeSubtitles === 'boolean',
+      'INVALID_SUBTITLE_OPTION',
+    );
+    const includeSubtitles = input.includeSubtitles ?? true;
     const layoutsParsed = subtitleLayoutsSchema.safeParse(input.subtitleLayouts);
     assert(layoutsParsed.success, 'INVALID_SUBTITLE_LAYOUT', '字幕排版无效。');
     const subtitleLayouts = layoutsParsed.data ?? {};
@@ -1043,6 +1074,7 @@ export class EditingService {
       (o) =>
         o.signature === state.signature &&
         o.purpose === input.purpose &&
+        (o.includeSubtitles ?? true) === includeSubtitles &&
         ['running', 'succeeded'].includes(o.status),
     );
     if (cached) {
@@ -1063,12 +1095,15 @@ export class EditingService {
         editRevision: doc.revision,
         signature: state.signature,
         purpose: input.purpose,
+        includeSubtitles,
         status: 'running' as const,
       },
       0,
       doc.videoId,
     ).data;
-    void this.execute(structuredClone(doc), state.sources, output, subtitleLayouts).catch(() => {});
+    const renderDocument = structuredClone(doc);
+    if (!includeSubtitles) renderDocument.subtitles = [];
+    void this.execute(renderDocument, state.sources, output, subtitleLayouts).catch(() => {});
     return output;
   }
   /** 取消正在处理的预览或成片：中止 ffmpeg，输出记为已取消，临时文件随之删除。 */

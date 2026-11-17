@@ -34,6 +34,31 @@ export interface TranscriptCue {
 /** 字幕最短显示时长；更短的字幕看不清，自动生成时丢弃，手动拉伸也不能短于它。 */
 export const MIN_SUBTITLE_US = 200_000;
 
+/** SRT 使用成片时间轴；裁掉片尾外的内容，毫秒取整后再过滤空区间。 */
+export function buildSrt(subtitles: EditSubtitle[], durationUs: number): string {
+  const cues = subtitles
+    .map((subtitle) => ({
+      startMs: Math.round(Math.max(0, subtitle.startUs) / 1000),
+      endMs: Math.round(Math.min(durationUs, subtitle.endUs) / 1000),
+      text: subtitle.text.replace(/\r\n?/g, '\n').trim(),
+    }))
+    .filter((cue) => cue.endMs > cue.startMs && cue.text)
+    .sort((first, second) => first.startMs - second.startMs || first.endMs - second.endMs);
+  return cues
+    .map(
+      (cue, index) =>
+        `${index + 1}\n${srtTime(cue.startMs)} --> ${srtTime(cue.endMs)}\n${cue.text}\n`,
+    )
+    .join('\n');
+}
+
+function srtTime(milliseconds: number): string {
+  const hours = Math.floor(milliseconds / 3600000);
+  const minutes = Math.floor(milliseconds / 60000) % 60;
+  const seconds = Math.floor(milliseconds / 1000) % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(milliseconds % 1000).padStart(3, '0')}`;
+}
+
 // whisper 把静音、音乐等非语音片段写成 [BLANK_AUDIO]、(music) 这类整句标记，不是台词。
 const NON_SPEECH = /^[[(（【][^\])）】]*[\])）】]$/;
 

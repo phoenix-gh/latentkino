@@ -137,6 +137,8 @@ export interface EditOutput extends Entity {
   editRevision: number;
   signature: string;
   purpose: 'preview' | 'export';
+  /** 缺省包含字幕，兼容旧导出；无字幕版单独缓存，不改动字幕轨。 */
+  includeSubtitles?: boolean;
   // cancelled：用户在处理中取消。
   status: 'running' | 'succeeded' | 'failed' | 'interrupted' | 'cancelled';
   // 处理进度（0–1），只在处理中、由服务从内存里附上，不落库。

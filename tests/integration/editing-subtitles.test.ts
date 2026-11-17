@@ -9,6 +9,7 @@ import {
 import { EditingService } from '../../src/features/editing/service';
 import type { ClipAudio } from '../../src/features/editing/subtitle-api-transcriber';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
+import { noteClip } from '../../src/features/editing/note-clips';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
 
@@ -31,6 +32,125 @@ async function adoptedClipFixture(f: Fixture) {
     segment.revision,
   );
 }
+
+test('导出 SRT 使用成片时间，裁剪片尾且不修改剪辑字幕', async () =>
+  withContinuousFixture(async (fixture) => {
+    await adoptedClipFixture(fixture);
+    const editor = new EditingService(fixture.db, fixture.projects, fixture.assets.media, () => {});
+    const document = editor.get(fixture.video.id).document;
+    const saved = editor.save({
+      ...document,
+      subtitles: [
+        { id: 'later', startUs: 600000, endUs: 1500000, text: '第二句\nSecond line' },
+        { id: 'first', startUs: 100000, endUs: 400000, text: 'Hello!' },
+        { id: 'outside', startUs: 2000000, endUs: 2500000, text: 'Outside' },
+      ],
+    });
+    const result = await editor.exportSubtitles({
+      videoId: fixture.video.id,
+      expectedRevision: saved.revision,
+    });
+    expect(readFileSync(fixture.assets.media.resolve(result.fileId), 'utf8')).toBe(
+      '1\n00:00:00,100 --> 00:00:00,400\nHello!\n\n2\n00:00:00,600 --> 00:00:01,000\n第二句\nSecond line\n',
+    );
+    expect(editor.get(fixture.video.id).document).toEqual(saved);
+    await expect(
+      editor.exportSubtitles({ videoId: fixture.video.id, expectedRevision: saved.revision - 1 }),
+    ).rejects.toThrow('剪辑已更新');
+  }));
+
+test(
+  '无字幕导出独立缓存，保留文字图文和原字幕轨',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptedClipFixture(fixture);
+      const editor = new EditingService(
+        fixture.db,
+        fixture.projects,
+        fixture.assets.media,
+        () => {},
+      );
+      const saved = editor.save({
+        ...editor.get(fixture.video.id).document,
+        subtitles: [{ id: 'subtitle', startUs: 0, endUs: 400000, text: 'WWWW WWWW' }],
+        graphics: [
+          {
+            id: 'graphic',
+            template: 'card',
+            color: 'custom',
+            background: '#000000',
+            startUs: 500000,
+            endUs: 1000000,
+            lines: [{ id: 'line', text: 'TITLE', atUs: 0 }],
+          },
+        ],
+      });
+      const request = {
+        videoId: fixture.video.id,
+        expectedRevision: saved.revision,
+        purpose: 'export' as const,
+      };
+      const normal = editor.render(request);
+      await expect
+        .poll(
+          () =>
+            editor.get(fixture.video.id).outputs.find((output) => output.id === normal.id)?.status,
+          { timeout: 30000 },
+        )
+        .toBe('succeeded');
+      const clean = editor.render({ ...request, includeSubtitles: false });
+      expect(clean.id).not.toBe(normal.id);
+      await expect
+        .poll(
+          () =>
+            editor.get(fixture.video.id).outputs.find((output) => output.id === clean.id)?.status,
+          { timeout: 30000 },
+        )
+        .toBe('succeeded');
+      const path = fixture.assets.media.resolve(
+        editor.get(fixture.video.id).outputs.find((output) => output.id === clean.id)!.fileId!,
+      );
+      expect(await darkPixels(path, fixture.root, 0.2)).toBe(0);
+      expect(await darkPixels(path, fixture.root, 0.7)).toBeGreaterThan(5);
+      expect(editor.render(request).id).toBe(normal.id);
+      expect(editor.render({ ...request, includeSubtitles: false }).id).toBe(clean.id);
+      expect(editor.get(fixture.video.id).document).toEqual(saved);
+    }),
+  60000,
+);
+
+test('SRT 跳过占位时字幕同步前移，空字幕不产生文件', async () =>
+  withContinuousFixture(async (fixture) => {
+    await adoptedClipFixture(fixture);
+    const editor = new EditingService(fixture.db, fixture.projects, fixture.assets.media, () => {});
+    const document = editor.get(fixture.video.id).document;
+    await expect(
+      editor.exportSubtitles({ videoId: fixture.video.id, expectedRevision: document.revision }),
+    ).rejects.toThrow('没有可导出的字幕');
+    const saved = editor.save({
+      ...document,
+      clips: [
+        noteClip({
+          id: 'note',
+          kind: '开场',
+          title: '占位',
+          hint: '',
+          placement: 'start',
+          durationUs: 1000000,
+          suggestions: [],
+        }),
+        ...document.clips,
+      ],
+      subtitles: [{ id: 'subtitle', startUs: 1100000, endUs: 1500000, text: 'After placeholder' }],
+    });
+    const result = await editor.exportSubtitles({
+      videoId: fixture.video.id,
+      expectedRevision: saved.revision,
+    });
+    expect(readFileSync(fixture.assets.media.resolve(result.fileId), 'utf8')).toContain(
+      '00:00:00,100 --> 00:00:00,500',
+    );
+  }));
 
 function fakeTranscriber() {
   const calls: ClipAudio[] = [];

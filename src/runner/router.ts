@@ -357,6 +357,8 @@ export function createRouter(
       setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>
         editing.setInLibrary({ ...input, videoId: id(input.videoId) }),
       render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
+      exportSubtitles: (input: Parameters<EditingService['exportSubtitles']>[0]) =>
+        editing.exportSubtitles({ ...input, videoId: id(input.videoId) }),
       cancelRender: (input: { videoId: string; outputId: string }) =>
         editing.cancelRender({ videoId: id(input.videoId), outputId: id(input.outputId) }),
       scriptGraphicAssets: (input: { videoId: string }) =>

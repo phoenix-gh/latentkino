@@ -56,7 +56,11 @@ export class MediaStore {
     }
   }
   /** 把程序生成的内容（如渲染好的封面）写成媒体文件：先写临时文件再改名，避免留下半个文件。 */
-  async writeBuffer(data: Buffer, extension: '.png', owner?: MediaOwner): Promise<MediaFile> {
+  async writeBuffer(
+    data: Buffer,
+    extension: '.png' | '.srt',
+    owner?: MediaOwner,
+  ): Promise<MediaFile> {
     assert(data.length > 0, 'INVALID_MEDIA', '媒体文件为空。');
     await mkdir(this.root, { recursive: true });
     const id = randomUUID();

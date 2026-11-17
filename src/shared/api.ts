@@ -100,6 +100,7 @@ export const API_METHODS = {
     'import',
     'render',
     'cancelRender',
+    'exportSubtitles',
     'setInLibrary',
     'transcribe',
     'scriptGraphicAssets',

@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
   Captions,
+  ChevronDown,
   Download,
   ListPlus,
   Maximize2,
@@ -181,6 +182,7 @@ export function EditingWorkbench({
   const [trackMenu, setTrackMenu] = useState<{ left: number; top: number }>();
   // 导出进度弹窗：是否打开（可收起在后台继续）、合成进度（0–1，来自后台通知）、是否正在取消。
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [exportMenu, setExportMenu] = useState<{ left: number; top: number }>();
   const [exportProgress, setExportProgress] = useState<number>();
   const [exportCancelling, setExportCancelling] = useState(false);
   // 素材卡片「已用」定位：上次定位到的素材和第几处，连续点击同一素材时切到下一处。
@@ -478,7 +480,13 @@ export function EditingWorkbench({
     }
     if (requested?.purpose === 'export' && output.fileId)
       void action(async () => {
-        await unwrap(window.studio.media.saveAs({ fileId: output.fileId! }));
+        const result = await unwrap(
+          window.studio.media.saveAs({
+            fileId: output.fileId!,
+            defaultName: `${w.video.title}${output.includeSubtitles === false ? '-无字幕版' : ''}.mp4`,
+          }),
+        );
+        if (result) setNotice('成片已导出。');
       });
   }, [state?.outputs, requested, busy]);
   async function action(fn: () => Promise<unknown>) {
@@ -548,7 +556,28 @@ export function EditingWorkbench({
     }
     return saved;
   }
-  async function render(purpose: 'preview' | 'export') {
+  async function exportSubtitles() {
+    if (!doc?.subtitles?.length) {
+      setNotice('请先添加或生成字幕。');
+      return;
+    }
+    const saved = await save();
+    const subtitleFile = await unwrap(
+      window.studio.editing.exportSubtitles({
+        videoId: w.video.id,
+        expectedRevision: saved.revision,
+      }),
+    );
+    const result = await unwrap(
+      window.studio.media.saveAs({
+        fileId: subtitleFile.fileId,
+        defaultName: `${w.video.title}.srt`,
+      }),
+    );
+    if (result) setNotice('字幕已导出。');
+  }
+
+  async function render(purpose: 'preview' | 'export', includeSubtitles = true) {
     const unfilled = (doc?.clips ?? []).filter(isNoteClip).length;
     const mainClips = (doc?.clips ?? []).filter((clip) => clip.track === 'video');
     if (unfilled && mainClips.every(isNoteClip)) {
@@ -562,20 +591,21 @@ export function EditingWorkbench({
       ))
     )
       return;
-    const saved = await save(),
-      output = await unwrap(
-        window.studio.editing.render({
-          videoId: w.video.id,
-          expectedRevision: saved.revision,
-          purpose,
-          // 圆角背景的字幕在这里量好折行和宽度，导出据此画框（后台进程没法量字）。
-          subtitleLayouts: measureSubtitleLayouts(
-            saved.subtitles ?? [],
-            saved.subtitleStyle,
-            saved.spec,
-          ),
-        }),
-      );
+    const saved = await save();
+    const output = await unwrap(
+      window.studio.editing.render({
+        videoId: w.video.id,
+        expectedRevision: saved.revision,
+        purpose,
+        includeSubtitles,
+        // 圆角背景的字幕在这里量好折行和宽度，导出据此画框（后台进程没法量字）。
+        subtitleLayouts: measureSubtitleLayouts(
+          includeSubtitles ? (saved.subtitles ?? []) : [],
+          saved.subtitleStyle,
+          saved.spec,
+        ),
+      }),
+    );
     if (!mounted.current) return;
     handledOutput.current = '';
     setRequested({ id: output.id, purpose });
@@ -1299,6 +1329,12 @@ export function EditingWorkbench({
   // ActionMenu 依赖 onClose 注册全局监听，保持引用稳定。
   const closeClipMenu = useCallback(() => setClipMenu(undefined), []);
   const closeTrackMenu = useCallback(() => setTrackMenu(undefined), []);
+  const closeExportMenu = useCallback(() => setExportMenu(undefined), []);
+
+  function openExportMenu(event: React.MouseEvent<HTMLButtonElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    setExportMenu({ left: bounds.left, top: bounds.bottom + 4 });
+  }
   function openTrackMenu(event: React.MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     setTrackMenu({ left: rect.left, top: rect.bottom + 4 });
@@ -1632,6 +1668,15 @@ export function EditingWorkbench({
               导出成片
             </Button>
           )}
+          <Button
+            small
+            aria-label="更多导出"
+            title="导出无字幕版或字幕文件"
+            disabled={busy || !!active || !duration}
+            onClick={openExportMenu}
+          >
+            <ChevronDown size={16} />
+          </Button>
         </div>
       </div>
       {error && (
@@ -2280,6 +2325,18 @@ export function EditingWorkbench({
           label="剪辑片段操作"
           actions={clipMenuActions()}
           onClose={closeClipMenu}
+        />
+      )}
+      {exportMenu && (
+        <ActionMenu
+          left={exportMenu.left}
+          top={exportMenu.top}
+          label="更多导出"
+          actions={[
+            { label: '导出无字幕版', onSelect: () => void action(() => render('export', false)) },
+            { label: '导出字幕（SRT）', onSelect: () => void action(exportSubtitles) },
+          ]}
+          onClose={closeExportMenu}
         />
       )}
       {trackMenu && (
