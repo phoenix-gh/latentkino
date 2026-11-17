@@ -187,6 +187,22 @@
     height: 100%;
     object-fit: contain;
   }
+  .image-tool-page .h3-preview-empty {
+    max-height: 100%;
+    max-width: 100%;
+    overflow: auto;
+  }
+  .image-tool-page .h3-preview-empty > span {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .image-tool-task-error {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+  }
   .image-tool-references {
     display: flex;
     flex-wrap: wrap;

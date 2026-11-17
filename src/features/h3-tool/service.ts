@@ -6,6 +6,7 @@ import {
   IMAGE_TOOL_RATIOS,
   IMAGE_TOOL_RESOLUTIONS,
   imageToolSpec,
+  imageToolApiSize,
   type ImageToolResolution,
 } from './image-options';
 import type { ImageGenerationTarget } from '../../shared/domain';
@@ -25,7 +26,11 @@ import {
 import { H3_FORMATS } from '../prompts/h3-catalog';
 import { MODE_REQUIREMENTS } from '../../shared/generation-modes';
 import { BUILTIN_ADAPTER_IDS } from '../../shared/prompt-adapter';
-import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
+import {
+  resolveApiImageSize,
+  imageModelTimeoutMs,
+  imageSizeRatio,
+} from '../../shared/image-generation';
 import type { SettingsService } from '../settings/service';
 import type { GenerationService } from '../jobs/service';
 import type { LlmClient } from '../authoring/llm-client';
@@ -349,6 +354,19 @@ export class H3ToolService {
         'REFERENCE_LIMIT',
         '默认图片模型不支持当前参考图数量，请调整图片生成配置。',
       );
+      const size = input.imageOptions
+        ? imageToolApiSize(target.model, snapshot.videoSpec)
+        : resolveApiImageSize(target.model, snapshot.videoSpec, target.size);
+      // 快照记实际请求尺寸，期望的比例和档位仍保存在 tool.imageOptions 中。
+      if (input.imageOptions && size !== 'auto') {
+        const [width, height] = size.split('x').map(Number);
+        snapshot.videoSpec = {
+          ...snapshot.videoSpec,
+          width,
+          height,
+          aspectRatio: imageSizeRatio(size),
+        };
+      }
       snapshot.imageApi = {
         providerId: target.provider.id,
         providerName: target.provider.name,
@@ -356,13 +374,7 @@ export class H3ToolService {
         modelId: target.model.id,
         model: target.model.model,
         modelName: target.model.name,
-        size: resolveApiImageSize(
-          target.model,
-          snapshot.videoSpec,
-          input.imageOptions
-            ? `${snapshot.videoSpec.width}x${snapshot.videoSpec.height}`
-            : target.size,
-        ),
+        size,
         timeoutMs: imageModelTimeoutMs(target.model),
         supportsReferences: target.model.imageOptions?.supportsReferences ?? false,
         maxReferences: target.model.imageOptions?.maxReferences ?? 1,

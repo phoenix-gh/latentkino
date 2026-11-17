@@ -1,18 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Download, ImagePlus, RotateCcw, Sparkles, X } from 'lucide-react';
-import { Button, Status, mediaUrl, unwrap } from '../../renderer/ui';
+import { Download, ImagePlus, Info, LoaderCircle, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Button, STATUS, Status, mediaUrl, unwrap } from '../../renderer/ui';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { Textarea } from '../../components/ui/textarea';
 import { useToolHistory } from './useToolHistory';
-import type { ToolMedia } from './types';
+import type { ToolHistoryItem, ToolMedia } from './types';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { FavoriteButton } from '../favorites/FavoriteButton';
 import { ToolImageComparison, type ComparisonImage } from './ToolImageComparison';
 import type { Settings, ImageGenerationTarget } from '../../shared/domain';
-import { imageModelChoices } from '../../shared/image-generation';
+import { imageModelChoices, imageSizePromptText } from '../../shared/image-generation';
 import { NativeSelect } from '../../components/ui/native-select';
 import {
   IMAGE_TOOL_RATIOS,
   IMAGE_TOOL_RESOLUTIONS,
+  imageToolApiSize,
+  imageToolSpec,
   type ImageToolResolution,
 } from './image-options';
 
@@ -25,6 +28,16 @@ type ImageDraft = {
   target?: ImageGenerationTarget;
 };
 const DRAFT_KEY = 'image-tool-draft-v1';
+
+/** 接口未返回进度时只展示真实阶段，不用计时器伪造百分比。 */
+function imageTaskLabel(job: ToolHistoryItem): string {
+  if (job.followUpStoppedAt) return '已停止跟进';
+  if (job.cancelRequested && isJobFollowUpActive(job)) return '取消中';
+  const label = STATUS[job.status] ?? job.status;
+  return job.status === 'running' && Number.isFinite(job.progress)
+    ? `${label} · ${Math.round(Math.max(0, Math.min(100, job.progress!)))}%`
+    : label;
+}
 function readDraft(): ImageDraft {
   try {
     const draft = JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null');
@@ -48,17 +61,34 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   const [pending, setPending] = useState(false);
   const [importing, setImporting] = useState(false);
   const [selectedId, setSelectedId] = useState('');
+  const [submittedTask, setSubmittedTask] = useState<ToolHistoryItem>();
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
   const [comparing, setComparing] = useState(false);
   const [comparisonImages, setComparisonImages] = useState<ComparisonImage[]>([]);
   const [comparisonOpen, setComparisonOpen] = useState(false);
-  const history = useToolHistory('h3-image', offset, { successfulOnly: true, selectedId });
+  const history = useToolHistory('h3-image', offset, { selectedId });
   const current =
     history.items.find((item) => item.id === selectedId) ??
     (history.selected?.id === selectedId ? history.selected : undefined) ??
+    (submittedTask?.id === selectedId ? submittedTask : undefined) ??
     history.items[0];
   const fileId = current?.results[0]?.fileId;
+  const effectiveTarget = draft.target ?? settings.imageGenerationDefaults;
+  const requestedSpec = imageToolSpec(draft.aspectRatio, draft.resolution);
+  const selectedImageModel =
+    effectiveTarget?.source === 'openai'
+      ? imageModelChoices(settings).find(
+          ({ provider, model }) =>
+            provider.id === effectiveTarget.modelRef.providerId &&
+            model.id === effectiveTarget.modelRef.modelId,
+        )
+      : undefined;
+  const sizeDescription = selectedImageModel
+    ? `实际提交尺寸：${imageSizePromptText(imageToolApiSize(selectedImageModel.model, requestedSpec))}。按模型支持尺寸匹配，优先保持比例，再匹配分辨率。`
+    : effectiveTarget?.source === 'workflow'
+      ? `工作流尺寸：${requestedSpec.width} × ${requestedSpec.height}，按长边计算分辨率。`
+      : '请选择可用的生图方式。';
   const targets = [
     ...settings.workflows
       .filter((workflow) => workflow.enabled && workflow.outputType === 'image')
@@ -120,6 +150,8 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     setPending(true);
     try {
       const job = await unwrap(window.studio.h3Tool.generateImage(draft));
+      // 入队返回后立即显示任务，随后由真实历史和 job.updated 事件接管状态。
+      setSubmittedTask({ ...job, results: [] });
       setSelectedId(job.id);
       setOffset(0);
       showNotice('图片任务已加入队列。');
@@ -248,7 +280,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     <NativeSelect
                       className="border-0 bg-transparent shadow-none dark:bg-transparent"
                       aria-label="图片分辨率"
-                      title="按长边计算分辨率"
+                      title={sizeDescription}
                       value={draft.resolution}
                       onChange={(event) =>
                         setDraft((current) => ({
@@ -263,6 +295,15 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                         </option>
                       ))}
                     </NativeSelect>
+                    <span
+                      className="icon-button"
+                      role="img"
+                      tabIndex={0}
+                      title={sizeDescription}
+                      aria-label={sizeDescription}
+                    >
+                      <Info size={14} />
+                    </span>
                   </div>
                   <Button
                     primary
@@ -288,8 +329,27 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                 <img className="image-tool-preview" src={mediaUrl(fileId)} alt="生成图片预览" />
               ) : (
                 <div className="h3-preview-empty">
-                  <ImagePlus size={32} />
-                  <span>生成的图片会显示在这里</span>
+                  {current && isJobFollowUpActive(current) ? (
+                    <LoaderCircle size={32} className="spin" />
+                  ) : (
+                    <ImagePlus size={32} />
+                  )}
+                  {current ? (
+                    <>
+                      <strong role="status" aria-live="polite">
+                        {imageTaskLabel(current)}
+                      </strong>
+                      <span>{current.snapshot.prompt}</span>
+                      {current.error && (
+                        <details className="image-tool-task-error">
+                          <summary>查看任务详情</summary>
+                          {current.error}
+                        </details>
+                      )}
+                    </>
+                  ) : (
+                    <span>生成的图片会显示在这里</span>
+                  )}
                 </div>
               )}
             </div>
@@ -333,12 +393,6 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                 </>
               )}
             </div>
-            {current?.error && (
-              <details>
-                <summary>查看任务详情</summary>
-                {current.error}
-              </details>
-            )}
           </section>
           <section className="h3-history-panel" aria-label="图片生成历史">
             <div className="h3-section-heading">
@@ -374,11 +428,21 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                   <button
                     className={`h3-history-item${current?.id === item.id ? ' selected' : ''}`}
                     aria-pressed={current?.id === item.id}
+                    aria-label={`查看图片任务 ${item.id}`}
                     onClick={() => setSelectedId(item.id)}
                   >
                     <div className="h3-history-cover">
-                      {item.results[0] && (
+                      {item.results[0] ? (
                         <img src={mediaUrl(item.results[0].fileId)} alt="历史生成图片" />
+                      ) : (
+                        <span className="h3-history-placeholder">
+                          {isJobFollowUpActive(item) ? (
+                            <LoaderCircle size={24} className="spin" />
+                          ) : (
+                            <ImagePlus size={24} />
+                          )}
+                          <span>{imageTaskLabel(item)}</span>
+                        </span>
                       )}
                     </div>
                     <div className="h3-history-caption">

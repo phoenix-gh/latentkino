@@ -679,6 +679,69 @@ test('image dialog tasks use the system image default without requiring a projec
   expect(db.list('project')).toHaveLength(0);
 });
 
+test('image tool maps ratio and resolution to supported API sizes for text and reference images', async () => {
+  const { tool, settings, root, assets } = fixture();
+  const provider = settings.saveProvider({
+    name: 'Image API',
+    baseUrl: 'https://example.test/v1',
+    enabled: true,
+    headers: [],
+    models: [
+      {
+        id: 'image',
+        name: 'Image',
+        model: 'configured-image',
+        kind: 'image',
+        timeoutMs: 60000,
+        imageOptions: {
+          sizes: ['1024x1024', '1536x864', '2048x1152', '4096x2304', '864x1536'],
+          supportsReferences: true,
+          maxReferences: 2,
+        },
+      },
+    ],
+  });
+  const target = {
+    source: 'openai' as const,
+    modelRef: { providerId: provider.id, modelId: 'image' },
+  };
+  settings.setImageGenerationDefaults(target);
+  const sourcePath = join(root, 'reference.png');
+  writeFileSync(sourcePath, 'image fixture');
+  const file = await assets.media.importFile(sourcePath);
+  for (const mode of ['text', 'reference'] as const) {
+    const job = await tool.generateImage({
+      prompt: '横幅',
+      mode,
+      aspectRatio: '16:9',
+      resolution: '1K',
+      references: [{ fileId: file.id, name: 'reference.png', kind: 'image' }],
+    });
+    expect(job.snapshot.imageApi?.size).toBe('1536x864');
+    expect(job.snapshot.videoSpec).toMatchObject({ width: 1536, height: 864, aspectRatio: '16:9' });
+    expect(job.snapshot.tool?.imageOptions?.resolution).toBe('1K');
+  }
+  for (const [resolution, size] of [
+    ['2K', '2048x1152'],
+    ['4K', '4096x2304'],
+  ] as const) {
+    const job = await tool.generateImage({
+      prompt: '横幅',
+      aspectRatio: '16:9',
+      resolution,
+      target,
+    });
+    expect(job.snapshot.imageApi?.size).toBe(size);
+  }
+  const portrait = await tool.generateImage({
+    prompt: '竖幅',
+    aspectRatio: '9:16',
+    resolution: '1K',
+  });
+  expect(portrait.snapshot.imageApi?.size).toBe('864x1536');
+  expect(settings.list().imageGenerationDefaults).toEqual(target);
+});
+
 test('image tool submits chosen workflow and dimensions without changing global defaults', async () => {
   const { tool, db, settings, workflow, jobs } = fixture();
   const defaultWorkflow = db.put('workflow', randomUUID(), {
