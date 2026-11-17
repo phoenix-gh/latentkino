@@ -1,8 +1,8 @@
 // 时间轴缩放（每秒多少像素）按视频记在本机：下次打开同一个视频的剪辑页时沿用上次的比例。
 // 这是界面偏好，不写进剪辑工程；浏览器存储不可用或值无效时回到默认比例。
 
-export const MIN_ZOOM = 20;
-export const MAX_ZOOM = 200;
+export const MIN_ZOOM = 10;
+export const MAX_ZOOM = 150;
 export const DEFAULT_ZOOM = 80;
 
 function zoomKey(videoId: string) {

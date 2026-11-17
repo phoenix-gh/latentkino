@@ -1995,7 +1995,7 @@ export function EditingWorkbench({
               type="range"
               min={MIN_ZOOM}
               max={MAX_ZOOM}
-              step={10}
+              step={5}
               value={zoom}
               onChange={(e) => changeZoom(Number(e.target.value))}
             />

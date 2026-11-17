@@ -95,7 +95,7 @@ test('时间轴：拉伸图文经过一排字幕边缘仍跟着鼠标；滚轮�
       expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('');
 
       // 普通滚轮把时间轴往右滚很多次，超过最右端后刻度尺和轨道仍对齐。放大让内容超出可视宽度。
-      await page.getByLabel('时间轴缩放').fill('200');
+      await page.getByLabel('时间轴缩放').fill('150');
       await page.locator('.edit-timeline-body').evaluate((body) => {
         for (let index = 0; index < 40; index++)
           body.dispatchEvent(
