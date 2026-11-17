@@ -43,6 +43,8 @@ interface Props {
   fps: number;
   timeUs: number;
   playing: boolean;
+  /** 预览播放速度，叠加在片段自身变速上，不改变成片时间轴。 */
+  playbackRate?: number;
   // 当前时刻的字幕文字和解析后的外观；与导出时烧进画面的样式比例一致。
   subtitle?: string;
   subtitleLook?: ResolvedSubtitleStyle;
@@ -108,7 +110,7 @@ function isVideoElement(track: EditTrack) {
 }
 
 export function ProgramMonitor(props: Props) {
-  const { clips, sources, width, height, timeUs, playing } = props;
+  const { clips, sources, width, height, timeUs, playing, playbackRate = 1 } = props;
   // 转场：按与导出相同的窗口算出这一刻的颜色层透明度和画面缩放。
   const windows = useMemo(() => transitionWindows(clips), [clips]);
   const effect = transitionEffectAt(windows, timeUs);
@@ -131,6 +133,16 @@ export function ProgramMonitor(props: Props) {
       : undefined;
   // 播放中跨过“接缝前一点”时播放转场音效；暂停、拖动播放头不发声。
   const lastSoundTime = useRef(timeUs);
+  const transitionSounds = useRef(new Set<HTMLAudioElement>());
+  useEffect(() => {
+    for (const sound of transitionSounds.current) sound.playbackRate = playbackRate;
+  }, [playbackRate]);
+  useEffect(() => {
+    return () => {
+      for (const sound of transitionSounds.current) sound.pause();
+      transitionSounds.current.clear();
+    };
+  }, [playing]);
   useEffect(() => {
     const previous = lastSoundTime.current;
     lastSoundTime.current = timeUs;
@@ -141,7 +153,10 @@ export function ProgramMonitor(props: Props) {
       if (!url || startUs <= previous || startUs > timeUs) continue;
       const sound = new Audio(url);
       sound.volume = window.soundVolume;
-      void sound.play().catch(() => {});
+      sound.playbackRate = playbackRate;
+      transitionSounds.current.add(sound);
+      sound.onended = () => transitionSounds.current.delete(sound);
+      void sound.play().catch(() => transitionSounds.current.delete(sound));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeUs, playing, windows]);
@@ -279,8 +294,8 @@ export function ProgramMonitor(props: Props) {
         }
         // HTML 媒体音量上限为 1。
         element.volume = Math.max(0, Math.min(1, current.clip.volume));
-        // 变速片段按速度播放；浏览器默认保持音调，与导出的 atempo 一致。
-        const speed = clipSpeed(current.clip);
+        // 预览倍速与片段变速相乘，所有视频和音轨使用同一时钟；浏览器默认保持音调。
+        const speed = clipSpeed(current.clip) * (latest.current.playbackRate ?? 1);
         if (element.playbackRate !== speed) element.playbackRate = speed;
         const targetSeconds = current.sourceUs / 1e6;
         const drift = Math.abs(element.currentTime - targetSeconds);
@@ -315,7 +330,7 @@ export function ProgramMonitor(props: Props) {
   // 暂停时：时刻、片段或地址变化后对齐画面。
   useEffect(() => {
     if (!playing) sync(lastFrameUs(timeUs), false);
-  }, [timeUs, playing, clips, urls]);
+  }, [timeUs, playing, clips, urls, playbackRate]);
 
   // 播放循环。
   useEffect(() => {
@@ -324,7 +339,8 @@ export function ProgramMonitor(props: Props) {
     let frame = 0;
     function tick(nowMs: number) {
       const durationUs = programDuration(latest.current.clips);
-      const elapsedUs = (nowMs - clock.current.wallMs) * 1000;
+      // 每帧累加时间，切换倍速不会重算过去的时间或让播放头跳跃。
+      const elapsedUs = (nowMs - clock.current.wallMs) * 1000 * (latest.current.playbackRate ?? 1);
       let currentUs = clock.current.timeUs + Math.max(0, elapsedUs);
       if (currentUs >= durationUs) {
         sync(lastFrameUs(durationUs), false);

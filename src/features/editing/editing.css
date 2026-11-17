@@ -1790,6 +1790,10 @@
   .edit-timeline-toolbar-end {
     justify-content: flex-end;
   }
+  .edit-playback-rate {
+    width: 76px;
+    flex-shrink: 0;
+  }
   .edit-timeline-toolbar input {
     width: 90px;
     accent-color: var(--primary);

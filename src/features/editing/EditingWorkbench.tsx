@@ -1,5 +1,6 @@
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
+import { NativeSelect } from '../../components/ui/native-select';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
@@ -70,7 +71,7 @@ import {
   type TimelinePlacement,
 } from './timeline-tracks';
 import { ActionMenu, type MenuAction } from '../../components/action-menu/ActionMenu';
-import { MIN_SUBTITLE_US, subtitleAt, type EditSubtitle } from './subtitles';
+import { MIN_SUBTITLE_US, manualSubtitleRange, subtitleAt, type EditSubtitle } from './subtitles';
 import { SubtitleProperties } from './SubtitleProperties';
 import { GraphicProperties } from './GraphicProperties';
 import { GRAPHIC_DRAG_TYPE, GraphicLibrary } from './GraphicLibrary';
@@ -172,6 +173,9 @@ export function EditingWorkbench({
     [collapsed, setCollapsed] = useState(false);
   // 监视器显示整片预览（program）还是单个素材（source）；素材模式用于截取区间。
   const [monitorMode, setMonitorMode] = useState<'program' | 'source'>('program');
+  // 预览倍速只影响本次播放，不写入剪辑工程或改变导出速度。
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [subtitleFocusId, setSubtitleFocusId] = useState('');
   const [previewSourceId, setPreviewSourceId] = useState('');
   // 素材拖到时间轴上方时的落点指示线（相对时间轴区域左侧的像素位置）。
   // track 为轨道名（视频、音轨）或 graphic（图文素材），决定指示线颜色。
@@ -794,6 +798,31 @@ export function EditingWorkbench({
       ...doc,
       subtitles: subtitles.map((item) => (item.id === next.id ? next : item)),
     });
+  }
+  function addSubtitle() {
+    if (!doc || busy) return;
+    const position = playhead();
+    stopPlayback(position);
+    setMonitorMode('program');
+    const existingSubtitle = subtitleAt(subtitles, Math.round(position * 1e6));
+    if (existingSubtitle) {
+      setSelectedId(existingSubtitle.id);
+      setSubtitleFocusId(existingSubtitle.id);
+      setNotice('当前位置已有字幕，可以直接修改；补录新字幕请把播放头移到空白处。');
+      return;
+    }
+    const range = manualSubtitleRange(subtitles, position * 1e6, duration * 1e6);
+    if (!range) {
+      setNotice('当前位置剩余空隙不足 0.2 秒，请把播放头移到需要补字幕的空白处。');
+      return;
+    }
+    const subtitle: EditSubtitle = { id: crypto.randomUUID(), ...range, text: '新字幕' };
+    edit({
+      ...doc,
+      subtitles: [...subtitles, subtitle].sort((first, second) => first.startUs - second.startUs),
+    });
+    setSelectedId(subtitle.id);
+    setSubtitleFocusId(subtitle.id);
   }
   // 修改时间轴上的图文后按当前画面重新量字，导出才能画出包住文字的色块。
   function patchGraphic(next: EditGraphic) {
@@ -1839,6 +1868,7 @@ export function EditingWorkbench({
                   fps={doc.spec.fps}
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
+                  playbackRate={playbackRate}
                   subtitle={currentSubtitle?.text}
                   subtitleLook={resolveSubtitleStyle(doc.subtitleStyle, currentSubtitle?.style)}
                   graphics={currentGraphics}
@@ -1902,6 +1932,8 @@ export function EditingWorkbench({
             <SubtitleProperties
               key={selectedSubtitle.id}
               subtitle={selectedSubtitle}
+              focusText={subtitleFocusId === selectedSubtitle.id}
+              onTextFocused={() => setSubtitleFocusId('')}
               busy={busy}
               playheadUs={Math.round(time * 1e6)}
               videoStyle={doc.subtitleStyle}
@@ -1935,6 +1967,15 @@ export function EditingWorkbench({
               onClick={openTrackMenu}
             >
               <Plus size={16} />
+            </Button>
+            <Button
+              small
+              title="在播放头位置补录一条字幕"
+              disabled={busy || !duration}
+              onClick={addSubtitle}
+            >
+              <Plus size={15} />
+              添加字幕
             </Button>
             <Button
               small
@@ -1988,6 +2029,20 @@ export function EditingWorkbench({
             <span className="edit-time">
               {labelTime(time)} <span>/ {labelTime(duration)}</span>
             </span>
+            <NativeSelect
+              aria-label="预览播放倍速"
+              title="预览播放倍速，不影响导出"
+              className="edit-playback-rate"
+              size="sm"
+              value={playbackRate}
+              onChange={(event) => setPlaybackRate(Number(event.target.value))}
+            >
+              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                <option key={rate} value={rate}>
+                  {rate}×
+                </option>
+              ))}
+            </NativeSelect>
           </div>
           <div className="edit-timeline-toolbar-end">
             <input

@@ -15,6 +15,8 @@ const FAST_WORDS_PER_SECOND = 3;
  */
 export function SubtitleProperties({
   subtitle,
+  focusText = false,
+  onTextFocused,
   busy,
   playheadUs,
   videoStyle,
@@ -23,6 +25,9 @@ export function SubtitleProperties({
   onRemove,
 }: {
   subtitle: EditSubtitle;
+  /** 手动新增时直接选中文字；完成后清除请求，避免编辑中反复抢焦点。 */
+  focusText?: boolean;
+  onTextFocused?: () => void;
   busy: boolean;
   playheadUs?: number;
   /** 本视频的默认字幕样式。 */
@@ -35,6 +40,12 @@ export function SubtitleProperties({
   const field = useRef<HTMLTextAreaElement>(null);
   // 撤销、重做或重新识别后文字变了，草稿跟着更新。
   useEffect(() => setDraft(subtitle.text), [subtitle.text]);
+  useEffect(() => {
+    if (!focusText) return;
+    field.current?.focus();
+    field.current?.select();
+    onTextFocused?.();
+  }, [focusText, onTextFocused]);
 
   function commitText() {
     const text = draft.trim();

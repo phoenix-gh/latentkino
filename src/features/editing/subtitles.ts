@@ -34,6 +34,19 @@ export interface TranscriptCue {
 /** 字幕最短显示时长；更短的字幕看不清，自动生成时丢弃，手动拉伸也不能短于它。 */
 export const MIN_SUBTITLE_US = 200_000;
 
+/** 手动补字幕只使用播放头后的空隙，不覆盖已有字幕，也不越过成片结尾。 */
+export function manualSubtitleRange(subtitles: EditSubtitle[], timeUs: number, durationUs: number) {
+  const startUs = Math.max(0, Math.round(timeUs / 1000) * 1000);
+  if (subtitleAt(subtitles, startUs)) return undefined;
+  const nextStartUs = Math.min(
+    ...subtitles
+      .filter((subtitle) => subtitle.startUs > startUs)
+      .map((subtitle) => subtitle.startUs),
+  );
+  const endUs = Math.min(startUs + 2000000, nextStartUs, durationUs);
+  return endUs - startUs >= MIN_SUBTITLE_US ? { startUs, endUs } : undefined;
+}
+
 /** SRT 使用成片时间轴；裁掉片尾外的内容，毫秒取整后再过滤空区间。 */
 export function buildSrt(subtitles: EditSubtitle[], durationUs: number): string {
   const cues = subtitles

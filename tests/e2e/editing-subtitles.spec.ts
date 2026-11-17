@@ -29,6 +29,60 @@ async function adoptVideo(f: Fixture, path: string, outUs: number) {
   );
 }
 
+test('手动补字幕：空隙处新增并编辑，支持撤销重做和保存，不覆盖原字幕', async () =>
+  withContinuousFixture(async (fixture) => {
+    await adoptVideo(
+      fixture,
+      await createFrameFixture({ directory: fixture.root, kind: 'cfr', audio: true }),
+      1000000,
+    );
+    const editor = new EditingService(fixture.db, fixture.projects, fixture.assets.media, () => {});
+    editor.save({
+      ...editor.get(fixture.video.id).document,
+      subtitles: [{ id: 'existing', startUs: 600000, endUs: 1000000, text: 'Existing line' }],
+    });
+    const app = await launchDesktop(fixture.root);
+    try {
+      const page = await app.firstWindow();
+      await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      await page.getByRole('button', { name: '添加字幕', exact: true }).click();
+      const blocks = page.locator('.edit-timeline-clip.subtitle');
+      const text = page.getByLabel('字幕文字', { exact: true });
+      await expect(blocks).toHaveCount(2);
+      await expect(text).toBeFocused();
+      await expect(page.getByLabel('字幕开始时间（秒）')).toHaveValue('0.00');
+      await expect(page.getByLabel('字幕结束时间（秒）')).toHaveValue('0.60');
+      await text.fill('Missing line');
+      await text.press('Enter');
+      await expect(page.locator('.edit-program-subtitle')).toHaveText('Missing line');
+      await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+      await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+      await expect(blocks).toHaveCount(1);
+      await page.getByRole('button', { name: '重做剪辑', exact: true }).click();
+      await page.getByRole('button', { name: '重做剪辑', exact: true }).click();
+      await expect(blocks).toHaveCount(2);
+      await expect(blocks.filter({ hasText: 'Missing line' })).toHaveCount(1);
+      await page.getByRole('button', { name: '添加字幕', exact: true }).click();
+      await expect(blocks).toHaveCount(2);
+      await expect(text).toHaveValue('Missing line');
+      await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
+      await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
+      const savedSubtitles = await page.evaluate(async (videoId) => {
+        const response = await window.studio.editing.get({ videoId });
+        if (!response.ok) throw new Error(response.error.message);
+        return response.value.document.subtitles;
+      }, fixture.video.id);
+      expect(
+        savedSubtitles?.map((subtitle) => [subtitle.startUs, subtitle.endUs, subtitle.text]),
+      ).toEqual([
+        [0, 600000, 'Missing line'],
+        [600000, 1000000, 'Existing line'],
+      ]);
+    } finally {
+      await app.close();
+    }
+  }));
+
 test('字幕轨：选中字幕修改文字，监视器叠加当前字幕；没有识别模型时提示先去设置', async () =>
   withContinuousFixture(async (f) => {
     test.setTimeout(120000);
