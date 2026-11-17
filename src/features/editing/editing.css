@@ -1028,6 +1028,40 @@
   .edit-graphic-asset {
     position: relative;
   }
+  .edit-graphic-asset.shared .edit-graphic-asset-preview {
+    cursor: pointer;
+  }
+  .edit-shared-graphic-dialog .edit-graphic-grid {
+    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    margin-bottom: 0;
+  }
+  .edit-graphic-check {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 1px solid #94a3b8;
+    border-radius: 4px;
+    background: #1e293b;
+    color: #fff;
+  }
+  .edit-graphic-asset.selected .edit-graphic-check {
+    background: var(--primary);
+    border-color: var(--primary);
+  }
+  .edit-shared-graphic-dialog .edit-graphic-asset:hover .edit-graphic-thumb {
+    border-color: var(--primary);
+  }
+  .edit-shared-graphic-dialog .edit-graphic-asset-preview:focus-visible {
+    outline: none;
+  }
+  .edit-shared-graphic-dialog .edit-graphic-asset-preview:focus-visible .edit-graphic-thumb {
+    border-color: var(--primary);
+  }
   .edit-graphic-asset-preview {
     width: 100%;
     display: flex;
@@ -1102,21 +1136,48 @@
     margin-right: 4px;
     color: var(--foreground);
   }
-  .edit-graphic-asset-remove {
+  /* 操作浮在缩略图内，不给每张素材额外增加一行；键盘聚焦时同样可见。 */
+  .edit-graphic-actions {
     position: absolute;
     top: 4px;
     right: 4px;
-    display: inline-flex;
+    display: flex;
+    gap: 2px;
     padding: 2px;
+    border-radius: 6px;
+    background: rgb(20 23 29 / 0.9);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.2);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 120ms ease;
+  }
+  .edit-graphic-asset:hover .edit-graphic-actions,
+  .edit-graphic-asset:focus-within .edit-graphic-actions,
+  .edit-graphic-actions[data-open='true'] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .edit-graphic-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
     border: 0;
     border-radius: 4px;
-    background: rgb(0 0 0 / 0.6);
-    color: #fff;
-    opacity: 0;
+    background: transparent;
+    color: #cbd5e1;
+    cursor: pointer;
   }
-  .edit-graphic-asset:hover .edit-graphic-asset-remove,
-  .edit-graphic-asset-remove:focus-visible {
-    opacity: 1;
+  .edit-graphic-action:hover:not(:disabled),
+  .edit-graphic-action[aria-expanded='true'] {
+    background: rgb(255 255 255 / 0.12);
+    color: #fff;
+  }
+  .edit-graphic-action:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
   /*
    * 图文编辑（属性面板）：迷你画面兼位置选择器在最上面，下面依次是样式、文字行、显示时间。

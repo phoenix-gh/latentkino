@@ -83,6 +83,7 @@ import {
   graphicsAt,
   type EditGraphic,
   type GraphicAsset,
+  type SharedGraphicAsset,
   type GraphicTemplate,
 } from './graphics';
 import { measureGraphic } from './graphics-measure';
@@ -853,6 +854,58 @@ export function EditingWorkbench({
     edit({ ...doc, graphicLibrary: [...kept, ...measured] });
     return measured;
   }
+  function shareGraphicAsset(asset: GraphicAsset) {
+    return action(async () => {
+      await unwrap(window.studio.editing.shareGraphicAsset({ videoId: w.video.id, asset }));
+      await load();
+      if (mounted.current) setNotice('已存入项目共享，其他集可复制使用。');
+    });
+  }
+
+  async function copySharedGraphicAssets(sharedAssets: SharedGraphicAsset[]): Promise<boolean> {
+    let copied = false;
+    if (!sharedAssets.length) return false;
+    await action(async () => {
+      // 全部素材都成功读取后才写入草稿，避免某项失效时留下半批副本。
+      const assets = await Promise.all(
+        sharedAssets.map((shared) =>
+          unwrap(
+            window.studio.editing.copySharedGraphicAsset({
+              videoId: w.video.id,
+              sharedId: shared.id,
+            }),
+          ),
+        ),
+      );
+      if (!mounted.current) return;
+      const current = documentRef.current;
+      if (!current) return;
+      // 请求期间禁用编辑；结果并入最新草稿，按本集画幅重新测量，并作为一步撤销。
+      const measured = assets.map((asset) => measureGraphic(asset, current.spec));
+      setPast((previous) => [...previous.slice(-99), current]);
+      setFuture([]);
+      setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), ...measured] });
+      setSelectedId(measured[0].id);
+      setNotice(`已导入 ${measured.length} 个图文到本集，修改不会影响项目共享素材。`);
+      copied = true;
+    });
+    return copied;
+  }
+
+  function removeSharedGraphicAsset(shared: SharedGraphicAsset) {
+    return action(async () => {
+      if (!(await confirmAction('删除这条项目共享图文？已复制到各集的素材不受影响。'))) return;
+      await unwrap(
+        window.studio.editing.removeSharedGraphicAsset({
+          videoId: w.video.id,
+          sharedId: shared.id,
+        }),
+      );
+      await load();
+      if (mounted.current) setNotice('已删除项目共享图文。');
+    });
+  }
+
   /** 新建文字图文素材：文字先用占位内容，选中后在属性面板里修改。 */
   function createAsset(template: Exclude<GraphicTemplate, 'image'>) {
     const placeholder: Record<typeof template, string[]> = {
@@ -1428,6 +1481,8 @@ export function EditingWorkbench({
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      // 弹窗内的空格、删除和撤销属于弹窗交互，不能穿透操作背后的剪辑草稿。
+      if (document.querySelector('[data-dialog-layer][data-open]')) return;
       if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
         return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -1452,6 +1507,7 @@ export function EditingWorkbench({
     };
     // 空格切换播放已在 keydown 处理；焦点在按钮上时阻止 keyup 再触发一次按钮点击。
     const keyUp = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-dialog-layer][data-open]')) return;
       if (e.key !== ' ' || showSourceMonitor) return;
       if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
         return;
@@ -1784,6 +1840,10 @@ export function EditingWorkbench({
             graphicsPanel={
               <GraphicLibrary
                 assets={graphicLibrary}
+                sharedAssets={state?.sharedGraphicAssets ?? []}
+                onShare={(asset) => void shareGraphicAsset(asset)}
+                onCopyShared={copySharedGraphicAssets}
+                onRemoveShared={(shared) => void removeSharedGraphicAsset(shared)}
                 selectedId={selectedId}
                 busy={busy}
                 onExtract={() => void extractScriptAssets()}

@@ -363,6 +363,18 @@ export function createRouter(
         editing.cancelRender({ videoId: id(input.videoId), outputId: id(input.outputId) }),
       scriptGraphicAssets: (input: { videoId: string }) =>
         editing.scriptGraphicAssets({ videoId: id(input.videoId) }),
+      shareGraphicAsset: (input: Parameters<EditingService['shareGraphicAsset']>[0]) =>
+        editing.shareGraphicAsset({ ...input, videoId: id(input.videoId) }),
+      copySharedGraphicAsset: (input: { videoId: string; sharedId: string }) =>
+        editing.copySharedGraphicAsset({
+          videoId: id(input.videoId),
+          sharedId: id(input.sharedId),
+        }),
+      removeSharedGraphicAsset: (input: { videoId: string; sharedId: string }) =>
+        editing.removeSharedGraphicAsset({
+          videoId: id(input.videoId),
+          sharedId: id(input.sharedId),
+        }),
       importGraphicImage: (input: { videoId: string; path?: string }) =>
         editing.importGraphicImage({ videoId: id(input.videoId), path: input.path }),
       transcribe: (input: Parameters<EditingService['transcribe']>[0]) =>

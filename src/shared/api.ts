@@ -104,6 +104,9 @@ export const API_METHODS = {
     'setInLibrary',
     'transcribe',
     'scriptGraphicAssets',
+    'shareGraphicAsset',
+    'copySharedGraphicAsset',
+    'removeSharedGraphicAsset',
     'importGraphicImage',
   ],
   subtitles: [

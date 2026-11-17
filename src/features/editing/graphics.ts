@@ -11,6 +11,8 @@
  *   用 canvas 量出折行结果和宽度（相对字号的倍数，见 graphics-measure），存进图文里。
  */
 
+import type { Entity } from '../../shared/domain';
+
 export type GraphicTemplate = 'card' | 'corner' | 'title' | 'image';
 export type GraphicColor = 'yellow' | 'white' | 'purple';
 export type GraphicPosition =
@@ -85,6 +87,12 @@ export interface GraphicAsset extends GraphicContent {
   origin: 'script' | 'manual';
   /** 出处提示，如“第 3 场 · I didn't mean to!”，方便用户知道该拖到哪里。 */
   hint?: string;
+}
+
+/** 项目共享库保存独立快照；复制到本集后不再引用这条记录。 */
+export interface SharedGraphicAsset extends Entity {
+  projectId: string;
+  asset: GraphicAsset;
 }
 
 export const MAX_GRAPHIC_TRACKS = 3;

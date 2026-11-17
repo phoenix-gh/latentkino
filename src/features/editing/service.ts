@@ -41,6 +41,7 @@ import {
   parseScriptGraphicMarkers,
   type EditGraphic,
   type GraphicAsset,
+  type SharedGraphicAsset,
   type GraphicContent,
   GRAPHIC_FONTS,
   type GraphicFont,
@@ -450,6 +451,7 @@ export class EditingService {
     );
     return {
       document,
+      sharedGraphicAssets: this.db.list<SharedGraphicAsset>('shared_graphic', w.project.id),
       sources: visibleSources,
       initialClips: positionedClips(initialClips),
       sourceSignature: signature,
@@ -633,6 +635,67 @@ export class EditingService {
     }
     return parsed.data as EditGraphic[];
   }
+  /** 共享库立即保存快照，本集草稿及其撤销历史保持独立。 */
+  shareGraphicAsset(input: { videoId: string; asset: GraphicAsset }): SharedGraphicAsset {
+    const workspace = this.projects.workspace(input.videoId);
+    const [asset] = this.validGraphicLibrary([input.asset]);
+    return this.db.put(
+      'shared_graphic',
+      randomUUID(),
+      { projectId: workspace.project.id, asset: this.copyGraphicAsset(asset) },
+      0,
+      workspace.project.id,
+    ).data;
+  }
+
+  private sharedGraphicAsset(videoId: string, sharedId: string): SharedGraphicAsset {
+    const workspace = this.projects.workspace(videoId);
+    const shared = this.db.require<SharedGraphicAsset>('shared_graphic', sharedId);
+    assert(
+      shared.projectId === workspace.project.id,
+      'PROJECT_MISMATCH',
+      '图文素材不属于当前项目。',
+    );
+    return shared;
+  }
+
+  /** 返回独立素材供界面加入草稿，用户仍可撤销或放弃这次复制。 */
+  copySharedGraphicAsset(input: { videoId: string; sharedId: string }): GraphicAsset {
+    const shared = this.sharedGraphicAsset(input.videoId, input.sharedId);
+    const [asset] = this.validGraphicLibrary([shared.asset]);
+    return this.copyGraphicAsset(asset);
+  }
+
+  removeSharedGraphicAsset(input: { videoId: string; sharedId: string }): void {
+    const shared = this.sharedGraphicAsset(input.videoId, input.sharedId);
+    this.db.transaction(() => {
+      // 图片可能被未保存的副本使用，保留项目级引用，待删除整个项目时统一清理。
+      const fileId = shared.asset.image?.fileId;
+      if (fileId) {
+        const referenceId = `${shared.projectId}:graphic-media:${fileId}`;
+        if (!this.db.get('shared_graphic_media', referenceId)) {
+          this.db.put(
+            'shared_graphic_media',
+            referenceId,
+            { projectId: shared.projectId, fileId },
+            0,
+            shared.projectId,
+          );
+        }
+      }
+      this.db.remove('shared_graphic', shared.id);
+    });
+  }
+
+  private copyGraphicAsset(asset: GraphicAsset): GraphicAsset {
+    return {
+      ...structuredClone(asset),
+      id: randomUUID(),
+      origin: 'manual',
+      lines: asset.lines.map((line) => ({ ...structuredClone(line), id: randomUUID() })),
+    };
+  }
+
   /** 图文素材：外观规则与时间轴上的图文相同，id 不重复。 */
   private validGraphicLibrary(input: unknown): GraphicAsset[] {
     if (input === undefined) return [];

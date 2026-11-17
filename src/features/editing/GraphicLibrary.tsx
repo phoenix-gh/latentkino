@@ -1,8 +1,32 @@
 import { useCallback, useState } from 'react';
-import { ChevronDown, FileText, ImagePlus, Plus, X } from 'lucide-react';
-import { ActionMenu } from '../../components/action-menu/ActionMenu';
-import { mediaUrl } from '../../renderer/ui';
-import { cardColors, GRAPHIC_TEMPLATES, type GraphicAsset, type GraphicTemplate } from './graphics';
+import {
+  ChevronDown,
+  Check,
+  FileText,
+  ImagePlus,
+  Library,
+  MoreHorizontal,
+  Plus,
+  Trash2,
+} from 'lucide-react';
+import { ActionMenu, type MenuAction } from '../../components/action-menu/ActionMenu';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '../../components/ui/dialog';
+import { Button, mediaUrl } from '../../renderer/ui';
+import {
+  cardColors,
+  GRAPHIC_TEMPLATES,
+  type GraphicAsset,
+  type GraphicTemplate,
+  type SharedGraphicAsset,
+} from './graphics';
 
 /** 拖动图文素材时 dataTransfer 里的类型，值为素材 id。 */
 export const GRAPHIC_DRAG_TYPE = 'application/x-mk-graphic-asset';
@@ -13,6 +37,7 @@ export const GRAPHIC_DRAG_TYPE = 'application/x-mk-graphic-asset';
  */
 export function GraphicLibrary({
   assets,
+  sharedAssets,
   selectedId,
   busy,
   onExtract,
@@ -21,8 +46,12 @@ export function GraphicLibrary({
   onSelect,
   onInsert,
   onRemove,
+  onShare,
+  onCopyShared,
+  onRemoveShared,
 }: {
   assets: GraphicAsset[];
+  sharedAssets: SharedGraphicAsset[];
   selectedId: string;
   busy: boolean;
   onExtract: () => void;
@@ -31,11 +60,57 @@ export function GraphicLibrary({
   onSelect: (asset: GraphicAsset) => void;
   onInsert: (asset: GraphicAsset) => void;
   onRemove: (asset: GraphicAsset) => void;
+  onShare: (asset: GraphicAsset) => void;
+  onCopyShared: (assets: SharedGraphicAsset[]) => Promise<boolean>;
+  onRemoveShared: (asset: SharedGraphicAsset) => void;
 }) {
   const [createMenu, setCreateMenu] = useState<{ left: number; top: number }>();
+  const [sharedOpen, setSharedOpen] = useState(false);
+  const [checkedIds, setCheckedIds] = useState<string[]>([]);
+  const [assetMenu, setAssetMenu] = useState<{
+    id: string;
+    left: number;
+    top: number;
+    actions: MenuAction[];
+  }>();
   const closeCreateMenu = useCallback(() => setCreateMenu(undefined), []);
+  const closeAssetMenu = useCallback(() => setAssetMenu(undefined), []);
   const fromScript = assets.filter((asset) => asset.origin === 'script');
   const manual = assets.filter((asset) => asset.origin === 'manual');
+  const checkedAssets = sharedAssets.filter((shared) => checkedIds.includes(shared.id));
+
+  function toggleSharedAsset(sharedId: string) {
+    setCheckedIds((previous) =>
+      previous.includes(sharedId)
+        ? previous.filter((id) => id !== sharedId)
+        : [...previous, sharedId],
+    );
+  }
+
+  async function importSharedAssets() {
+    if (!checkedAssets.length || busy) return;
+    if (await onCopyShared(checkedAssets)) setSharedOpen(false);
+  }
+
+  function renderMenuButton(id: string, name: string, actions: MenuAction[]) {
+    return (
+      <button
+        className="edit-graphic-action"
+        disabled={busy}
+        aria-label={`图文操作：${name}`}
+        aria-haspopup="menu"
+        aria-expanded={assetMenu?.id === id}
+        title="更多操作"
+        onClick={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          setCreateMenu(undefined);
+          setAssetMenu({ id, left: bounds.right - 140, top: bounds.bottom + 4, actions });
+        }}
+      >
+        <MoreHorizontal size={14} />
+      </button>
+    );
+  }
 
   function renderCard(asset: GraphicAsset) {
     const label = GRAPHIC_TEMPLATES[asset.template].label;
@@ -67,15 +142,56 @@ export function GraphicLibrary({
             {asset.hint ?? name}
           </span>
         </button>
+        <div className="edit-graphic-actions" data-open={assetMenu?.id === asset.id}>
+          {renderMenuButton(asset.id, name, [
+            { label: '存入项目共享', onSelect: () => onShare(asset) },
+            { label: '删除图文素材', onSelect: () => onRemove(asset) },
+          ])}
+        </div>
+      </div>
+    );
+  }
+
+  function renderSharedCard(shared: SharedGraphicAsset) {
+    const asset = shared.asset;
+    const label = GRAPHIC_TEMPLATES[asset.template].label;
+    const name =
+      asset.template === 'image'
+        ? (asset.image?.name ?? '图片')
+        : asset.lines.map((line) => line.text).join(' / ');
+    return (
+      <div
+        className={`edit-graphic-asset shared ${checkedIds.includes(shared.id) ? 'selected' : ''}`}
+        key={shared.id}
+      >
         <button
-          className="edit-graphic-asset-remove"
+          className="edit-graphic-asset-preview"
+          title={`选择图文：${name}`}
+          aria-label={`选择共享图文：${name}`}
+          aria-pressed={checkedIds.includes(shared.id)}
           disabled={busy}
-          aria-label={`删除图文素材：${name}`}
-          title="从素材栏删除（不影响时间轴上已放的图文）"
-          onClick={() => onRemove(asset)}
+          onClick={() => toggleSharedAsset(shared.id)}
         >
-          <X size={13} />
+          <GraphicThumbnail asset={asset} />
+          <span className="edit-graphic-check" aria-hidden="true">
+            {checkedIds.includes(shared.id) && <Check size={12} />}
+          </span>
+          <span className="edit-graphic-asset-name">
+            <strong>{label}</strong>
+            {name}
+          </span>
         </button>
+        <div className="edit-graphic-actions" data-open={assetMenu?.id === shared.id}>
+          <button
+            className="edit-graphic-action"
+            disabled={busy}
+            aria-label={`删除共享图文：${name}`}
+            title="删除共享图文"
+            onClick={() => onRemoveShared(shared)}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
       </div>
     );
   }
@@ -99,6 +215,7 @@ export function GraphicLibrary({
           aria-haspopup="menu"
           onClick={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
+            setAssetMenu(undefined);
             setCreateMenu({ left: rect.left, top: rect.bottom + 4 });
           }}
         >
@@ -115,6 +232,55 @@ export function GraphicLibrary({
           <ImagePlus size={13} />
           图片
         </button>
+        <Dialog
+          open={sharedOpen}
+          onOpenChange={(open) => {
+            if (busy) return;
+            setSharedOpen(open);
+            if (open) setCheckedIds([]);
+          }}
+        >
+          <DialogTrigger
+            render={<button className="edit-library-tool" disabled={busy} />}
+            aria-label="从项目共享导入"
+            title="从项目共享复制图文到本集"
+            onClick={() => {
+              setCreateMenu(undefined);
+              setAssetMenu(undefined);
+            }}
+          >
+            <Library size={13} />
+            共享导入
+          </DialogTrigger>
+          <DialogContent className="edit-shared-graphic-dialog flex max-h-[80vh] w-[min(680px,calc(100vw-32px))] max-w-none flex-col sm:max-w-none">
+            <DialogHeader>
+              <DialogTitle>从项目共享导入</DialogTitle>
+              <DialogDescription>
+                可多选图文，确定后复制到本集，后续修改互不影响。
+              </DialogDescription>
+            </DialogHeader>
+            <div className="min-h-0 overflow-y-auto">
+              {sharedAssets.length ? (
+                <div className="edit-graphic-grid">{sharedAssets.map(renderSharedCard)}</div>
+              ) : (
+                <p className="muted">暂无共享图文。在本集卡片的「⋯」菜单中选择「存入项目共享」。</p>
+              )}
+            </div>
+            <DialogFooter>
+              <span className="muted mr-auto self-center">已选 {checkedAssets.length} 个</span>
+              <Button disabled={busy} onClick={() => setSharedOpen(false)}>
+                取消
+              </Button>
+              <Button
+                primary
+                disabled={busy || !checkedAssets.length}
+                onClick={() => void importSharedAssets()}
+              >
+                {busy ? '正在导入…' : '确定导入'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
       <div className="edit-source-list">
         {!assets.length && (
@@ -145,6 +311,15 @@ export function GraphicLibrary({
             onSelect: () => onCreate(template),
           }))}
           onClose={closeCreateMenu}
+        />
+      )}
+      {assetMenu && !busy && (
+        <ActionMenu
+          left={assetMenu.left}
+          top={assetMenu.top}
+          label="图文操作"
+          actions={assetMenu.actions}
+          onClose={closeAssetMenu}
         />
       )}
     </div>
