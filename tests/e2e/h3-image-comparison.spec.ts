@@ -94,6 +94,26 @@ test('image history compares multiple images with a draggable wipe and keeps the
     await page.getByRole('tab', { name: '工具箱', exact: true }).click();
     await page.locator('.sidebar').getByRole('button', { name: '图片生成', exact: true }).click();
     await page.getByRole('textbox', { name: '图片提示词', exact: true }).fill('保留当前输入');
+    const previewSource = await page
+      .getByRole('img', { name: '生成图片预览', exact: true })
+      .getAttribute('src');
+    const enlarge = page.getByRole('button', { name: '放大查看生成图片', exact: true });
+    await enlarge.click();
+    const zoomDialog = page.getByRole('dialog', { name: '生成图片大图预览', exact: true });
+    await expect(
+      zoomDialog.getByRole('img', { name: '生成图片原图', exact: true }),
+    ).toHaveAttribute('src', previewSource!);
+    await zoomDialog.getByRole('button', { name: '放大图片', exact: true }).click();
+    await expect(zoomDialog.getByLabel('缩放比例', { exact: true })).toHaveText('125%');
+    await zoomDialog.getByRole('button', { name: '适应窗口', exact: true }).click();
+    await expect(zoomDialog.getByLabel('缩放比例', { exact: true })).toHaveText('100%');
+    await page.keyboard.press('Escape');
+    await expect(zoomDialog).toHaveCount(0);
+    await enlarge.focus();
+    await page.keyboard.press('Enter');
+    await expect(zoomDialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(zoomDialog).toHaveCount(0);
     await page.getByRole('button', { name: '对比图片', exact: true }).click();
     const open = page.getByRole('button', { name: '滑动对比', exact: true });
     await expect(open).toBeDisabled();
@@ -161,6 +181,26 @@ test('image history compares multiple images with a draggable wipe and keeps the
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '取消对比', exact: true }).click();
     await expect(page.getByRole('checkbox', { name: /^选择对比图片/ })).toHaveCount(0);
+    const deletingCard = page.getByRole('button', { name: `查看图片任务 ${ids[0]}`, exact: true });
+    await deletingCard.click();
+    const deletedSource = await page
+      .getByRole('img', { name: '生成图片预览', exact: true })
+      .getAttribute('src');
+    const deleteButton = deletingCard
+      .locator('..')
+      .getByRole('button', { name: '删除图片历史', exact: true });
+    await deleteButton.click();
+    const confirmation = page.getByRole('alertdialog', { name: '删除图片历史', exact: true });
+    await confirmation.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(deletingCard).toHaveCount(1);
+    await deleteButton.click();
+    await confirmation.getByRole('button', { name: '删除', exact: true }).click();
+    await expect(deletingCard).toHaveCount(0);
+    await expect(page.getByRole('img', { name: '生成图片预览', exact: true })).not.toHaveAttribute(
+      'src',
+      deletedSource!,
+    );
+    await expect(page.getByText('图片历史记录和生成文件已删除。', { exact: true })).toBeVisible();
     expect(errors).toEqual([]);
   } finally {
     await closeDesktop(app);

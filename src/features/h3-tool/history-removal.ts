@@ -1,4 +1,4 @@
-/** 删除工具视频历史及其独占的生成文件；用户输入素材不属于生成结果，始终保留。 */
+/** 删除工具图片、视频历史及其独占的生成文件；用户输入素材不属于生成结果，始终保留。 */
 import type { StudioDb } from '../../storage/database';
 import { assert, type GenerationResult, type Job } from '../../shared/domain';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
@@ -8,9 +8,9 @@ export async function removeToolHistory(db: StudioDb, input: { jobId: string }) 
   const paths = db.transaction(() => {
     const job = db.require<Job>('job', input.jobId);
     assert(
-      job.snapshot.tool?.kind === 'h3-video',
+      job.snapshot.tool?.kind === 'h3-video' || job.snapshot.tool?.kind === 'h3-image',
       'INVALID_TOOL_JOB',
-      '只能删除视频工具的历史记录。',
+      '只能删除图片或视频工具的历史记录。',
     );
     assert(!isJobFollowUpActive(job), 'BUSY', '任务仍在进行，请等待任务结束后再删除。');
     const results = db.list<GenerationResult>('result', job.id);
@@ -21,7 +21,7 @@ export async function removeToolHistory(db: StudioDb, input: { jobId: string }) 
       assert(
         !db.mentioned(id, id, DERIVED_KINDS),
         'RESULT_IN_USE',
-        '这个视频仍被其他内容使用，请先解除使用后再删除。',
+        '这个生成结果仍被其他内容使用，请先解除使用后再删除。',
       );
     // 只让输出文件进入清理候选，不能因删除输入快照而回收用户选择的参考素材。
     const outputRecords = owned.map((record) => {

@@ -209,51 +209,58 @@ test('speech workflows coexist, defaults are validated and real audio output is 
   expect(db.list('project')).toHaveLength(0);
 });
 
-test('removes tool history, generated files and derived caches while preserving input files', async () => {
-  const { root, db, assets, tool } = fixture();
-  const sourcePath = join(root, 'source.mp4');
-  writeFileSync(sourcePath, 'fixture');
-  const inputFile = await assets.media.importFile(sourcePath);
-  const output = await assets.media.importFile(sourcePath);
-  const thumbnail = await assets.media.importFile(sourcePath);
-  const proxy = await assets.media.importFile(sourcePath);
-  const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '删除历史' });
-  const resultId = randomUUID();
-  db.put(
-    'result',
-    resultId,
-    { jobId: job.id, projectId: job.projectId, fileId: output.id },
-    0,
-    job.id,
-  );
-  db.put('thumbnail', `thumbnail-${output.id}`, { fileId: thumbnail.id });
-  db.put('preview', `preview-${output.id}`, { fileId: proxy.id });
-  db.put('waveform', `waveform-${output.id}`, { peaks: [1] });
-  db.put(
-    'job',
-    job.id,
-    {
-      ...job,
-      status: 'succeeded',
-      resultIds: [resultId],
-      snapshot: { ...job.snapshot, references: [{ fileId: inputFile.id }] },
-    },
-    job.revision,
-  );
-  const removed = await tool.remove({ jobId: job.id });
-  expect(removed.failedFiles).toEqual([]);
-  expect(removed.removedFiles).toBe(3);
-  expect(db.get('job', job.id)).toBeUndefined();
-  expect(db.get('result', resultId)).toBeUndefined();
-  for (const file of [output, thumbnail, proxy]) {
-    expect(db.get('file', file.id)).toBeUndefined();
-    expect(existsSync(join(file.root, file.relativePath))).toBe(false);
-  }
-  expect(db.get('thumbnail', `thumbnail-${output.id}`)).toBeUndefined();
-  expect(db.get('preview', `preview-${output.id}`)).toBeUndefined();
-  expect(db.get('waveform', `waveform-${output.id}`)).toBeUndefined();
-  expect(existsSync(assets.media.resolve(inputFile.id))).toBe(true);
-});
+test.each(['h3-video', 'h3-image'] as const)(
+  'removes %s history, generated files and derived caches while preserving input files',
+  async (kind) => {
+    const { root, db, assets, tool } = fixture();
+    const sourcePath = join(root, 'source.mp4');
+    writeFileSync(sourcePath, 'fixture');
+    const inputFile = await assets.media.importFile(sourcePath);
+    const output = await assets.media.importFile(sourcePath);
+    const thumbnail = await assets.media.importFile(sourcePath);
+    const proxy = await assets.media.importFile(sourcePath);
+    const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '删除历史' });
+    const resultId = randomUUID();
+    db.put(
+      'result',
+      resultId,
+      { jobId: job.id, projectId: job.projectId, fileId: output.id },
+      0,
+      job.id,
+    );
+    db.put('thumbnail', `thumbnail-${output.id}`, { fileId: thumbnail.id });
+    db.put('preview', `preview-${output.id}`, { fileId: proxy.id });
+    db.put('waveform', `waveform-${output.id}`, { peaks: [1] });
+    db.put(
+      'job',
+      job.id,
+      {
+        ...job,
+        status: 'succeeded',
+        resultIds: [resultId],
+        snapshot: {
+          ...job.snapshot,
+          tool: { ...job.snapshot.tool!, kind },
+          references: [{ fileId: inputFile.id }],
+        },
+      },
+      job.revision,
+    );
+    const removed = await tool.remove({ jobId: job.id });
+    expect(removed.failedFiles).toEqual([]);
+    expect(removed.removedFiles).toBe(3);
+    expect(db.get('job', job.id)).toBeUndefined();
+    expect(db.get('result', resultId)).toBeUndefined();
+    for (const file of [output, thumbnail, proxy]) {
+      expect(db.get('file', file.id)).toBeUndefined();
+      expect(existsSync(join(file.root, file.relativePath))).toBe(false);
+    }
+    expect(db.get('thumbnail', `thumbnail-${output.id}`)).toBeUndefined();
+    expect(db.get('preview', `preview-${output.id}`)).toBeUndefined();
+    expect(db.get('waveform', `waveform-${output.id}`)).toBeUndefined();
+    expect(existsSync(assets.media.resolve(inputFile.id))).toBe(true);
+  },
+);
 
 test('success-only history filters before pagination and still resolves the selected running job', async () => {
   const { db, tool } = fixture();
@@ -269,41 +276,53 @@ test('success-only history filters before pagination and still resolves the sele
   expect(tool.list({ successfulOnly: true, offset: 1 }).items).toEqual([]);
 });
 
-test('refuses active, non-tool and externally used history without deleting data', async () => {
-  const { root, db, assets, tool } = fixture();
-  const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '不可删除' });
-  await expect(tool.remove({ jobId: job.id })).rejects.toThrow(/进行/);
-  db.put(
-    'job',
-    job.id,
-    { ...job, status: 'succeeded', snapshot: { ...job.snapshot, tool: undefined } },
-    job.revision,
-  );
-  await expect(tool.remove({ jobId: job.id })).rejects.toThrow(/工具/);
-  const sourcePath = join(root, 'shared.mp4');
-  writeFileSync(sourcePath, 'fixture');
-  const output = await assets.media.importFile(sourcePath);
-  const resultId = randomUUID();
-  db.put(
-    'result',
-    resultId,
-    { jobId: job.id, projectId: job.projectId, fileId: output.id },
-    0,
-    job.id,
-  );
-  const current = db.require<Job>('job', job.id);
-  db.put(
-    'job',
-    job.id,
-    { ...current, snapshot: job.snapshot, resultIds: [resultId] },
-    current.revision,
-  );
-  db.put('test_usage', randomUUID(), { fileId: output.id });
-  await expect(tool.remove({ jobId: job.id })).rejects.toThrow(/使用/);
-  expect(db.get('job', job.id)).toBeDefined();
-  expect(db.get('result', resultId)).toBeDefined();
-  expect(existsSync(assets.media.resolve(output.id))).toBe(true);
-});
+test.each(['h3-video', 'h3-image'] as const)(
+  'refuses active, non-tool and externally used %s history without deleting data',
+  async (kind) => {
+    const { root, db, assets, tool } = fixture();
+    const original = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '不可删除' });
+    const job = db.put(
+      'job',
+      original.id,
+      {
+        ...original,
+        snapshot: { ...original.snapshot, tool: { ...original.snapshot.tool!, kind } },
+      },
+      original.revision,
+    ).data;
+    await expect(tool.remove({ jobId: job.id })).rejects.toThrow(/进行/);
+    db.put(
+      'job',
+      job.id,
+      { ...job, status: 'succeeded', snapshot: { ...job.snapshot, tool: undefined } },
+      job.revision,
+    );
+    await expect(tool.remove({ jobId: job.id })).rejects.toThrow(/工具/);
+    const sourcePath = join(root, 'shared.mp4');
+    writeFileSync(sourcePath, 'fixture');
+    const output = await assets.media.importFile(sourcePath);
+    const resultId = randomUUID();
+    db.put(
+      'result',
+      resultId,
+      { jobId: job.id, projectId: job.projectId, fileId: output.id },
+      0,
+      job.id,
+    );
+    const current = db.require<Job>('job', job.id);
+    db.put(
+      'job',
+      job.id,
+      { ...current, snapshot: job.snapshot, resultIds: [resultId] },
+      current.revision,
+    );
+    db.put('test_usage', randomUUID(), { fileId: output.id });
+    await expect(tool.remove({ jobId: job.id })).rejects.toThrow(/使用/);
+    expect(db.get('job', job.id)).toBeDefined();
+    expect(db.get('result', resultId)).toBeDefined();
+    expect(existsSync(assets.media.resolve(output.id))).toBe(true);
+  },
+);
 
 test('generates without creating projects, preserving exact raw prompt and immutable history', async () => {
   const { tool, db, llm, jobs } = fixture();

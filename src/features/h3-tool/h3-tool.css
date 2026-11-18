@@ -187,6 +187,19 @@
     height: 100%;
     object-fit: contain;
   }
+  .image-tool-preview-button {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: zoom-in;
+  }
+  .image-tool-preview-button:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
   .image-tool-page .h3-preview-empty {
     max-height: 100%;
     max-width: 100%;

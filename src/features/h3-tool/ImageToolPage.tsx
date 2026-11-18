@@ -1,6 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Download, ImagePlus, Info, LoaderCircle, RotateCcw, Sparkles, X } from 'lucide-react';
-import { Button, STATUS, Status, mediaUrl, unwrap } from '../../renderer/ui';
+import {
+  Download,
+  ImagePlus,
+  Info,
+  LoaderCircle,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { confirmAction } from '../../renderer/dialogs';
+import { Button, Modal, STATUS, Status, mediaUrl, unwrap } from '../../renderer/ui';
+import { ImageViewer } from '../../renderer/ImageViewer';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { Textarea } from '../../components/ui/textarea';
 import { useToolHistory } from './useToolHistory';
@@ -67,6 +78,8 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   const [comparing, setComparing] = useState(false);
   const [comparisonImages, setComparisonImages] = useState<ComparisonImage[]>([]);
   const [comparisonOpen, setComparisonOpen] = useState(false);
+  const [zoomFileId, setZoomFileId] = useState<string>();
+  const [removingId, setRemovingId] = useState('');
   const history = useToolHistory('h3-image', offset, { selectedId });
   const current =
     history.items.find((item) => item.id === selectedId) ??
@@ -175,6 +188,40 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
         ? current.filter((selected) => selected.id !== image.id)
         : [...current, image],
     );
+  }
+
+  async function deleteHistory(item: ToolHistoryItem) {
+    if (removingId || isJobFollowUpActive(item)) return;
+    setRemovingId(item.id);
+    try {
+      if (
+        !(await confirmAction(
+          '删除这条图片生成历史及其生成文件？已导出的文件和输入参考图会保留。',
+          {
+            title: '删除图片历史',
+            confirmLabel: '删除',
+          },
+        ))
+      )
+        return;
+      const removed = await unwrap(window.studio.h3Tool.remove({ jobId: item.id }));
+      if (submittedTask?.id === item.id) setSubmittedTask(undefined);
+      if (selectedId === item.id)
+        setSelectedId(history.items.find((entry) => entry.id !== item.id)?.id ?? '');
+      if (item.results.some((result) => result.fileId === zoomFileId)) setZoomFileId(undefined);
+      setComparisonImages((images) => images.filter((image) => image.id !== item.id));
+      // 删除分页最后一条时回到上一页，避免留在已经不存在的空页。
+      if (history.items.length === 1 && offset) setOffset(Math.max(0, offset - 20));
+      showNotice(
+        removed.failedFiles.length
+          ? `历史记录已删除，${removed.failedFiles.length} 个文件未能删除，请检查文件占用。`
+          : '图片历史记录和生成文件已删除。',
+      );
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRemovingId('');
+    }
   }
   return (
     <section className="h3-tool-page image-tool-page">
@@ -326,7 +373,14 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
             </div>
             <div className="h3-video-preview">
               {fileId ? (
-                <img className="image-tool-preview" src={mediaUrl(fileId)} alt="生成图片预览" />
+                <button
+                  className="image-tool-preview-button"
+                  aria-label="放大查看生成图片"
+                  title="点击放大"
+                  onClick={() => setZoomFileId(fileId)}
+                >
+                  <img className="image-tool-preview" src={mediaUrl(fileId)} alt="生成图片预览" />
+                </button>
               ) : (
                 <div className="h3-preview-empty">
                   {current && isJobFollowUpActive(current) ? (
@@ -468,6 +522,20 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                       对比
                     </label>
                   )}
+                  {!comparing && (
+                    <button
+                      type="button"
+                      className="h3-history-delete"
+                      aria-label="删除图片历史"
+                      title={
+                        isJobFollowUpActive(item) ? '任务结束后可删除' : '删除历史记录和生成文件'
+                      }
+                      disabled={!!removingId || isJobFollowUpActive(item)}
+                      onClick={() => void deleteHistory(item)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -489,6 +557,11 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
         </aside>
       </div>
       <NoticeToast key={notice.sequence} message={notice.message} />
+      {zoomFileId && (
+        <Modal title="生成图片大图预览" wide onClose={() => setZoomFileId(undefined)}>
+          <ImageViewer src={mediaUrl(zoomFileId)} alt="生成图片原图" />
+        </Modal>
+      )}
       {comparisonOpen && (
         <ToolImageComparison images={comparisonImages} onClose={() => setComparisonOpen(false)} />
       )}
