@@ -1,6 +1,7 @@
 /** H3 独立工具单页：制作记录管理输入与历史，任务服务负责执行，不读取当前项目。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { VideoRecordPicker } from '../video-records/VideoRecordPicker';
+import { FavoritePicker } from '../favorites/FavoritePicker';
 import {
   ChevronDown,
   Copy,
@@ -69,6 +70,7 @@ export function H3ToolPage({
   const [importing, setImporting] = useState(false);
   const [boardBusy, setBoardBusy] = useState(false);
   const [imageDestination, setImageDestination] = useState<ImageDestination>();
+  const [favoriteDestination, setFavoriteDestination] = useState<ImageDestination>();
   const [selectedId, setSelectedId] = useState('');
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
@@ -89,11 +91,13 @@ export function H3ToolPage({
     setOutputTab('video');
     setBoardTarget({ kind: 'grid' });
     setImageDestination(undefined);
+    setFavoriteDestination(undefined);
     setInvalidField('');
     setBoardBusy(false);
   }, []);
   const record = useVideoRecord({
-    blocked: pending || rewriting || importing || boardBusy || !!imageDestination,
+    blocked:
+      pending || rewriting || importing || boardBusy || !!imageDestination || !!favoriteDestination,
     selectedJobId: selectedId,
     onReset: resetRecordView,
     onNotice: showNotice,
@@ -398,6 +402,7 @@ export function H3ToolPage({
               onPick={(kind, destination) => void pickMedia(kind, destination)}
               onRemove={removeMedia}
               onGenerate={setImageDestination}
+              onFavorite={setFavoriteDestination}
             />
             <section
               className={`h3-tool-content${input.shots?.length ? '' : ' is-empty'}`}
@@ -650,6 +655,18 @@ export function H3ToolPage({
           </div>
         </section>
       </div>
+      {favoriteDestination && (
+        <FavoritePicker
+          imagesOnly={favoriteDestination !== 'reference'}
+          multiple={favoriteDestination === 'reference'}
+          recordId={record.recordId}
+          onPick={(media) => {
+            addMedia(media, favoriteDestination);
+            showNotice('已从收藏库加入素材。');
+          }}
+          onClose={() => setFavoriteDestination(undefined)}
+        />
+      )}
       {imageDestination && (
         <ToolImageDialog
           recordId={record.recordId}

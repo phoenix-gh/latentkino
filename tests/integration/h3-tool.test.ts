@@ -17,7 +17,7 @@ import {
   boardSignature,
   setStoryboardTarget,
 } from '../../src/features/h3-tool/storyboard-state';
-import { DEFAULT_H3_INPUT } from '../../src/features/h3-tool/types';
+import { DEFAULT_H3_INPUT, type ToolMedia } from '../../src/features/h3-tool/types';
 import type { Job, Workflow } from '../../src/shared/domain';
 import { adapterTemplatePath } from '../../src/features/prompts/adapter-templates';
 import { effectiveTemplate } from '../../src/features/prompts/overrides';
@@ -32,6 +32,30 @@ import { copyFile } from 'node:fs/promises';
 import { FavoritesService } from '../../src/features/favorites/service';
 
 const cleanup: (() => void)[] = [];
+test('imports favorites as independent tool inputs and rejects incompatible media', async () => {
+  const { root, db, assets, tool } = fixture();
+  const path = join(root, 'favorite.wav');
+  writeFileSync(path, 'audio fixture');
+  const file = await assets.media.importFile(path);
+  const favorite = db.put('favorite', randomUUID(), {
+    fileId: file.id,
+    kind: 'audio',
+    name: '收藏音频',
+    sourceKey: 'fixture',
+  }).data;
+  await expect(
+    tool.importFavorites({ favoriteIds: [favorite.id], imagesOnly: true }),
+  ).rejects.toThrow('图片');
+  await expect(tool.importFavorites({ favoriteIds: [randomUUID()] })).rejects.toThrow();
+  const recordId = randomUUID();
+  const [selected] = await tool.importFavorites({ favoriteIds: [favorite.id], recordId });
+  expect(selected).toMatchObject({ name: '收藏音频', kind: 'audio' });
+  expect(selected.fileId).not.toBe(file.id);
+  const importedPath = assets.media.resolve(selected.fileId);
+  await new FavoritesService(db, assets.media).remove({ favoriteId: favorite.id });
+  expect(existsSync(importedPath)).toBe(true);
+  expect(existsSync(join(file.root, file.relativePath))).toBe(false);
+});
 afterEach(() => {
   vi.restoreAllMocks();
   cleanup.splice(0).forEach((action) => action());
@@ -216,10 +240,10 @@ test.each(['h3-video', 'h3-image'] as const)(
     const sourcePath = join(root, 'source.mp4');
     writeFileSync(sourcePath, 'fixture');
     const inputFile = await assets.media.importFile(sourcePath);
-    const output = await assets.media.importFile(sourcePath);
+    const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '删除历史' });
+    const output = await assets.media.importFile(sourcePath, { tool: kind, productionId: job.id });
     const thumbnail = await assets.media.importFile(sourcePath);
     const proxy = await assets.media.importFile(sourcePath);
-    const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '删除历史' });
     const resultId = randomUUID();
     db.put(
       'result',
@@ -729,13 +753,16 @@ test('image tool maps ratio and resolution to supported API sizes for text and r
   writeFileSync(sourcePath, 'image fixture');
   const file = await assets.media.importFile(sourcePath);
   for (const mode of ['text', 'reference'] as const) {
+    const references: ToolMedia[] =
+      mode === 'reference' ? [{ fileId: file.id, name: 'reference.png', kind: 'image' }] : [];
     const job = await tool.generateImage({
       prompt: '横幅',
-      mode,
       aspectRatio: '16:9',
       resolution: '1K',
-      references: [{ fileId: file.id, name: 'reference.png', kind: 'image' }],
+      references,
     });
+    expect(job.snapshot.tool?.input.mode).toBe(mode === 'reference' ? 'Reference' : 'T2VA');
+    expect(job.snapshot.tool?.input.references).toEqual(references);
     expect(job.snapshot.imageApi?.size).toBe('1536x864');
     expect(job.snapshot.videoSpec).toMatchObject({ width: 1536, height: 864, aspectRatio: '16:9' });
     expect(job.snapshot.tool?.imageOptions?.resolution).toBe('1K');

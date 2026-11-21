@@ -15,6 +15,7 @@ import {
   storyboardTarget,
 } from './storyboard-state';
 import { useToolHistory } from './useToolHistory';
+import { FavoritePicker } from '../favorites/FavoritePicker';
 import type {
   H3ToolInput,
   ToolBoardDraft,
@@ -46,6 +47,7 @@ export function ToolStoryboardPanel({
   const [offset, setOffset] = useState(0);
   const [zoom, setZoom] = useState(false);
   const [captureOpen, setCaptureOpen] = useState(false);
+  const [favoritesOpen, setFavoritesOpen] = useState(false);
   const latest = useRef(input);
   const alive = useRef(true);
   latest.current = input;
@@ -95,9 +97,9 @@ export function ToolStoryboardPanel({
   const stale = !!version && version.signature !== signature;
 
   useEffect(() => {
-    onBusyChange?.(!!pending || captureOpen);
+    onBusyChange?.(!!pending || captureOpen || favoritesOpen);
     return () => onBusyChange?.(false);
-  }, [pending, captureOpen, onBusyChange]);
+  }, [pending, captureOpen, favoritesOpen, onBusyChange]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -329,6 +331,9 @@ export function ToolStoryboardPanel({
           <Upload size={13} />
           导入图片
         </Button>
+        <Button small disabled={!!pending} onClick={() => setFavoritesOpen(true)}>
+          从收藏库选择
+        </Button>
         {target.kind !== 'grid' && videoFileId && (
           <Button small disabled={!!pending} onClick={() => setCaptureOpen(true)}>
             截取当前视频
@@ -441,6 +446,14 @@ export function ToolStoryboardPanel({
         <Modal title="分镜图片预览" wide onClose={() => setZoom(false)}>
           <ImageViewer src={mediaUrl(version.fileId)} />
         </Modal>
+      )}
+      {favoritesOpen && (
+        <FavoritePicker
+          imagesOnly
+          recordId={input.archiveId}
+          onPick={(media) => addImportedImage(media[0])}
+          onClose={() => setFavoritesOpen(false)}
+        />
       )}
       {captureOpen && videoFileId && (
         <ToolFrameCapture

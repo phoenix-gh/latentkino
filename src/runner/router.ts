@@ -186,6 +186,10 @@ export function createRouter(
       create: (input: Parameters<H3ToolService['create']>[0]) => h3Tool.create(input),
       importMedia: (input: Parameters<H3ToolService['importMedia']>[0]) =>
         h3Tool.importMedia(input),
+      importHistoryImage: (input: Parameters<H3ToolService['importHistoryImage']>[0]) =>
+        media.withExclusiveAccess(() => h3Tool.importHistoryImage(input)),
+      importFavorites: (input: Parameters<H3ToolService['importFavorites']>[0]) =>
+        media.withExclusiveAccess(() => h3Tool.importFavorites(input)),
       generateImage: (input: Parameters<H3ToolService['generateImage']>[0]) =>
         h3Tool.generateImage(input),
     },

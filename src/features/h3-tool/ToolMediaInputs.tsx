@@ -7,19 +7,21 @@ import type { H3ToolInput, ToolMedia, ToolMediaKind } from './types';
 
 export type ImageDestination = 'first' | 'last' | 'reference';
 
-/** 素材按提交顺序横向排列；来源选择只负责入口，文件仍从系统原生对话框选择。 */
+/** 素材按提交顺序排列；本地文件使用系统对话框，收藏从应用内选择。 */
 export function ToolMediaInputs({
   input,
   disabled,
   onPick,
   onRemove,
   onGenerate,
+  onFavorite,
 }: {
   input: H3ToolInput;
   disabled: boolean;
   onPick: (kind: ToolMediaKind, destination: ImageDestination) => void;
   onRemove: (destination: ImageDestination, index?: number) => void;
   onGenerate: (destination: ImageDestination) => void;
+  onFavorite: (destination: ImageDestination) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const canSelectMedia = input.mode !== 'T2VA';
@@ -41,6 +43,10 @@ export function ToolMediaInputs({
   function generate(destination: ImageDestination) {
     setPickerOpen(false);
     onGenerate(destination);
+  }
+  function pickFavorite(destination: ImageDestination) {
+    setPickerOpen(false);
+    onFavorite(destination);
   }
   function removeReference(index: number) {
     const destination =
@@ -115,6 +121,12 @@ export function ToolMediaInputs({
       {pickerOpen && canSelectMedia && (
         <Modal title="选择素材" onClose={() => setPickerOpen(false)}>
           <div className="h3-material-source-actions">
+            <Button onClick={() => pickFavorite(defaultDestination)}>
+              {input.mode === 'FL2VA' ? '从收藏库选择首帧' : '从收藏库选择'}
+            </Button>
+            {input.mode === 'FL2VA' && (
+              <Button onClick={() => pickFavorite('last')}>从收藏库选择尾帧</Button>
+            )}
             {input.mode === 'Reference' ? (
               <>
                 <Button onClick={() => pick('image', 'reference')}>添加参考图片</Button>

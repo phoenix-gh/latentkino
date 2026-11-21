@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { launchDesktop, closeDesktop } from './helpers/desktop';
+import { queueOpenDialog } from './helpers/native-dialogs';
 import { selectOption } from './helpers/select';
 import { openDatabase } from '../../src/storage/database';
 import { AssetService } from '../../src/features/assets/service';
@@ -81,6 +82,13 @@ test('image history compares multiple images with a draggable wipe and keeps the
         { ...job, status: 'succeeded', resultIds: [resultId] },
         job.revision,
       );
+      if (index === 1)
+        database.put('favorite', randomUUID(), {
+          name: '测试收藏图',
+          kind: 'image',
+          fileId: file.id,
+          sourceKey: randomUUID(),
+        });
       ids.push(job.id);
     }
   } finally {
@@ -182,6 +190,47 @@ test('image history compares multiple images with a draggable wipe and keeps the
     await page.getByRole('button', { name: '取消对比', exact: true }).click();
     await expect(page.getByRole('checkbox', { name: /^选择对比图片/ })).toHaveCount(0);
     const deletingCard = page.getByRole('button', { name: `查看图片任务 ${ids[0]}`, exact: true });
+    const expectedDetailSource = await deletingCard.locator('img').getAttribute('src');
+    await deletingCard.dblclick();
+    const detail = page.getByRole('dialog', { name: '图片生成详情' });
+    const detailImage = detail.getByRole('img', { name: '本次生成图片' });
+    await expect(detailImage).toHaveAttribute('src', expectedDetailSource!);
+    const detailPrompt = detail.getByText('图片 0', { exact: true });
+    await expect(detailPrompt).toBeVisible();
+    expect((await detailPrompt.boundingBox())!.x).toBeGreaterThan(
+      (await detailImage.boundingBox())!.x,
+    );
+    await page.keyboard.press('Escape');
+    await expect(detail).toHaveCount(0);
+    await deletingCard.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '作为参考图片' }).click();
+    await expect(page.locator('.image-tool-references img')).toHaveCount(1);
+    await page.getByRole('button', { name: '添加参考素材' }).click();
+    const picker = page.getByRole('dialog', { name: '从收藏库选择' });
+    const toolbarSearch = picker
+      .locator('.modal-title-actions')
+      .getByRole('searchbox', { name: '搜索收藏' });
+    await expect(picker.getByRole('button', { name: '选择收藏 测试收藏图' })).toBeVisible();
+    const populatedSize = await picker.boundingBox();
+    await toolbarSearch.fill('无匹配图片');
+    await expect(picker.getByText('没有匹配的收藏。')).toBeVisible();
+    const emptySize = await picker.boundingBox();
+    expect(emptySize!.height).toBeGreaterThanOrEqual(populatedSize!.width * 0.7);
+    expect(Math.abs(emptySize!.height - populatedSize!.height)).toBeLessThan(2);
+    await toolbarSearch.fill('');
+    await queueOpenDialog(app, { canceled: true });
+    await picker.getByRole('button', { name: '本地上传' }).click();
+    await page.getByRole('button', { name: '选择收藏 测试收藏图' }).click();
+    await page.getByRole('button', { name: '加入所选（1）' }).click();
+    await expect(page.locator('.image-tool-references img')).toHaveCount(2);
+    await page.getByRole('button', { name: '添加参考素材' }).click();
+    await queueOpenDialog(app, { paths: [join(directory, '0.png')] });
+    await picker.getByRole('button', { name: '本地上传' }).click();
+    await expect(picker).toHaveCount(0);
+    await expect(page.locator('.image-tool-references img')).toHaveCount(3);
+    await expect(page.getByRole('textbox', { name: '图片提示词', exact: true })).toHaveValue(
+      '保留当前输入',
+    );
     await deletingCard.click();
     const deletedSource = await page
       .getByRole('img', { name: '生成图片预览', exact: true })

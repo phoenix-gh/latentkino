@@ -217,18 +217,12 @@ test('H3 history uses first-frame grid cards and selects previews without replac
     await expect(page.getByRole('combobox', { name: '图片分辨率', exact: true })).toContainText(
       '4K',
     );
-    await expect(
-      page.getByRole('radiogroup', { name: '图片生成模式' }).getByRole('radio'),
-    ).toHaveCount(2);
+    await expect(page.getByRole('radiogroup', { name: '图片生成模式' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: '添加镜头', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: '生成图片', exact: true }).click();
     await expect(page.getByText('请先填写图片提示词。', { exact: true })).toBeVisible();
     await page.getByLabel('图片提示词', { exact: true }).fill('图片工具草稿');
-    await page.getByRole('radio', { name: '参考生图', exact: true }).click();
-    await page.getByRole('button', { name: '生成图片', exact: true }).click();
-    await expect(page.getByText('请至少选择一张参考图片。', { exact: true })).toBeVisible();
-    await page.getByRole('radio', { name: '文生图', exact: true }).click();
-    await expect(page.getByRole('button', { name: '选择素材', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '添加参考素材' })).toBeVisible();
     await page.locator('.sidebar').getByRole('button', { name: '视频生成', exact: true }).click();
     const history = page.getByRole('region', { name: '生成历史', exact: true });
     await expect(history.locator('.h3-history-list')).toHaveCSS('display', 'grid');

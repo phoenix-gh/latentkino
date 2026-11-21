@@ -12,6 +12,7 @@ import {
 import type { ImageGenerationTarget } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
+import type { Favorite } from '../favorites/types';
 import { toolMediaOwner } from '../../storage/media-layout';
 import {
   assert,
@@ -168,6 +169,61 @@ export class H3ToolService {
     return selected;
   }
 
+  async importFavorites(input: {
+    favoriteIds: string[];
+    toolKind?: 'h3-video' | 'h3-image';
+    imagesOnly?: boolean;
+    recordId?: string;
+  }): Promise<ToolMedia[]> {
+    const parsed = z
+      .object({
+        toolKind: z.enum(['h3-video', 'h3-image']).optional(),
+        favoriteIds: z.array(z.string().uuid()).min(1).max(9),
+        imagesOnly: z.boolean().optional(),
+        recordId: z.string().uuid().optional(),
+      })
+      .parse(input);
+    const favorites = [...new Set(parsed.favoriteIds)].map((favoriteId) => {
+      const favorite = this.db.require<Favorite>('favorite', favoriteId);
+      assert(
+        !parsed.imagesOnly || favorite.kind === 'image',
+        'INVALID_MEDIA',
+        '此处只能选择收藏的图片。',
+      );
+      const file = this.db.require<MediaFile>('file', favorite.fileId);
+      assert(file.mime.startsWith(`${favorite.kind}/`), 'INVALID_MEDIA', '收藏的文件类型不匹配。');
+      return favorite;
+    });
+    const selected: ToolMedia[] = [];
+    // 当前制作持有独立副本，移除收藏或清理制作时不会影响另一方。
+    for (const favorite of favorites) {
+      const [media] = await this.importMedia({
+        paths: [this.media.resolve(favorite.fileId)],
+        kind: favorite.kind,
+        recordId: parsed.recordId,
+        toolKind: parsed.toolKind ?? 'h3-video',
+      });
+      selected.push({ ...media, name: favorite.name });
+    }
+    return selected;
+  }
+
+  async importHistoryImage(input: { resultId: string }): Promise<ToolMedia> {
+    const result = this.db.require<GenerationResult>(
+      'result',
+      z.string().uuid().parse(input.resultId),
+    );
+    const job = this.db.require<Job>('job', result.jobId);
+    assert(job.snapshot.tool?.kind === 'h3-image', 'INVALID_MEDIA', '请选择图片生成历史中的图片。');
+    // 草稿使用独立副本，删除原始历史后仍可继续生成。
+    const [image] = await this.importMedia({
+      paths: [this.media.resolve(result.fileId)],
+      kind: 'image',
+      toolKind: 'h3-image',
+    });
+    return { ...image, name: '历史生成图片' };
+  }
+
   async create(rawInput: H3ToolInput): Promise<Job> {
     const input = inputSchema.parse(rawInput);
     validateH3Input(input);
@@ -222,7 +278,9 @@ export class H3ToolService {
     target?: ImageGenerationTarget;
   }): Promise<Job> {
     const prompt = z.string().trim().min(1, '请填写图片提示词。').max(100_000).parse(input.prompt);
-    const mode = z.enum(['text', 'reference']).parse(input.mode ?? 'text');
+    const mode = z
+      .enum(['text', 'reference'])
+      .parse(input.mode ?? (input.references?.length ? 'reference' : 'text'));
     const aspectRatio = z.enum(IMAGE_TOOL_RATIOS).parse(input.aspectRatio ?? '1:1');
     const resolution = z.enum(IMAGE_TOOL_RESOLUTIONS).parse(input.resolution ?? '1K');
     const references =

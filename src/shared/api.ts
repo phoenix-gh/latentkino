@@ -18,6 +18,8 @@ export const API_METHODS = {
     'remove',
     'create',
     'importMedia',
+    'importFavorites',
+    'importHistoryImage',
     'generateImage',
     'generateSpeech',
     'rewriteShots',

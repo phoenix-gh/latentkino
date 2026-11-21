@@ -38,6 +38,63 @@
   .favorites-page {
     overflow: auto;
   }
+  .studio-dialog:has(.favorite-picker-grid) {
+    width: min(560px, calc(100vw - 32px));
+    min-height: min(420px, calc(100dvh - 48px));
+    height: min(420px, calc(100dvh - 48px));
+  }
+  .studio-dialog:has(.favorite-picker-grid) .modal-title {
+    padding: 8px 14px;
+    min-height: 46px;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .studio-dialog:has(.favorite-picker-grid) .modal-title-actions {
+    margin-left: auto;
+  }
+  .modal-body:has(> .favorite-picker-grid) {
+    padding: 0 14px 10px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .favorite-picker-empty {
+    grid-column: 1 / -1;
+    margin: auto;
+    font-size: 13px;
+  }
+  .favorites-grid.favorite-picker-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(118px, 100%), 1fr));
+    gap: 8px;
+    padding: 2px;
+    flex: 1;
+    min-height: 0;
+    align-content: start;
+    overflow-y: auto;
+    margin-block: 8px;
+  }
+  .favorite-picker-grid:has(.favorite-picker-empty) {
+    align-content: center;
+  }
+  .favorite-picker-grid .favorites-caption {
+    padding: 5px 7px;
+    font-size: 11px;
+  }
+  .favorite-picker-grid .favorites-caption > span:last-child {
+    flex: none;
+    color: var(--muted-foreground);
+  }
+  .favorite-picker-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+  }
+  .favorite-picker-grid .favorites-cover[aria-pressed='true'] {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
+  }
   .favorites-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
@@ -221,6 +278,37 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .image-history-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: 18px;
+    height: min(60vh, 550px);
+  }
+  .image-history-detail-preview {
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    background: var(--background);
+    border-radius: 8px;
+  }
+  .image-history-detail-preview img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+  }
+  .image-history-detail section {
+    overflow: auto;
+  }
+  .image-history-detail h3 {
+    margin: 0 0 8px;
+    font-size: 14px;
+  }
+  .image-history-detail p {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
   .image-tool-references > div {
     position: relative;
     width: 80px;
@@ -232,7 +320,7 @@
     object-fit: cover;
     border-radius: 6px;
   }
-  .image-tool-references button {
+  .image-tool-references > div > button {
     position: absolute;
     top: 3px;
     right: 3px;
