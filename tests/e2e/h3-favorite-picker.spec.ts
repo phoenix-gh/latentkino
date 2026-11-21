@@ -58,6 +58,13 @@ test('video tool selects favorites for references, first and last frames, and ke
     await expect(picker).toHaveCount(0);
     await expect(page.locator('.h3-media-card')).toHaveCount(2);
     await expect(page.locator('.h3-media-caption').first()).toHaveText('图1');
+    const retention = page.getByRole('button', { name: '参考方式 图1', exact: true });
+    await retention.click();
+    const dialog = page.getByRole('dialog', { name: '参考方式：图1' });
+    await dialog.getByRole('radio', { name: '弱参考' }).check();
+    await dialog.getByLabel('保留说明').fill('只参考色调');
+    await dialog.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(retention).toHaveText('弱参考');
     const prompt = page.getByLabel('视频提示词', { exact: true });
     await prompt.pressSequentially('@');
     await page.getByRole('option', { name: '@图1', exact: true }).click();

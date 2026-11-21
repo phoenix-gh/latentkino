@@ -3,6 +3,15 @@ import { FileAudio, ImagePlus, Plus, X } from 'lucide-react';
 import { Button, Modal, mediaUrl } from '../../renderer/ui';
 import { toolReferences } from './references';
 import { toolFrame } from './storyboard-state';
+import { ReferenceRetentionDialog } from '../storyboard/ReferenceRetentionDialog';
+import {
+  RETENTION_LABELS,
+  RETENTION_LEVELS,
+  type ReferenceRetention,
+} from '../../shared/reference-retention';
+import { ActionMenu } from '../../components/action-menu/ActionMenu';
+import { unwrap } from '../../renderer/ui';
+import { toast } from 'sonner';
 import type { H3ToolInput, ToolMedia, ToolMediaKind } from './types';
 
 export type ImageDestination = 'first' | 'last' | 'reference';
@@ -15,6 +24,7 @@ export function ToolMediaInputs({
   onRemove,
   onGenerate,
   onFavorite,
+  onRetentionChange,
 }: {
   input: H3ToolInput;
   disabled: boolean;
@@ -22,6 +32,7 @@ export function ToolMediaInputs({
   onRemove: (destination: ImageDestination, index?: number) => void;
   onGenerate: (destination: ImageDestination) => void;
   onFavorite: (destination: ImageDestination) => void;
+  onRetentionChange: (index: number, retention?: ReferenceRetention) => void;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
   const canSelectMedia = input.mode !== 'T2VA';
@@ -92,6 +103,11 @@ export function ToolMediaInputs({
                   : '首帧'
             }
             tag={reference.tag}
+            onRetentionChange={
+              input.mode === 'Reference' && reference.media.kind === 'image'
+                ? (retention) => onRetentionChange(index, retention)
+                : undefined
+            }
             disabled={disabled}
             onRemove={() => removeReference(index)}
           />
@@ -181,16 +197,28 @@ function MediaCard({
   tag,
   disabled,
   onRemove,
+  onRetentionChange,
 }: {
   item: ToolMedia;
   label: string;
   tag: string;
   disabled: boolean;
   onRemove: () => void;
+  onRetentionChange?: (retention?: ReferenceRetention) => void;
 }) {
+  const [editingRetention, setEditingRetention] = useState(false);
+  const [menu, setMenu] = useState<{ left: number; top: number }>();
+  const level = item.retention?.level ?? 'fully_preserved';
   return (
     <div className="h3-media-card" title={`${item.name} · ${tag}`}>
-      <div className="h3-media-thumbnail">
+      <div
+        className="h3-media-thumbnail"
+        onContextMenu={(event) => {
+          if (!onRetentionChange || disabled) return;
+          event.preventDefault();
+          setMenu({ left: event.clientX, top: event.clientY });
+        }}
+      >
         {item.kind === 'image' ? (
           <img src={mediaUrl(item.fileId)} alt={item.name} />
         ) : item.kind === 'video' ? (
@@ -209,6 +237,17 @@ function MediaCard({
         <span className="h3-media-number" title={tag}>
           {label}
         </span>
+        {onRetentionChange && (
+          <button
+            type="button"
+            className="tool-retention-button"
+            disabled={disabled}
+            aria-label={`参考方式 ${item.name}`}
+            onClick={() => setEditingRetention(true)}
+          >
+            {RETENTION_LABELS[item.retention?.level ?? 'fully_preserved']}
+          </button>
+        )}
         <button
           type="button"
           className="h3-media-remove"
@@ -222,6 +261,49 @@ function MediaCard({
       <div className="h3-media-caption">
         <span title={item.name}>{item.name}</span>
       </div>
+      {editingRetention && onRetentionChange && (
+        <ReferenceRetentionDialog
+          name={item.name}
+          assetType="image"
+          value={item.retention}
+          onSave={onRetentionChange}
+          onClose={() => setEditingRetention(false)}
+        />
+      )}
+      {menu && onRetentionChange && (
+        <ActionMenu
+          {...menu}
+          label="参考图片操作"
+          onClose={() => setMenu(undefined)}
+          actions={[
+            {
+              label: '复制图片',
+              onSelect: () => {
+                void unwrap(window.studio.desktop.copyImageAt({ x: menu.left, y: menu.top })).catch(
+                  (error: Error) => toast.error(error.message),
+                );
+              },
+            },
+            {
+              label: '参考方式',
+              onSelect: () => {},
+              children: [
+                ...RETENTION_LEVELS.map((option) => ({
+                  label: RETENTION_LABELS[option],
+                  checked: option === level,
+                  onSelect: () => {
+                    if (option !== level)
+                      onRetentionChange(
+                        option === 'fully_preserved' ? undefined : { level: option },
+                      );
+                  },
+                })),
+                { label: '编辑保留说明…', onSelect: () => setEditingRetention(true) },
+              ],
+            },
+          ]}
+        />
+      )}
     </div>
   );
 }

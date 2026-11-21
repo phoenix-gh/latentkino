@@ -43,7 +43,7 @@ describe('H3 tool input rules', () => {
     expect(text).toBe('跟随 @[two](two)，保留 @[one](one)');
     expect(
       toolPrompt({ ...selected, references: [image('two'), image('one')], prompt: text }),
-    ).toBe('跟随 <Picture 1>，保留 <Picture 2>');
+    ).toContain('跟随 <Picture 1>，保留 <Picture 2>');
     expect(() => toolDescription('<Video 9>', selected)).toThrow('Video 9');
   });
   test('shot timeline is included in submitted text and must match the generation duration', () => {
@@ -76,14 +76,25 @@ describe('H3 tool input rules', () => {
       '运镜',
       'two',
     ]);
-    expect(toolPrompt(selected)).toBe('保留 <Video 1>，替换为 <Picture 2>');
+    expect(toolPrompt(selected)).toContain('保留 <Video 1>，替换为 <Picture 2>');
+    expect(toolPrompt(selected)).toContain('<Picture 1>: fully_preserved');
+    expect(
+      toolPrompt({
+        ...selected,
+        references: [
+          image('one'),
+          selected.references[1],
+          { ...image('two'), retention: { level: 'weak_reference', note: '只参考色调' } },
+        ],
+      }),
+    ).toContain('<Picture 2>: weak_reference - 只参考色调');
     expect(selected.prompt).toContain('@[运镜]');
     expect(
       toolPrompt({
         ...selected,
         references: [image('two'), { fileId: 'video', name: '运镜.mp4', kind: 'video' }],
       }),
-    ).toBe('保留 <Video 1>，替换为 <Picture 1>');
+    ).toContain('保留 <Video 1>，替换为 <Picture 1>');
   });
   test('removed or inactive reference mentions cannot silently submit stale material labels', () => {
     expect(() => toolPrompt({ ...input, prompt: '@[已移除角色](missing)' })).toThrow('已移除角色');

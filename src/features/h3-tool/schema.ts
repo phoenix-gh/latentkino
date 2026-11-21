@@ -1,6 +1,10 @@
 import { z } from 'zod';
+import { RETENTION_LEVELS } from '../../shared/reference-retention';
 
 export const toolMediaSchema = z.object({
+  retention: z
+    .object({ level: z.enum(RETENTION_LEVELS), note: z.string().trim().max(500).optional() })
+    .optional(),
   fileId: z.string().uuid(),
   name: z.string().max(255),
   kind: z.enum(['image', 'video', 'audio']),

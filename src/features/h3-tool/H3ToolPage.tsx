@@ -401,6 +401,13 @@ export function H3ToolPage({
               disabled={controlsBusy || importing}
               onPick={(kind, destination) => void pickMedia(kind, destination)}
               onRemove={removeMedia}
+              onRetentionChange={(index, retention) =>
+                updateInput({
+                  references: input.references.map((item, position) =>
+                    position === index ? { ...item, retention } : item,
+                  ),
+                })
+              }
               onGenerate={setImageDestination}
               onFavorite={setFavoriteDestination}
             />

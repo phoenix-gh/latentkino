@@ -1,5 +1,6 @@
 import type { GenerationResult, Job, Mode, VideoResolution } from '../../shared/domain';
 import type { ShotBeat } from '../storyboard/types';
+import type { ReferenceRetention } from '../../shared/reference-retention';
 
 export type ToolMediaKind = 'image' | 'video' | 'audio';
 export type ToolBoardTarget =
@@ -26,6 +27,7 @@ export interface ToolStoryboard {
 }
 
 export interface ToolMedia {
+  retention?: ReferenceRetention;
   fileId: string;
   name: string;
   kind: ToolMediaKind;

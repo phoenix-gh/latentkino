@@ -6,6 +6,7 @@ import { activeToolMedia } from './rules';
 import type { H3ToolInput } from './types';
 import { adoptedBoardVersions } from './storyboard-state';
 import { toolGenerationInput } from './shot-selection';
+import { resolveReferenceRetention } from '../../shared/reference-retention';
 
 export function toolReferences(input: H3ToolInput) {
   const counts = { image: 0, video: 0, audio: 0 };
@@ -84,5 +85,17 @@ export function toolPrompt(input: H3ToolInput): string {
         : '最后一个';
     return `${tag} 是第 ${number} 个镜头${target.kind === 'last_frame' ? '结尾' : ''}的关键帧，用作该镜头的画面锚点。`;
   });
-  return instructions.length ? `${source}\n\n分镜图参考：\n${instructions.join('\n')}` : source;
+  // 参考方式只作用于手动添加的图片；采用的分镜图使用自己的镜头锚点规则。
+  const retentionLines = references.slice(0, input.references.length).flatMap(({ media, tag }) => {
+    if (media.kind !== 'image') return [];
+    const { level, note } = resolveReferenceRetention(media.retention, 'image');
+    return [`${tag}: ${level} - ${note}`];
+  });
+  return [
+    source,
+    retentionLines.length && `retention_analysis:\n${retentionLines.join('\n')}`,
+    instructions.length && `分镜图参考：\n${instructions.join('\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
 }
