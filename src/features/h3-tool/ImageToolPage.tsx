@@ -14,7 +14,7 @@ import { confirmAction } from '../../renderer/dialogs';
 import { Button, Modal, STATUS, Status, mediaUrl, unwrap } from '../../renderer/ui';
 import { ImageViewer } from '../../renderer/ImageViewer';
 import { NoticeToast } from '../../renderer/NoticeToast';
-import { Textarea } from '../../components/ui/textarea';
+import { ToolImagePromptInput } from './ToolPromptInputs';
 import { useToolHistory } from './useToolHistory';
 import type { ToolHistoryItem, ToolMedia } from './types';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
@@ -288,14 +288,12 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                 <label className="image-tool-composer-label" htmlFor="image-tool-prompt">
                   画面描述
                 </label>
-                <Textarea
+                <ToolImagePromptInput
                   className="rounded-none border-0 bg-transparent px-4 shadow-none focus-visible:ring-0 dark:bg-transparent"
                   id="image-tool-prompt"
                   aria-label="图片提示词"
                   value={draft.prompt}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, prompt: event.target.value }))
-                  }
+                  onValueChange={(prompt) => setDraft((current) => ({ ...current, prompt }))}
                   placeholder="描述画面内容、构图、风格；使用参考图时说明希望保留和修改的部分"
                 />
                 <div className="image-tool-composer-toolbar">

@@ -25,18 +25,26 @@ export type ShotAction = MenuAction;
 export function ShotTermPicker({
   anchor,
   actions = [],
+  groups = SHOT_TERM_GROUPS,
+  label = '插入景别与运镜',
+  emptyMessage,
+  portalHost = document.body,
   onClose,
 }: {
   anchor: CaretAnchor;
   actions?: ShotAction[];
+  groups?: typeof SHOT_TERM_GROUPS;
+  label?: string;
+  emptyMessage?: string;
+  portalHost?: HTMLElement;
   onClose: () => void;
 }) {
-  const [groupId, setGroupId] = useState(SHOT_TERM_GROUPS[0].id);
+  const [groupId, setGroupId] = useState(groups[0].id);
   const [, refreshPosition] = useReducer((count: number) => count + 1, 0);
   // 实际尺寸随字体和缩放变化，首次渲染后量出来再定位，避免按估计高度翻到上方时错位。
   const [size, setSize] = useState<PickerSize>({ width: 300, height: 260 });
   const pickerRef = useRef<HTMLDivElement>(null);
-  const group = SHOT_TERM_GROUPS.find((item) => item.id === groupId) ?? SHOT_TERM_GROUPS[0];
+  const group = groups.find((item) => item.id === groupId) ?? groups[0];
   const position = pickerPosition(anchor.position(), size);
 
   useLayoutEffect(() => {
@@ -81,7 +89,7 @@ export function ShotTermPicker({
       ref={pickerRef}
       className="shot-term-picker"
       role="dialog"
-      aria-label="插入景别与运镜"
+      aria-label={label}
       style={position}
     >
       {actions.length > 0 && (
@@ -102,7 +110,7 @@ export function ShotTermPicker({
         </div>
       )}
       <div className="shot-term-tabs" role="tablist">
-        {SHOT_TERM_GROUPS.map((item) => (
+        {groups.map((item) => (
           <button
             type="button"
             role="tab"
@@ -116,6 +124,7 @@ export function ShotTermPicker({
         ))}
       </div>
       <div className="shot-term-list" role="tabpanel" aria-label={group.label}>
+        {!group.terms.length && <p className="muted">{emptyMessage}</p>}
         {group.terms.map((term) => (
           <button
             type="button"
@@ -130,7 +139,7 @@ export function ShotTermPicker({
         ))}
       </div>
     </div>,
-    document.body,
+    portalHost,
   );
 }
 

@@ -21,7 +21,7 @@ import {
 } from '../../components/ui/dropdown-menu';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { Input } from '../../components/ui/input';
-import { ReferenceDescriptionEditor } from '../assets/ReferenceDescriptionEditor';
+import { ToolVideoPromptInput } from './ToolPromptInputs';
 import { toolMentionChoices, toolPrompt } from './references';
 import { toolGenerationInput, toolGenerationSeconds } from './shot-selection';
 import { ToolShotEditor } from './ToolShotEditor';
@@ -428,7 +428,7 @@ export function H3ToolPage({
                     按简述重写镜头
                   </Button>
                 </div>
-                <ReferenceDescriptionEditor
+                <ToolVideoPromptInput
                   label="视频提示词"
                   value={input.prompt}
                   onChange={(prompt) => updateInput({ prompt })}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Button, Field, Modal, Status, mediaUrl, unwrap } from '../../renderer/ui';
-import { Textarea } from '../../components/ui/textarea';
+import { ToolImagePromptInput } from './ToolPromptInputs';
 import { useToolHistory } from './useToolHistory';
 import type { ToolMedia } from './types';
 
@@ -39,10 +39,10 @@ export function ToolImageDialog({
       <div className="h3-image-dialog">
         <div>
           <Field label="图片提示词">
-            <Textarea
+            <ToolImagePromptInput
               rows={7}
               value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
+              onValueChange={setPrompt}
               placeholder="描述想生成的角色、场景或画面"
             />
           </Field>

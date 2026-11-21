@@ -17,6 +17,40 @@ import { createFrameFixture } from '../helpers/continuous-fixture';
 import { queueOpenDialog, queueSaveDialog } from './helpers/native-dialogs';
 import { runMediaTool, resolveToolPath } from '../../src/features/media/process';
 
+test('toolbox inserts saved prompt fragments and project camera terms', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'mk-tool-fragments-'));
+  const db = openDatabase(join(root, 'studio.sqlite'));
+  db.put('prompt_fragment', randomUUID(), {
+    name: '晨光',
+    content: '柔光\n<D>你好</D>',
+    tags: [],
+    builtin: false,
+  });
+  db.close();
+  const app = await launchDesktop(root);
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole('tab', { name: '工具箱', exact: true }).click();
+    const video = page.getByLabel('视频提示词', { exact: true });
+    await video.click({ button: 'right' });
+    const picker = page.getByRole('dialog', { name: '插入提示词' });
+    await picker.getByRole('button', { name: '特写', exact: true }).click();
+    await picker.getByRole('tab', { name: '自定义片段' }).click();
+    await picker.getByRole('button', { name: '晨光' }).click();
+    await expect(video).toContainText('特写，柔光');
+    await expect(video).toContainText('<D>你好</D>');
+    await page.keyboard.press('Escape');
+    await page.locator('.sidebar').getByRole('button', { name: '图片生成', exact: true }).click();
+    const image = page.getByLabel('图片提示词', { exact: true });
+    await image.fill('背景');
+    await image.click({ button: 'right' });
+    await picker.getByRole('button', { name: '晨光' }).click();
+    await expect(image).toHaveValue('背景柔光\n<D>你好</D>');
+  } finally {
+    await closeDesktop(app);
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 test('project and toolbox tabs keep separate navigation and restore the project page', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-navigation-'));
   const db = openDatabase(join(root, 'studio.sqlite'));

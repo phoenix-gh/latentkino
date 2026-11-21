@@ -11,15 +11,23 @@ export function toolReferences(input: H3ToolInput) {
   const counts = { image: 0, video: 0, audio: 0 };
   return activeToolMedia(input).map((media) => {
     const number = ++counts[media.kind];
+    const badge = `${media.kind === 'image' ? '图' : media.kind === 'video' ? '视频' : '音频'}${number}`;
+    const name = media.name?.trim() ?? '';
+    // 旧收藏和已保存的制作会携带自动生成的时间戳名称，按当前图片顺序显示。
+    const unnamedImage =
+      media.kind === 'image' &&
+      (!name || /^图片\s*·\s*\d{4}\/\d{1,2}\/\d{1,2}\s+\d{1,2}:\d{2}:\d{2}$/.test(name));
+    const displayName = unnamedImage ? badge : name;
     return {
       media,
       id: media.fileId,
+      displayName,
       label:
-        media.name
+        displayName
           .replace(/\.[a-z0-9]+$/i, '')
           .replace(/[\[\]\r\n]/g, '')
           .trim() || `素材${number}`,
-      badge: `${media.kind === 'image' ? '图' : media.kind === 'video' ? '视频' : '音频'}${number}`,
+      badge,
       tag: `<${media.kind === 'image' ? 'Picture' : media.kind === 'video' ? 'Video' : 'Audio'} ${number}>`,
     };
   });

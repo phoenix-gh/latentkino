@@ -174,7 +174,16 @@ export function ReferenceDescriptionEditor({
         const coords = current.view.coordsAtPos(current.state.selection.head);
         return { left: coords.left, top: coords.top, bottom: coords.bottom };
       },
-      insert: (text) => current.chain().focus().insertContent(text).run(),
+      // 自定义片段是纯文本；保留换行和尖括号，不交给 HTML 解析。
+      insert: (text) => {
+        const nodes = text
+          .split(/\r?\n/)
+          .flatMap((line, index) => [
+            ...(index ? [{ type: 'hardBreak' }] : []),
+            ...(line ? [{ type: 'text', text: line }] : []),
+          ]);
+        current.chain().focus().insertContent(nodes).run();
+      },
       subscribe: (listener) => {
         current.on('selectionUpdate', listener);
         current.on('update', listener);

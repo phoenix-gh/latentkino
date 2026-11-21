@@ -1,4 +1,4 @@
-﻿import { test, expect } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +29,7 @@ test('video tool selects favorites for references, first and last frames, and ke
   const audioPath = join(directory, 'audio.wav');
   writeFileSync(audioPath, 'audio fixture');
   for (const entry of [
-    { path: imagePath, kind: 'image', name: '蓝色画面' },
+    { path: imagePath, kind: 'image', name: '图片 · 2026/11/21 21:57:40' },
     { path: audioPath, kind: 'audio', name: '收藏声音' },
   ]) {
     const file = await assets.media.importFile(entry.path);
@@ -50,25 +50,34 @@ test('video tool selects favorites for references, first and last frames, and ke
     await page.getByRole('button', { name: '从收藏库选择', exact: true }).click();
     const picker = page.getByRole('dialog', { name: '从收藏库选择', exact: true });
     await expect(picker.getByRole('button', { name: '加入所选（0）' })).toBeDisabled();
-    await picker.getByRole('button', { name: '选择收藏 蓝色画面', exact: true }).click();
+    await picker
+      .getByRole('button', { name: '选择收藏 图片 · 2026/11/21 21:57:40', exact: true })
+      .click();
     await picker.getByRole('button', { name: '选择收藏 收藏声音', exact: true }).click();
     await picker.getByRole('button', { name: '加入所选（2）' }).click();
     await expect(picker).toHaveCount(0);
     await expect(page.locator('.h3-media-card')).toHaveCount(2);
+    await expect(page.locator('.h3-media-caption').first()).toHaveText('图1');
+    const prompt = page.getByLabel('视频提示词', { exact: true });
+    await prompt.pressSequentially('@');
+    await page.getByRole('option', { name: '@图1', exact: true }).click();
+    await expect(prompt.locator('[data-type=mention]')).toHaveText('@图1');
     await page.getByRole('radio', { name: '首尾帧', exact: true }).click();
     for (const frame of ['首帧', '尾帧']) {
       await page.getByRole('button', { name: '选择素材', exact: true }).click();
       await page.getByRole('button', { name: `从收藏库选择${frame}`, exact: true }).click();
       await expect(
-        picker.getByRole('button', { name: '选择收藏 蓝色画面', exact: true }),
+        picker.getByRole('button', { name: '选择收藏 图片 · 2026/11/21 21:57:40', exact: true }),
       ).toBeVisible();
       await expect(
         picker.getByRole('button', { name: '选择收藏 收藏声音', exact: true }),
       ).toHaveCount(0);
       await picker.getByRole('searchbox', { name: '搜索收藏' }).fill('不存在');
       await expect(picker.getByText('没有匹配的收藏。')).toBeVisible();
-      await picker.getByRole('searchbox', { name: '搜索收藏' }).fill('蓝色');
-      await picker.getByRole('button', { name: '选择收藏 蓝色画面', exact: true }).click();
+      await picker.getByRole('searchbox', { name: '搜索收藏' }).fill('21:57');
+      await picker
+        .getByRole('button', { name: '选择收藏 图片 · 2026/11/21 21:57:40', exact: true })
+        .click();
       await picker.getByRole('button', { name: '加入所选（1）' }).click();
       await expect(picker).toHaveCount(0);
     }
@@ -80,7 +89,9 @@ test('video tool selects favorites for references, first and last frames, and ke
     await picker.getByRole('button', { name: '取消', exact: true }).click();
     await expect(board.getByRole('button', { name: '采用此版本', exact: true })).toBeDisabled();
     await board.getByRole('button', { name: '从收藏库选择', exact: true }).click();
-    await picker.getByRole('button', { name: '选择收藏 蓝色画面', exact: true }).click();
+    await picker
+      .getByRole('button', { name: '选择收藏 图片 · 2026/11/21 21:57:40', exact: true })
+      .click();
     await picker.getByRole('button', { name: '加入所选（1）' }).click();
     await expect(board.getByRole('button', { name: '放大分镜图', exact: true })).toBeVisible();
     await board.getByRole('button', { name: '采用此版本', exact: true }).click();

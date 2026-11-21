@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { GripVertical, ImagePlus, Play, Plus, Trash2 } from 'lucide-react';
 import { Input } from '../../components/ui/input';
-import { ReferenceDescriptionEditor } from '../assets/ReferenceDescriptionEditor';
+import { ToolVideoPromptInput } from './ToolPromptInputs';
 import type { MentionChoice } from '../assets/reference-description';
 import { beatsSeconds, insertBeatAfter, moveBeat, normalizeBeats } from '../storyboard/shot-beats';
 import type { ToolShot } from './types';
@@ -116,7 +116,7 @@ export function ToolShotEditor({
                 <Play size={13} fill="currentColor" />
               </button>
             </div>
-            <ReferenceDescriptionEditor
+            <ToolVideoPromptInput
               label={`镜头 ${index + 1} 描述`}
               value={shot.text}
               onChange={(text) =>

@@ -83,7 +83,7 @@ export function ToolMediaInputs({
         {references.map((reference, index) => (
           <MediaCard
             key={`${reference.id}-${index}`}
-            item={reference.media}
+            item={{ ...reference.media, name: reference.displayName }}
             label={
               input.mode === 'Reference'
                 ? reference.badge
