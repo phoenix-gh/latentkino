@@ -256,3 +256,47 @@ test('image history compares multiple images with a draggable wipe and keeps the
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('clearing the image generator persists a fresh draft', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mk-image-reset-'));
+  const app = await launchDesktop(directory);
+  try {
+    const page = await app.firstWindow();
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'image-tool-draft-v1',
+        JSON.stringify({
+          prompt: '待清空的描述',
+          references: [{ fileId: crypto.randomUUID(), kind: 'image', name: '参考图' }],
+          target: { source: 'workflow', workflowId: crypto.randomUUID() },
+          aspectRatio: '16:9',
+          resolution: '2K',
+        }),
+      ),
+    );
+    await page.getByRole('tab', { name: '工具箱', exact: true }).click();
+    await page.locator('.sidebar').getByRole('button', { name: '图片生成', exact: true }).click();
+    await expect(page.getByLabel('图片提示词', { exact: true })).toHaveValue('待清空的描述');
+    await expect(page.locator('.image-tool-references img')).toHaveCount(1);
+    await page.getByRole('button', { name: '清空', exact: true }).click();
+    await expect(page.getByLabel('图片提示词', { exact: true })).toHaveValue('');
+    await expect(page.locator('.image-tool-references img')).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: '图片比例' })).toContainText('1:1');
+    await expect(page.getByRole('combobox', { name: '图片分辨率' })).toContainText('1K');
+    await expect(page.getByRole('combobox', { name: '生图方式' })).toContainText('默认生图方式');
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('image-tool-draft-v1')!)))
+      .toEqual({
+        prompt: '',
+        references: [],
+        aspectRatio: '1:1',
+        resolution: '1K',
+      });
+    await page.locator('.sidebar').getByRole('button', { name: '视频生成', exact: true }).click();
+    await page.locator('.sidebar').getByRole('button', { name: '图片生成', exact: true }).click();
+    await expect(page.getByLabel('图片提示词', { exact: true })).toHaveValue('');
+  } finally {
+    await closeDesktop(app);
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

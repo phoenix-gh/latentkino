@@ -41,6 +41,12 @@ type ImageDraft = {
   target?: ImageGenerationTarget;
 };
 const DRAFT_KEY = 'image-tool-draft-v1';
+const EMPTY_IMAGE_DRAFT: ImageDraft = {
+  prompt: '',
+  references: [],
+  aspectRatio: '1:1',
+  resolution: '1K',
+};
 
 /** 接口未返回进度时只展示真实阶段，不用计时器伪造百分比。 */
 function imageTaskLabel(job: ToolHistoryItem): string {
@@ -63,7 +69,7 @@ function readDraft(): ImageDraft {
         resolution: IMAGE_TOOL_RESOLUTIONS.includes(draft.resolution) ? draft.resolution : '1K',
       };
   } catch {}
-  return { prompt: '', references: [], aspectRatio: '1:1', resolution: '1K' };
+  return EMPTY_IMAGE_DRAFT;
 }
 
 export function ImageToolPage({ settings }: { settings: Settings }) {
@@ -130,6 +136,11 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   }, [history.error]);
   function showNotice(message: string) {
     setNotice((current) => ({ message, sequence: current.sequence + 1 }));
+  }
+  function resetDraft() {
+    setDraft(EMPTY_IMAGE_DRAFT);
+    showNotice('已清空图片生成输入。');
+    document.getElementById('image-tool-prompt')?.focus();
   }
   function addReferences(media: ToolMedia[]) {
     setDraft((current) => ({
@@ -358,15 +369,24 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                       <Info size={14} />
                     </span>
                   </div>
-                  <Button
-                    primary
-                    loading={pending}
-                    disabled={pending || importing}
-                    onClick={generate}
-                  >
-                    <Sparkles size={16} />
-                    生成图片
-                  </Button>
+                  <div className="image-tool-submit-actions">
+                    <Button
+                      disabled={pending || importing}
+                      onClick={resetDraft}
+                      title="清空描述和参考图，恢复默认生成参数"
+                    >
+                      清空
+                    </Button>
+                    <Button
+                      primary
+                      loading={pending}
+                      disabled={pending || importing}
+                      onClick={generate}
+                    >
+                      <Sparkles size={16} />
+                      生成图片
+                    </Button>
+                  </div>
                 </div>
               </div>
             </div>

@@ -235,7 +235,10 @@
     box-shadow: none;
     font-size: 12px;
   }
-  .image-tool-composer-toolbar > button {
+  .image-tool-submit-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-left: auto;
     flex-shrink: 0;
   }
