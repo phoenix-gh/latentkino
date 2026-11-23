@@ -12,6 +12,7 @@ import {
 import { Button as MenuButton } from '../../components/ui/button';
 import { HeaderEditor } from '../settings/ProviderEditor';
 import { CloudPowerButton } from './CloudPowerButton';
+import { ColabPanel } from './ColabPanel';
 import { RunningHubPanel } from './RunningHubPanel';
 import React, { useEffect, useState, useRef } from 'react';
 import { Cloud, Plus, RefreshCw, ExternalLink, Clock, Settings2, Ellipsis } from 'lucide-react';
@@ -19,6 +20,7 @@ import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Button, Field, Modal, Empty, unwrap, type ViewProps } from '../../renderer/ui';
 import type { Settings, ComfyService } from '../../shared/domain';
+import { defaultPluginRepos, type SourceTab } from '../../shared/colab-library';
 import {
   INSTANCE_STATUS,
   cloudKey,
@@ -30,9 +32,9 @@ import type { CloudService } from './service';
 type CloudData = ReturnType<CloudService['list']>;
 export function CloudGpuPage({
   settings,
-  onWorkflows,
+  onComfy,
   ...view
-}: ViewProps & { settings: Settings; onWorkflows: () => void }) {
+}: ViewProps & { settings: Settings; onComfy: (tab: SourceTab | 'workflow') => void }) {
   const [data, setData] = useState<CloudData>();
   const [platformOpen, setPlatformOpen] = useState(false);
   const [connect, setConnect] = useState(false);
@@ -107,7 +109,7 @@ export function CloudGpuPage({
       <div className="page-heading">
         <div>
           <h1>云 GPU</h1>
-          <p>管理仙宫云实例与 RunningHub，为视频任务准备 ComfyUI 执行环境。</p>
+          <p>管理仙宫云、Google Colab 运行时与 RunningHub 连接。</p>
         </div>
         <div className="row">
           <Button disabled={view.busy} onClick={refreshAll}>
@@ -137,6 +139,12 @@ export function CloudGpuPage({
         </Button>
       </section>
       <RunningHubPanel />
+      <ColabPanel
+        pluginSources={settings.pluginSources ?? defaultPluginRepos}
+        onSources={onComfy}
+        registeredModels={settings.registeredModels ?? []}
+        refreshSettings={view.refresh}
+      />
       {!data?.services.length ? (
         <Empty
           title="连接已有的仙宫云实例"
@@ -278,7 +286,9 @@ export function CloudGpuPage({
                       <DropdownMenuItem onSelect={() => setDetail(service.id)}>
                         实例详情
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={onWorkflows}>工作流设置</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => onComfy('workflow')}>
+                        工作流设置
+                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuCheckboxItem
                         checked={settings.activeComfyServiceId === service.id}
@@ -489,7 +499,7 @@ export function CloudGpuPage({
             .map((w) => (
               <p key={w.id}>{w.name}</p>
             ))}
-          <Button onClick={onWorkflows}>前往工作流设置</Button>
+          <Button onClick={() => onComfy('workflow')}>前往工作流设置</Button>
           <h3>操作记录</h3>
           {runtime?.events
             .slice()

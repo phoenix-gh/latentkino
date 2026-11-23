@@ -13,6 +13,30 @@ let app: ReturnType<typeof createRouter>;
 port.on('message', async ({ data }: any) => {
   if (data.type === 'init') {
     try {
+      // 保留异常类型和代码位置，便于定位窗口仍在但任务进程退出的问题。消息可能包含带凭据的地址。
+      const logPath = join(dirname(data.dbPath), 'startup.log');
+      process.once('uncaughtExceptionMonitor', (error, origin) => {
+        try {
+          const frames = error.stack
+            ?.split('\n')
+            .filter((line) => /^\s+at /.test(line))
+            .slice(0, 8);
+          appendFileSync(
+            logPath,
+            JSON.stringify({
+              time: new Date().toISOString(),
+              event: 'runner-uncaught',
+              pid: process.pid,
+              origin,
+              name: error.name,
+              code: (error as NodeJS.ErrnoException).code,
+              frames,
+            }) + '\n',
+          );
+        } catch {
+          // 日志写入失败时仍由 Node 处理原异常。
+        }
+      });
       if (data.toolsDir) process.env.MK_STUDIO_TOOLS_DIR = data.toolsDir;
       app = createRouter(
         openDatabase(data.dbPath),
@@ -23,7 +47,7 @@ port.on('message', async ({ data }: any) => {
       );
       try {
         appendFileSync(
-          join(dirname(data.dbPath), 'startup.log'),
+          logPath,
           JSON.stringify({
             time: new Date().toISOString(),
             event: 'runner-database-opened',

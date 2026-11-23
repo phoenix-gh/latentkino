@@ -1,0 +1,1238 @@
+/** 管理 Studio 创建的一台运行时。开机请求先持久化，掉线后用同一请求编号向 Google 核对。 */
+import {
+  libraryChange,
+  dependencyKey,
+  modelCatalog,
+  type ColabModel,
+  type LibraryChange,
+  type ColabLibrary,
+  type ModelDownloadJob,
+  type PluginJob,
+} from '../../shared/colab-library';
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { StudioError, type ComfyService } from '../../shared/domain';
+import { checkColabGrant, colabPermissionError } from '../../shared/colab-permissions';
+import { isColabTunnelPort } from '../../shared/colab-tunnel';
+import {
+  colabSpecLabel,
+  colabSpecSchema as specSchema,
+  type ColabSpec,
+} from '../../shared/colab-runtime';
+import { colabScriptLabels, type ColabScriptAction } from '../../shared/colab-scripts';
+import type { StudioDb } from '../../storage/database';
+import type { SecretStore } from '../settings/service';
+import { ColabDrive, driveOnlyToken, pickerCredentials, type DriveFile } from './colab-drive';
+import { connectColabSsh, type ColabSsh } from './colab-ssh';
+import {
+  registeredModels,
+  registerModel,
+  pluginSources,
+  changeSource,
+} from '../comfy/source-catalog';
+import { matchDependency, type ModelDependency } from '../workflows/model-dependencies';
+
+const colabServiceId = '6bcb9eda-412a-420a-964b-b8b26157542d';
+const allocationRetryMs = 60_000;
+export type ColabPreparation =
+  | { status: 'waiting_instance' | 'waiting_service'; detail: string; nextAttemptAt?: string }
+  | { status: 'ready'; runtimeId: string };
+type GenerationRequest = {
+  jobId: string;
+  target?: { accountId?: string; workspaceId?: string };
+  dependencies: ModelDependency[];
+  active: () => boolean;
+};
+type PreparationRun = {
+  jobId: string;
+  result: ColabPreparation;
+  finished: boolean;
+  error?: Error;
+};
+
+const credentials = z.object({
+  client_id: z.string(),
+  client_secret: z.string(),
+  refresh_token: z.string(),
+  sub: z.string(),
+  email: z.string(),
+  driveGranted: z.boolean().optional(),
+});
+type Machine = {
+  id: string;
+  requestId: string;
+  phase: 'starting' | 'running' | 'stopping';
+  operation?: string;
+  protectOutputs?: boolean;
+  tunnelPort?: number;
+  pendingSnapshot?: {
+    id: string;
+    size: number;
+    md5: string;
+    action: Exclude<ColabScriptAction, 'start'>;
+  };
+};
+type Config = {
+  libraries?: Record<string, ColabLibrary>;
+  workspace?: Awaited<ReturnType<ColabDrive['workspace']>>;
+  spec?: ColabSpec;
+  machine?: Machine;
+  snapshot?: DriveFile;
+};
+type LibraryJob = PluginJob | ModelDownloadJob;
+type LibraryResult = { applied: boolean; cancelled?: boolean };
+const operationSchema = z.object({
+  name: z.string().regex(/^operations\/[\w./-]+$/),
+  done: z.boolean().optional(),
+  error: z
+    .object({
+      message: z.string(),
+      details: z
+        .array(z.object({ '@type': z.string().optional(), reason: z.string().optional() }))
+        .optional(),
+    })
+    .optional(),
+});
+class GoogleError extends StudioError {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super('COLAB_HTTP_ERROR', message);
+  }
+}
+
+function isAllocationCapacityError(message: string) {
+  return (
+    /\bCreateAssignment\b.*\bresource_exhausted\b/i.test(message) &&
+    !/quota|credit|billing|rate.?limit/i.test(message)
+  );
+}
+
+export class ColabService {
+  private busy = false;
+  private libraryJobs = new Map<string, LibraryJob>();
+  private libraryQueue: {
+    job: LibraryJob;
+    finish: (value: LibraryResult) => void;
+    fail: (error: unknown) => void;
+  }[] = [];
+  private activeLibraryJob?: LibraryJob;
+  private draining = false;
+  private priorityPreparation?: () => Promise<void>;
+  private preparation?: PreparationRun;
+  private deferredUploads: (() => Promise<void>)[] = [];
+  private pendingStartupModels?: { runtimeId: string; workspaceId: string; models: ColabModel[] };
+  private disposed = false;
+  private token?: { value: string; expires: number };
+  private readonly drive = new ColabDrive(() => this.accessToken());
+  private ssh?: ColabSsh;
+  private sshMachineId?: string;
+  private localUrl?: string;
+  private logs: Record<ColabScriptAction, string[]> = {
+    build: [],
+    capture: [],
+    upgrade: [],
+    start: [],
+  };
+  private currentTask?: string;
+  constructor(
+    private db: StudioDb,
+    private secrets: SecretStore,
+  ) {
+    registeredModels(db);
+    pluginSources(db);
+    this.syncExecutionService();
+  }
+  endpoint() {
+    return this.ssh?.alive && this.sshMachineId === this.config().machine?.id
+      ? this.localUrl
+      : undefined;
+  }
+  async reconnectJob(runtimeId: string | undefined) {
+    const machine = this.config().machine;
+    if (!machine || machine.id !== runtimeId)
+      throw new StudioError(
+        'COLAB_RUNTIME_CHANGED',
+        '原任务的 Colab 运行时已释放，请核对原任务记录。',
+      );
+    if (this.endpoint()) return true;
+    if (this.busy) return false;
+    await this.workflow('tunnel');
+    return true;
+  }
+  private syncExecutionService(reselect = false) {
+    const existing = this.db.get<ComfyService>('comfy_service', colabServiceId)?.data;
+    const workspace = this.config().workspace;
+    const account = workspace && this.account();
+    if ((!account && !existing) || (existing?.deletedAt && !reselect)) return;
+    const colab =
+      account && workspace
+        ? { accountId: account.sub, workspaceId: workspace.id }
+        : existing?.colab;
+    const enabled = !!(workspace && account);
+    if (
+      !existing?.deletedAt &&
+      existing?.enabled === enabled &&
+      existing.colab?.accountId === colab?.accountId &&
+      existing.colab?.workspaceId === colab?.workspaceId
+    )
+      return;
+    this.db.put('comfy_service', colabServiceId, {
+      name: 'Google Colab',
+      colab,
+      enabled,
+      baseUrl: '',
+      headers: [],
+    });
+  }
+  private config(): Config {
+    return this.db.get<Config>('preference', 'colab-machine')?.data ?? {};
+  }
+  private save(config: Config) {
+    this.db.put('preference', 'colab-machine', config);
+    if (!config.machine) {
+      for (const [key, job] of this.libraryJobs) {
+        if (job.kind === 'downloadModel') this.libraryJobs.delete(key);
+      }
+    }
+  }
+  private configuredTunnelPort() {
+    return (
+      this.db.get<{ port: number | null }>('preference', 'colab-tunnel-port')?.data.port ?? null
+    );
+  }
+  private account() {
+    const value = this.secrets.get('colab-account');
+    return value ? credentials.parse(JSON.parse(value)) : undefined;
+  }
+  state() {
+    const config = this.config();
+    const jobs = [...this.libraryJobs.values()];
+    const active = this.activeLibraryJob;
+    return {
+      email: this.account()?.email,
+      spec: config.spec,
+      runtimeId: config.machine?.id,
+      driveGranted: this.account()?.driveGranted === true,
+      workspace: config.workspace && { id: config.workspace.id, name: config.workspace.name },
+      snapshot: config.workspace ? config.snapshot : undefined,
+      logs: this.logs,
+      library: this.library(config),
+      pluginJobs: jobs.filter((job) => job.kind === 'plugin'),
+      modelJobs: jobs.filter((job) => job.kind === 'downloadModel'),
+      queuedJobIds: this.libraryQueue.map(({ job }) => job.id),
+      preparingGeneration: !!this.preparation && !this.preparation.finished,
+      task: this.currentTask,
+      downloadingModel:
+        active?.kind === 'downloadModel' ? active.category + '/' + active.name : undefined,
+      progress: this.currentTask ? this.ssh?.progress : undefined,
+      tunnelPort: this.configuredTunnelPort(),
+      localUrl: this.endpoint(),
+      phase: config.machine?.phase ?? ('off' as const),
+    };
+  }
+  connect(input: unknown) {
+    const account = credentials.parse(input);
+    if (this.busy || (this.config().machine && this.account()?.sub !== account.sub))
+      throw new StudioError('COLAB_OPERATION_FAILED', '请使用创建当前机器的 Google 账号。');
+    if (this.account()?.sub !== account.sub) {
+      this.secrets.set('colab-drive-picker', '');
+      this.logs = { build: [], capture: [], upgrade: [], start: [] };
+      this.libraryJobs.clear();
+      this.save({});
+    }
+    this.secrets.set('colab-account', JSON.stringify(account));
+    this.syncExecutionService();
+    this.token = undefined;
+    return this.state();
+  }
+  async pick(input: unknown) {
+    if (this.busy) throw new StudioError('COLAB_BUSY', '请等待当前操作完成。');
+    this.busy = true;
+    try {
+      const selection = pickerCredentials.parse(input);
+      const account = this.account();
+      if (!account?.driveGranted || account.email.toLowerCase() !== selection.email.toLowerCase())
+        throw new StudioError(
+          'DRIVE_ACCOUNT',
+          '请先重新授权 Drive，并使用 Colab 所连接的 Google 账号选择目录。',
+        );
+      const config = this.config();
+      const [id] = selection.fileIds;
+      if (
+        config.workspace &&
+        config.workspace.id !== id &&
+        (config.machine?.protectOutputs || config.machine?.pendingSnapshot)
+      )
+        throw new StudioError('COLAB_BUSY', '请先释放当前机器，再更换 Drive 工作目录。');
+      const workspace = await this.drive.workspace(id);
+      const inventory = await this.drive.inventory(workspace);
+      if (!config.workspace && config.machine) {
+        // 旧版的上传回执指向旧目录；迁移时为尚待上传的快照重新分配目标。
+        if (config.machine.pendingSnapshot)
+          config.machine.pendingSnapshot.id = await this.drive.generateId();
+      }
+      if (config.workspace?.id !== id) this.libraryJobs.clear();
+      this.secrets.set('colab-drive-picker', JSON.stringify(selection));
+      this.save({ ...config, workspace, ...inventory });
+      this.syncExecutionService(true);
+      return this.state();
+    } finally {
+      this.busy = false;
+    }
+  }
+  private library(config: Config): ColabLibrary {
+    const selected = config.workspace && config.libraries?.[config.workspace.id];
+    if (!selected) return { plugins: [], models: [] };
+    const catalog = new Map(
+      this.downloadCatalog(config).map(({ model }) => [dependencyKey(model), model]),
+    );
+    return {
+      plugins: selected.plugins,
+      models: selected.models.flatMap((item) => catalog.get(dependencyKey(item)) ?? []),
+    };
+  }
+  private downloadCatalog(config: Config) {
+    // 下载地址统一从应用列表解析，工作目录只决定开机清单和是否回存 Drive。
+    const library = config.workspace && config.libraries?.[config.workspace.id];
+    const selected = new Map(library?.models.map((model) => [dependencyKey(model), model.cache]));
+    return modelCatalog(registeredModels(this.db)).map(({ model }) => ({
+      model: { ...model, cache: selected.get(dependencyKey(model)) ?? false },
+    }));
+  }
+  private async preparePlugins(library: ColabLibrary, ssh: ColabSsh) {
+    const sources = new Set(pluginSources(this.db).map((repo) => repo.toLowerCase()));
+    for (const plugin of library.plugins) {
+      if (!plugin.installed || sources.has(plugin.repo.toLowerCase()))
+        await ssh.run('plugin', plugin);
+    }
+  }
+  resumeStartupDownloads() {
+    const pending = this.pendingStartupModels;
+    if (!pending || (this.busy && !this.draining)) return;
+    this.pendingStartupModels = undefined;
+    const config = this.config();
+    if (config.machine?.id !== pending.runtimeId || config.workspace?.id !== pending.workspaceId)
+      return;
+    const saved = this.library(config).models;
+    for (const item of pending.models) {
+      const key = dependencyKey(item);
+      if (this.libraryJobs.has(key) || !saved.some((current) => dependencyKey(current) === key))
+        continue;
+      void this.changeLibrary({
+        kind: 'downloadModel',
+        name: item.name,
+        category: item.category,
+      }).catch(() => {
+        // 下载失败会保留在模型列表，用户可针对该项重试。
+      });
+    }
+  }
+  async changeLibrary(input: LibraryChange): Promise<LibraryResult> {
+    const parsed = libraryChange.safeParse(input);
+    if (!parsed.success)
+      throw new StudioError(
+        'COLAB_LIBRARY',
+        '请检查 GitHub 仓库地址、模型文件名和 HTTPS 下载地址。',
+      );
+    const change = parsed.data;
+    if (
+      change.kind === 'registerModel' ||
+      change.kind === 'removeModelSource' ||
+      change.kind === 'savePluginSource' ||
+      change.kind === 'removePluginSource'
+    ) {
+      changeSource(this.db, change);
+      return { applied: false };
+    }
+    if (change.kind === 'cancelModelDownload')
+      return this.cancelQueuedJob(change.id, 'downloadModel');
+    if (this.busy && !this.draining) throw new StudioError('COLAB_BUSY', '请等待当前操作完成。');
+    const config = this.config();
+    if (!config.workspace) throw new StudioError('DRIVE_FOLDER', '请先选择工作目录。');
+    if (change.kind === 'model' || change.kind === 'selectModel' || change.kind === 'removeModel') {
+      if (this.busy) throw new StudioError('COLAB_BUSY', '请等待当前操作完成。');
+      if (change.kind === 'selectModel') {
+        const source = matchDependency(change, this.downloadCatalog(config)).entry?.model;
+        if (!source) throw new StudioError('COLAB_LIBRARY', '模型源已移除，请刷新后重试。');
+        return this.applyLibraryChange({
+          kind: 'model',
+          model: { ...source, cache: change.cache },
+        });
+      }
+      return this.applyLibraryChange(change);
+    }
+    if (change.kind === 'downloadModel' && config.machine?.phase !== 'running')
+      throw new StudioError('COLAB_OFF', '请先启动 Colab 运行时。');
+    if (
+      change.kind === 'plugin' &&
+      change.installed &&
+      !pluginSources(this.db).some((repo) => repo.toLowerCase() === change.repo.toLowerCase())
+    )
+      changeSource(this.db, { kind: 'savePluginSource', repo: change.repo });
+    const key =
+      change.kind === 'plugin' ? change.repo.toLowerCase() : change.category + '/' + change.name;
+    const previous = this.libraryJobs.get(key);
+    if (previous?.status === 'queued' || previous?.status === 'running')
+      throw new StudioError(
+        'COLAB_BUSY',
+        change.kind === 'plugin' ? '该插件已在队列中。' : '该模型已在下载队列中。',
+      );
+    const job: LibraryJob =
+      change.kind === 'plugin'
+        ? { ...change, id: randomUUID(), status: 'queued', lines: [] }
+        : { ...change, id: randomUUID(), status: 'queued' };
+    this.libraryJobs.delete(key);
+    this.libraryJobs.set(key, job);
+    return new Promise((finish, fail) => {
+      this.libraryQueue.push({ job, finish, fail });
+      if (!this.draining) void this.drainLibraryQueue();
+    });
+  }
+  cancelPlugin(id: string) {
+    this.cancelQueuedJob(id, 'plugin');
+    return this.state();
+  }
+  private cancelQueuedJob(id: string, kind: LibraryJob['kind']) {
+    const index = this.libraryQueue.findIndex(({ job }) => job.id === id && job.kind === kind);
+    if (index < 0) throw new StudioError('COLAB_BUSY', '该任务已开始或结束。');
+    const [entry] = this.libraryQueue.splice(index, 1);
+    entry.job.status = 'cancelled';
+    const result = { applied: false, cancelled: true };
+    entry.finish(result);
+    return result;
+  }
+  private async drainLibraryQueue() {
+    // 插件和模型共用同一条 SSH 连接。整批任务持有操作锁，避免队列换项时被关机或切换目录打断。
+    this.busy = true;
+    this.draining = true;
+    try {
+      while (this.priorityPreparation || this.libraryQueue.length || this.deferredUploads.length) {
+        this.activeLibraryJob = undefined;
+        if (this.priorityPreparation) {
+          const prepare = this.priorityPreparation;
+          this.priorityPreparation = undefined;
+          await prepare();
+          continue;
+        }
+        if (!this.libraryQueue.length) {
+          await this.deferredUploads.shift()!().catch((error) => {
+            this.logs.start.push(
+              '回存 Drive 失败 · ' + (error instanceof Error ? error.message : '请重试模型下载'),
+            );
+          });
+          continue;
+        }
+        const entry = this.libraryQueue.shift()!;
+        const job = entry.job;
+        this.activeLibraryJob = job;
+        job.status = 'running';
+        try {
+          const result =
+            job.kind === 'plugin' ? await this.runPluginJob(job) : await this.downloadModel(job);
+          job.status = 'done';
+          entry.finish(result);
+        } catch (error) {
+          job.status = 'failed';
+          if (job.kind === 'downloadModel')
+            job.error = error instanceof Error ? error.message : '模型下载失败。';
+          entry.fail(error);
+        }
+      }
+    } finally {
+      this.activeLibraryJob = undefined;
+      this.draining = false;
+      this.busy = false;
+    }
+  }
+  private async runPluginJob(job: PluginJob) {
+    const record = (line: string) => {
+      job.lines.push(new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '  ' + line);
+      if (job.lines.length > 300) job.lines.shift();
+    };
+    try {
+      record(job.installed ? '开始安装插件' : '开始删除插件');
+      const result = await this.applyLibraryChange(
+        { kind: 'plugin', repo: job.repo, installed: job.installed },
+        record,
+      );
+      record(result.applied ? '执行完成' : '清单已保存，下次启动 ComfyUI 时应用');
+      return result;
+    } catch (error) {
+      record(error instanceof StudioError ? error.message : '插件操作失败。');
+      throw error;
+    }
+  }
+  private async applyLibraryChange(
+    change: Extract<LibraryChange, { kind: 'plugin' | 'model' | 'removeModel' }>,
+    record?: (line: string) => void,
+  ) {
+    const config = this.config();
+    if (!config.workspace) throw new StudioError('DRIVE_FOLDER', '请先选择工作目录。');
+    const library = this.library(config);
+    try {
+      let applied = false;
+      if (change.kind === 'plugin') {
+        const name = change.repo.split('/').pop()!.toLowerCase();
+        if (
+          library.plugins.some(
+            (item) =>
+              item.installed &&
+              item.repo.toLowerCase() !== change.repo.toLowerCase() &&
+              item.repo.split('/').pop()!.toLowerCase() === name,
+          )
+        )
+          throw new StudioError('COLAB_PLUGIN', '已有插件使用相同目录名。');
+        if (config.machine?.phase === 'running') {
+          const ssh = await this.connection(config.machine);
+          ssh.onProgress = record;
+          if ((await ssh.run('environment')).ready) {
+            await ssh.run('plugin', change);
+            applied = true;
+          }
+        }
+        library.plugins = library.plugins.filter(
+          (item) => item.repo.toLowerCase() !== change.repo.toLowerCase(),
+        );
+        library.plugins.push({ repo: change.repo, installed: change.installed });
+      } else {
+        const item = change.kind === 'model' ? change.model : change;
+        library.models = library.models.filter(
+          (model) => model.category !== item.category || model.name !== item.name,
+        );
+        if (change.kind === 'model') library.models.push(change.model);
+      }
+      const workspaceId = config.workspace.id;
+      this.db.transaction(() => {
+        if (change.kind === 'model') registerModel(this.db, change.model);
+        this.save({ ...config, libraries: { ...config.libraries, [workspaceId]: library } });
+      });
+      return { applied };
+    } finally {
+      if (record && this.ssh) this.ssh.onProgress = undefined;
+    }
+  }
+  private async prepareLibrary(
+    config: Config,
+    ssh: ColabSsh,
+    driveToken: string | undefined,
+    record: (line: string) => void,
+  ) {
+    const library = this.library(config);
+    await this.preparePlugins(library, ssh);
+    await this.prepareModels(config.workspace!.id, library.models, ssh, driveToken, record);
+  }
+  /** 调度器轮询状态；大文件传输留在后台，同一运行时只接管一个任务的准备过程。 */
+  prepareGeneration(request: GenerationRequest): ColabPreparation {
+    const config = this.config();
+    if (!config.workspace || !this.account()?.driveGranted)
+      throw new StudioError('COLAB_CONFIG', '请在 Colab 设置中授权并选择 Drive 工作目录。');
+    if (
+      request.target?.workspaceId &&
+      (request.target.workspaceId !== config.workspace.id ||
+        request.target.accountId !== this.account()?.sub)
+    )
+      throw new StudioError('COLAB_CONFIG', '请切回任务提交时使用的 Colab 账号和工作目录。');
+    const previous = this.preparation;
+    if (previous?.jobId === request.jobId) {
+      if (previous.error) throw previous.error;
+      if (
+        !previous.finished ||
+        (previous.result.status === 'waiting_instance' &&
+          previous.result.nextAttemptAt &&
+          Date.parse(previous.result.nextAttemptAt) > Date.now()) ||
+        (previous.result.status === 'ready' &&
+          previous.result.runtimeId === config.machine?.id &&
+          this.endpoint())
+      )
+        return previous.result;
+    }
+    const waiting = { status: 'waiting_service', detail: '等待当前 Colab 操作完成' } as const;
+    if ((previous && !previous.finished) || (this.busy && !this.draining)) return waiting;
+    const catalog = this.downloadCatalog(config);
+    const models = new Map<string, ColabModel>();
+    const missing: string[] = [];
+    for (const dependency of request.dependencies) {
+      const match = matchDependency(dependency, catalog);
+      if (match.entry) models.set(dependencyKey(match.entry.model), match.entry.model);
+      else if (match.ambiguous)
+        throw new StudioError(
+          'COLAB_MODEL_CATEGORY',
+          '模型列表中有多个 ' + dependency.name + '，请在工作流指定分类后重新提交。',
+        );
+      else missing.push((dependency.category ? dependency.category + '/' : '') + dependency.name);
+    }
+    if (missing.length)
+      return {
+        status: 'waiting_service',
+        detail:
+          '待补录模型 · ' +
+          missing.join('、') +
+          '（在工作流或 ComfyUI 的模型源中补录地址后自动继续）',
+      };
+    const run: PreparationRun = { jobId: request.jobId, result: waiting, finished: false };
+    this.preparation = run;
+    this.priorityPreparation = async () => {
+      try {
+        if (request.active() && !this.disposed)
+          await this.startForGeneration(
+            [...models.values()],
+            run,
+            () => !this.disposed && request.active(),
+          );
+      } catch (error) {
+        if (error instanceof StudioError && error.code === 'COLAB_CAPACITY') {
+          // 分配明确失败后释放操作锁，由原任务在下次到期时再开机；等待期间仍可取消任务或更换机型。
+          const nextAttempt = new Date(Date.now() + allocationRetryMs);
+          const time = nextAttempt.toLocaleTimeString('zh-CN', { hour12: false });
+          run.result = {
+            status: 'waiting_instance',
+            detail:
+              (config.spec ? colabSpecLabel(config.spec) : 'Colab') +
+              ' 本次分配失败，' +
+              time +
+              ' 自动重试',
+            nextAttemptAt: nextAttempt.toISOString(),
+          };
+        } else if (
+          error instanceof StudioError &&
+          error.code === 'COLAB_WORKER' &&
+          error.message.includes('远端任务仍在执行')
+        )
+          run.result = { status: 'waiting_service', detail: '正在等待运行时完成已有操作' };
+        else
+          run.error =
+            error instanceof StudioError
+              ? error
+              : new StudioError(
+                  'COLAB_PREPARATION',
+                  error instanceof Error ? error.message : 'Colab 任务准备失败。',
+                );
+      } finally {
+        run.finished = true;
+        this.currentTask = undefined;
+        if (this.ssh) this.ssh.onProgress = undefined;
+      }
+    };
+    if (!this.draining) void this.drainLibraryQueue();
+    return run.result;
+  }
+  private async startForGeneration(
+    models: ColabModel[],
+    run: PreparationRun,
+    active: () => boolean,
+  ) {
+    let config = this.config();
+    if (!config.spec) throw new StudioError('COLAB_SPEC', '请先在 Colab 设置中选择机型。');
+    if (config.machine?.phase === 'stopping' || config.machine?.pendingSnapshot)
+      throw new StudioError('COLAB_BUSY', '请先完成当前运行时释放或快照操作。');
+    const report = (message: string) => {
+      run.result = { status: 'waiting_service', detail: message };
+      this.logs.start.push(message);
+      if (this.logs.start.length > 300) this.logs.start.shift();
+    };
+    this.currentTask = '准备生成环境';
+    if (config.machine?.phase === 'running' && !this.endpoint()) {
+      await this.updateMachine('refresh', false);
+      config = this.config();
+    }
+    if (!config.machine) {
+      const inventory = await this.drive.inventory(config.workspace!);
+      if (!inventory.snapshot)
+        throw new StudioError('DRIVE_FILE', '请先在 Colab 设置中构建环境快照。');
+      this.save({ ...config, ...inventory });
+    }
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (this.config().machine?.phase !== 'running') {
+      if (!active()) return;
+      run.result = { status: 'waiting_instance', detail: '正在启动 Google Colab' };
+      if (Date.now() >= deadline)
+        throw new StudioError('COLAB_TIMEOUT', '等待 Colab 开机超时，请检查运行时状态。');
+      const phase = this.config().machine?.phase;
+      await this.updateMachine(phase ? 'refresh' : 'start', false);
+      if (this.config().machine?.phase !== 'running')
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    if (!active()) return;
+    config = this.config();
+    const machine = config.machine!;
+    const ssh = await this.connection(machine);
+    ssh.progress = undefined;
+    ssh.onProgress = report;
+    const warm = !!(await ssh.run('runtimeReady')).ready;
+    const picker = this.secrets.get('colab-drive-picker');
+    const driveToken = picker
+      ? await driveOnlyToken(pickerCredentials.parse(JSON.parse(picker)))
+      : undefined;
+    let snapshot: DriveFile | undefined;
+    if (!warm) {
+      snapshot = (await this.drive.inventory(config.workspace!)).snapshot;
+      if (!snapshot) throw new StudioError('DRIVE_FILE', '工作目录中没有可用环境快照。');
+      if (!driveToken && !(await ssh.run('environment')).ready)
+        await ssh.stageSnapshot(await this.drive.download(snapshot.id));
+    }
+    if (!active()) return;
+    this.save({
+      ...config,
+      snapshot: snapshot ?? config.snapshot,
+      machine: { ...machine, protectOutputs: true },
+    });
+    report(models.length ? '准备模型 0/' + models.length : '准备 ComfyUI 环境');
+    await this.prepareRequiredModels(
+      config.workspace!.id,
+      models,
+      ssh,
+      driveToken,
+      report,
+      snapshot,
+    );
+    if (!active()) return;
+    if (!warm) {
+      await this.preparePlugins(this.library(config), ssh);
+      await ssh.run('start', { device: config.spec!.variant === 'VARIANT_CPU' ? 'cpu' : 'cuda' });
+      this.pendingStartupModels = {
+        runtimeId: machine.id,
+        workspaceId: config.workspace!.id,
+        models: this.library(config).models,
+      };
+    }
+    if (!this.endpoint()) await this.openTunnel(this.config().machine!, ssh);
+    run.result = { status: 'ready', runtimeId: machine.id };
+  }
+  private async prepareRequiredModels(
+    workspaceId: string,
+    models: ColabModel[],
+    ssh: ColabSsh,
+    token: string | undefined,
+    record: (line: string) => void,
+    snapshot?: DriveFile,
+  ) {
+    // 接管同名的手动排队请求。该下载原来的按钮和调用者都收到这一次传输的结果。
+    const keys = new Set(models.map(dependencyKey));
+    const claimed = this.libraryQueue.filter(
+      ({ job }) => job.kind === 'downloadModel' && keys.has(dependencyKey(job)),
+    );
+    this.libraryQueue = this.libraryQueue.filter((entry) => !claimed.includes(entry));
+    const jobs = models.map((model) => {
+      const existing = claimed.find(
+        ({ job }) => job.kind === 'downloadModel' && dependencyKey(job) === dependencyKey(model),
+      )?.job;
+      const job: ModelDownloadJob =
+        existing?.kind === 'downloadModel'
+          ? existing
+          : {
+              kind: 'downloadModel',
+              name: model.name,
+              category: model.category,
+              id: randomUUID(),
+              status: 'running',
+            };
+      job.status = 'running';
+      this.libraryJobs.set(dependencyKey(model), job);
+      return job;
+    });
+    try {
+      await this.prepareModels(workspaceId, models, ssh, token, record, { snapshot });
+      for (const job of jobs) job.status = 'done';
+      for (const entry of claimed) entry.finish({ applied: true });
+    } catch (error) {
+      for (const job of jobs) {
+        job.status = 'failed';
+        job.error = error instanceof Error ? error.message : '任务模型准备失败。';
+      }
+      for (const entry of claimed) entry.fail(error);
+      throw error;
+    }
+  }
+  private async downloadModel(selection: Pick<ColabModel, 'category' | 'name'>) {
+    const config = this.config();
+    if (config.machine?.phase !== 'running')
+      throw new StudioError('COLAB_OFF', '请先启动 Colab 运行时。');
+    if (!config.workspace) throw new StudioError('DRIVE_FOLDER', '请先选择 Drive 工作目录。');
+    const model = matchDependency(selection, this.downloadCatalog(config)).entry?.model;
+    if (!model) throw new StudioError('COLAB_LIBRARY', '模型已移出列表，请刷新后重试。');
+    this.currentTask = '下载模型';
+    if (this.ssh) this.ssh.progress = undefined;
+    try {
+      const ssh = await this.connection(config.machine);
+      const picker = this.secrets.get('colab-drive-picker');
+      const driveToken = picker
+        ? await driveOnlyToken(pickerCredentials.parse(JSON.parse(picker)))
+        : undefined;
+      await this.prepareModels(config.workspace.id, [model], ssh, driveToken, (line) => {
+        ssh.progress = line;
+      });
+      return { applied: true };
+    } finally {
+      this.currentTask = undefined;
+    }
+  }
+  private async prepareModels(
+    workspaceId: string,
+    models: ColabModel[],
+    ssh: ColabSsh,
+    driveToken: string | undefined,
+    record: (line: string) => void,
+    task?: { snapshot?: DriveFile },
+  ) {
+    if (!models.length && !task?.snapshot) return;
+    const items = [];
+    // Drive 子目录可能需要首次创建，先顺序解析位置，再交给运行时并发传输。
+    for (const model of models) {
+      const location = await this.drive.modelLocation(workspaceId, model.category, model.name);
+      items.push({ model, location });
+    }
+    const results = z
+      .array(
+        z.object({ size: z.number().int().positive(), md5: z.string().regex(/^[a-f0-9]{32}$/) }),
+      )
+      .length(items.length)
+      .parse(
+        await ssh.run(task?.snapshot ? 'prepareGeneration' : 'models', {
+          items: items.map(({ model, location }) => ({ model, file: location.file })),
+          driveToken,
+          ...(task?.snapshot ? { snapshot: task.snapshot } : {}),
+        }),
+      );
+    for (const [index, { model, location }] of items.entries()) {
+      const staged = results[index];
+      if (model.cache && !location.file) {
+        const upload = async () => {
+          if (task) {
+            // 等待回存期间，另一条手动下载可能已经写入了同一个 Drive 文件。
+            const existing = (
+              await this.drive.modelLocation(workspaceId, model.category, model.name)
+            ).file;
+            if (existing) {
+              if (existing.md5Checksum === staged.md5 && existing.size === String(staged.size))
+                return;
+              throw new StudioError('DRIVE_CONFLICT', '缓存目录已存在其他版本：' + model.name);
+            }
+          }
+          if (task) this.logs.start.push('缓存模型到 Drive · ' + model.name);
+          else record('缓存模型到 Drive · ' + model.name);
+          const id = await this.drive.generateId();
+          const uploadUrl = await this.drive.uploadUrl(
+            id,
+            model.name.split('/').at(-1)!,
+            staged.size,
+            location.parent,
+          );
+          await ssh.run('uploadModel', { model, uploadUrl, ...staged });
+          const saved = await this.drive.file(id);
+          if (saved.md5Checksum !== staged.md5 || saved.size !== String(staged.size))
+            throw new StudioError('DRIVE_VERIFY', '模型缓存校验失败：' + model.name);
+        };
+        if (task) this.deferredUploads.push(upload);
+        else await upload();
+      }
+    }
+  }
+  private async connection(machine: Machine) {
+    if (!this.ssh?.alive || this.sshMachineId !== machine.id) {
+      this.ssh?.close();
+      const runtime = await this.request('v1beta/runtimes/' + machine.id);
+      this.ssh = await connectColabSsh(
+        z.object({ url: z.string().url(), token: z.string().min(1) }).parse(runtime.connectionInfo),
+      );
+      this.localUrl = undefined;
+      this.sshMachineId = machine.id;
+    }
+    return this.ssh;
+  }
+  private reservedTunnelPorts() {
+    // 本机 ComfyUI 即使尚未启动，也要为设置中登记的端口留出位置。
+    const reservedPorts = new Set<number>([8188]);
+    for (const service of this.db.list<ComfyService>('comfy_service')) {
+      if (service.deletedAt || service.cloud || service.runningHub || service.colab) continue;
+      const url = URL.parse(service.baseUrl);
+      if (url) reservedPorts.add(Number(url.port || (url.protocol === 'https:' ? 443 : 80)));
+    }
+    return reservedPorts;
+  }
+  async setTunnelPort(port: number | null) {
+    if (this.busy) throw new StudioError('COLAB_BUSY', '请等待当前操作完成。');
+    if (port !== null && !isColabTunnelPort(port))
+      throw new StudioError('COLAB_TUNNEL', '请输入 1 到 65535 之间的整数端口。');
+    const reservedPorts = this.reservedTunnelPorts();
+    if (port !== null && reservedPorts.has(port))
+      throw new StudioError('COLAB_TUNNEL', `端口 ${port} 已为本机 ComfyUI 预留，请选择其他端口。`);
+    this.busy = true;
+    try {
+      const machine = this.config().machine;
+      if (machine && this.ssh?.alive && this.sshMachineId === machine.id && this.localUrl)
+        await this.openTunnel(machine, this.ssh, port, reservedPorts);
+      this.db.put('preference', 'colab-tunnel-port', { port });
+      return this.state();
+    } finally {
+      this.busy = false;
+    }
+  }
+  private async openTunnel(
+    machine: Machine,
+    ssh: ColabSsh,
+    fixedPort = this.configuredTunnelPort(),
+    reservedPorts = this.reservedTunnelPorts(),
+  ) {
+    this.localUrl = await ssh.tunnel(machine.tunnelPort, reservedPorts, fixedPort);
+    const port = Number(new URL(this.localUrl).port || 80);
+    if (machine.tunnelPort !== port) {
+      machine.tunnelPort = port;
+      this.save({ ...this.config(), machine });
+    }
+  }
+  private async uploadSnapshot(ssh: ColabSsh, size: number, md5: string, id: string) {
+    const workspace = this.config().workspace;
+    if (!workspace) throw new StudioError('DRIVE_FOLDER', '请先选择 Drive 工作目录。');
+    const previous = await this.drive.existing(id);
+    if (previous?.size === String(size) && previous.md5Checksum === md5) return previous;
+    if (previous)
+      throw new StudioError('DRIVE_CONFLICT', 'Drive 文件已变更，请保留本机文件并重新核对。');
+    const uploadUrl = await this.drive.uploadUrl(
+      id,
+      'ComfyUI_bundle.tar.zst',
+      size,
+      workspace.snapshots,
+    );
+    await ssh.run('upload', { size, md5, uploadUrl });
+    const uploaded = await this.drive.file(id);
+    if (uploaded.size !== String(size) || uploaded.md5Checksum !== md5)
+      throw new StudioError('DRIVE_VERIFY', '快照上传校验失败。');
+    return uploaded;
+  }
+  async workflow(action: ColabScriptAction | 'tunnel') {
+    if (this.busy) throw new StudioError('COLAB_BUSY', '请等待当前操作完成。');
+    const config = this.config();
+    const machine = config.machine;
+    if (machine?.phase !== 'running') throw new StudioError('COLAB_OFF', '请先开机。');
+    if (!this.account()?.driveGranted)
+      throw new StudioError('DRIVE_AUTH', '请重新授权并勾选 Drive 文件访问权限。');
+    this.busy = true;
+    const lines: string[] | undefined = action === 'tunnel' ? undefined : (this.logs[action] = []);
+    const record = (message: string) => {
+      if (!lines) return;
+      lines.push(new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '  ' + message);
+      if (lines.length > 300) lines.shift();
+    };
+    let buildStage = '检查工作目录';
+    record(buildStage);
+    this.currentTask = {
+      build: '构建环境快照',
+      capture: '更新环境快照',
+      upgrade: '升级环境快照',
+      start: '恢复环境并启动',
+      tunnel: '连接本地隧道',
+    }[action];
+    try {
+      if (action !== 'tunnel' && !config.workspace)
+        throw new StudioError('DRIVE_FOLDER', '请先选择 Drive 工作目录。');
+      // 每台机器共用一个本地快照包。上传中断后只恢复同一操作，避免另一操作替换待上传的内容。
+      if (
+        action !== 'tunnel' &&
+        machine.pendingSnapshot &&
+        machine.pendingSnapshot.action !== action
+      )
+        throw new StudioError(
+          'DRIVE_UPLOAD',
+          `快照尚未上传完成，请重试「${colabScriptLabels[machine.pendingSnapshot.action]}」。`,
+        );
+      if (config.workspace && (action === 'start' || action === 'upgrade')) {
+        Object.assign(config, await this.drive.inventory(config.workspace));
+        this.save(config);
+      }
+      buildStage = '连接 Colab SSH';
+      record(buildStage);
+      const ssh = await this.connection(machine);
+      ssh.onProgress = record;
+      ssh.progress = undefined;
+      if (action === 'tunnel') {
+        await this.openTunnel(machine, ssh);
+      } else {
+        let driveToken: string | undefined;
+        if (action === 'start' || (action === 'upgrade' && !machine.pendingSnapshot)) {
+          if (!config.snapshot)
+            throw new StudioError('DRIVE_FILE', '工作目录中没有快照，请先构建环境快照。');
+          const picker = this.secrets.get('colab-drive-picker');
+          if (picker)
+            driveToken = await driveOnlyToken(pickerCredentials.parse(JSON.parse(picker)));
+          else if (!(await ssh.run('environment')).ready)
+            await ssh.stageSnapshot(await this.drive.download(config.snapshot.id));
+        }
+        if (action === 'start') {
+          if (!config.spec) throw new StudioError('COLAB_SPEC', '缺少当前运行时的机型信息。');
+          const device = config.spec.variant === 'VARIANT_CPU' ? 'cpu' : 'cuda';
+          record(device === 'cpu' ? '使用 CPU 模式启动' : '使用显卡模式启动');
+          machine.protectOutputs = true;
+          this.save({ ...config, machine });
+          await ssh.run('prepareStart', { snapshot: config.snapshot, driveToken });
+          await this.prepareLibrary(config, ssh, driveToken, record);
+          await ssh.run('start', {
+            device,
+          });
+          record('连接本地隧道');
+          await this.openTunnel(machine, ssh);
+        } else {
+          if (machine.protectOutputs && action !== 'capture')
+            throw new StudioError('COLAB_BUSY', '请使用独立的构建机器升级快照。');
+          if (!machine.pendingSnapshot) {
+            buildStage = '向 Drive 申请快照文件编号';
+            record(buildStage);
+            const id = await this.drive.generateId();
+            buildStage = action === 'capture' ? '打包当前部署的环境' : '在运行时构建环境';
+            const file = z
+              .object({
+                size: z.number().int().positive(),
+                md5: z.string().regex(/^[a-f0-9]{32}$/),
+              })
+              .parse(
+                await ssh.run(
+                  action,
+                  action === 'capture' ? {} : { snapshot: config.snapshot, driveToken },
+                ),
+              );
+            machine.pendingSnapshot = { ...file, id, action };
+            this.save({ ...config, machine });
+          }
+          const pending = machine.pendingSnapshot;
+          buildStage = '上传并校验 Drive 快照';
+          record(buildStage);
+          const snapshot = await this.uploadSnapshot(ssh, pending.size, pending.md5, pending.id);
+          delete machine.pendingSnapshot;
+          this.save({ ...config, machine, snapshot });
+        }
+      }
+      record('执行完成');
+      return this.state();
+    } catch (error) {
+      const message =
+        error instanceof StudioError
+          ? error.message
+          : error instanceof Error && error.message === 'fetch failed'
+            ? '网络请求失败，请检查连接。'
+            : '操作失败，请检查运行时和网络。';
+      record('失败：' + (action === 'build' ? buildStage + ' · ' : '') + message);
+      if (action !== 'build') throw error;
+      throw new StudioError(
+        error instanceof StudioError ? error.code : 'COLAB_BUILD',
+        buildStage + '失败：' + message,
+      );
+    } finally {
+      if (this.ssh) this.ssh.onProgress = undefined;
+      this.currentTask = undefined;
+      this.busy = false;
+    }
+  }
+  dispose() {
+    this.disposed = true;
+    this.ssh?.close();
+  }
+  private async accessToken() {
+    if (this.token && this.token.expires > Date.now()) return this.token.value;
+    const account = this.account();
+    if (!account) throw new StudioError('COLAB_OPERATION_FAILED', '请先连接 Google 账号。');
+    const response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      body: new URLSearchParams({
+        client_id: account.client_id,
+        client_secret: account.client_secret,
+        refresh_token: account.refresh_token,
+        grant_type: 'refresh_token',
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok)
+      throw new StudioError(
+        'COLAB_OPERATION_FAILED',
+        'Google 令牌刷新失败，请检查网络或重新授权。',
+      );
+    const result = z
+      .object({ access_token: z.string(), expires_in: z.number(), scope: z.string().optional() })
+      .parse(await response.json());
+    checkColabGrant(result.scope);
+    this.token = {
+      value: result.access_token,
+      expires: Date.now() + (result.expires_in - 60) * 1000,
+    };
+    return result.access_token;
+  }
+  private async request(path: string, method = 'GET', body?: unknown) {
+    const token = await this.accessToken();
+    const response = await fetch('https://colaboratory.googleapis.com/' + path, {
+      method,
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) {
+      if (response.status === 401) this.token = undefined;
+      const detail = await response.json().catch(() => null);
+      if (
+        response.status === 403 &&
+        (detail?.error?.details?.some(
+          (entry: { reason?: string }) => entry?.reason === 'ACCESS_TOKEN_SCOPE_INSUFFICIENT',
+        ) ||
+          /insufficient authentication scopes/i.test(detail?.error?.message ?? ''))
+      ) {
+        this.token = undefined;
+        throw colabPermissionError();
+      }
+      throw new GoogleError(
+        response.status,
+        'Colab 请求失败（' + response.status + '）' + (detail?.error?.message ?? ''),
+      );
+    }
+    return response.json();
+  }
+  async specs() {
+    const result = z
+      .object({
+        runtimeSpecs: z
+          .array(z.object({ eligible: z.boolean().optional(), key: z.unknown() }))
+          .optional(),
+      })
+      .parse(await this.request('v1beta/runtimespecs'));
+    return (result.runtimeSpecs ?? [])
+      .filter((item) => item.eligible)
+      .map((item) => specSchema.parse(item.key));
+  }
+  select(input: unknown) {
+    if (this.busy || this.config().machine)
+      throw new StudioError('COLAB_OPERATION_FAILED', '请先释放当前机器再更改机型。');
+    this.save({ ...this.config(), spec: specSchema.parse(input) });
+    return this.state();
+  }
+  async update(action: 'start' | 'stop' | 'refresh') {
+    if (this.busy) throw new StudioError('COLAB_OPERATION_FAILED', '正在同步 Colab 状态。');
+    this.busy = true;
+    try {
+      return await this.updateMachine(action);
+    } finally {
+      this.busy = false;
+    }
+  }
+  private async updateMachine(action: 'start' | 'stop' | 'refresh', reopenTunnel = true) {
+    const config = this.config();
+    let machine = config.machine;
+    if (action === 'start' && !machine) {
+      if (!config.spec) throw new StudioError('COLAB_OPERATION_FAILED', '请先选择机型。');
+      const available = await this.specs();
+      if (!available.some((spec) => JSON.stringify(spec) === JSON.stringify(config.spec)))
+        throw new StudioError('COLAB_OPERATION_FAILED', '该机型当前不可用，请重新选择。');
+      const accelerator = config.spec.variant === 'VARIANT_CPU' ? 'cpu' : config.spec.accelerator;
+      // Colab 资源名最多 63 个字符；保留机型和随机后缀，方便辨认同账号下的实例。
+      const model = accelerator
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .slice(0, 32)
+        .replace(/^-+|-+$/g, '');
+      machine = {
+        id: 'mk-video-studio-' + (model || 'runtime') + '-' + randomUUID().slice(0, 8),
+        requestId: randomUUID(),
+        phase: 'starting',
+      };
+      this.save({ ...config, machine });
+    }
+    if (!machine) return this.state();
+    const path = 'v1beta/runtimes/' + machine.id;
+    if (action === 'stop' && machine.phase === 'starting')
+      throw new StudioError('COLAB_OPERATION_FAILED', '请等待开机结果后再关机。');
+    if (action === 'stop' || machine.phase === 'stopping') {
+      if (machine.pendingSnapshot)
+        throw new StudioError(
+          'DRIVE_UPLOAD',
+          `快照尚未上传完成，请重试「${colabScriptLabels[machine.pendingSnapshot.action]}」。`,
+        );
+      if (machine.protectOutputs && machine.phase === 'stopping') {
+        // 删除响应可能在途中丢失。机器若还在，仍需检查生成队列。
+        try {
+          await this.request(path);
+        } catch (error) {
+          if (!(error instanceof GoogleError && error.status === 404)) throw error;
+          this.ssh?.close();
+          this.localUrl = undefined;
+          this.save({ ...config, machine: undefined });
+          return this.state();
+        }
+      }
+      if (machine.protectOutputs) {
+        const ssh = await this.connection(machine);
+        if (!(await ssh.run('idle')).idle)
+          throw new StudioError('COLAB_BUSY', '有生成任务正在执行或排队，暂不能释放。');
+      }
+      this.save({ ...config, machine: { ...machine, phase: 'stopping' } });
+      this.ssh?.close();
+      this.localUrl = undefined;
+      await this.request(path + '?allowMissing=true', 'DELETE');
+      this.save({ ...config, machine: undefined });
+    } else if (machine.phase === 'starting') {
+      let result;
+      try {
+        result = machine.operation
+          ? await this.request('v1/' + machine.operation)
+          : await this.request(
+              'v1beta/runtimes?runtimeId=' + machine.id + '&requestId=' + machine.requestId,
+              'POST',
+              { runtimeSpec: config.spec },
+            );
+      } catch (error) {
+        if (error instanceof GoogleError && machine.operation && error.status === 404) {
+          // 操作记录过期后先核对这台机器，避免把仍在计费的实例遗忘。
+          try {
+            await this.request(path);
+            this.save({ ...config, machine: { ...machine, phase: 'running' } });
+          } catch (check) {
+            if (!(check instanceof GoogleError && check.status === 404)) throw check;
+            this.save({ ...config, machine: undefined });
+          }
+          return this.state();
+        }
+        if (
+          error instanceof GoogleError &&
+          !machine.operation &&
+          [400, 403, 429].includes(error.status)
+        ) {
+          this.save({ ...config, machine: undefined });
+          if (isAllocationCapacityError(error.message))
+            throw new StudioError('COLAB_CAPACITY', error.message);
+        }
+        throw error;
+      }
+      const operation = operationSchema.parse(result);
+      if (operation.error) {
+        this.save({ ...config, machine: undefined });
+        const reason = operation.error.details?.find(
+          (detail) => detail['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo',
+        )?.reason;
+        // Google 的结构化原因优先。同一段资源不足文案可能对应库存、配额或并发会话限制。
+        const capacity = reason
+          ? reason === 'NO_RUNTIMES'
+          : isAllocationCapacityError(operation.error.message);
+        throw new StudioError(
+          capacity ? 'COLAB_CAPACITY' : 'COLAB_OPERATION_FAILED',
+          reason ? `${operation.error.message}（${reason}）` : operation.error.message,
+        );
+      }
+      this.save({
+        ...config,
+        machine: {
+          ...machine,
+          operation: operation.name,
+          phase: operation.done ? 'running' : 'starting',
+        },
+      });
+    } else {
+      try {
+        await this.request(path);
+      } catch (error) {
+        if (!(error instanceof GoogleError && error.status === 404)) throw error;
+        this.ssh?.close();
+        this.save({ ...config, machine: undefined });
+        return this.state();
+      }
+      if (reopenTunnel && machine.tunnelPort && (!this.localUrl || !this.ssh?.alive))
+        await this.openTunnel(machine, await this.connection(machine));
+    }
+    return this.state();
+  }
+}

@@ -4,11 +4,18 @@ module.exports = {
     asar: { unpack: '**/node_modules/onnxruntime-node/**' },
     executableName: 'mk-video-studio',
     name: 'MK Video Studio',
-    extraResource: ['resources/media-tools', 'resources/speech'],
+    extraResource: [
+      'resources/media-tools',
+      'resources/speech',
+      ...(require('node:fs').existsSync('resources/colab-oauth.json')
+        ? ['resources/colab-oauth.json']
+        : []),
+    ],
     ignore: [
       /^\/(out|docs|tests|test-results|\.superpowers|scripts|\.cache|src)(\/|$)/,
       /^\/resources\/media-tools(\/|$)/,
       /^\/resources\/speech(\/|$)/,
+      /^\/resources\/colab-oauth\.json$/,
     ],
   },
   makers: [

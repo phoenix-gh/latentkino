@@ -1,6 +1,12 @@
 import { validateAspectRatioMapping, validateResolutionMapping } from './compiler';
 import { listBindingTargets, validateListBinding } from './list-bindings';
 import { detectOutputNodes } from './template-nodes';
+import {
+  applyDependencyEdits,
+  dependencyEdits,
+  dependencySchema,
+  detectModelDependencies,
+} from './model-dependencies';
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import { adapterOptions } from '../prompts/adapter-templates';
@@ -109,6 +115,8 @@ export class WorkflowService {
       enabled: true,
       outputNodes,
     };
+    const detected = detectModelDependencies(input.template, outputNodes);
+    let dependencies = input.modelDependencies ?? detected;
     if (input.id) {
       const old = this.db.require<Workflow>('workflow', input.id);
       assert(old.enabled, 'WORKFLOW_DISABLED', '工作流已删除，请重新创建。');
@@ -117,7 +125,18 @@ export class WorkflowService {
         'REVISION_CONFLICT',
         '工作流已更新，请重新打开后编辑。',
       );
+      if (!input.modelDependencies && old.modelDependencies)
+        dependencies = applyDependencyEdits(
+          detected,
+          dependencyEdits(
+            detectModelDependencies(old.template, old.outputNodes),
+            old.modelDependencies,
+          ),
+        );
     }
+    const parsed = dependencySchema.array().safeParse(dependencies);
+    assert(parsed.success, 'INVALID_MODEL_DEPENDENCY', '请检查依赖模型的分类和文件名。');
+    value.modelDependencies = applyDependencyEdits(parsed.data, { added: [], removed: [] });
     // 已有任务使用独立快照，编辑当前工作流不会改写历史请求。
     return this.db.put('workflow', input.id ?? randomUUID(), value, input.id ? input.revision : 0)
       .data as Workflow;

@@ -544,9 +544,9 @@ export default function App() {
         {page === 'cloud' && settings && (
           <CloudGpuPage
             settings={settings}
-            onWorkflows={() =>
+            onComfy={(tab) =>
               navigate(() => {
-                setComfyInitialTab('workflow');
+                setComfyInitialTab(tab);
                 setPage('comfy');
               })
             }

@@ -1,8 +1,23 @@
-import { test, expect } from 'vitest';
+import { test, expect, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
+
+test('同一毫秒加入的分镜任务按入队顺序读取', () => {
+  const db = openDatabase(':memory:');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    db.put('video', 'z', {});
+    db.put('video', 'a', {});
+    db.put('job', 'first', {}, undefined, 'z');
+    db.put('job', 'second', {}, undefined, 'a');
+    expect(db.list<{ id: string }>('job').map((job) => job.id)).toEqual(['first', 'second']);
+  } finally {
+    vi.useRealTimers();
+    db.close();
+  }
+});
 
 test('metadata survives reopening and stale revisions cannot overwrite saved edits', () => {
   const root = mkdtempSync(join(tmpdir(), 'mk-studio-'));

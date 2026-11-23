@@ -1,9 +1,12 @@
 import { supportsModelCapability } from '../shared/model-capabilities';
 import { resolveComfyServiceId } from '../shared/comfy-service-selection';
+import { colabScriptActions, type ColabScriptAction } from '../shared/colab-scripts';
 import { StylePresetService } from '../features/styles/service';
 import { ImageCreationService } from '../features/assets/image-service';
 import { VoiceAssetService } from '../features/assets/voice-service';
 import { CloudService } from '../features/cloud/service';
+import { ColabService } from '../features/cloud/colab-service';
+import type { ColabSpec } from '../shared/colab-runtime';
 import { RunningHubService } from '../features/cloud/runninghub-service';
 import { inspectWorkflow, type WorkflowInspection } from '../features/workflows/inspection';
 import { StudioError } from '../shared/domain';
@@ -73,12 +76,13 @@ export function createRouter(
   // 应用数据目录（数据库所在目录），字幕识别模型下载到其中的 models 文件夹。
   dataDir = join(mediaRoot, '..'),
 ) {
-  const projects = new ProjectService(db),
-    assets = new AssetService(db, mediaRoot),
-    secrets = new EncryptedSecretStore(db, key),
-    settings = new SettingsService(db, mediaRoot, secrets),
-    cloud = new CloudService(db, settings, secrets, notify),
-    runningHub = new RunningHubService(db, secrets, notify);
+  const projects = new ProjectService(db);
+  const assets = new AssetService(db, mediaRoot);
+  const secrets = new EncryptedSecretStore(db, key);
+  const colab = new ColabService(db, secrets);
+  const settings = new SettingsService(db, mediaRoot, secrets, () => colab.endpoint());
+  const cloud = new CloudService(db, settings, secrets, notify);
+  const runningHub = new RunningHubService(db, secrets, notify);
   // 旧版的已移除配置不再作为回收站保留，已有任务仍使用各自的生成快照。
   db.transaction(() => {
     for (const workflow of db.list<Workflow>('workflow')) {
@@ -107,15 +111,25 @@ export function createRouter(
   const promptFragments = new PromptFragmentService(db);
   const frames = new FrameService(db, assets),
     continuous = new ContinuousService(db, projects, frames);
-  const logs = new ConsoleLlmLogger((entry) => notify({ type: 'console.llm', entry })),
-    llm = new LlmClient(logs),
-    promptTemplates = new PromptTemplateService(db),
-    authoring = new AuthoringService(db, projects, settings, llm, promptTemplates),
-    workflows = new WorkflowService(db),
-    jobs = new GenerationService(db, projects, assets, settings, notify, cloud, logs, runningHub),
-    history = new HistoryService(db, projects, continuous),
-    media = new MediaService(db, assets.media),
-    compositions = new CompositionService(db, projects, assets.media, notify);
+  const logs = new ConsoleLlmLogger((entry) => notify({ type: 'console.llm', entry }));
+  const llm = new LlmClient(logs);
+  const promptTemplates = new PromptTemplateService(db);
+  const authoring = new AuthoringService(db, projects, settings, llm, promptTemplates);
+  const workflows = new WorkflowService(db);
+  const jobs = new GenerationService(
+    db,
+    projects,
+    assets,
+    settings,
+    notify,
+    cloud,
+    logs,
+    runningHub,
+    colab,
+  );
+  const history = new HistoryService(db, projects, continuous);
+  const media = new MediaService(db, assets.media);
+  const compositions = new CompositionService(db, projects, assets.media, notify);
   cloud.setTaskPauser((ids) => jobs.pauseForShutdown(ids));
   const continuousAuthoring = new ContinuousAuthoringService(
     db,
@@ -297,6 +311,27 @@ export function createRouter(
         images.uploadReferences(input),
     },
     cloud: {
+      colabState: () => colab.state(),
+      colabConnect: (input?: unknown) => colab.connect(input),
+      colabPickDrive: (input?: unknown) => colab.pick(input),
+      colabCancelPlugin: (input: { id: string }) =>
+        colab.cancelPlugin(z.string().uuid().parse(input.id)),
+      colabLibrary: (input: Parameters<ColabService['changeLibrary']>[0]) =>
+        colab.changeLibrary(input),
+      colabWorkflow: (
+        input:
+          | { action: ColabScriptAction | 'tunnel' }
+          | { action: 'setTunnelPort'; port: number | null },
+      ) =>
+        input.action === 'setTunnelPort'
+          ? colab.setTunnelPort(input.port)
+          : colab.workflow(z.enum([...colabScriptActions, 'tunnel']).parse(input.action)),
+      colabOpenLocal: () => ({ url: colab.state().localUrl }),
+      colabSelect: (input: ColabSpec) => colab.select(input),
+      colabSpecs: () => colab.specs(),
+      colabStart: () => colab.update('start'),
+      colabStop: () => colab.update('stop'),
+      colabRefresh: () => colab.update('refresh'),
       updateConnection: (input: Parameters<CloudService['updateConnection']>[0]) =>
         cloud.updateConnection(input),
       list: () => cloud.list(),
@@ -1009,8 +1044,11 @@ export function createRouter(
       path: assets.media.resolve(fileId),
       file: db.require<any>('file', fileId),
     }),
-    start: () => jobs.start(),
+    start: () => {
+      jobs.start();
+    },
     dispose: () => {
+      colab.dispose();
       images.dispose();
       cloud.dispose();
       subtitleModel.dispose();

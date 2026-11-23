@@ -303,6 +303,7 @@ export interface ComfyService extends Entity {
   cloud?: import('../features/cloud/types').CloudBinding;
   /** 由云 GPU 的 RunningHub 设置创建：任务改走 RunningHub 任务接口，不在 ComfyUI 设置中编辑。 */
   runningHub?: boolean;
+  colab?: { accountId: string; workspaceId: string };
   name: string;
   baseUrl: string;
   headers: HeaderConfig[];
@@ -353,6 +354,7 @@ export interface Workflow extends Entity {
   template: ApiWorkflow;
   mappings: Mapping[];
   listBindings?: ListBinding[];
+  modelDependencies?: import('../features/workflows/model-dependencies').ModelDependency[];
   outputNodes: string[];
   maxSeconds: number;
   minSeconds?: number;
@@ -408,11 +410,12 @@ export interface GenerationSnapshot {
     maxReferences: number;
   };
   execution?: {
-    provider: 'xiangong' | 'runninghub' | 'comfyui' | 'openai';
+    provider: 'xiangong' | 'runninghub' | 'comfyui' | 'openai' | 'colab';
     serviceName: string;
     baseUrl: string;
     accountId?: string;
     instanceId?: string;
+    workspaceId?: string;
   };
   mode?: Mode;
   workflow?: Workflow;
@@ -438,6 +441,8 @@ export interface Job extends Entity {
   cancelRequested?: boolean;
   resultRecoveryNeeded?: boolean;
   resourceStartedAt?: string;
+  colabRuntimeId?: string;
+  preparationDetail?: string;
   /** 云实例启动超时的起算时间；排队等 GPU 期间不断后移，缺省按 resourceStartedAt。 */
   startTimeoutFrom?: string;
   /** 平台繁忙时下一次重新提交的时间；之前同一服务的任务都保持等待。 */
@@ -458,6 +463,7 @@ export interface Job extends Entity {
 
 /** 抽屉使用统一摘要，不把图片创作记录伪装成 Job，也不暴露完整生成请求。 */
 export interface GenerationTaskSummary {
+  preparationDetail?: string;
   id: Id;
   source: 'job' | 'image-creation';
   /** 生成的是图片还是视频，任务列表据此显示图标。 */
@@ -550,6 +556,8 @@ export interface Workspace {
   seams?: SeamConfirmation[];
 }
 export interface Settings {
+  pluginSources?: string[];
+  registeredModels?: import('./colab-library').CatalogModel[];
   imageGenerationDefaults?: ImageGenerationTarget;
   stylePresets?: StylePreset[];
   cloudConnections?: Record<

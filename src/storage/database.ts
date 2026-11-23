@@ -146,11 +146,16 @@ export function openDatabase(path: string) {
       return row.data;
     },
     list<T>(kind: string, parentId?: string): T[] {
+      // 同一毫秒写入的记录按入库顺序返回，避免队列被父记录索引重新排序。
       return (
         parentId === undefined
-          ? sql.prepare('SELECT data FROM records WHERE kind=? ORDER BY created_at').all(kind)
+          ? sql
+              .prepare('SELECT data FROM records WHERE kind=? ORDER BY created_at, rowid')
+              .all(kind)
           : sql
-              .prepare('SELECT data FROM records WHERE kind=? AND parent_id=? ORDER BY created_at')
+              .prepare(
+                'SELECT data FROM records WHERE kind=? AND parent_id=? ORDER BY created_at, rowid',
+              )
               .all(kind, parentId)
       ).map((r: any) => JSON.parse(r.data));
     },
@@ -167,7 +172,9 @@ export function openDatabase(path: string) {
       const columns = entries.map(([alias]) => `json_extract(data, ?) AS "${alias}"`);
       const paths = entries.map(([, path]) => `$.${path}`);
       return sql
-        .prepare(`SELECT ${columns.join(', ')} FROM records WHERE kind=? ORDER BY created_at`)
+        .prepare(
+          `SELECT ${columns.join(', ')} FROM records WHERE kind=? ORDER BY created_at, rowid`,
+        )
         .all(...paths, kind) as T[];
     },
     transaction,

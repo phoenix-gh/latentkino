@@ -22,6 +22,7 @@ interface TaskRecord {
 }
 
 interface JobTaskRecord extends TaskRecord {
+  preparationDetail: string | null;
   segmentId: string | null;
   videoId: string | null;
   remotePromptId: string | null;
@@ -64,6 +65,7 @@ const TASK_FIELDS = {
 } as const;
 
 const JOB_FIELDS = {
+  preparationDetail: 'preparationDetail',
   ...TASK_FIELDS,
   segmentId: 'segmentId',
   videoId: 'videoId',
@@ -214,6 +216,7 @@ export function listGenerationTasks(
         job.imageApiProviderName ||
         (hasVideoApi ? '视频 API' : hasImageApi ? '图片 API' : 'ComfyUI'),
       remotePromptId: job.remotePromptId ?? undefined,
+      preparationDetail: job.preparationDetail ?? undefined,
     };
   });
   return { items, total: tasks.length };

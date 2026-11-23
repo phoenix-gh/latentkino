@@ -1,7 +1,7 @@
 import { build } from 'vite';
 import { generateBuiltinPrompts } from './builtin-prompts.mjs';
 import tailwindcss from '@tailwindcss/vite';
-import { builtinModules } from 'node:module';
+import { builtinModules, createRequire } from 'node:module';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 generateBuiltinPrompts();
@@ -20,6 +20,8 @@ if (!existsSync(join(out, 'resources/media-tools')))
 for (const name of ['main', 'preload', 'runner'])
   await build({
     configFile: false,
+    resolve:
+      name === 'runner' ? { alias: { ws: createRequire(import.meta.url).resolve('ws') } } : {},
     define: {
       MAIN_WINDOW_VITE_DEV_SERVER_URL: 'undefined',
       MAIN_WINDOW_VITE_NAME: JSON.stringify('main_window'),
@@ -37,6 +39,8 @@ for (const name of ['main', 'preload', 'runner'])
         external: [
           'electron',
           'onnxruntime-node',
+          'cpu-features',
+          './crypto/build/Release/sshcrypto.node',
           'electron-squirrel-startup',
           ...builtinModules,
           ...builtinModules.map((n) => 'node:' + n),

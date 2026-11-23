@@ -4,6 +4,7 @@ import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { StylePresetService } from '../styles/service';
 import { cloudKey, isBootRetryActive, type CloudRuntime } from '../cloud/types';
 import { generationDefaults, validateGenerationSettings } from './video-settings';
+import { registeredModels, pluginSources } from '../comfy/source-catalog';
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import {
@@ -43,6 +44,7 @@ export class SettingsService {
     private db: StudioDb,
     private mediaRoot: string,
     secrets: SecretStore,
+    private colabEndpoint?: () => string | undefined,
   ) {
     this.credentials = new SettingsCredentials(secrets);
   }
@@ -149,6 +151,7 @@ export class SettingsService {
     assert(input.name.trim(), 'INVALID_NAME');
     const id = input.id ?? randomUUID();
     this.credentials.validateHeaders(id, input.headers);
+    assert(!input.colab, 'CLOUD_SERVICE_READONLY', 'Colab 连接由云 GPU 设置管理。');
     if (input.cloud) {
       assert(
         input.cloud.provider === 'xiangong' &&
@@ -167,9 +170,9 @@ export class SettingsService {
         '云 GPU 连接由云 GPU 管理，不支持在这里编辑。',
       );
       assert(
-        !existingService.runningHub,
+        !existingService.runningHub && !existingService.colab,
         'CLOUD_SERVICE_READONLY',
-        'RunningHub 由云 GPU 中的 RunningHub 设置管理，不支持在这里编辑。',
+        '此连接由云 GPU 设置管理。',
       );
     }
     const baseUrl = checkUrl(input.baseUrl);
@@ -242,7 +245,11 @@ export class SettingsService {
   resolveComfyForManagement(id: string): ComfyService {
     const service = this.db.require<ComfyService>('comfy_service', id);
     assert(!service.deletedAt, 'SERVICE_REMOVED', '此连接已删除，请重新选择 ComfyUI 服务。');
-    return { ...service, headers: this.credentials.resolveHeaders(id, service.headers) };
+    return {
+      ...service,
+      baseUrl: service.colab ? (this.colabEndpoint?.() ?? '') : service.baseUrl,
+      headers: this.credentials.resolveHeaders(id, service.headers),
+    };
   }
   resolveComfy(id: string): ComfyService {
     const service = this.resolveComfyForManagement(id);
@@ -286,10 +293,15 @@ export class SettingsService {
     return {
       provider:
         service.cloud?.provider ??
-        (service.runningHub ? ('runninghub' as const) : ('comfyui' as const)),
+        (service.colab
+          ? ('colab' as const)
+          : service.runningHub
+            ? ('runninghub' as const)
+            : ('comfyui' as const)),
       serviceName: service.name,
       baseUrl: service.baseUrl,
-      accountId: service.cloud?.accountId,
+      accountId: service.colab?.accountId ?? service.cloud?.accountId,
+      workspaceId: service.colab?.workspaceId,
       instanceId: service.cloud?.instanceId,
     };
   }
@@ -369,6 +381,8 @@ export class SettingsService {
       .filter((service) => !service.deletedAt);
     const workflows = this.db.list<Workflow>('workflow');
     return {
+      registeredModels: registeredModels(this.db),
+      pluginSources: pluginSources(this.db),
       speechWorkflowId: this.db.get<{ value: string }>('preference', 'speech-workflow')?.data.value,
       imageGenerationDefaults: this.db.get<{ value?: ImageGenerationTarget }>(
         'preference',

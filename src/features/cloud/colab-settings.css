@@ -1,0 +1,311 @@
+.studio-dialog:has(.colab-settings) {
+  width: min(960px, calc(100vw - 32px));
+}
+.modal-body:has(> .colab-settings) {
+  padding: 0;
+  overflow: hidden;
+}
+.colab-settings {
+  display: grid;
+  grid-template-columns: 154px minmax(0, 1fr);
+  height: min(560px, calc(100dvh - 124px));
+  min-height: 0;
+}
+.colab-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 10px;
+  background: var(--sidebar);
+  border-right: 1px solid var(--border);
+  overflow: auto;
+}
+.colab-nav button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 6px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.colab-nav button:hover {
+  background: var(--muted);
+  color: var(--foreground);
+}
+.colab-nav button[aria-current='page'] {
+  background: var(--selection);
+  color: var(--primary);
+  font-weight: 600;
+}
+.colab-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  overflow: auto;
+  padding: 24px clamp(16px, 2.5vw, 30px);
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+.colab-page > * {
+  flex-shrink: 0;
+}
+.colab-page :is(h3, h4, p) {
+  margin: 0;
+}
+.colab-page h4 {
+  font-weight: 600;
+  font-size: 14px;
+}
+.colab-page-heading,
+.colab-list-heading,
+.colab-log-heading,
+.colab-prerequisite,
+.colab-script-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.colab-page-heading,
+.colab-log-heading,
+.colab-list-heading,
+.colab-prerequisite {
+  justify-content: space-between;
+}
+.colab-page-heading {
+  margin-bottom: 4px;
+}
+.colab-page-heading h3 {
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.colab-page-heading span,
+.colab-phase {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.colab-page-heading span,
+.colab-list-heading span,
+.colab-config p,
+.colab-resource-name small {
+  color: var(--muted-foreground);
+}
+.colab-phase {
+  padding: 3px 9px;
+  border-radius: 20px;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.colab-phase::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.colab-phase[data-running='true'],
+.colab-membership[data-included='true'] {
+  color: var(--success);
+  background: var(--success-surface);
+}
+.colab-config,
+.colab-library-list {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+}
+.colab-config section {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 18px;
+}
+.colab-config section > svg {
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--muted-foreground);
+}
+.colab-config section > :last-child {
+  align-self: center;
+}
+.colab-config h4 {
+  margin-bottom: 4px;
+}
+.colab-config p,
+.colab-prerequisite,
+.colab-page > p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.colab-config .colab-machine {
+  margin-top: 9px;
+  flex-wrap: wrap;
+}
+.colab-config section.colab-tunnel {
+  grid-template-columns: 22px minmax(0, 1fr);
+}
+.colab-tunnel .colab-tunnel-body {
+  width: 100%;
+  min-width: 0;
+}
+.colab-tunnel-heading,
+.colab-port-form,
+.colab-tunnel-address,
+.colab-tunnel-link {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.colab-tunnel-heading {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.colab-tunnel-heading h4 {
+  margin: 0;
+}
+.colab-port-form label,
+.colab-tunnel-address > span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  width: 52px;
+}
+.colab-port-form input {
+  width: 138px;
+  height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+.colab-tunnel-address {
+  margin-top: 10px;
+}
+.colab-tunnel-link {
+  color: var(--primary);
+  font-size: 13px;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.colab-tunnel-link:hover {
+  text-decoration: underline;
+}
+.colab-tunnel-address .button {
+  padding-inline: 6px;
+}
+.colab-config section + section,
+.colab-library-list > div + div {
+  border-top: 1px solid var(--border);
+}
+.colab-script-actions {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.colab-log {
+  margin: 0;
+  min-height: 130px;
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--control-background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px;
+  font:
+    12px/1.7 ui-monospace,
+    monospace;
+}
+.colab-list-heading {
+  margin-top: 6px;
+  font-size: 12px;
+}
+.colab-library-list > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.colab-resource-name {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.colab-resource-name strong,
+.colab-resource-name small {
+  display: block;
+}
+.colab-resource-name strong {
+  font-weight: 550;
+  font-size: 14px;
+}
+.colab-resource-name small {
+  font-size: 12px;
+}
+.colab-model-detail {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.colab-membership,
+.colab-job-status {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.colab-membership {
+  padding: 2px 7px;
+  border-radius: 4px;
+}
+.colab-job-status {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.colab-library-list label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+}
+@media (max-width: 720px) {
+  .colab-settings {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .colab-nav {
+    flex-direction: row;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 6px;
+  }
+  .colab-nav button {
+    justify-content: center;
+    flex: 1;
+    padding: 8px 4px;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .colab-page {
+    padding: 16px;
+  }
+}
+@media (max-width: 520px) {
+  .colab-config section {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+  .colab-config section > :last-child {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .colab-library-list > div {
+    flex-wrap: wrap;
+  }
+  .colab-nav button svg {
+    display: none;
+  }
+}

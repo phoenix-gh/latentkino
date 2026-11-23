@@ -149,6 +149,14 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 
 ## 开发与验证
 
+Google Colab 登录由维护者统一配置。在同一个 Google Cloud 项目启用 Colab API、Google Drive API 和 Google Picker API，在 Google Auth Platform 的数据访问中加入 `colaboratory` 和 `drive.file` 权限。创建桌面 OAuth 客户端，将下载的配置保存为 `resources/colab-oauth.json`。开发版直接读取该文件，打包时会随应用分发。用户的离线令牌由 Studio 加密保存。测试期间在 Google Auth Platform 中添加测试用户，向公众发布时按 Google 对该应用的要求配置受众及完成审核。
+
+在「云 GPU → Google Colab → 设置」选择一次工作目录。Studio 在 ComfyUI_Snapshot 子目录中查找、构建和升级环境快照。首次构建安装 ComfyUI 主程序及其依赖，开机后可恢复快照，按机型以 CPU 或 CUDA 模式启动 ComfyUI 并通过本地 SSH 隧道访问。Google 的 drive.file 权限覆盖 Studio 创建或已获授权的文件，其他应用放入的旧快照可能不可见。成品保存在运行时本地，释放机器前请保存需要的文件。
+
+在「ComfyUI → 插件源」管理 GitHub 仓库，在「ComfyUI → 模型源」管理模型的文件名、分类和下载地址。两个列表均可离线维护。Colab 设置引用这些来源执行安装、排队下载和开机准备。「工作流 → 编辑 → 依赖模型」按分类和文件名核对模型源，在工作流中补录的地址也会出现在模型源列表。选择 Google Colab 作为执行位置后，视频任务会按所选机型自动开机，并行恢复环境和准备本次模型。缺少下载地址时，任务会等待补录；提交后优先预取队列中下一条视频所需的模型。
+
+在 Colab 设置的「插件列表」选择仓库安装，Studio 使用 ComfyUI 虚拟环境安装 requirements.txt。「移除」会卸载该工作目录中的插件。在「模型列表」可立即下载或加入当前工作目录的开机清单。勾选「保存到 Drive」会把缺失的缓存写入工作目录的 ComfyUI_Workspace/models/分类，后续启动优先读取缓存。移出开机清单后，已有缓存仍可使用。
+
 代码统一使用项目内固定版本的 Prettier：两空格缩进、单引号（JSX 属性用双引号）、分号、100 字符目标行宽。长字符串可能超过目标行宽。使用 VS Code 时，安装项目推荐的 Prettier 扩展即可按项目规则保存时排版。
 
 常用命令：

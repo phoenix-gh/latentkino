@@ -1,6 +1,7 @@
 import { confirmAction } from '../../renderer/dialogs';
 import { useEffect, useRef, useState } from 'react';
-import { Server, Workflow } from 'lucide-react';
+import { Box, Plug, Server, Workflow } from 'lucide-react';
+import { DownloadSourceSettings } from './DownloadSourceSettings';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import type { Project, Settings, Workspace } from '../../shared/domain';
 import { NoticeToast } from '../../renderer/NoticeToast';
@@ -12,6 +13,8 @@ import '../settings/settings.css';
 const SETTINGS_CATEGORIES = [
   { key: 'workflow', label: '工作流', icon: Workflow },
   { key: 'comfy', label: '服务连接', icon: Server },
+  { key: 'plugins', label: '插件源', icon: Plug },
+  { key: 'models', label: '模型源', icon: Box },
 ] as const;
 
 type ComfyPageProps = ViewProps & {
@@ -85,7 +88,7 @@ export function ComfyPage({
       <div className="page-heading settings-page-heading">
         <div>
           <h1>ComfyUI</h1>
-          <p>管理图像与视频工作流、服务连接及默认执行位置。</p>
+          <p>管理工作流、服务连接及插件和模型的下载源。</p>
         </div>
       </div>
       {/* 移动焦点不代表放弃草稿；仅点击或按 Enter/Space 选择分类时执行一次离开确认。 */}
@@ -105,6 +108,16 @@ export function ComfyPage({
           ))}
         </TabsList>
         <div className="settings-content">
+          {(['plugins', 'models'] as const).map((tab) => (
+            <TabsContent key={tab} value={tab} className="settings-panel">
+              <DownloadSourceSettings
+                tab={tab}
+                settings={settings}
+                onNotice={showNotice}
+                {...view}
+              />
+            </TabsContent>
+          ))}
           <TabsContent value="comfy" className="settings-panel">
             <ComfySettings settings={settings} onCloud={onCloud} onNotice={showNotice} {...view} />
           </TabsContent>

@@ -9,6 +9,7 @@ test-results/
 playwright-report/
 *.log
 resources/media-tools/*.exe
+resources/colab-oauth.json
 resources/speech/whisper/*.exe
 resources/speech/whisper/*.dll
 *.sqlite*

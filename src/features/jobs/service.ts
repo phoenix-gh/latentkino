@@ -11,6 +11,8 @@ import { AssetTemplateService } from '../prompts/asset-template-service';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { listGenerationTasks } from './task-list';
 import type { CloudService } from '../cloud/service';
+import type { ColabService } from '../cloud/colab-service';
+import { colabPrompt, taskModelDependencies } from '../workflows/model-dependencies';
 import type { RunningHubService } from '../cloud/runninghub-service';
 import type { LlmLogger } from '../logs/console';
 import { assertBoardPlanSource } from '../storyboard/plan-source';
@@ -90,6 +92,7 @@ export class GenerationService {
     private cloud?: CloudService,
     logs?: LlmLogger,
     private runningHub?: RunningHubService,
+    private colab?: ColabService,
   ) {
     // API 生图请求与文字请求写同一份控制台日志。
     this.imageApi = new ImageApiJobRunner(
@@ -170,7 +173,10 @@ export class GenerationService {
       const service = this.settings.resolveComfyForManagement(key);
       if (job.remotePromptId) {
         try {
-          await this.executionClient(service, job.snapshot.workflow!).cancelTask(
+          if (service.colab && !(await this.colab?.reconnectJob(job.colabRuntimeId)))
+            throw new StudioError('COLAB_BUSY', '请在 Colab 运行时核对远端队列。');
+          const connection = service.colab ? this.settings.resolveComfyForManagement(key) : service;
+          await this.executionClient(connection, job.snapshot.workflow!).cancelTask(
             job.remotePromptId,
           );
         } catch (error) {
@@ -826,7 +832,8 @@ export class GenerationService {
     this.ticking = true;
     try {
       const busy = new Set<string>();
-      for (const candidate of this.db.list<Job>('job').filter(isJobFollowUpActive)) {
+      const candidates = this.db.list<Job>('job').filter(isJobFollowUpActive);
+      for (const candidate of candidates) {
         const currentCandidate = this.db.require<Job>('job', candidate.id);
         if (!isJobFollowUpActive(currentCandidate)) continue;
         if (candidate.snapshot.videoApi) {
@@ -885,6 +892,20 @@ export class GenerationService {
           const processing = this.process(candidate);
           this.inFlight.set(candidateServiceId, processing);
           await processing;
+          if (candidate.snapshot.execution?.provider === 'colab' && this.colab?.endpoint()) {
+            const current = this.db.require<Job>('job', candidate.id);
+            if (current.remotePromptId && ['queued', 'running'].includes(current.status)) {
+              const next = candidates.find(
+                (item) =>
+                  item.id !== current.id &&
+                  item.snapshot.serviceId === candidateServiceId &&
+                  ['created', 'waiting_instance', 'waiting_service'].includes(item.status) &&
+                  !item.cancelRequested,
+              );
+              if (next) this.prefetchColabJob(next);
+              this.colab.resumeStartupDownloads();
+            }
+          }
         } catch (error) {
           const e = error as any;
           const current = this.db.require<Job>('job', candidate.id);
@@ -929,6 +950,35 @@ export class GenerationService {
     // 每个工作流提交到自己在 RunningHub 上的工作流；本地导入的工作流没有编号，提交时提示。
     return this.runningHub.client(workflow.runningHubWorkflowId);
   }
+  private prepareColabJob(job: Job) {
+    assert(this.colab && job.snapshot.workflow, 'COLAB_CONFIG', '缺少 Colab 执行配置。');
+    const snapshot = job.snapshot;
+    // 素材上传只改变远端文件名，提前使用占位名即可按本次绑定解析实际执行的模型节点。
+    const media = snapshot.tool
+      ? snapshot.tool.media.map((item) => item.name)
+      : [...snapshot.references, ...(snapshot.referenceImageIds ?? [])].map(
+          (_, index) => 'input-' + index + '.png',
+        );
+    const voices = (snapshot.voices ?? []).map((_, index) => 'voice-' + index + '.wav');
+    const workflow = job.snapshot.workflow;
+    const prompt = compileWorkflow(workflow, this.parameters(snapshot, media, voices));
+    return this.colab.prepareGeneration({
+      jobId: job.id,
+      target: snapshot.execution,
+      dependencies: taskModelDependencies(workflow, prompt),
+      active: () => {
+        const current = this.db.get<Job>('job', job.id)?.data;
+        return !!current && !current.cancelRequested && isJobFollowUpActive(current);
+      },
+    });
+  }
+  private prefetchColabJob(job: Job) {
+    try {
+      this.prepareColabJob(job);
+    } catch {
+      // 轮到该任务时由正常入口报告模型或配置问题；预取不能改变正在生成的视频状态。
+    }
+  }
   private async process(job: Job) {
     const serviceId = job.snapshot.serviceId;
     const workflow = job.snapshot.workflow;
@@ -936,9 +986,36 @@ export class GenerationService {
       serviceId && workflow && !job.snapshot.imageApi && !job.snapshot.videoApi,
       'INVALID_WORKFLOW',
     );
-    const service = this.settings.resolveComfy(serviceId);
+    let service = this.settings.resolveComfy(serviceId);
+    const beforeSubmit = ['created', 'waiting_instance', 'waiting_service', 'uploading'].includes(
+      job.status,
+    );
+    if (service.colab) {
+      if (beforeSubmit) {
+        const preparation = this.prepareColabJob(job);
+        if (preparation.status !== 'ready') {
+          if (
+            job.status !== preparation.status ||
+            job.preparationDetail !== preparation.detail ||
+            job.nextAttemptAt !== preparation.nextAttemptAt
+          )
+            this.update(job, {
+              status: preparation.status,
+              preparationDetail: preparation.detail,
+              nextAttemptAt: preparation.nextAttemptAt,
+            });
+          return;
+        }
+        job = this.update(job, {
+          colabRuntimeId: preparation.runtimeId,
+          preparationDetail: undefined,
+          nextAttemptAt: undefined,
+        });
+      } else if (!(await this.colab?.reconnectJob(job.colabRuntimeId))) return;
+      service = this.settings.resolveComfy(serviceId);
+    }
     const client = this.executionClient(service, workflow);
-    if (['created', 'waiting_instance', 'waiting_service', 'uploading'].includes(job.status)) {
+    if (beforeSubmit) {
       if (this.cloud && service.cloud) {
         if (!job.resourceStartedAt) {
           this.cloud.armAutoShutdown(serviceId);
@@ -997,7 +1074,10 @@ export class GenerationService {
       if (this.db.require<Job>('job', job.id).cancelRequested) return;
       job = this.update(job, { status: 'submitting' });
       try {
-        const remotePromptId = await client.submit(prompt, job.correlationId);
+        const remotePromptId = await client.submit(
+          service.colab ? colabPrompt(prompt, workflow.outputNodes) : prompt,
+          job.correlationId,
+        );
         this.update(job, { remotePromptId, status: 'queued', nextAttemptAt: undefined });
       } catch (error) {
         const e = error as any;

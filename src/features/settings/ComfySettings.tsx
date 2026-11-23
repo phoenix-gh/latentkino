@@ -104,9 +104,11 @@ export function ComfySettings({ settings, onCloud, onNotice, ...view }: ComfySet
                         </Badge>
                       )}
                     </h3>
-                    <p className="muted settings-endpoint">{service.baseUrl}</p>
+                    <p className="muted settings-endpoint">
+                      {service.colab ? '生成时自动连接 Colab 运行时' : service.baseUrl}
+                    </p>
                   </div>
-                  {service.cloud || service.runningHub ? (
+                  {service.cloud || service.runningHub || service.colab ? (
                     <Button small onClick={onCloud} disabled={!onCloud}>
                       管理云 GPU
                     </Button>

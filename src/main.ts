@@ -21,6 +21,7 @@ import { createDevelopmentControl } from './main/development-control';
 import { createWorkspaceReadiness } from './main/workspace-readiness';
 import { attachContextMenu } from './main/context-menu';
 import { createMcpHost } from './main/mcp-host';
+import { authorizeColab } from './main/colab-auth';
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
@@ -331,6 +332,7 @@ const startup = app
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     attachContextMenu(window);
+    let pendingColabLogin: { controller: AbortController; url?: string } | undefined;
     ipcMain.handle('studio:request', async (event, method: unknown, input: any) => {
       if (
         event.sender !== window?.webContents ||
@@ -338,6 +340,67 @@ const startup = app
         !isAllowedMethod(method)
       )
         return { ok: false, error: { code: 'INVALID_COMMAND', message: '不支持的操作。' } };
+      if (method === 'cloud.colabConnect' || method === 'cloud.colabPickDrive') {
+        if (input?.action === 'open' || input?.action === 'cancel') {
+          if (!pendingColabLogin?.url || pendingColabLogin.url !== input.url)
+            return {
+              ok: false,
+              error: { code: 'COLAB_LINK_EXPIRED', message: '授权链接已失效，请重新连接。' },
+            };
+          if (input.action === 'open') await shell.openExternal(pendingColabLogin.url);
+          else pendingColabLogin.controller.abort();
+          return { ok: true, value: null };
+        }
+        pendingColabLogin?.controller.abort();
+        const login: { controller: AbortController; url?: string } = {
+          controller: new AbortController(),
+        };
+        pendingColabLogin = login;
+        try {
+          const resourcesDir = app.isPackaged
+            ? process.resourcesPath
+            : join(app.getAppPath(), 'resources');
+          const configPath = join(resourcesDir, 'colab-oauth.json');
+          if (!existsSync(configPath))
+            throw new Error('此版本尚未配置 Google 登录，请联系 Studio 维护者。');
+          const config = JSON.parse(readFileSync(configPath, 'utf8').replace(/^\uFEFF/, ''));
+          const credentials = await authorizeColab(
+            config,
+            async (url) => {
+              login.url = url;
+              event.sender.send('studio:event', { type: 'colab.authorizationLink', url });
+            },
+            login.controller.signal,
+            method === 'cloud.colabPickDrive',
+          );
+          return host!.request(method, credentials);
+        } catch (error) {
+          return {
+            ok: false,
+            error: {
+              code: 'COLAB_AUTH_FAILED',
+              message:
+                error instanceof SyntaxError ||
+                (error instanceof Error && error.name === 'ZodError')
+                  ? '此版本的 Google 登录配置无效，请联系 Studio 维护者。'
+                  : error instanceof Error
+                    ? error.message
+                    : String(error),
+            },
+          };
+        } finally {
+          if (pendingColabLogin === login) pendingColabLogin = undefined;
+        }
+      }
+      if (method === 'cloud.colabOpenLocal') {
+        const result = await host!.request(method);
+        if (!result.ok) return result;
+        const url = URL.parse(result.value.url ?? '');
+        if (!url || url.protocol !== 'http:' || url.hostname !== '127.0.0.1')
+          return { ok: false, error: { code: 'COLAB_TUNNEL', message: '请先连接本地隧道。' } };
+        await shell.openExternal(url.href);
+        return result;
+      }
       if (method === 'cloud.openComfy') {
         const result = await host!.request(method, input);
         if (!result.ok) return result;

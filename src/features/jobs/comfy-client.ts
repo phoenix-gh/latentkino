@@ -19,7 +19,9 @@ export interface RemoteOutput {
   url?: string;
 }
 export class ComfyClient {
-  constructor(private service: ComfyService) {}
+  constructor(private service: ComfyService) {
+    assert(!service.colab || service.baseUrl, 'COLAB_OFF', '请先连接 Colab 本地隧道。');
+  }
   async json(path: string, init: RequestInit = {}): Promise<any> {
     let response: Response;
     try {

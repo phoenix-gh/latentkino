@@ -1,0 +1,65 @@
+.download-source-search {
+  position: relative;
+  margin-bottom: 16px;
+  max-width: 440px;
+}
+.download-source-search > svg {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted-foreground);
+  pointer-events: none;
+}
+.download-source-search input {
+  padding-left: 34px;
+}
+.download-source-list {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.download-source-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px 16px;
+}
+.download-source-row + .download-source-row {
+  border-top: 1px solid var(--border);
+}
+.download-source-info {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.download-source-info strong {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.download-source-info small,
+.download-source-info span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.download-source-info span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.download-source-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.download-source-list > p {
+  padding: 12px 16px;
+}
+@media (max-width: 650px) {
+  .download-source-row {
+    flex-wrap: wrap;
+  }
+  .download-source-info {
+    width: 100%;
+  }
+}

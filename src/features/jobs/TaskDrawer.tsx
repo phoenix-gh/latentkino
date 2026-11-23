@@ -313,8 +313,10 @@ function TaskCard({
             <Status value={task.status} />
           )}
         </div>
-        <p className="task-drawer-card-meta" title={location}>
-          {location}
+        <p className="task-drawer-card-meta" title={task.preparationDetail || location}>
+          {['waiting_service', 'waiting_instance'].includes(task.status) && task.preparationDetail
+            ? task.preparationDetail
+            : location}
         </p>
         <p className="task-drawer-card-meta" title={created.toLocaleString()}>
           {task.modelName} · {task.serviceName} · {time}

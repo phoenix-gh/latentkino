@@ -17,6 +17,24 @@
 .workflow-editor-section:last-child {
   border-bottom: none;
 }
+.workflow-model-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+.workflow-model-row > div {
+  flex: 1 1 180px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.workflow-model-row small {
+  display: block;
+  color: var(--muted-foreground);
+}
 
 .workflow-editor-section-heading {
   display: flex;
@@ -350,7 +368,8 @@
   white-space: nowrap;
 }
 
-.workflow-editor-gaps.is-warning {
+.workflow-editor-gaps.is-warning,
+.workflow-model-missing {
   color: var(--warning);
 }
 

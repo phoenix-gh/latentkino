@@ -17,6 +17,12 @@ import { detectOutputNodes, parseApiWorkflow } from './template-nodes';
 import { CapabilitySection, OutputNodeSection } from './editor/CapabilitySection';
 import { ListBindingSection } from './editor/ListBindingSection';
 import { ParameterBindingSection } from './editor/ParameterBindingSection';
+import { ModelDependencySection } from './editor/ModelDependencySection';
+import {
+  applyDependencyEdits,
+  dependencyEdits,
+  detectModelDependencies,
+} from './model-dependencies';
 import './editor/workflow-editor.css';
 
 type WorkflowDraft = Omit<Workflow, 'id' | 'revision' | 'createdAt' | 'updatedAt'> &
@@ -75,6 +81,17 @@ export function WorkflowEditor({
   const [runningHubId, setRunningHubId] = useState(workflow?.runningHubWorkflowId ?? '');
 
   const template = useMemo(() => parseApiWorkflow(json) ?? {}, [json]);
+  const [modelEdits, setModelEdits] = useState(() =>
+    dependencyEdits(
+      workflow ? detectModelDependencies(workflow.template, workflow.outputNodes) : [],
+      workflow?.modelDependencies,
+    ),
+  );
+  const detectedModels = useMemo(
+    () => detectModelDependencies(template, draft.outputNodes),
+    [template, draft.outputNodes],
+  );
+  const dependencies = applyDependencyEdits(detectedModels, modelEdits);
   // 指定 RunningHub（或默认服务是 RunningHub）时，工作流从 RunningHub 按工作流 ID 获取。
   const effectiveServiceId = draft.serviceId ?? settings.activeComfyServiceId;
   const usesRunningHub =
@@ -210,6 +227,7 @@ export function WorkflowEditor({
           ...draft,
           template: parsed,
           mappings,
+          modelDependencies: dependencies,
           durationOptions,
         } as Workflow),
       );
@@ -323,6 +341,13 @@ export function WorkflowEditor({
             }
           />
         </section>
+        <ModelDependencySection
+          dependencies={dependencies}
+          registeredModels={settings.registeredModels ?? []}
+          refresh={view.refresh}
+          onChange={(items) => setModelEdits(dependencyEdits(detectedModels, items))}
+          run={view.run}
+        />
         <ParameterBindingSection
           template={template}
           draft={draft}
