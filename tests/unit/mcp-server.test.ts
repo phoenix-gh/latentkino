@@ -1,0 +1,278 @@
+import { afterEach, expect, test } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer, request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import {
+  MCP_CONNECTION_FILE,
+  prepareMcpConnection,
+  resetMcpToken,
+  startMcpServer,
+  type StudioMcpServer,
+} from '../../src/main/mcp-server';
+import type { StudioToolDependencies } from '../../src/main/mcp-tools';
+
+const TOKEN = 'a'.repeat(64);
+const cleanup: (() => Promise<void> | void)[] = [];
+
+afterEach(async () => {
+  for (const action of cleanup.splice(0)) await action();
+});
+
+/** 先占用再释放一个系统分配的端口，服务需要事先知道端口才能校验 Host 头。 */
+async function freePort() {
+  const probe = createServer();
+  await new Promise<void>((resolve) => probe.listen(0, '127.0.0.1', resolve));
+  const address = probe.address();
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  if (!address || typeof address === 'string') throw new Error('无法分配测试端口');
+  return address.port;
+}
+
+async function startServer(tools: StudioToolDependencies) {
+  const port = await freePort();
+  const server: StudioMcpServer = await startMcpServer({
+    port,
+    token: TOKEN,
+    version: 'test',
+    tools,
+  });
+  cleanup.push(() => server.close());
+  return { port, server };
+}
+
+async function connectClient(url: string, token = TOKEN) {
+  const client = new Client({ name: 'test-agent', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  await client.connect(transport);
+  cleanup.push(() => client.close());
+  return client;
+}
+
+/** 用原始 HTTP 请求检查鉴权和 Host 校验，SDK 客户端会自动带上正确的 Host。 */
+function rawPost(port: number, headers: Record<string, string>) {
+  return new Promise<number>((resolve, reject) => {
+    const request = httpRequest(
+      { host: '127.0.0.1', port, path: '/mcp', method: 'POST', headers },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      },
+    );
+    request.on('error', reject);
+    request.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+  });
+}
+
+test('rejects requests without the token or from an unexpected host', async () => {
+  const { port } = await startServer({
+    callStudio: async () => ({ ok: true, value: {} }),
+    loadPreview: async () => undefined,
+  });
+  const json = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  };
+  expect(await rawPost(port, json)).toBe(401);
+  expect(await rawPost(port, { ...json, Authorization: 'Bearer wrong' })).toBe(401);
+  expect(
+    await rawPost(port, { ...json, Authorization: `Bearer ${TOKEN}`, Host: 'evil.example' }),
+  ).toBe(403);
+});
+
+test('lists toolbox tools and forwards calls to the studio router', async () => {
+  const calls: { method: string; input: unknown }[] = [];
+  const { server } = await startServer({
+    callStudio: async (method, input) => {
+      calls.push({ method, input });
+      return { ok: true, value: { target: 'T2VA', h3Format: 'fixture' } };
+    },
+    loadPreview: async () => undefined,
+  });
+  const client = await connectClient(server.url);
+  const { tools } = await client.listTools();
+  expect(tools.map((tool) => tool.name).sort()).toEqual([
+    'create_scheme',
+    'get_scheme',
+    'get_template',
+    'list_prompt_fragments',
+    'list_schemes',
+    'preview_template',
+    'save_prompt_fragment',
+    'save_template',
+    'toolbox_apply_draft',
+    'toolbox_capabilities',
+    'toolbox_history',
+    'toolbox_import_reference',
+    'toolbox_prompt_guide',
+    'update_scheme_info',
+  ]);
+  // 只读工具标注为只读，便于 agent 决定是否需要用户确认。
+  const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name);
+  expect(readOnly).toContain('get_template');
+  expect(readOnly).not.toContain('save_template');
+  const result = await client.callTool({
+    name: 'toolbox_prompt_guide',
+    arguments: { target: 'T2VA' },
+  });
+  expect(calls).toEqual([{ method: 'agent.toolboxPromptGuide', input: { target: 'T2VA' } }]);
+  expect(result.content).toEqual([
+    { type: 'text', text: JSON.stringify({ target: 'T2VA', h3Format: 'fixture' }, null, 2) },
+  ]);
+});
+
+test('apply draft keeps only the fields of the target page and requires a video mode', async () => {
+  const calls: { method: string; input: any }[] = [];
+  const { server } = await startServer({
+    callStudio: async (method, input) => {
+      calls.push({ method, input });
+      return { ok: true, value: { kind: 'image', fields: ['prompt', 'aspectRatio'] } };
+    },
+    loadPreview: async () => undefined,
+  });
+  const client = await connectClient(server.url);
+  const missingMode = await client.callTool({
+    name: 'toolbox_apply_draft',
+    arguments: { kind: 'video', prompt: '海边奔跑' },
+  });
+  expect(missingMode.isError).toBe(true);
+  expect(calls).toHaveLength(0);
+  const applied = await client.callTool({
+    name: 'toolbox_apply_draft',
+    arguments: { kind: 'image', prompt: '海边', aspectRatio: '9:16', seconds: 5, mode: 'T2VA' },
+  });
+  expect(calls).toEqual([
+    {
+      method: 'agent.applyToolboxDraft',
+      input: { kind: 'image', draft: { prompt: '海边', aspectRatio: '9:16' } },
+    },
+  ]);
+  expect((applied.content as { text: string }[])[0].text).toContain('工具箱 → 图片生成');
+});
+
+test('import reference forwards to the toolbox importer with the tool kind', async () => {
+  const calls: { method: string; input: unknown }[] = [];
+  const { server } = await startServer({
+    callStudio: async (method, input) => {
+      calls.push({ method, input });
+      return { ok: true, value: [] };
+    },
+    loadPreview: async () => undefined,
+  });
+  const client = await connectClient(server.url);
+  await client.callTool({
+    name: 'toolbox_import_reference',
+    arguments: { paths: ['D:\\素材\\首帧.png'], kind: 'image', tool: 'video' },
+  });
+  expect(calls).toEqual([
+    {
+      method: 'h3Tool.importMedia',
+      input: { paths: ['D:\\素材\\首帧.png'], kind: 'image', toolKind: 'h3-video' },
+    },
+  ]);
+});
+
+test('offers workflow prompts that name the tools to use', async () => {
+  const { server } = await startServer({
+    callStudio: async () => ({ ok: true, value: {} }),
+    loadPreview: async () => undefined,
+  });
+  const client = await connectClient(server.url);
+  const { prompts } = await client.listPrompts();
+  expect(prompts.map((prompt) => prompt.name).sort()).toEqual([
+    'create_creative_scheme',
+    'optimize_image_prompt',
+    'optimize_video_prompt',
+  ]);
+  const prompt = await client.getPrompt({
+    name: 'create_creative_scheme',
+    arguments: { theme: '竖屏都市情感短剧' },
+  });
+  const text = (prompt.messages[0].content as { text: string }).text;
+  expect(text).toContain('竖屏都市情感短剧');
+  expect(text).toContain('create_scheme');
+  expect(text).toContain('save_template');
+});
+
+test('reports studio errors as tool errors instead of protocol failures', async () => {
+  const { server } = await startServer({
+    callStudio: async () => ({
+      ok: false,
+      error: { code: 'H3_NOT_CONFIGURED', message: '尚未配置 H3 工作流。' },
+    }),
+    loadPreview: async () => undefined,
+  });
+  const client = await connectClient(server.url);
+  const result = await client.callTool({ name: 'toolbox_capabilities', arguments: {} });
+  expect(result.isError).toBe(true);
+  expect(result.content).toEqual([
+    { type: 'text', text: 'H3_NOT_CONFIGURED：尚未配置 H3 工作流。' },
+  ]);
+});
+
+test('history attaches at most six previews in result order', async () => {
+  const items = Array.from({ length: 4 }, (_, index) => ({
+    jobId: `job-${index}`,
+    results: [
+      { resultId: `result-${index}-a`, fileId: `file-${index}-a` },
+      { resultId: `result-${index}-b`, fileId: `file-${index}-b` },
+    ],
+  }));
+  const previewed: string[] = [];
+  const { server } = await startServer({
+    callStudio: async () => ({ ok: true, value: { total: 4, items } }),
+    loadPreview: async (fileId) => {
+      previewed.push(fileId);
+      return { data: Buffer.from(fileId).toString('base64'), mimeType: 'image/jpeg' };
+    },
+  });
+  const client = await connectClient(server.url);
+  const result = await client.callTool({
+    name: 'toolbox_history',
+    arguments: { kind: 'image' },
+  });
+  const content = result.content as { type: string }[];
+  expect(previewed).toEqual([
+    'file-0-a',
+    'file-0-b',
+    'file-1-a',
+    'file-1-b',
+    'file-2-a',
+    'file-2-b',
+  ]);
+  expect(content.filter((item) => item.type === 'image')).toHaveLength(6);
+});
+
+test('keeps the saved token and updates the url when the port changes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'mk-mcp-connection-'));
+  cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
+  const first = prepareMcpConnection(directory, 47821);
+  const second = prepareMcpConnection(directory, 47822);
+  expect(first.token).toMatch(/^[0-9a-f]{64}$/);
+  expect(second).toEqual({ url: 'http://127.0.0.1:47822/mcp', token: first.token });
+  const saved = JSON.parse(readFileSync(join(directory, MCP_CONNECTION_FILE), 'utf8'));
+  expect(saved).toEqual(second);
+  const reset = resetMcpToken(directory, 47822);
+  expect(reset.token).toMatch(/^[0-9a-f]{64}$/);
+  expect(reset.token).not.toBe(first.token);
+  expect(prepareMcpConnection(directory, 47822).token).toBe(reset.token);
+});
+
+test('switching the token rejects the old one immediately', async () => {
+  const { port, server } = await startServer({
+    callStudio: async () => ({ ok: true, value: {} }),
+    loadPreview: async () => undefined,
+  });
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+  };
+  const nextToken = 'b'.repeat(64);
+  server.setToken(nextToken);
+  expect(await rawPost(port, { ...headers, Authorization: `Bearer ${TOKEN}` })).toBe(401);
+  expect(await rawPost(port, { ...headers, Authorization: `Bearer ${nextToken}` })).toBe(200);
+});

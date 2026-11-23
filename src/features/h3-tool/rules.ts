@@ -13,6 +13,12 @@ import { beatsIssue } from '../storyboard/shot-beats';
 import { toolGenerationInput } from './shot-selection';
 import { adoptedBoardVersions, toolFrame } from './storyboard-state';
 
+/** H3 工具允许的画面比例、分辨率、时长和素材数量；后台校验与外部 agent 的能力说明共用。 */
+export const H3_TOOL_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const;
+export const H3_TOOL_RESOLUTIONS = ['480p', '720p'] as const;
+export const H3_TOOL_SECONDS = { min: 1, max: 15 } as const;
+export const H3_TOOL_REFERENCE_LIMITS = { image: 9, video: 3, audio: 3 } as const;
+
 export function resolveH3Workflow(
   settings: Pick<Settings, 'workflows' | 'generationDefaults'>,
   mode: Mode,
@@ -77,17 +83,19 @@ export function validateH3Input(input: H3ToolInput) {
     );
   }
   assert(
-    Number.isFinite(input.seconds) && input.seconds >= 1 && input.seconds <= 15,
+    Number.isFinite(input.seconds) &&
+      input.seconds >= H3_TOOL_SECONDS.min &&
+      input.seconds <= H3_TOOL_SECONDS.max,
     'INVALID_DURATION',
-    'H3 生成时长应为 1～15 秒。',
+    `H3 生成时长应为 ${H3_TOOL_SECONDS.min}～${H3_TOOL_SECONDS.max} 秒。`,
   );
   assert(
-    ['480p', '720p'].includes(input.resolution),
+    (H3_TOOL_RESOLUTIONS as readonly string[]).includes(input.resolution),
     'UNSUPPORTED_RESOLUTION',
     '请选择支持的生成分辨率。',
   );
   assert(
-    ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(input.aspectRatio),
+    (H3_TOOL_ASPECT_RATIOS as readonly string[]).includes(input.aspectRatio),
     'INVALID_SPEC',
     '请选择支持的画面比例。',
   );
@@ -103,11 +111,8 @@ export function validateH3Input(input: H3ToolInput) {
   const media = activeToolMedia(input);
   if (input.mode === 'Reference')
     assert(media.length > 0, 'MISSING_INPUT', '请至少选择一份参考素材。');
-  for (const [kind, limit] of [
-    ['image', 9],
-    ['video', 3],
-    ['audio', 3],
-  ] as const) {
+  for (const kind of ['image', 'video', 'audio'] as const) {
+    const limit = H3_TOOL_REFERENCE_LIMITS[kind];
     assert(
       media.filter((item) => item.kind === kind).length <= limit,
       'REFERENCE_LIMIT',
@@ -121,7 +126,7 @@ export function toolResolutions(workflow?: Workflow) {
     workflow?.mappings.filter(
       (mapping) => mapping.source === 'resolution' && mapping.transform === 'resolutionMap',
     ) ?? [];
-  return (['480p', '720p'] as const).filter((resolution) =>
+  return H3_TOOL_RESOLUTIONS.filter((resolution) =>
     mappings.every((mapping) =>
       mapping.resolutionValues?.some((value) => value.resolution === resolution),
     ),

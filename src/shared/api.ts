@@ -1,6 +1,7 @@
 import type { Routes } from '../runner/router';
 import type { Result } from './domain';
 import type { DesktopApi } from './desktop-dialogs';
+import type { AgentConnectionApi } from './agent-connection';
 type Facade<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R
     ? (...args: A) => Promise<Result<Awaited<R>>>
@@ -9,8 +10,23 @@ type Facade<T> = {
 export type StudioApi = Facade<Routes> & {
   subscribe(listener: (event: any) => void): () => void;
   desktop: DesktopApi;
+  agentConnection: AgentConnectionApi;
 };
 export const API_METHODS = {
+  agent: [
+    'toolboxCapabilities',
+    'toolboxPromptGuide',
+    'toolboxHistory',
+    'applyToolboxDraft',
+    'takeToolboxDraft',
+    'listSchemes',
+    'getScheme',
+    'getTemplate',
+    'saveTemplate',
+    'previewTemplate',
+    'createScheme',
+    'updateSchemeInfo',
+  ],
   favorites: ['list', 'find', 'add', 'remove'],
   videoRecords: ['list', 'open', 'save', 'checkpoint', 'leave', 'prepare', 'status', 'remove'],
   h3Tool: [

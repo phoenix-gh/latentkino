@@ -92,6 +92,32 @@ export class CreativeSchemeService {
     ).data;
   }
 
+  /** 修改方案名称和说明；新方案的说明默认沿用来源方案，需要单独改成自己的定位。 */
+  updateInfo(input: {
+    schemeId: string;
+    name?: string;
+    description?: string;
+    expectedRevision: number;
+  }): CreativeScheme {
+    const scheme = this.db.require<CreativeScheme>(CREATIVE_SCHEME_KIND, input.schemeId);
+    const description = input.description === undefined ? scheme.description : input.description;
+    assert(
+      typeof description === 'string' && description.trim().length <= 500,
+      'INVALID_SCHEME_DESCRIPTION',
+      '方案说明不能超过 500 字。',
+    );
+    return this.db.put<CreativeScheme>(
+      CREATIVE_SCHEME_KIND,
+      scheme.id,
+      {
+        ...scheme,
+        name: input.name === undefined ? scheme.name : this.validName(input.name, scheme.id),
+        description: description.trim(),
+      },
+      input.expectedRevision,
+    ).data;
+  }
+
   remove(input: { schemeId: string; expectedRevision: number }) {
     const scheme = this.db.require<CreativeScheme>(CREATIVE_SCHEME_KIND, input.schemeId);
     const usedByProject = this.db

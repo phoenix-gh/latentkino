@@ -20,6 +20,7 @@ import { createDesktopDialogs } from './main/desktop-dialogs';
 import { createDevelopmentControl } from './main/development-control';
 import { createWorkspaceReadiness } from './main/workspace-readiness';
 import { attachContextMenu } from './main/context-menu';
+import { createMcpHost } from './main/mcp-host';
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
@@ -39,6 +40,7 @@ if (!single) app.quit();
 let window: BrowserWindow | undefined;
 let host: ReturnType<typeof createReplaceableRunner> | undefined;
 let desktopDialogs: ReturnType<typeof createDesktopDialogs> | undefined;
+let mcpHost: ReturnType<typeof createMcpHost> | undefined;
 let startupFailed = false;
 let desktopFailure: { title: string; message: string } | null = null;
 const developmentControl = createDevelopmentControl({
@@ -475,6 +477,17 @@ const startup = app
       }
       return host!.request(method, input);
     });
+    // 外部 agent 的 MCP 服务在后台启动；失败只记录原因，设置页可查看，不影响应用本身。
+    const runner = host;
+    mcpHost = createMcpHost({
+      userDataPath: root,
+      version: app.getVersion(),
+      request: (method, input) => runner.request(method, input),
+      isTrustedSender: (event) =>
+        event.sender === window?.webContents && event.senderFrame === window.webContents.mainFrame,
+      log: logStartup,
+    });
+    void mcpHost.start();
     await loadWorkspace();
   })
   .catch((error) => {
@@ -491,6 +504,7 @@ app.on('before-quit', (event) => {
     return;
   }
   quitting = true;
+  void mcpHost?.close();
   void host
     .shutdown()
     .catch(() => {})

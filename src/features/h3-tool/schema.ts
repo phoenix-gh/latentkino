@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { RETENTION_LEVELS } from '../../shared/reference-retention';
 
+/** 逐镜头描述的镜头数上限；外部 agent 的能力说明使用同一个值。 */
+export const H3_TOOL_MAX_SHOTS = 20;
+
 export const toolMediaSchema = z.object({
   retention: z
     .object({ level: z.enum(RETENTION_LEVELS), note: z.string().trim().max(500).optional() })
@@ -53,7 +56,7 @@ export const h3ToolInputSchema = z.object({
         enabled: z.boolean().optional(),
       }),
     )
-    .max(20)
+    .max(H3_TOOL_MAX_SHOTS)
     .optional(),
   storyboard: z
     .object({

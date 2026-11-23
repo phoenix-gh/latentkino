@@ -24,7 +24,7 @@ test('settings categories show a sidebar and the saved default model, including 
       await page.getByRole('button', { name: '设置', exact: true }).click();
       const navigation = page.getByRole('tablist', { name: '设置分类' });
       await expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
-      await expect(navigation.getByRole('tab')).toHaveCount(7);
+      await expect(navigation.getByRole('tab')).toHaveCount(9);
       await expect(navigation.getByRole('tab').nth(1)).toHaveAccessibleName('图片生成');
       await expect(navigation.getByRole('tab').nth(2)).toHaveAccessibleName('视频生成');
       const summary = page.getByRole('region', { name: '工作站默认模型', exact: true });

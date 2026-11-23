@@ -13,6 +13,11 @@ api.subscribe = (listener: (event: unknown) => void) => {
   ipcRenderer.on('studio:event', receive);
   return () => ipcRenderer.removeListener('studio:event', receive);
 };
+// 外部 agent 连接信息由主进程保存，不经过后台任务进程。
+api.agentConnection = {
+  get: () => ipcRenderer.invoke('studio:agent-connection', 'get'),
+  resetToken: () => ipcRenderer.invoke('studio:agent-connection', 'resetToken'),
+};
 api.desktop = {
   subscribe: (listener: (request: unknown) => void) => {
     const receive = (_: unknown, request: unknown) => listener(request);

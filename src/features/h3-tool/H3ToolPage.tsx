@@ -42,6 +42,8 @@ import { useToolHistory } from './useToolHistory';
 import { useVideoRecord } from '../video-records/useVideoRecord';
 import { VideoRecordConfirmation } from '../video-records/VideoRecordConfirmation';
 import { VideoRecordNameDialog } from '../video-records/VideoRecordNameDialog';
+import { useAgentDraft } from './useAgentDraft';
+import type { AgentVideoDraft } from '../agent/types';
 
 const MEDIA_EXTENSIONS: Record<ToolMediaKind, string[]> = {
   image: ['png', 'jpg', 'jpeg', 'webp'],
@@ -153,6 +155,36 @@ export function H3ToolPage({
     if (offset > 0 && offset >= history.total)
       setOffset(Math.max(0, Math.ceil(history.total / 20) - 1) * 20);
   }, [history.total, offset]);
+  useAgentDraft({
+    kind: 'video',
+    enabled: record.ready && !record.busy,
+    onApply: applyAgentDraft,
+    onError: showNotice,
+  });
+
+  /**
+   * 外部 agent 的草稿代表一份完整的提示词：给出的字段覆盖当前输入，镜头整体替换
+   * （未给出镜头时清除原有镜头，避免旧镜头拼接到新提示词后面）。
+   */
+  function applyAgentDraft(agentDraft: AgentVideoDraft) {
+    setInput((current) => {
+      const shots = agentDraft.shots?.length ? agentDraft.shots : undefined;
+      const shotIds = new Set(shots?.map((shot) => shot.id));
+      return {
+        ...current,
+        ...agentDraft,
+        shots,
+        storyboard: current.storyboard && {
+          ...current.storyboard,
+          keyframes: Object.fromEntries(
+            Object.entries(current.storyboard.keyframes).filter(([shotId]) => shotIds.has(shotId)),
+          ),
+        },
+      };
+    });
+    setInvalidField('');
+    showNotice('已填入外部 agent 提供的提示词，请检查后生成。');
+  }
 
   function updateInput(patch: Partial<H3ToolInput>) {
     setInput((current) => {

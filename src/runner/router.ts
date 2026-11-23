@@ -58,6 +58,9 @@ import { H3ToolService } from '../features/h3-tool/service';
 import { ToolStoryboardService } from '../features/h3-tool/storyboard-service';
 import { VideoRecordService } from '../features/video-records/service';
 import { FavoritesService } from '../features/favorites/service';
+import { AgentToolboxService } from '../features/agent/toolbox-service';
+import { AgentDraftService } from '../features/agent/draft-service';
+import { AgentTemplateService } from '../features/agent/template-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -146,7 +149,34 @@ export function createRouter(
   const toolStoryboard = new ToolStoryboardService(db, assets.media, settings, llm, h3Tool);
   const styles = new StylePresetService(db);
   const videoRecords = new VideoRecordService(db);
+  const agentToolbox = new AgentToolboxService(db, settings, h3Tool);
+  const agentDrafts = new AgentDraftService(db, notify);
+  const agentTemplates = new AgentTemplateService(db, promptOverrides, creativeSchemes);
   const routes = {
+    /** 外部 agent（MCP）使用的接口；主进程的 MCP 服务转发到这里，界面只取用推送的草稿。 */
+    agent: {
+      toolboxCapabilities: () => agentToolbox.capabilities(),
+      toolboxPromptGuide: (input: Parameters<AgentToolboxService['promptGuide']>[0]) =>
+        agentToolbox.promptGuide(input),
+      toolboxHistory: (input: Parameters<AgentToolboxService['history']>[0]) =>
+        agentToolbox.history(input),
+      applyToolboxDraft: (input: unknown) => agentDrafts.apply(input),
+      takeToolboxDraft: (input: Parameters<AgentDraftService['take']>[0]) =>
+        agentDrafts.take(input),
+      listSchemes: () => agentTemplates.listSchemes(),
+      getScheme: (input: Parameters<AgentTemplateService['getScheme']>[0]) =>
+        agentTemplates.getScheme(input),
+      getTemplate: (input: Parameters<AgentTemplateService['getTemplate']>[0]) =>
+        agentTemplates.getTemplate(input),
+      saveTemplate: (input: Parameters<AgentTemplateService['saveTemplate']>[0]) =>
+        agentTemplates.saveTemplate(input),
+      previewTemplate: (input: Parameters<AgentTemplateService['previewTemplate']>[0]) =>
+        agentTemplates.previewTemplate(input),
+      createScheme: (input: Parameters<AgentTemplateService['createScheme']>[0]) =>
+        agentTemplates.createScheme(input),
+      updateSchemeInfo: (input: Parameters<AgentTemplateService['updateSchemeInfo']>[0]) =>
+        agentTemplates.updateSchemeInfo(input),
+    },
     favorites: {
       list: () => favorites.list(),
       find: (input: Parameters<FavoritesService['find']>[0]) => favorites.find(input),

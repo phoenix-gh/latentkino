@@ -278,6 +278,136 @@
   font-size: 13px;
 }
 
+/* 外部 Agent：标签在左、值居中、操作在右，各占固定一行；复制或重置后布局不变。 */
+.settings-agent {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.settings-agent + .settings-agent {
+  margin-top: 12px;
+}
+
+.settings-agent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-agent-header h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.settings-agent-rows {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.settings-agent-rows > span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.settings-agent-rows input {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+
+.settings-agent-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.settings-agent-note {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+/* agent 切换：分段按钮，与标题同一行。 */
+.settings-agent-switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.settings-agent-switch button {
+  height: 26px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings-agent-switch button[aria-selected='true'] {
+  background: var(--card);
+  color: inherit;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+}
+
+.settings-agent-steps {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: agent-step;
+  font-size: 12px;
+}
+
+.settings-agent-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.settings-agent-steps li::before {
+  flex: 0 0 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  counter-increment: agent-step;
+  content: counter(agent-step);
+}
+
+.settings-agent-code {
+  position: relative;
+}
+
+.settings-agent-code pre {
+  margin: 0;
+  padding: 10px 92px 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.settings-agent-code > .button {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+}
+
 .settings-default-fields {
   min-width: 0;
   margin: 0;

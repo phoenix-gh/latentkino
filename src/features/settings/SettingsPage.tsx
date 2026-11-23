@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   BrainCircuit,
   AudioLines,
+  Bot,
   Captions,
   HardDrive,
   Image,
@@ -24,6 +25,7 @@ import { ImageGenerationSettings } from './ImageGenerationSettings';
 import { GenerationDefaults } from './GenerationDefaults';
 import { H3PromptSettings } from './H3PromptSettings';
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
+import { AgentConnectionSettings } from './AgentConnectionSettings';
 import './settings.css';
 
 const SETTINGS_CATEGORIES = [
@@ -35,6 +37,7 @@ const SETTINGS_CATEGORIES = [
   { key: 'styles', label: '视频风格', icon: Palette },
   { key: 'subtitles', label: '字幕识别', icon: Captions },
   { key: 'storage', label: '存储', icon: HardDrive },
+  { key: 'agent', label: '外部 Agent', icon: Bot },
 ] as const;
 
 type SettingsPageProps = ViewProps & {
@@ -166,6 +169,9 @@ export function SettingsPage({
           </TabsContent>
           <TabsContent value="storage" className="settings-panel">
             <MediaStorageSettings mediaRoot={settings.mediaRoot} onNotice={showNotice} {...view} />
+          </TabsContent>
+          <TabsContent value="agent" className="settings-panel">
+            <AgentConnectionSettings onNotice={showNotice} {...view} />
           </TabsContent>
         </div>
       </Tabs>

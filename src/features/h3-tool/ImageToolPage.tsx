@@ -32,6 +32,8 @@ import {
   imageToolSpec,
   type ImageToolResolution,
 } from './image-options';
+import { useAgentDraft } from './useAgentDraft';
+import type { AgentImageDraft } from '../agent/types';
 
 type ImageDraft = {
   prompt: string;
@@ -134,8 +136,19 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   useEffect(() => {
     if (history.error) showNotice(history.error);
   }, [history.error]);
+  useAgentDraft({
+    kind: 'image',
+    enabled: true,
+    onApply: applyAgentDraft,
+    onError: showNotice,
+  });
   function showNotice(message: string) {
     setNotice((current) => ({ message, sequence: current.sequence + 1 }));
+  }
+  /** 外部 agent 只覆盖它给出的字段，生图方式等其余输入保持不变。 */
+  function applyAgentDraft(agentDraft: AgentImageDraft) {
+    setDraft((current) => ({ ...current, ...agentDraft }));
+    showNotice('已填入外部 agent 提供的提示词，请检查后生成。');
   }
   function resetDraft() {
     setDraft(EMPTY_IMAGE_DRAFT);
