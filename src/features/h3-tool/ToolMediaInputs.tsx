@@ -13,6 +13,8 @@ import { ActionMenu } from '../../components/action-menu/ActionMenu';
 import { unwrap } from '../../renderer/ui';
 import { toast } from 'sonner';
 import type { H3ToolInput, ToolMedia, ToolMediaKind } from './types';
+import { useToolMediaPaste } from './useToolMediaPaste';
+import { ToolReferenceImage } from './ToolReferenceImage';
 
 export type ImageDestination = 'first' | 'last' | 'reference';
 
@@ -25,6 +27,9 @@ export function ToolMediaInputs({
   onGenerate,
   onFavorite,
   onRetentionChange,
+  onPaste,
+  onError,
+  favoriteOpen,
 }: {
   input: H3ToolInput;
   disabled: boolean;
@@ -33,8 +38,24 @@ export function ToolMediaInputs({
   onGenerate: (destination: ImageDestination) => void;
   onFavorite: (destination: ImageDestination) => void;
   onRetentionChange: (index: number, retention?: ReferenceRetention) => void;
+  onPaste: (files: File[]) => Promise<void>;
+  onError: (message: string) => void;
+  favoriteOpen: boolean;
 }) {
   const [pickerOpen, setPickerOpen] = useState(false);
+  useToolMediaPaste({
+    disabled,
+    pickerSelector: pickerOpen
+      ? '.h3-material-source-actions'
+      : favoriteOpen
+        ? '.favorite-picker-grid'
+        : undefined,
+    onError,
+    onFiles: async (files) => {
+      await onPaste(files);
+      setPickerOpen(false);
+    },
+  });
   const canSelectMedia = input.mode !== 'T2VA';
   const references = toolReferences(input).slice(
     0,
@@ -82,8 +103,8 @@ export function ToolMediaInputs({
         </h2>
         <p>
           {input.mode === 'T2VA'
-            ? '文生视频无需选择素材'
-            : '保持角色、场景与产品外观一致，顺序即提交给模型的素材编号'}
+            ? '按 Ctrl+V 粘贴素材可切换到参考模式'
+            : '可按 Ctrl+V 粘贴素材，排列顺序即提交顺序'}
         </p>
         <Button small disabled={disabled || !canSelectMedia} onClick={() => setPickerOpen(true)}>
           <Plus size={16} />
@@ -214,13 +235,14 @@ function MediaCard({
       <div
         className="h3-media-thumbnail"
         onContextMenu={(event) => {
-          if (!onRetentionChange || disabled) return;
+          if (!onRetentionChange || disabled || !event.currentTarget.contains(event.target as Node))
+            return;
           event.preventDefault();
           setMenu({ left: event.clientX, top: event.clientY });
         }}
       >
         {item.kind === 'image' ? (
-          <img src={mediaUrl(item.fileId)} alt={item.name} />
+          <ToolReferenceImage media={item} />
         ) : item.kind === 'video' ? (
           <video
             src={mediaUrl(item.fileId)}

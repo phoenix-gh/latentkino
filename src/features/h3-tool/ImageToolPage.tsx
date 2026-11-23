@@ -15,7 +15,10 @@ import { Button, Modal, STATUS, Status, mediaUrl, unwrap } from '../../renderer/
 import { ImageViewer } from '../../renderer/ImageViewer';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { ToolImagePromptInput } from './ToolPromptInputs';
+import { ToolReferenceImage } from './ToolReferenceImage';
 import { useToolHistory } from './useToolHistory';
+import { importPastedFiles, useToolMediaPaste } from './useToolMediaPaste';
+import { toolMediaKind } from './media-formats';
 import type { ToolHistoryItem, ToolMedia } from './types';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { ActionMenu } from '../../components/action-menu/ActionMenu';
@@ -141,6 +144,24 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     enabled: true,
     onApply: applyAgentDraft,
     onError: showNotice,
+  });
+  useToolMediaPaste({
+    disabled: importing,
+    pickerSelector: favoritesOpen ? '.favorite-picker-grid' : undefined,
+    onError: showNotice,
+    onFiles: async (files) => {
+      if (files.some((file) => toolMediaKind(file.name) !== 'image'))
+        throw new Error('图片生成只接受参考图片。');
+      setImporting(true);
+      try {
+        const media = await importPastedFiles(files, 'h3-image');
+        addReferences(media);
+        setFavoritesOpen(false);
+        showNotice(`已添加 ${media.length} 张参考图片。`);
+      } finally {
+        setImporting(false);
+      }
+    },
   });
   function showNotice(message: string) {
     setNotice((current) => ({ message, sequence: current.sequence + 1 }));
@@ -280,8 +301,9 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
               <div className="image-tool-references">
                 {draft.references.map((media, index) => (
                   <div key={`${media.fileId}-${index}`}>
-                    <img src={mediaUrl(media.fileId)} alt={media.name} />
+                    <ToolReferenceImage media={media} />
                     <button
+                      className="image-tool-reference-remove"
                       aria-label={`移除参考图片 ${index + 1}`}
                       onClick={() =>
                         setDraft((current) => ({
@@ -299,6 +321,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                 <button
                   type="button"
                   className="h3-material-placeholder"
+                  title="选择参考图片，或按 Ctrl+V 粘贴"
                   disabled={importing}
                   onClick={() => setFavoritesOpen(true)}
                 >

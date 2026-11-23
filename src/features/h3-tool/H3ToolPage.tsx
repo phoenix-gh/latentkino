@@ -31,11 +31,19 @@ import { NativeSelect } from '../../components/ui/native-select';
 import { registerUnsavedChanges } from '../../renderer/dialogs';
 import { ExecutionTarget } from '../cloud/ExecutionTarget';
 import { H3_TOOL_MODES, type H3ToolInput, type ToolMedia, type ToolMediaKind } from './types';
-import { resolveH3Workflow, toolResolutions, validateH3Input } from './rules';
+import {
+  activeToolMedia,
+  resolveH3Workflow,
+  toolResolutions,
+  validateH3Input,
+  validateToolMediaCounts,
+} from './rules';
 import { ToolMediaInputs, type ImageDestination } from './ToolMediaInputs';
+import { MEDIA_EXTENSIONS, toolMediaKind } from './media-formats';
+import { importPastedFiles } from './useToolMediaPaste';
 import { ToolHistory } from './ToolHistory';
 import { ToolStoryboardPanel } from './ToolStoryboardPanel';
-import { boardTargetKey, emptyStoryboard } from './storyboard-state';
+import { boardTargetKey, emptyStoryboard, toolFrame } from './storyboard-state';
 import type { ToolBoardTarget } from './types';
 import { ToolImageDialog } from './ToolImageDialog';
 import { useToolHistory } from './useToolHistory';
@@ -44,12 +52,6 @@ import { VideoRecordConfirmation } from '../video-records/VideoRecordConfirmatio
 import { VideoRecordNameDialog } from '../video-records/VideoRecordNameDialog';
 import { useAgentDraft } from './useAgentDraft';
 import type { AgentVideoDraft } from '../agent/types';
-
-const MEDIA_EXTENSIONS: Record<ToolMediaKind, string[]> = {
-  image: ['png', 'jpg', 'jpeg', 'webp'],
-  video: ['mp4', 'webm', 'mov', 'mkv'],
-  audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'],
-};
 
 export function H3ToolPage({
   settings,
@@ -234,6 +236,51 @@ export function H3ToolPage({
         : { ...current, [destination === 'first' ? 'firstFrame' : 'lastFrame']: media[0] },
     );
   }
+  async function pasteMedia(files: File[]) {
+    const kinds = files.map((file) => toolMediaKind(file.name));
+    const useReferences = favoriteDestination
+      ? favoriteDestination === 'reference'
+      : input.mode === 'T2VA' || input.mode === 'Reference';
+    const frames: ('first' | 'last')[] = [];
+    if (useReferences) {
+      const currentMedia = activeToolMedia({ ...input, mode: 'Reference' });
+      validateToolMediaCounts([...currentMedia.map((item) => item.kind), ...kinds]);
+    } else {
+      if (kinds.some((kind) => kind !== 'image')) throw new Error('首帧和尾帧只接受图片。');
+      if (favoriteDestination === 'first' || favoriteDestination === 'last')
+        frames.push(favoriteDestination);
+      else if (input.mode === 'FL2VA') {
+        if (!toolFrame(input, 'first')) frames.push('first');
+        if (!toolFrame(input, 'last')) frames.push('last');
+      } else frames.push(input.mode === 'L2VA' ? 'last' : 'first');
+      if (files.length > frames.length)
+        throw new Error(
+          frames.length
+            ? `当前可粘贴 ${frames.length} 张帧图片。`
+            : '首尾帧已齐，请先移除要替换的帧。',
+        );
+    }
+    setImporting(true);
+    try {
+      const media = await importPastedFiles(files, 'h3-video', record.recordId);
+      setInput((current) => {
+        if (useReferences)
+          return { ...current, mode: 'Reference', references: [...current.references, ...media] };
+        const next = { ...current };
+        media.forEach((item, index) => {
+          next[frames[index] === 'first' ? 'firstFrame' : 'lastFrame'] = item;
+        });
+        return next;
+      });
+      setInvalidField('');
+      setFavoriteDestination(undefined);
+      showNotice(
+        input.mode === 'T2VA' ? '已切换到参考模式并添加素材。' : `已粘贴 ${media.length} 份素材。`,
+      );
+    } finally {
+      setImporting(false);
+    }
+  }
   async function pickMedia(kind: ToolMediaKind, destination: ImageDestination) {
     if (importing) return;
     setImporting(true);
@@ -406,7 +453,7 @@ export function H3ToolPage({
                 aria-label={option.label}
                 title={option.description}
                 aria-checked={input.mode === option.mode}
-                disabled={controlsBusy}
+                disabled={controlsBusy || importing}
                 tabIndex={input.mode === option.mode ? 0 : -1}
                 className={input.mode === option.mode ? 'selected' : ''}
                 onClick={() => updateInput({ mode: option.mode })}
@@ -431,6 +478,9 @@ export function H3ToolPage({
             <ToolMediaInputs
               input={input}
               disabled={controlsBusy || importing}
+              onPaste={pasteMedia}
+              onError={showNotice}
+              favoriteOpen={!!favoriteDestination}
               onPick={(kind, destination) => void pickMedia(kind, destination)}
               onRemove={removeMedia}
               onRetentionChange={(index, retention) =>

@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { API_METHODS, type StudioApi } from './shared/api';
 const api: Record<string, unknown> = {};
 for (const [group, methods] of Object.entries(API_METHODS)) {
@@ -19,6 +19,7 @@ api.agentConnection = {
   resetToken: () => ipcRenderer.invoke('studio:agent-connection', 'resetToken'),
 };
 api.desktop = {
+  filePath: (file: File) => webUtils.getPathForFile(file),
   subscribe: (listener: (request: unknown) => void) => {
     const receive = (_: unknown, request: unknown) => listener(request);
     ipcRenderer.on('studio:desktop-event', receive);

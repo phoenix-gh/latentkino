@@ -19,6 +19,17 @@ export const H3_TOOL_RESOLUTIONS = ['480p', '720p'] as const;
 export const H3_TOOL_SECONDS = { min: 1, max: 15 } as const;
 export const H3_TOOL_REFERENCE_LIMITS = { image: 9, video: 3, audio: 3 } as const;
 
+export function validateToolMediaCounts(kinds: ToolMedia['kind'][]) {
+  for (const kind of ['image', 'video', 'audio'] as const) {
+    const limit = H3_TOOL_REFERENCE_LIMITS[kind];
+    assert(
+      kinds.filter((item) => item === kind).length <= limit,
+      'REFERENCE_LIMIT',
+      `H3 最多支持 ${limit} ${kind === 'image' ? '张参考图片' : kind === 'video' ? '条参考视频' : '条参考音频'}。`,
+    );
+  }
+}
+
 export function resolveH3Workflow(
   settings: Pick<Settings, 'workflows' | 'generationDefaults'>,
   mode: Mode,
@@ -111,14 +122,7 @@ export function validateH3Input(input: H3ToolInput) {
   const media = activeToolMedia(input);
   if (input.mode === 'Reference')
     assert(media.length > 0, 'MISSING_INPUT', '请至少选择一份参考素材。');
-  for (const kind of ['image', 'video', 'audio'] as const) {
-    const limit = H3_TOOL_REFERENCE_LIMITS[kind];
-    assert(
-      media.filter((item) => item.kind === kind).length <= limit,
-      'REFERENCE_LIMIT',
-      `H3 最多支持 ${limit} ${kind === 'image' ? '张参考图片' : kind === 'video' ? '条参考视频' : '条参考音频'}。`,
-    );
-  }
+  validateToolMediaCounts(media.map((item) => item.kind));
 }
 
 export function toolResolutions(workflow?: Workflow) {

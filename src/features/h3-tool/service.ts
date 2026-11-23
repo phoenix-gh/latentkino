@@ -1,6 +1,8 @@
 /** 独立 H3 工具：只保存输入和生成快照，远端执行、恢复与取消统一交给任务服务。 */
 import { createHash, randomInt, randomUUID } from 'node:crypto';
-import { basename } from 'node:path';
+import { basename, extname } from 'node:path';
+import { unlink } from 'node:fs/promises';
+import { toolMediaKind } from './media-formats';
 import { z } from 'zod';
 import {
   IMAGE_TOOL_RATIOS,
@@ -60,9 +62,30 @@ import {
   H3_TOOL_SCOPE,
   type H3ToolInput,
   type ToolMedia,
-  type ToolMediaKind,
   type ToolHistoryItem,
 } from './types';
+
+const mediaImportSchema = z.object({
+  recordId: z.string().uuid().optional(),
+  toolKind: z.enum(['h3-video', 'h3-image']).optional(),
+});
+const toolMediaImport = z.union([
+  mediaImportSchema.extend({
+    paths: z.array(z.string().min(1)).min(1).max(9),
+    kind: z.enum(['image', 'video', 'audio']),
+  }),
+  mediaImportSchema.extend({
+    clipboardFiles: z
+      .array(
+        z.union([
+          z.object({ path: z.string().min(1) }),
+          z.object({ name: z.string().min(1), bytes: z.instanceof(Uint8Array) }),
+        ]),
+      )
+      .min(1)
+      .max(30),
+  }),
+]);
 
 export class H3ToolService {
   private readonly inFlightRewrites = new Map<string, Promise<string>>();
@@ -135,36 +158,50 @@ export class H3ToolService {
     };
   }
 
-  async importMedia(input: {
-    paths: string[];
-    kind: ToolMediaKind;
-    recordId?: string;
-    toolKind?: 'h3-video' | 'h3-image';
-  }): Promise<ToolMedia[]> {
-    const parsed = z
-      .object({
-        paths: z.array(z.string().min(1)).min(1).max(9),
-        kind: z.enum(['image', 'video', 'audio']),
-        recordId: z.string().uuid().optional(),
-        toolKind: z.enum(['h3-video', 'h3-image']).optional(),
-      })
-      .parse(input);
+  async importMedia(input: z.input<typeof toolMediaImport>): Promise<ToolMedia[]> {
+    const parsed = toolMediaImport.parse(input);
+    const sources =
+      'paths' in parsed ? parsed.paths.map((path) => ({ path })) : parsed.clipboardFiles;
     const selected: ToolMedia[] = [];
     // 同一批导入共用一个归属；没有制作记录的独立工具以本次导入作为生成身份。
     const owner = {
       ...toolMediaOwner(parsed.toolKind ?? 'h3-video', randomUUID(), parsed.recordId),
       category: '输入素材',
     };
-    for (const path of parsed.paths) {
-      const file = await this.media.importFile(path, owner);
-      assert(
-        file.mime.startsWith(`${parsed.kind}/`),
-        'INVALID_MEDIA',
-        '选择的文件类型与素材用途不一致。',
-      );
-      // 音频没有视频轨；图片和视频先探测可解码性，避免空壳文件进入生成请求。
-      if (parsed.kind !== 'audio') await probeMedia(this.media.resolve(file.id));
-      selected.push({ fileId: file.id, name: basename(path), kind: parsed.kind });
+    const importedIds: string[] = [];
+    try {
+      for (const source of sources) {
+        const name = basename('path' in source ? source.path : source.name);
+        const kind = 'kind' in parsed ? parsed.kind : toolMediaKind(name);
+        assert(
+          parsed.toolKind !== 'h3-image' || kind === 'image',
+          'INVALID_MEDIA',
+          '图片生成只接受参考图片。',
+        );
+        const file =
+          'path' in source
+            ? await this.media.importFile(source.path, owner)
+            : await this.media.writeBuffer(
+                Buffer.from(source.bytes),
+                extname(name).toLowerCase(),
+                owner,
+              );
+        importedIds.push(file.id);
+        assert(
+          file.mime.startsWith(`${kind}/`),
+          'INVALID_MEDIA',
+          '选择的文件类型与素材用途不一致。',
+        );
+        if (kind !== 'audio') await probeMedia(this.media.resolve(file.id));
+        selected.push({ fileId: file.id, name, kind });
+      }
+    } catch (error) {
+      // 草稿只接收整批结果。后续文件损坏时一并清理本批已生成的媒体副本。
+      for (const id of importedIds) {
+        await unlink(this.media.resolve(id));
+        this.db.remove('file', id);
+      }
+      throw error;
     }
     return selected;
   }

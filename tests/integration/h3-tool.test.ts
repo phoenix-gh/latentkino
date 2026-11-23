@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -32,6 +32,28 @@ import { copyFile } from 'node:fs/promises';
 import { FavoritesService } from '../../src/features/favorites/service';
 
 const cleanup: (() => void)[] = [];
+test('批量粘贴失败时清理本批导入的素材，保留剪贴板文件原件', async () => {
+  const { root, db, tool } = fixture();
+  const source = join(root, '参考.wav');
+  writeFileSync(source, 'audio fixture');
+  const before = db.list('file');
+  await expect(
+    tool.importMedia({
+      toolKind: 'h3-video',
+      clipboardFiles: [
+        { path: source },
+        { name: '损坏的截图.png', bytes: Uint8Array.from([1, 2, 3]) },
+      ],
+    }),
+  ).rejects.toThrow();
+  expect(db.list('file')).toEqual(before);
+  expect(existsSync(source)).toBe(true);
+  expect(
+    readdirSync(join(root, 'media'), { recursive: true, withFileTypes: true }).filter((entry) =>
+      entry.isFile(),
+    ),
+  ).toHaveLength(0);
+});
 test('imports favorites as independent tool inputs and rejects incompatible media', async () => {
   const { root, db, assets, tool } = fixture();
   const path = join(root, 'favorite.wav');

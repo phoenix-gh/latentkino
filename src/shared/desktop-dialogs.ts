@@ -23,6 +23,7 @@ export type DesktopDialogRequest = {
 };
 
 export interface DesktopApi {
+  filePath(file: File): string;
   subscribe(listener: (request: DesktopDialogRequest) => void): () => void;
   ready(): Promise<void>;
   loadingFailed(message: string): Promise<void>;
