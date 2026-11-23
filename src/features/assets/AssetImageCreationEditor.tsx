@@ -1,15 +1,11 @@
 import { imageSizeRatio } from '../../shared/image-generation';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Check, History, ImagePlus, Upload, ZoomIn, ArrowDownToLine } from 'lucide-react';
+import { Check, History, ImagePlus, Trash2, Upload, ZoomIn, ArrowDownToLine } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Asset, AssetVersion, Job, Project } from '../../shared/domain';
 import { assetSummary, assetSummaryFields } from '../../shared/asset-content';
-import {
-  assetWithDraft,
-  assetHistoryVersions,
-  latestAssetCandidate,
-} from '../../shared/asset-editing';
+import { assetWithDraft, assetHistoryVersions } from '../../shared/asset-editing';
 import { assetDesignSignature } from '../../shared/asset-template';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
@@ -84,6 +80,7 @@ export function AssetImageCreationEditor({
   const connection = useImageCreationOptions(project, preferences, false);
   const [pending, setPending] = useState('');
   const [descriptionOpen, setDescriptionOpen] = useState(false);
+  const [selectedVersionId, setSelectedVersionId] = useState<string>();
   const [zoom, setZoom] = useState<AssetVersion>();
   const alive = useRef(true);
   const locked = useRef(false);
@@ -94,10 +91,23 @@ export function AssetImageCreationEditor({
   const recoverableJob = canRetryImageDownload(activeJob ?? latestJob)
     ? (activeJob ?? latestJob)
     : undefined;
-  const preview = latestAssetCandidate(asset, versions, jobs);
   const history = assetHistoryVersions(asset, versions, jobs).slice().reverse();
+  const latestVersionId = history[0]?.id;
+  const previousLatestId = useRef(latestVersionId);
+  const preview =
+    (selectedVersionId ? history.find((version) => version.id === selectedVersionId) : undefined) ??
+    history[0];
   const adopted = !!preview && preview.id === asset.adoptedVersionId;
+  const canDeletePreview = !!preview && !adopted && preview.assetId === asset.id;
   const busy = !!pending;
+
+  // 新生成或导入图片出现时自动切到最新版本，避免仍停在之前查看的旧图上。
+  useEffect(() => {
+    if (latestVersionId && latestVersionId !== previousLatestId.current) {
+      setSelectedVersionId(undefined);
+    }
+    previousLatestId.current = latestVersionId;
+  }, [latestVersionId]);
 
   useEffect(() => {
     alive.current = true;
@@ -261,6 +271,21 @@ export function AssetImageCreationEditor({
     toast.success('已采纳为正式素材。', { duration: 3500 });
   }
 
+  async function removeVersion(version: AssetVersion) {
+    if (!(await confirmAction('删除这个历史版本？删除后无法恢复。', { confirmLabel: '删除' })))
+      return;
+    await unwrap(
+      window.studio.assets.removeVersion({
+        assetId: asset.id,
+        versionId: version.id,
+      }),
+    );
+    if (selectedVersionId === version.id) setSelectedVersionId(undefined);
+    if (zoom?.id === version.id) setZoom(undefined);
+    await onRefresh();
+    toast.success('已删除历史版本。', { duration: 3500 });
+  }
+
   async function retryDownload() {
     if (!recoverableJob) return;
     const job = await unwrap(window.studio.jobs.retryImageDownload({ jobId: recoverableJob.id }));
@@ -420,6 +445,17 @@ export function AssetImageCreationEditor({
                     导出
                   </Button>
                 )}
+                {canDeletePreview && preview && (
+                  <Button
+                    small
+                    disabled={busy}
+                    aria-label="删除当前历史版本"
+                    title="删除当前选中的历史版本"
+                    onClick={() => runAction('remove-version', () => removeVersion(preview))}
+                  >
+                    <Trash2 size={15} />
+                  </Button>
+                )}
                 {recoverableJob ? (
                   <Button small disabled={busy} onClick={() => runAction('retry', retryDownload)}>
                     重新下载图片
@@ -431,7 +467,7 @@ export function AssetImageCreationEditor({
                       primary
                       small
                       disabled={busy || !ready}
-                      title="采纳图片及生成时的完整快照，保留之后的最近编辑。"
+                      title="采纳当前选中的图片及生成时的完整快照，保留之后的最近编辑。"
                       onClick={() => runAction('adopt', adoptImage)}
                     >
                       <Check size={15} />
@@ -447,24 +483,29 @@ export function AssetImageCreationEditor({
               <span className="muted">{history.length}</span>
             </div>
             <div className="image-asset-history">
-              {history.map((version) => (
-                <button
-                  type="button"
-                  key={version.id}
-                  aria-label={`查看生成图片 ${new Date(version.createdAt).toLocaleString()}`}
-                  onClick={() => setZoom(version)}
-                >
-                  <MediaImage fileId={version.fileId} alt={draft.name} />
-                  <span className="image-asset-history-meta">
-                    <time dateTime={version.createdAt}>
-                      {new Date(version.createdAt).toLocaleTimeString()}
-                    </time>
-                    {version.id === asset.adoptedVersionId && (
-                      <Badge variant="secondary">已采纳</Badge>
-                    )}
-                  </span>
-                </button>
-              ))}
+              {history.map((version) => {
+                const isSelected = preview?.id === version.id;
+                return (
+                  <button
+                    type="button"
+                    key={version.id}
+                    className={isSelected ? 'is-selected' : undefined}
+                    aria-pressed={isSelected}
+                    aria-label={`选择历史图片 ${new Date(version.createdAt).toLocaleString()}`}
+                    onClick={() => setSelectedVersionId(version.id)}
+                  >
+                    <MediaImage fileId={version.fileId} alt={draft.name} />
+                    <span className="image-asset-history-meta">
+                      <time dateTime={version.createdAt}>
+                        {new Date(version.createdAt).toLocaleTimeString()}
+                      </time>
+                      {version.id === asset.adoptedVersionId && (
+                        <Badge variant="secondary">已采纳</Badge>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
               {!history.length && <p className="muted">生成或导入的图片会保存在这里。</p>}
             </div>
           </ImageCreationLayout>

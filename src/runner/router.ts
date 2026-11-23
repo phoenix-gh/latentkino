@@ -39,6 +39,7 @@ import type { StudioDb } from '../storage/database';
 import { ProjectService } from '../features/projects/service';
 import { AssetService } from '../features/assets/service';
 import { AssetDraftService } from '../features/assets/draft-service';
+import { removeAssetVersion } from '../features/assets/version-removal';
 import { SettingsService } from '../features/settings/service';
 import { EncryptedSecretStore } from '../storage/secret-store';
 import type { Project, Video, Segment, Asset, Provider, ComfyService } from '../shared/domain';
@@ -637,6 +638,15 @@ export function createRouter(
         notify({ type: 'asset.adopted', entityId: result.id });
         return result;
       },
+      removeVersion: (input: { assetId: string; versionId: string }) =>
+        media.withExclusiveAccess(async () => {
+          const result = await removeAssetVersion(db, {
+            assetId: id(input.assetId),
+            versionId: id(input.versionId),
+          });
+          notify({ type: 'asset.updated', entityId: result.assetId });
+          return result;
+        }),
       list: (input: { projectId: string }) => assets.list(id(input.projectId)),
       import: (input: { assetId: string; path?: string; draftRevision?: number }) => {
         assert(input.path, 'INVALID_PATH');

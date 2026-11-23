@@ -400,6 +400,7 @@ export function AssetLibrary({
           jobs={jobs}
           onClose={() => setHistoryAsset(undefined)}
           onPreview={setPreview}
+          onRefresh={load}
         />
       )}
     </div>

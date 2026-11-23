@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Asset, AssetEditableContent, AssetVersion, Job } from '../../src/shared/domain';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { AssetDraftService } from '../../src/features/assets/draft-service';
+import { removeAssetVersion } from '../../src/features/assets/version-removal';
 import {
   assetEditableContent,
   assetWithDraft,
@@ -428,7 +429,7 @@ test('adoption commits the image snapshot while preserving edits made after gene
     ).toThrow(expect.objectContaining({ code: 'REVISION_CONFLICT' }));
   }));
 
-test('adoption rejects older, foreign, incomplete and failed image candidates', async () =>
+test('adoption accepts any valid history version and rejects foreign, incomplete and failed candidates', async () =>
   withContinuousFixture(async (fixture) => {
     const asset = fixture.assets.create({
       projectId: fixture.project.id,
@@ -461,7 +462,7 @@ test('adoption rejects older, foreign, incomplete and failed image candidates', 
       asset.id,
     ).data;
     const incomplete = fixture.assets.addFileVersion(asset.id, latest.fileId, runningJob.id);
-    for (const version of [old, foreign, failed, incomplete])
+    for (const version of [foreign, failed, incomplete])
       expect(() =>
         service.adopt({
           assetId: asset.id,
@@ -470,13 +471,32 @@ test('adoption rejects older, foreign, incomplete and failed image candidates', 
         }),
       ).toThrow();
     expect(fixture.db.require<Asset>('asset', asset.id)).toEqual(asset);
-    expect(
-      service.adopt({
-        assetId: asset.id,
-        versionId: latest.id,
-        expectedRevision: asset.revision,
-      }).adoptedVersionId,
-    ).toBe(latest.id);
+
+    // 可以先采纳较早的历史版本，再切换到最新版本，也可再切回旧版本。
+    const adoptedOld = service.adopt({
+      assetId: asset.id,
+      versionId: old.id,
+      expectedRevision: asset.revision,
+    });
+    expect(adoptedOld.adoptedVersionId).toBe(old.id);
+    const adoptedLatest = service.adopt({
+      assetId: asset.id,
+      versionId: latest.id,
+      expectedRevision: adoptedOld.revision,
+    });
+    expect(adoptedLatest.adoptedVersionId).toBe(latest.id);
+
+    // 已采纳版本不能删除；未采纳的历史版本可以彻底删除，且不再被引用时清理孤立文件。
+    await expect(
+      removeAssetVersion(fixture.db, { assetId: asset.id, versionId: latest.id }),
+    ).rejects.toThrow('已采纳的版本不能删除');
+    await expect(
+      removeAssetVersion(fixture.db, { assetId: asset.id, versionId: foreign.id }),
+    ).rejects.toThrow('只能删除属于当前素材的历史版本');
+    await removeAssetVersion(fixture.db, { assetId: asset.id, versionId: old.id });
+    expect(fixture.db.get('asset_version', old.id)).toBeUndefined();
+    expect(fixture.db.get('file', old.fileId)).toBeUndefined();
+    expect(fixture.db.get('asset_version', latest.id)).toBeDefined();
   }));
 
 test('legacy image adoption changes only the image and keeps official content', async () =>

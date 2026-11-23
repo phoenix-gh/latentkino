@@ -12,8 +12,8 @@ import {
 } from '../../shared/domain';
 import {
   assetEditableContent,
+  assetHistoryVersions,
   assetWithDraft,
-  latestAssetCandidate,
 } from '../../shared/asset-editing';
 import { AssetTemplateService } from '../prompts/asset-template-service';
 
@@ -163,15 +163,15 @@ export class AssetDraftService {
         'INVALID_ASSET_CANDIDATE',
         '只能采纳已经保存的图片文件。',
       );
-      const latest = latestAssetCandidate(
+      const validHistory = assetHistoryVersions(
         asset,
         this.db.list<AssetVersion>('asset_version'),
         this.db.list<Job>('job'),
       );
       assert(
-        latest?.id === version.id,
-        'ASSET_CANDIDATE_CHANGED',
-        '已有更新的成功图片，请刷新后采纳最新结果。',
+        validHistory.some((candidate) => candidate.id === version.id),
+        'INVALID_ASSET_CANDIDATE',
+        '只能采纳已成功生成或导入的历史图片。',
       );
       let content = assetEditableContent(asset);
       if (version.contentSnapshot) {

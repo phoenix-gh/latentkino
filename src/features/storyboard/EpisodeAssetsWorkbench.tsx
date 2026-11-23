@@ -820,6 +820,7 @@ function EpisodeAssetsSession({
           jobs={assetJobs}
           onClose={() => setHistoryOpen(false)}
           onPreview={setZoom}
+          onRefresh={refresh}
         />
       )}
       {showList && selected && (

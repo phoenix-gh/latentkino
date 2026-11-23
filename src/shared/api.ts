@@ -181,6 +181,7 @@ export const API_METHODS = {
     'getDraft',
     'saveDraft',
     'adopt',
+    'removeVersion',
     'list',
     'import',
     'previousTailFrame',

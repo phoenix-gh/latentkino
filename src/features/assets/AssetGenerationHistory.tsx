@@ -1,10 +1,13 @@
-import { ZoomIn } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Trash2, ZoomIn } from 'lucide-react';
+import { toast } from 'sonner';
 import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
 import { NO_COMPOSITION } from '../../shared/asset-template';
 import type { Asset, AssetEditableContent, AssetVersion, Job } from '../../shared/domain';
 import { assetSummary } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
-import { Empty, MediaImage, Modal } from '../../renderer/ui';
+import { confirmAction } from '../../renderer/dialogs';
+import { Button, Empty, MediaImage, Modal, unwrap } from '../../renderer/ui';
 import './asset-generation-history.css';
 
 type AssetGenerationHistoryProps = {
@@ -13,6 +16,7 @@ type AssetGenerationHistoryProps = {
   jobs: Job[];
   onClose: () => void;
   onPreview: (version: AssetVersion) => void;
+  onRefresh?: () => Promise<void>;
 };
 
 function HistoryField({ label, value }: { label: string; value?: string }) {
@@ -55,13 +59,54 @@ export function AssetGenerationHistory({
   jobs,
   onClose,
   onPreview,
+  onRefresh,
 }: AssetGenerationHistoryProps) {
+  const [busyId, setBusyId] = useState('');
   const historyVersions = [...versions]
     .reverse()
     .sort(
       (firstVersion, secondVersion) =>
         Date.parse(secondVersion.createdAt) - Date.parse(firstVersion.createdAt),
     );
+
+  async function adoptVersion(version: AssetVersion) {
+    setBusyId(version.id);
+    try {
+      await unwrap(
+        window.studio.assets.adopt({
+          assetId: asset.id,
+          versionId: version.id,
+          expectedRevision: asset.revision,
+        }),
+      );
+      await onRefresh?.();
+      toast.success('已采纳为正式素材。', { duration: 3500 });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function deleteVersion(version: AssetVersion) {
+    if (!(await confirmAction('删除这个历史版本？删除后无法恢复。', { confirmLabel: '删除' })))
+      return;
+    setBusyId(version.id);
+    try {
+      await unwrap(
+        window.studio.assets.removeVersion({
+          assetId: asset.id,
+          versionId: version.id,
+        }),
+      );
+      await onRefresh?.();
+      toast.success('已删除历史版本。', { duration: 3500 });
+    } catch (reason) {
+      toast.error(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setBusyId('');
+    }
+  }
 
   return (
     <Modal title={`生成历史 · ${asset.name}`} drawer onClose={onClose}>
@@ -104,6 +149,29 @@ export function AssetGenerationHistory({
                           <Badge variant="success">已采纳</Badge>
                         )}
                       </div>
+                      {asset.adoptedVersionId !== version.id && (
+                        <div className="asset-history-actions">
+                          <Button
+                            small
+                            primary
+                            disabled={!!busyId}
+                            onClick={() => void adoptVersion(version)}
+                          >
+                            <Check size={14} />
+                            采纳
+                          </Button>
+                          {version.assetId === asset.id && (
+                            <Button
+                              small
+                              disabled={!!busyId}
+                              onClick={() => void deleteVersion(version)}
+                            >
+                              <Trash2 size={14} />
+                              删除
+                            </Button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                   <details className="asset-history-snapshot">

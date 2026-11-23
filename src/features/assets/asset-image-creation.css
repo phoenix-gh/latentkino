@@ -68,6 +68,7 @@
   flex-wrap: wrap;
 }
 .image-asset-actions {
+  flex-shrink: 0;
   min-height: 32px;
 }
 .image-creation-editor .image-history {
@@ -93,6 +94,11 @@
   background: var(--card);
   text-align: left;
   font-size: 11px;
+  cursor: pointer;
+}
+.image-asset-history > button.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
 }
 .image-asset-history-meta {
   display: flex;
