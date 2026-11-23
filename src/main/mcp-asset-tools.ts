@@ -64,6 +64,52 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
   );
 
   server.registerTool(
+    'generate_video_script',
+    {
+      title: '按创意异步生成故事脚本',
+      description:
+        '保存输入的创意（brief）到指定视频，并立即在后台异步调用应用配置的文字模型和当前创作方案的脚本模板生成故事脚本，生成完成后自动保存。' +
+        '该工具立即返回 taskId（不阻塞等待），之后请用 get_script_generation_status 查询是否完成。仅适用于分镜制作模式的视频。',
+      inputSchema: {
+        videoId: z.string().uuid().describe('list_videos 返回的视频 id'),
+        brief: z.string().min(1).describe('视频创意描述，会先保存到视频再用于生成脚本'),
+      },
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.generateVideoScript', input),
+  );
+
+  server.registerTool(
+    'get_script_generation_status',
+    {
+      title: '查询故事脚本生成状态',
+      description:
+        '查询 generate_video_script 返回的异步任务状态：running（生成中）、succeeded（已完成并已保存，返回 script 和 stageRevisionId）、failed（失败，返回 error）。',
+      inputSchema: {
+        taskId: z.string().uuid().describe('generate_video_script 返回的 taskId'),
+      },
+      annotations: READ_ONLY,
+    },
+    (input) => callAsJson(dependencies, 'agent.getScriptGenerationStatus', input),
+  );
+
+  server.registerTool(
+    'save_video_script',
+    {
+      title: '直接填入视频创意与故事脚本',
+      description:
+        '直接保存视频的创意（brief）和/或故事脚本（script），不调用应用内文字模型；可只传其中一项，或两项同时传入。保存后界面自动更新。仅适用于分镜制作模式的视频。',
+      inputSchema: {
+        videoId: z.string().uuid().describe('list_videos 返回的视频 id'),
+        brief: z.string().optional().describe('视频创意（不改时不传）'),
+        script: z.string().optional().describe('故事脚本正文（不改时不传）'),
+      },
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.saveVideoScript', input),
+  );
+
+  server.registerTool(
     'list_assets',
     {
       title: '素材列表（共享与本集）',

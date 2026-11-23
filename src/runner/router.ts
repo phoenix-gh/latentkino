@@ -63,6 +63,7 @@ import { AgentToolboxService } from '../features/agent/toolbox-service';
 import { AgentDraftService } from '../features/agent/draft-service';
 import { AgentTemplateService } from '../features/agent/template-service';
 import { AgentAssetService } from '../features/agent/asset-service';
+import { AgentScriptService } from '../features/agent/script-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -155,6 +156,7 @@ export function createRouter(
   const agentDrafts = new AgentDraftService(db, notify);
   const agentTemplates = new AgentTemplateService(db, promptOverrides, creativeSchemes);
   const agentAssets = new AgentAssetService(db, projects, assets, assetDrafts, notify);
+  const agentScripts = new AgentScriptService(db, projects, authoring, notify);
   const routes = {
     /** 外部 agent（MCP）使用的接口；主进程的 MCP 服务转发到这里，界面只取用推送的草稿。 */
     agent: {
@@ -195,6 +197,9 @@ export function createRouter(
       updateCharacterProfile: (input: unknown) => agentAssets.updateCharacterProfile(input),
       shareAsset: (input: unknown) => agentAssets.shareAsset(input),
       importAssetImage: (input: unknown) => agentAssets.importAssetImage(input),
+      generateVideoScript: (input: unknown) => agentScripts.generateVideoScript(input),
+      getScriptGenerationStatus: (input: unknown) => agentScripts.getScriptGenerationStatus(input),
+      saveVideoScript: (input: unknown) => agentScripts.saveVideoScript(input),
     },
     favorites: {
       list: () => favorites.list(),

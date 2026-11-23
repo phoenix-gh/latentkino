@@ -98,8 +98,10 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     'create_asset',
     'create_scheme',
+    'generate_video_script',
     'get_asset',
     'get_scheme',
+    'get_script_generation_status',
     'get_template',
     'get_video_context',
     'import_asset_image',
@@ -113,6 +115,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'save_asset_draft',
     'save_prompt_fragment',
     'save_template',
+    'save_video_script',
     'share_asset',
     'toolbox_apply_draft',
     'toolbox_capabilities',
