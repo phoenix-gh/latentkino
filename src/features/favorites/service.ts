@@ -6,13 +6,44 @@ import { assert, type GenerationResult, type Job, type MediaFile } from '../../s
 import { removeRecordsAndOrphans, unlinkFiles } from '../projects/project-removal';
 import type { Favorite, FavoriteKind } from './types';
 
-/** 收藏持有独立文件；来源只保存摘要，删除生成历史不受收藏引用影响。 */
+function favoriteSourceKey(resultId: string) {
+  return createHash('sha256').update(resultId).digest('hex');
+}
+
+/** 收藏持有独立文件和提交时的提示词，删除生成历史后仍可查看。 */
 export class FavoritesService {
   private pending = new Map<string, Promise<Favorite>>();
   constructor(
     private db: StudioDb,
     private media: MediaStore,
-  ) {}
+  ) {
+    this.restoreLegacyPrompts();
+  }
+
+  private restoreLegacyPrompts() {
+    this.db.transaction(() => {
+      const legacy = this.db.list<Favorite>('favorite').filter((item) => item.prompt === undefined);
+      if (!legacy.length) return;
+      // 旧收藏只保存了结果 ID 的摘要。在生成历史被清理前匹配一次并保存正文。
+      const results = this.db.listProjection<Pick<GenerationResult, 'id' | 'jobId'>>('result', {
+        id: 'id',
+        jobId: 'jobId',
+      });
+      const jobsBySource = new Map(
+        results.map((result) => [favoriteSourceKey(result.id), result.jobId]),
+      );
+      for (const favorite of legacy) {
+        const jobId = jobsBySource.get(favorite.sourceKey);
+        const prompt = jobId ? this.db.get<Job>('job', jobId)?.data.snapshot.prompt : undefined;
+        this.db.put(
+          'favorite',
+          favorite.id,
+          { ...favorite, prompt: prompt ?? '' },
+          favorite.revision,
+        );
+      }
+    });
+  }
 
   list(): Favorite[] {
     return this.db
@@ -22,7 +53,7 @@ export class FavoritesService {
 
   find(input: { resultId: string }): Favorite | undefined {
     const resultId = z.string().uuid().parse(input.resultId);
-    const sourceKey = createHash('sha256').update(resultId).digest('hex');
+    const sourceKey = favoriteSourceKey(resultId);
     return this.list().find((item) => item.sourceKey === sourceKey);
   }
 
@@ -61,7 +92,8 @@ export class FavoritesService {
       name: `${{ image: '图片', video: '视频', audio: '音频' }[kind]} · ${new Date().toLocaleString('zh-CN')}`,
       kind,
       fileId: file.id,
-      sourceKey: createHash('sha256').update(resultId).digest('hex'),
+      sourceKey: favoriteSourceKey(resultId),
+      prompt: job.snapshot.prompt,
     }).data as Favorite;
   }
 

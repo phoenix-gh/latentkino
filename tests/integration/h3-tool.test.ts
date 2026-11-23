@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { openDatabase } from '../../src/storage/database';
 import { AssetService } from '../../src/features/assets/service';
 import { SettingsService } from '../../src/features/settings/service';
@@ -171,13 +171,40 @@ test.each(['png', 'mp4', 'wav'])(
     await tool.remove({ jobId: job.id });
     expect(existsSync(join(source.root, source.relativePath))).toBe(false);
     expect(existsSync(copyPath)).toBe(true);
-    expect(new FavoritesService(db, assets.media).list()[0].id).toBe(first.id);
+    expect(new FavoritesService(db, assets.media).list()[0]).toMatchObject({
+      id: first.id,
+      prompt: job.snapshot.prompt,
+    });
     const removed = await favorites.remove({ favoriteId: first.id });
     expect(removed.failedFiles).toEqual([]);
     expect(existsSync(copyPath)).toBe(false);
     expect(favorites.list()).toEqual([]);
   },
 );
+
+test('旧收藏按原结果补回实际提交的提示词，来源缺失时仍保留收藏', async () => {
+  const { db, assets, tool } = fixture();
+  const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '原始草稿' });
+  const prompt = '实际提交的第一行\n第二行';
+  db.put('job', job.id, { ...job, status: 'succeeded', snapshot: { ...job.snapshot, prompt } });
+  const resultId = randomUUID();
+  db.put('result', resultId, { jobId: job.id }, undefined, job.id);
+  const legacy = { name: '旧收藏', kind: 'video', fileId: randomUUID() };
+  const recovered = db.put('favorite', randomUUID(), {
+    ...legacy,
+    sourceKey: createHash('sha256').update(resultId).digest('hex'),
+  }).data;
+  const missing = db.put('favorite', randomUUID(), { ...legacy, sourceKey: 'missing' }).data;
+  new FavoritesService(db, assets.media);
+  db.remove('result', resultId);
+  db.remove('job', job.id);
+  const favorites = new FavoritesService(db, assets.media).list();
+  expect(favorites.find((item) => item.id === recovered.id)?.prompt).toBe(prompt);
+  expect(favorites.find((item) => item.id === missing.id)).toMatchObject({
+    fileId: legacy.fileId,
+    prompt: '',
+  });
+});
 
 test('removing a favorite keeps its original generation result and file', async () => {
   const { root, db, assets, tool } = fixture();

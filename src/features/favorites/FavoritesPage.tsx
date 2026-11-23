@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Download, Star, Trash2 } from 'lucide-react';
+import { AudioLines, Download, Star, Trash2 } from 'lucide-react';
 import { Button, Modal, mediaUrl, unwrap } from '../../renderer/ui';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { confirmAction } from '../../renderer/dialogs';
@@ -122,14 +122,41 @@ export function FavoritesPage() {
       )}
       {selected && (
         <Modal title={selected.name} onClose={() => setSelected(undefined)} wide>
-          <div className="favorite-preview">
-            {selected.kind === 'image' ? (
-              <img src={mediaUrl(selected.fileId)} alt={selected.name} />
-            ) : selected.kind === 'video' ? (
-              <video src={mediaUrl(selected.fileId)} controls autoPlay />
-            ) : (
-              <audio src={mediaUrl(selected.fileId)} controls autoPlay />
-            )}
+          <div className="favorite-detail" data-kind={selected.kind}>
+            <div className="favorite-preview">
+              {selected.kind === 'image' ? (
+                <img src={mediaUrl(selected.fileId)} alt={selected.name} />
+              ) : selected.kind === 'video' ? (
+                <video
+                  src={mediaUrl(selected.fileId)}
+                  aria-label={selected.name}
+                  controls
+                  autoPlay
+                />
+              ) : (
+                <>
+                  <AudioLines aria-hidden="true" size={36} />
+                  <audio
+                    src={mediaUrl(selected.fileId)}
+                    aria-label={selected.name}
+                    controls
+                    autoPlay
+                  />
+                </>
+              )}
+            </div>
+            <section className="favorite-prompt" aria-labelledby="favorite-prompt-heading">
+              <h3 id="favorite-prompt-heading">
+                {selected.kind === 'audio' ? '配音文本' : '生成提示词'}
+              </h3>
+              {selected.prompt?.trim() ? (
+                <p tabIndex={0}>{selected.prompt}</p>
+              ) : (
+                <p className="muted">
+                  这条收藏没有保存{selected.kind === 'audio' ? '配音文本' : '提示词'}。
+                </p>
+              )}
+            </section>
           </div>
         </Modal>
       )}

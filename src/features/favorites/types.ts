@@ -7,4 +7,5 @@ export interface Favorite {
   kind: FavoriteKind;
   fileId: string;
   sourceKey: string;
+  prompt?: string;
 }
