@@ -15,6 +15,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { registerToolboxTools, type StudioToolDependencies } from './mcp-tools';
 import { registerTemplateTools } from './mcp-template-tools';
+import { registerAssetTools } from './mcp-asset-tools';
 import { registerStudioPrompts } from './mcp-prompts';
 
 export const MCP_DEFAULT_PORT = 47821;
@@ -99,6 +100,7 @@ export function startMcpServer(options: {
     const server = new McpServer({ name: 'mk-video-studio', version: options.version });
     registerToolboxTools(server, options.tools);
     registerTemplateTools(server, options.tools);
+    registerAssetTools(server, options.tools);
     registerStudioPrompts(server);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

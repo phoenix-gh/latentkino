@@ -61,6 +61,7 @@ import { FavoritesService } from '../features/favorites/service';
 import { AgentToolboxService } from '../features/agent/toolbox-service';
 import { AgentDraftService } from '../features/agent/draft-service';
 import { AgentTemplateService } from '../features/agent/template-service';
+import { AgentAssetService } from '../features/agent/asset-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -152,6 +153,7 @@ export function createRouter(
   const agentToolbox = new AgentToolboxService(db, settings, h3Tool);
   const agentDrafts = new AgentDraftService(db, notify);
   const agentTemplates = new AgentTemplateService(db, promptOverrides, creativeSchemes);
+  const agentAssets = new AgentAssetService(db, projects, assets, assetDrafts, notify);
   const routes = {
     /** 外部 agent（MCP）使用的接口；主进程的 MCP 服务转发到这里，界面只取用推送的草稿。 */
     agent: {
@@ -176,6 +178,22 @@ export function createRouter(
         agentTemplates.createScheme(input),
       updateSchemeInfo: (input: Parameters<AgentTemplateService['updateSchemeInfo']>[0]) =>
         agentTemplates.updateSchemeInfo(input),
+      listProjects: () => agentAssets.listProjects(),
+      listVideos: (input: Parameters<AgentAssetService['listVideos']>[0]) =>
+        agentAssets.listVideos(input),
+      getVideoContext: (input: Parameters<AgentAssetService['getVideoContext']>[0]) =>
+        agentAssets.getVideoContext(input),
+      listAssets: (input: Parameters<AgentAssetService['listAssets']>[0]) =>
+        agentAssets.listAssets(input),
+      getAsset: (input: Parameters<AgentAssetService['getAsset']>[0]) =>
+        agentAssets.getAsset(input),
+      listAssetCompositions: (input: Parameters<AgentAssetService['listCompositions']>[0]) =>
+        agentAssets.listCompositions(input),
+      createAsset: (input: unknown) => agentAssets.createAsset(input),
+      saveAssetDraft: (input: unknown) => agentAssets.saveAssetDraft(input),
+      updateCharacterProfile: (input: unknown) => agentAssets.updateCharacterProfile(input),
+      shareAsset: (input: unknown) => agentAssets.shareAsset(input),
+      importAssetImage: (input: unknown) => agentAssets.importAssetImage(input),
     },
     favorites: {
       list: () => favorites.list(),

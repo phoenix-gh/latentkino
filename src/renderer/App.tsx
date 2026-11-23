@@ -197,8 +197,13 @@ export default function App() {
         writeLlmConsole(event.entry);
         return;
       }
-      // 流式生成、成片导出的进度只给发起请求的页面显示，不刷新整个工作区。
-      if (event.type === 'authoring.progress' || event.type === 'editing.renderProgress') return;
+      // 流式生成、成片导出进度和素材草稿更新由对应页面自己处理，不刷新整个工作区。
+      if (
+        event.type === 'authoring.progress' ||
+        event.type === 'editing.renderProgress' ||
+        event.type === 'asset.draft.updated'
+      )
+        return;
       void refresh().catch(showError);
     });
   }, []);

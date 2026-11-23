@@ -90,4 +90,52 @@ export function registerStudioPrompts(server: McpServer) {
         ].join('\n'),
       ),
   );
+
+  server.registerPrompt(
+    'design_project_assets',
+    {
+      title: '设计项目共享或本集素材',
+      description: '读取项目画风、剧本和已有素材，批量设计或补齐角色、场景和道具设定与出图提示词。',
+      argsSchema: {
+        goal: z.string().describe('想设计哪些素材，或要针对哪一集补齐素材'),
+      },
+    },
+    ({ goal }) =>
+      userMessage(
+        [
+          `请帮我在 MK Video Studio 中完成这项素材设计：${goal}`,
+          '步骤：',
+          '1. 调用 list_projects 找到目标项目（记下统一画风 style）；若针对具体某一集，再调用 list_videos 和 get_video_context 读取本集剧本与分镜。',
+          '2. 调用 list_assets 查看已有共享素材和本集素材，避免重复创建；调用 list_asset_compositions 查看角色/场景/道具可用的构图。',
+          '3. 先列出准备新建或修改的素材清单（说明哪些放项目共享、哪些放本集），再调用 create_asset 或 save_asset_draft 写入美术设定、构图和生图提示词；角色补充 traits。',
+          '4. 完成后汇总改动，提醒我在应用素材库里检查并点击生成图片。',
+        ].join('\n'),
+      ),
+  );
+
+  server.registerPrompt(
+    'optimize_asset_prompt',
+    {
+      title: '优化素材美术设定与生图提示词',
+      description: '查看素材当前设定和已生成的预览图，指出问题并把优化后的版本写入素材草稿。',
+      argsSchema: {
+        assetName: z.string().describe('要优化的素材名称或 id'),
+        feedback: z.string().optional().describe('你觉得当前出图哪里不满意'),
+      },
+    },
+    ({ assetName, feedback }) =>
+      userMessage(
+        [
+          `请帮我优化 MK Video Studio 中素材「${assetName}」的美术设定和生图提示词。`,
+          feedback ? `我的反馈：${feedback}` : '',
+          '步骤：',
+          '1. 先定位素材（list_projects → list_assets），再调用 get_asset（includePreviews=true）查看当前草稿、正式设定和预览图。',
+          '2. 调用 list_asset_compositions 确认当前构图是否合适。',
+          '3. 结合预览图指出问题与改动要点，再调用 save_asset_draft 写入优化后的美术设定和生图提示词（使用 draft.revision 作为 expectedRevision）。',
+          '4. 提醒我在界面上查看草稿并重新生成图片。',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+      ),
+  );
 }

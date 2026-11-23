@@ -96,25 +96,38 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   const client = await connectClient(server.url);
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
+    'create_asset',
     'create_scheme',
+    'get_asset',
     'get_scheme',
     'get_template',
+    'get_video_context',
+    'import_asset_image',
+    'list_asset_compositions',
+    'list_assets',
+    'list_projects',
     'list_prompt_fragments',
     'list_schemes',
+    'list_videos',
     'preview_template',
+    'save_asset_draft',
     'save_prompt_fragment',
     'save_template',
+    'share_asset',
     'toolbox_apply_draft',
     'toolbox_capabilities',
     'toolbox_history',
     'toolbox_import_reference',
     'toolbox_prompt_guide',
+    'update_character_profile',
     'update_scheme_info',
   ]);
   // 只读工具标注为只读，便于 agent 决定是否需要用户确认。
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name);
   expect(readOnly).toContain('get_template');
+  expect(readOnly).toContain('get_asset');
   expect(readOnly).not.toContain('save_template');
+  expect(readOnly).not.toContain('save_asset_draft');
   const result = await client.callTool({
     name: 'toolbox_prompt_guide',
     arguments: { target: 'T2VA' },
@@ -185,6 +198,8 @@ test('offers workflow prompts that name the tools to use', async () => {
   const { prompts } = await client.listPrompts();
   expect(prompts.map((prompt) => prompt.name).sort()).toEqual([
     'create_creative_scheme',
+    'design_project_assets',
+    'optimize_asset_prompt',
     'optimize_image_prompt',
     'optimize_video_prompt',
   ]);
@@ -196,6 +211,30 @@ test('offers workflow prompts that name the tools to use', async () => {
   expect(text).toContain('竖屏都市情感短剧');
   expect(text).toContain('create_scheme');
   expect(text).toContain('save_template');
+});
+
+test('get_asset attaches preview images and strips internal previewFiles from JSON', async () => {
+  const { server } = await startServer({
+    callStudio: async () => ({
+      ok: true,
+      value: {
+        asset: { id: '00000000-0000-4000-8000-000000000001', name: '林晚' },
+        previewFiles: [{ label: '已采纳版本 (v1)', fileId: 'file-1' }],
+      },
+    }),
+    loadPreview: async (fileId) => ({
+      data: Buffer.from(fileId).toString('base64'),
+      mimeType: 'image/jpeg',
+    }),
+  });
+  const client = await connectClient(server.url);
+  const result = await client.callTool({
+    name: 'get_asset',
+    arguments: { assetId: '00000000-0000-4000-8000-000000000001' },
+  });
+  const content = result.content as { type: string; text?: string }[];
+  expect(JSON.parse(content[0].text!)).not.toHaveProperty('previewFiles');
+  expect(content.filter((item) => item.type === 'image')).toHaveLength(1);
 });
 
 test('reports studio errors as tool errors instead of protocol failures', async () => {

@@ -33,6 +33,10 @@ export function useAssetDraft(asset: Asset) {
     !!savedDraft &&
     JSON.stringify(assetEditableContent(draft)) !== JSON.stringify(savedDraft.content);
   const ready = !!savedDraft;
+  const dirtyRef = useRef(dirty);
+  const savingRef = useRef(saving);
+  dirtyRef.current = dirty;
+  savingRef.current = saving;
 
   const reportError = useCallback((reason: unknown) => {
     const message = reason instanceof Error ? reason.message : String(reason);
@@ -80,8 +84,28 @@ export function useAssetDraft(asset: Asset) {
         if (alive.current) setLocalDraft(assetWithDraft(currentAsset.current, record));
       })
       .catch(reportError);
+    // 外部 agent 更新该素材草稿时：未编辑则自动载入，正在编辑则只提醒，不覆盖用户输入。
+    const unsubscribe = window.studio?.subscribe((event) => {
+      if (event?.type !== 'asset.draft.updated' || event.entityId !== currentAsset.current.id)
+        return;
+      if (dirtyRef.current || savingRef.current) {
+        toast.info('该素材草稿已由外部 agent 更新，保存或放弃当前修改后可刷新载入。');
+        return;
+      }
+      void autosaver
+        .current!.reload()
+        .then((record) => {
+          if (alive.current && !dirtyRef.current) {
+            setLocalDraft(assetWithDraft(currentAsset.current, record));
+            setError('');
+            toast.success('已载入外部 agent 更新的素材草稿。');
+          }
+        })
+        .catch(() => {});
+    });
     return () => {
       alive.current = false;
+      unsubscribe?.();
     };
   }, [reportError]);
 
