@@ -103,6 +103,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'get_scheme',
     'get_script_generation_status',
     'get_template',
+    'get_usage_guide',
     'get_video_context',
     'import_asset_image',
     'list_asset_compositions',
@@ -138,6 +139,25 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(calls).toEqual([{ method: 'agent.toolboxPromptGuide', input: { target: 'T2VA' } }]);
   expect(result.content).toEqual([
     { type: 'text', text: JSON.stringify({ target: 'T2VA', h3Format: 'fixture' }, null, 2) },
+  ]);
+});
+
+test('a new client can discover and read the application guide without opening a project', async () => {
+  const { server } = await startServer({
+    callStudio: async () => {
+      throw new Error('应用指南应独立于项目数据');
+    },
+    loadPreview: async () => undefined,
+  });
+  const client = await connectClient(server.url);
+  expect(client.getInstructions()).toContain('get_usage_guide');
+  const { tools } = await client.listTools();
+  const guide = tools.find((tool) => tool.name === 'get_usage_guide');
+  expect(guide?.annotations?.readOnlyHint).toBe(true);
+  const result = await client.callTool({ name: 'get_usage_guide' });
+  expect(result.isError).toBeFalsy();
+  expect(result.content).toEqual([
+    { type: 'text', text: expect.stringContaining('{{output_requirements}}') },
   ]);
 });
 

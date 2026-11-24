@@ -13,10 +13,16 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { registerToolboxTools, type StudioToolDependencies } from './mcp-tools';
+import {
+  READ_ONLY,
+  registerToolboxTools,
+  textResult,
+  type StudioToolDependencies,
+} from './mcp-tools';
 import { registerTemplateTools } from './mcp-template-tools';
 import { registerAssetTools } from './mcp-asset-tools';
 import { registerStudioPrompts } from './mcp-prompts';
+import usageGuide from '../features/agent/usage-guide.md?raw';
 
 export const MCP_DEFAULT_PORT = 47821;
 export const MCP_CONNECTION_FILE = 'mcp.json';
@@ -97,7 +103,23 @@ export function startMcpServer(options: {
       sendJsonRpcError(response, 400, -32700, '请求体不是有效的 JSON。');
       return;
     }
-    const server = new McpServer({ name: 'mk-video-studio', version: options.version });
+    const server = new McpServer(
+      { name: 'mk-video-studio', version: options.version },
+      {
+        instructions:
+          '需要了解应用的制作流程、创作方案或提示词模板如何生效时，请阅读 get_usage_guide。',
+      },
+    );
+    server.registerTool(
+      'get_usage_guide',
+      {
+        title: '应用使用指南',
+        description:
+          '了解 MK Video Studio 如何组织项目、视频和素材，提示词模板如何选取、填入上下文并用于生成，以及编辑单集内容和修改共用模板各会影响哪些作品。',
+        annotations: READ_ONLY,
+      },
+      () => textResult(usageGuide),
+    );
     registerToolboxTools(server, options.tools);
     registerTemplateTools(server, options.tools);
     registerAssetTools(server, options.tools);
