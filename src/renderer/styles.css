@@ -1213,9 +1213,6 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
-.cloud-queue {
-  width: 100%;
-}
 .cloud-policies {
   border-top: 1px solid var(--border, #344451);
   padding-top: 16px;
@@ -1319,10 +1316,6 @@
 .cloud-card-footer .button,
 .cloud-card-footer > [aria-label='更多实例操作'] {
   height: 32px;
-}
-.cloud-card-footer > .cloud-queue {
-  min-height: 32px;
-  align-content: center;
 }
 .cloud-card-footer > [aria-label='更多实例操作'] {
   margin-left: auto;

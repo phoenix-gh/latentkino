@@ -110,64 +110,60 @@ export function RunningHubPanel({
               {uiText('设置')}
             </Button>
           </div>
-          <dl className="cloud-facts">
-            <div>
-              <dt>{uiText('显存档位')}</dt>
-              <dd>
-                {RUNNINGHUB_INSTANCE_TYPES.find((item) => item.value === settings.instanceType)
-                  ?.label ?? settings.instanceType}
-              </dd>
-            </div>
-            {status?.configured && status.queue && (
-              <>
-                <div>
-                  <dt>{uiText('Key 类型')}</dt>
-                  <dd>
-                    {uiText(KEY_TYPE_LABELS[status.queue.apiKeyType]) ?? status.queue.apiKeyType}
-                  </dd>
-                </div>
-                <div>
-                  <dt>{uiText('并发上限')}</dt>
-                  <dd>{status.queue.concurrentLimit}</dd>
-                </div>
-              </>
-            )}
-            {status?.configured && status.account?.remainCoins !== undefined && (
+          <div>
+            <dl className="cloud-facts">
               <div>
-                <dt>{uiText('RH 币')}</dt>
-                <dd>{status.account.remainCoins}</dd>
-              </div>
-            )}
-            {status?.configured && status.account?.remainMoney && (
-              <div>
-                <dt>{uiText('余额')}</dt>
+                <dt>{uiText('显存档位')}</dt>
                 <dd>
-                  {status.account.remainMoney}
-                  {status.account.currency}
+                  {RUNNINGHUB_INSTANCE_TYPES.find((item) => item.value === settings.instanceType)
+                    ?.label ?? settings.instanceType}
                 </dd>
               </div>
-            )}
-          </dl>
-          {removeConnection}
-          {status?.configured && (status.queue || status.error) && (
-            <footer className="cloud-card-footer">
-              {status.queue && (
-                <dl className="cloud-facts cloud-queue">
+              {status?.configured && status.queue && (
+                <>
                   <div>
-                    <dt>{uiText('任务')}</dt>
+                    <dt>{uiText('Key 类型')}</dt>
                     <dd>
-                      {uiText(
-                        '运行 {0} / 排队 {1}',
-                        status.queue.runningCount,
-                        status.queue.queuedCount,
-                      )}
+                      {uiText(KEY_TYPE_LABELS[status.queue.apiKeyType]) ?? status.queue.apiKeyType}
                     </dd>
                   </div>
-                </dl>
+                  <div>
+                    <dt>{uiText('并发上限')}</dt>
+                    <dd>{status.queue.concurrentLimit}</dd>
+                  </div>
+                </>
               )}
-              {status.error && <p className="muted">{status.error}</p>}
-            </footer>
-          )}
+              {status?.configured && status.account?.remainCoins !== undefined && (
+                <div>
+                  <dt>{uiText('RH 币')}</dt>
+                  <dd>{status.account.remainCoins}</dd>
+                </div>
+              )}
+              {status?.configured && status.account?.remainMoney && (
+                <div>
+                  <dt>{uiText('余额')}</dt>
+                  <dd>
+                    {status.account.remainMoney}
+                    {status.account.currency}
+                  </dd>
+                </div>
+              )}
+              {status?.configured && status.queue && (
+                <div>
+                  <dt>{uiText('任务')}</dt>
+                  <dd>
+                    {uiText(
+                      '运行 {0} / 排队 {1}',
+                      status.queue.runningCount,
+                      status.queue.queuedCount,
+                    )}
+                  </dd>
+                </div>
+              )}
+            </dl>
+            {status?.configured && status.error && <p className="muted">{status.error}</p>}
+          </div>
+          {removeConnection && <footer className="cloud-card-footer">{removeConnection}</footer>}
         </section>
       )}
       {editing && settings !== undefined && (

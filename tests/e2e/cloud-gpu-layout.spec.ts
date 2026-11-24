@@ -20,6 +20,18 @@ test('云实例随内容宽度排成三列、两列或一列，同排标题、�
       headers: [],
       cloud: binding,
     });
+    fixture.db.put('comfy_service', 'rh-fixture', {
+      name: 'RunningHub',
+      baseUrl: 'http://127.0.0.1:1',
+      enabled: true,
+      headers: [],
+      runningHub: true,
+    });
+    fixture.db.put('runninghub_settings', 'runninghub', {
+      hasKey: true,
+      instanceType: 'default',
+      serviceId: 'rh-fixture',
+    });
     fixture.db.put('cloud_runtime', cloudKey(binding), {
       instance: {
         id: binding.instanceId,
@@ -35,8 +47,6 @@ test('云实例随内容宽度排成三列、两列或一列，同排标题、�
         const original = (ipcMain as any)._invokeHandlers.get('studio:request');
         ipcMain.removeHandler('studio:request');
         ipcMain.handle('studio:request', (event, method, input) => {
-          if (method === 'cloud.runningHubSettings')
-            return { ok: true, value: { hasKey: true, instanceType: 'default' } };
           if (method === 'cloud.runningHubStatus')
             return {
               ok: true,
@@ -74,7 +84,11 @@ test('云实例随内容宽度排成三列、两列或一列，同排标题、�
       const grid = page.getByRole('region', { name: '已配置的云实例' });
       const cards = grid.getByRole('region');
       await expect(cards).toHaveCount(3);
-      await expect(grid.getByText('运行 0 / 排队 0')).toBeVisible();
+      const runningHub = grid.getByRole('region', { name: 'RunningHub 平台' });
+      const queue = runningHub.getByText('运行 0 / 排队 0');
+      const removeConnection = runningHub.getByRole('button', { name: '移除 ComfyUI 连接' });
+      await expect(queue).toBeVisible();
+      await expect(removeConnection).toBeVisible();
       for (const [width, columns] of [
         [1600, 3],
         [1180, 2],
@@ -82,6 +96,11 @@ test('云实例随内容宽度排成三列、两列或一列，同排标题、�
         [900, 1],
       ]) {
         await page.setViewportSize({ width, height: 900 });
+        const queueBottom = await queue.evaluate((value) => value.getBoundingClientRect().bottom);
+        const removeTop = await removeConnection.evaluate(
+          (button) => button.getBoundingClientRect().top,
+        );
+        expect(removeTop).toBeGreaterThan(queueBottom);
         const metrics = await cards.evaluateAll((elements) =>
           elements.map((card) => {
             const bounds = card.getBoundingClientRect();
@@ -111,6 +130,11 @@ test('云实例随内容宽度排成三列、两列或一列，同排标题、�
         }
         if (columns === 3) await grid.screenshot({ path: resolve('.cache/cloud-gpu-aligned.png') });
       }
+      await removeConnection.click();
+      const dialog = page.getByRole('dialog', { name: '删除 ComfyUI 连接' });
+      await expect(dialog).toContainText('删除“RunningHub”？');
+      await dialog.getByRole('button', { name: '取消' }).click();
+      await expect(dialog).toBeHidden();
     } finally {
       await app.close();
     }
