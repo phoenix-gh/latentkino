@@ -2,6 +2,27 @@
 // 本地仍在编辑的字段保留草稿，两边都改过同一字段时报冲突。
 import type { BoardShot } from './types';
 
+/** 新建分镜段默认有一个 5 秒镜头，工作台和外部 agent 使用同一初始结构。 */
+export function newBoardShot(videoId: string, order: number, title: string): BoardShot {
+  const now = new Date().toISOString();
+  return {
+    id: crypto.randomUUID(),
+    videoId,
+    order,
+    title,
+    revision: 0,
+    createdAt: now,
+    updatedAt: now,
+    description: '',
+    transition: '',
+    ambience: '',
+    seconds: 5,
+    referenceVersionIds: [],
+    active: true,
+    shots: [{ id: crypto.randomUUID(), start: 0, end: 5, text: '' }],
+  };
+}
+
 /** 后台结果只更新未被本地再次编辑的字段，避免覆盖其他分镜段的草稿。 */
 export function mergeShotDrafts(
   fresh: BoardShot[],

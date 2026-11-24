@@ -47,7 +47,7 @@ import { VideoSettingsDialog } from '../settings/VideoSettingsDialog';
 import { GenerationDialog, type GenerationChoice } from '../jobs/GenerationDialog';
 import { HistoryDrawer } from '../history/HistoryDrawer';
 import { EpisodeAssetsWorkbench } from './EpisodeAssetsWorkbench';
-import { mergeShotDrafts } from './shot-drafts';
+import { mergeShotDrafts, newBoardShot } from './shot-drafts';
 import { LAST_FRAME_ID, type BoardImageTarget, type BoardShot, type ShotBeat } from './types';
 import {
   keyframeAt,
@@ -102,6 +102,16 @@ type PromptDrafts = Record<string, PromptPair>;
 
 const PRODUCTION_COLLAPSED_KEY = 'storyboard-production-collapsed';
 const PRODUCTION_TAB_KEY = 'storyboard-production-tab';
+
+/** 保存分镜内容本身可能让翻译状态过期，核对并发修改时只比较可编辑的提示词字段。 */
+function samePromptContent(left: PromptPair | undefined, right: PromptPair) {
+  return (
+    left?.zh === right.zh &&
+    left.en === right.en &&
+    left.submitLanguage === right.submitLanguage &&
+    left.description === right.description
+  );
+}
 
 /** 比较是否有未保存修改时忽略服务端派生和版本字段。 */
 function editableContent(shots: BoardShot[]) {
@@ -196,6 +206,7 @@ function BoardSession({
   const revision = useRef(workspace.video.revision);
   const draftRef = useRef(shots);
   const promptDraftRef = useRef(promptDrafts);
+  const originalPrompts = useRef(new Map<string, PromptPair>());
   const supplementGuard = useRef<((next: () => void) => void) | null>(null);
   draftRef.current = shots;
   promptDraftRef.current = promptDrafts;
@@ -262,8 +273,13 @@ function BoardSession({
   useEffect(() => {
     live.current = true;
     void reload().catch((reason) => toast.error(reason.message));
+    const unsubscribe = window.studio.subscribe((event) => {
+      if (event.type === 'agent.storyboard.updated' && event.entityId === workspace.video.id)
+        void reload().catch((reason) => toast.error(reason.message));
+    });
     return () => {
       live.current = false;
+      unsubscribe();
     };
   }, [workspace.video.id]);
 
@@ -319,8 +335,10 @@ function BoardSession({
     if (savedPrompts) {
       const remaining = { ...promptDraftRef.current };
       for (const [segmentId, prompts] of Object.entries(savedPrompts)) {
-        if (JSON.stringify(remaining[segmentId]) === JSON.stringify(prompts))
+        if (JSON.stringify(remaining[segmentId]) === JSON.stringify(prompts)) {
           delete remaining[segmentId];
+          originalPrompts.current.delete(segmentId);
+        }
       }
       promptDraftRef.current = remaining;
       setPromptDrafts(remaining);
@@ -412,8 +430,14 @@ function BoardSession({
           for (const [segmentId, prompts] of Object.entries(promptsToSave)) {
             const segment = latest.segments.find((item) => item.id === segmentId);
             if (!segment) continue;
-            if (JSON.stringify(segment.prompts) !== JSON.stringify(prompts))
-              await unwrap(window.studio.segments.save({ ...segment, prompts }));
+            if (!samePromptContent(segment.prompts, prompts)) {
+              if (!samePromptContent(originalPrompts.current.get(segmentId), segment.prompts))
+                throw new Error(uiText('本段提示词已在其他位置更新，请重新打开视频后核对。'));
+              const saved = await unwrap(window.studio.segments.save({ ...segment, prompts }));
+              originalPrompts.current.set(segmentId, saved.prompts);
+            } else {
+              originalPrompts.current.set(segmentId, segment.prompts);
+            }
             savedPrompts[segmentId] = prompts;
           }
         }
@@ -440,7 +464,15 @@ function BoardSession({
 
   function changePrompts(segment: Segment, prompts: PromptPair) {
     if (busy) return;
+    // 首次编辑时记下屏幕上的正文，保存时与数据库比较，避免覆盖 agent 的并发修改。
+    const original = originalPrompts.current.get(segment.id) ?? segment.prompts;
     const next = { ...promptDraftRef.current, [segment.id]: prompts };
+    if (samePromptContent(prompts, original)) {
+      delete next[segment.id];
+      originalPrompts.current.delete(segment.id);
+    } else {
+      originalPrompts.current.set(segment.id, original);
+    }
     promptDraftRef.current = next;
     setPromptDrafts(next);
   }
@@ -463,23 +495,11 @@ function BoardSession({
   }
 
   function addShot() {
-    const now = new Date().toISOString();
-    const shot: BoardShot = {
-      id: crypto.randomUUID(),
-      videoId: workspace.video.id,
-      revision: 0,
-      createdAt: now,
-      updatedAt: now,
-      order: shots.length,
-      title: uiText('分镜段 {0}', shots.length + 1),
-      description: '',
-      shots: [{ id: crypto.randomUUID(), start: 0, end: 5, text: '' }],
-      transition: '',
-      ambience: '',
-      seconds: 5,
-      referenceVersionIds: [],
-      active: true,
-    };
+    const shot = newBoardShot(
+      workspace.video.id,
+      shots.length,
+      uiText('分镜段 {0}', shots.length + 1),
+    );
     updateShots((rows) => [...rows, shot]);
     selectShot(shot.id);
   }

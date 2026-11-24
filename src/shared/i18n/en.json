@@ -854,6 +854,7 @@
   "同步节点定义": "Sync node definitions",
   "名称": "Name",
   "后台进程已退出，请重新打开应用。": "The background process exited. Reopen the app.",
+  "本段提示词已在其他位置更新，请重新打开视频后核对。": "This segment’s prompt was edited elsewhere. Reopen the video to review the change.",
   "后台进程无响应，请查看任务状态，勿重复提交。": "The background process is unresponsive. Check task status before submitting again.",
   "后段入点": "Next segment in point",
   "后段出点": "Next segment out point",

@@ -68,6 +68,7 @@ import { AgentDraftService } from '../features/agent/draft-service';
 import { AgentTemplateService } from '../features/agent/template-service';
 import { AgentAssetService } from '../features/agent/asset-service';
 import { AgentScriptService } from '../features/agent/script-service';
+import { AgentVideoCreationService } from '../features/agent/video-creation-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -172,6 +173,16 @@ export function createRouter(
   const agentTemplates = new AgentTemplateService(db, promptOverrides, creativeSchemes);
   const agentAssets = new AgentAssetService(db, projects, assets, assetDrafts, notify);
   const agentScripts = new AgentScriptService(db, projects, authoring, notify);
+  const agentVideoCreation = new AgentVideoCreationService(
+    db,
+    projects,
+    storyboard,
+    settings,
+    authoring,
+    storyboardContinuation,
+    jobs,
+    notify,
+  );
   const routes = {
     /** 外部 agent（MCP）使用的接口；主进程的 MCP 服务转发到这里，界面只取用推送的草稿。 */
     agent: {
@@ -215,6 +226,11 @@ export function createRouter(
       generateVideoScript: (input: unknown) => agentScripts.generateVideoScript(input),
       getScriptGenerationStatus: (input: unknown) => agentScripts.getScriptGenerationStatus(input),
       saveVideoScript: (input: unknown) => agentScripts.saveVideoScript(input),
+      getVideoStoryboard: (input: unknown) => agentVideoCreation.getBoard(input),
+      saveStoryboardShot: (input: unknown) => agentVideoCreation.saveShot(input),
+      saveSegmentVideoPrompt: (input: unknown) => agentVideoCreation.savePrompt(input),
+      submitSegmentVideo: (input: unknown) => agentVideoCreation.submit(input),
+      getSegmentVideoJob: (input: unknown) => agentVideoCreation.getJob(input),
     },
     favorites: {
       list: () => favorites.list(),

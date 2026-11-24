@@ -102,9 +102,11 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'get_asset',
     'get_scheme',
     'get_script_generation_status',
+    'get_segment_video_job',
     'get_template',
     'get_usage_guide',
     'get_video_context',
+    'get_video_storyboard',
     'import_asset_image',
     'list_asset_compositions',
     'list_assets',
@@ -115,9 +117,12 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'preview_template',
     'save_asset_draft',
     'save_prompt_fragment',
+    'save_segment_video_prompt',
+    'save_storyboard_shot',
     'save_template',
     'save_video_script',
     'share_asset',
+    'submit_segment_video',
     'toolbox_apply_draft',
     'toolbox_capabilities',
     'toolbox_history',
@@ -130,6 +135,13 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name);
   expect(readOnly).toContain('get_template');
   expect(readOnly).toContain('get_asset');
+  expect(readOnly).toContain('get_video_storyboard');
+  expect(readOnly).toContain('get_segment_video_job');
+  expect(tools.find((tool) => tool.name === 'submit_segment_video')?.annotations).toMatchObject({
+    readOnlyHint: false,
+    idempotentHint: false,
+    openWorldHint: true,
+  });
   expect(readOnly).not.toContain('save_template');
   expect(readOnly).not.toContain('save_asset_draft');
   const result = await client.callTool({
@@ -258,6 +270,42 @@ test('get_asset attaches preview images and strips internal previewFiles from JS
   const content = result.content as { type: string; text?: string }[];
   expect(JSON.parse(content[0].text!)).not.toHaveProperty('previewFiles');
   expect(content.filter((item) => item.type === 'image')).toHaveLength(1);
+});
+
+test('requires a revision to submit video and preserves job metadata when the result file is missing', async () => {
+  const videoId = '8d72989d-fa81-409a-81d7-553c5eb8a872';
+  const jobId = '23e73706-9a2d-4561-b751-8d4adca3fb44';
+  const calls: string[] = [];
+  const job = {
+    videoId,
+    jobId,
+    status: 'succeeded',
+    results: [{ resultId: 'result', fileId: 'file' }],
+  };
+  const { server } = await startServer({
+    callStudio: async (method) => {
+      calls.push(method);
+      if (method === 'agent.getSegmentVideoJob') return { ok: true, value: job };
+      return { ok: false, error: { code: 'NOT_FOUND', message: '文件已移走' } };
+    },
+    loadPreview: async () => {
+      throw Error('缺失文件不能预览');
+    },
+  });
+  const client = await connectClient(server.url);
+  const invalid = await client.callTool({
+    name: 'submit_segment_video',
+    arguments: { videoId, segmentId: jobId },
+  });
+  expect(invalid.isError).toBe(true);
+  expect(calls).toEqual([]);
+  const result = await client.callTool({
+    name: 'get_segment_video_job',
+    arguments: { videoId, jobId },
+  });
+  expect(result.isError).toBeFalsy();
+  expect(result.content).toEqual([{ type: 'text', text: JSON.stringify(job, null, 2) }]);
+  expect(calls).toEqual(['agent.getSegmentVideoJob', '_files.resolve']);
 });
 
 test('reports studio errors as tool errors instead of protocol failures', async () => {

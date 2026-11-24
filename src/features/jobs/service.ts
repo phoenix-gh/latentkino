@@ -250,14 +250,7 @@ export class GenerationService {
   }): Job[] {
     const workspace = this.projects.workspace(input.videoId);
     const continuous = workspace.video.productionMode === 'continuous';
-    assert(
-      continuous
-        ? workspace.video.brief.trim()
-        : workspace.video.stageStates.plan === 'confirmed' ||
-            workspace.video.stageStates.assets === 'confirmed',
-      'PLAN_UNCONFIRMED',
-      continuous ? '请先填写创意。' : '请先确认生成方案。',
-    );
+    if (continuous) assert(workspace.video.brief.trim(), 'PLAN_UNCONFIRMED', '请先填写创意。');
     assert(
       input.segmentIds.length > 0 && new Set(input.segmentIds).size === input.segmentIds.length,
       'INVALID_SEGMENTS',
@@ -269,6 +262,15 @@ export class GenerationService {
         const segment = workspace.segments.find((candidate) => candidate.id === segmentId);
         assert(segment, 'VIDEO_MISMATCH');
         if (!continuous) {
+          // 分镜工作台允许逐段确认；其他段还在编辑时，整集方案仍是待确认。
+          const stages = workspace.video.stageStates;
+          assert(
+            stages.plan === 'confirmed' ||
+              stages.assets === 'confirmed' ||
+              (stages.plan === 'pending_confirmation' && segment.planSource?.boardShotId),
+            'PLAN_UNCONFIRMED',
+            '请先确认生成方案。',
+          );
           assertBoardPlanSource(this.db, segment);
           assert(
             segment.confirmedRevision === segment.revision,

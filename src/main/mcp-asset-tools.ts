@@ -54,7 +54,7 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '读取视频剧本与分镜',
       description:
-        '读取单个视频的项目画风、创作方案、各阶段内容（创意、剧本、分镜、素材方案等）与分段列表。用来理解本集剧情、从中提取或补齐本集素材。',
+        '读取单个视频的项目画风、创作方案、各阶段内容（创意、剧本、分镜、素材方案等）与分段列表。用来理解本集剧情、从中提取或补齐本集素材。编辑视频创作工作台的分镜或提交视频时，用 get_video_storyboard 取得当前修订号。',
       inputSchema: {
         videoId: z.string().uuid().describe('list_videos 返回的视频 id'),
       },
