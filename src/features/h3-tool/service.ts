@@ -18,6 +18,7 @@ import type { Favorite } from '../favorites/types';
 import { toolMediaOwner } from '../../storage/media-layout';
 import {
   assert,
+  StudioError,
   type GenerationResult,
   type GenerationSnapshot,
   type Job,
@@ -88,7 +89,15 @@ const toolMediaImport = z.union([
 ]);
 
 export class H3ToolService {
-  private readonly inFlightRewrites = new Map<string, Promise<string>>();
+  private readonly preparingVideos = new Map<string, AbortController>();
+  private readonly inFlightRewrites = new Map<
+    string,
+    {
+      requestId: string;
+      result: Promise<string>;
+      waiters: number;
+    }
+  >();
 
   constructor(
     private db: StudioDb,
@@ -261,7 +270,13 @@ export class H3ToolService {
     return { ...image, name: '历史生成图片' };
   }
 
-  async create(rawInput: H3ToolInput): Promise<Job> {
+  async create(rawInput: H3ToolInput & { requestId?: string }): Promise<Job> {
+    const jobId = z.string().uuid().optional().parse(rawInput.requestId) ?? randomUUID();
+    assert(
+      !this.preparingVideos.has(jobId) && !this.db.get('job', jobId),
+      'DUPLICATE_REQUEST',
+      '这次视频提交已存在。',
+    );
     const input = inputSchema.parse(rawInput);
     validateH3Input(input);
     const generated = toolGenerationInput(input);
@@ -298,10 +313,33 @@ export class H3ToolService {
       ),
     );
     if (input.autoRewrite) {
-      snapshot.prompt = await this.rewrite(input, workflow, media);
+      const controller = new AbortController();
+      this.preparingVideos.set(jobId, controller);
+      try {
+        snapshot.prompt = await this.rewrite(input, workflow, media, controller.signal);
+        controller.signal.throwIfAborted();
+      } finally {
+        this.preparingVideos.delete(jobId);
+      }
       snapshot.prompts = { zh: '', en: snapshot.prompt, submitLanguage: 'en', syncState: 'synced' };
     }
-    return this.enqueue(snapshot);
+    return this.enqueue(snapshot, jobId);
+  }
+
+  /** 同一编号贯穿提示词整理和入队，取消跨过入队边界时仍只作用于这次提交。 */
+  async cancelSubmission(input: { requestId: string }) {
+    const jobId = z.string().uuid().parse(input.requestId);
+    const preparing = this.preparingVideos.get(jobId);
+    if (preparing) {
+      preparing.abort(new StudioError('H3_SUBMISSION_CANCELLED', '已取消视频提交。'));
+      return { message: '已取消视频提交。' };
+    }
+    const job = this.db.get<Job>('job', jobId)?.data;
+    assert(job?.snapshot.tool?.kind === 'h3-video', 'JOB_NOT_FOUND', '没有找到这次视频提交。');
+    const result = await this.jobs.cancel({ jobId });
+    return {
+      message: result.cancelRequested ? (result.error ?? '已取消视频任务。') : '视频任务已结束。',
+    };
   }
 
   async generateImage(input: {
@@ -578,7 +616,12 @@ export class H3ToolService {
     };
   }
 
-  private async rewrite(input: H3ToolInput, workflow: Workflow, media: ToolMedia[]) {
+  private async rewrite(
+    input: H3ToolInput,
+    workflow: Workflow,
+    media: ToolMedia[],
+    signal: AbortSignal,
+  ) {
     const generated = toolGenerationInput(input);
     const values = Object.fromEntries(
       operationVariableKeys(ADAPTER_REWRITE_OPERATION_KEY).map((key) => [key, '']),
@@ -642,38 +685,61 @@ export class H3ToolService {
     const cacheId = `h3-rewrite:${signature}`;
     const cached = this.db.get<{ prompt: string }>('h3_tool_rewrite', cacheId)?.data;
     if (typeof cached?.prompt === 'string' && cached.prompt.trim()) return cached.prompt;
-    const existing = this.inFlightRewrites.get(cacheId);
-    if (existing) return existing;
-    // 并发生成共享同一次整理；只持久化完整成功的结果，失败后允许重新尝试。
-    const pending = this.generateRewrite(request, provider, model)
-      .then((prompt) => {
-        this.db.put('h3_tool_rewrite', cacheId, { prompt });
-        return prompt;
-      })
-      .finally(() => this.inFlightRewrites.delete(cacheId));
-    this.inFlightRewrites.set(cacheId, pending);
-    return pending;
+    const shared =
+      this.inFlightRewrites.get(cacheId) ?? this.startRewrite(cacheId, request, provider, model);
+    shared.waiters++;
+    // 相同输入可以共享文字请求；取消其中一条必须立即退出，最后一条退出时才中止网络请求。
+    return new Promise<string>((resolve, reject) => {
+      const cancel = () => {
+        shared.waiters--;
+        if (shared.waiters === 0 && this.inFlightRewrites.get(cacheId) === shared) {
+          this.inFlightRewrites.delete(cacheId);
+          this.llm.cancel(shared.requestId);
+        }
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', cancel, { once: true });
+      void shared.result
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', cancel));
+    });
   }
 
-  private async generateRewrite(
+  private startRewrite(
+    cacheId: string,
     request: ReturnType<typeof buildRewriteRequest>,
     provider: Provider,
     model: ModelConfig,
   ) {
-    const raw = await this.llm.generate(provider, model, request.messages, {
-      stage: 'H3 工具 · 提示词整理',
-      template: request.template,
-    });
-    const written = parseGeneratedPrompts(raw, 'en');
-    assert(written.en?.trim(), 'EMPTY_PROMPT', 'H3 格式整理未返回有效提示词。');
-    return written.en!;
+    const requestId = randomUUID();
+    const result = this.llm
+      .withCancellation(requestId, async () => {
+        const raw = await this.llm.generate(provider, model, request.messages, {
+          stage: 'H3 工具 · 提示词整理',
+          template: request.template,
+        });
+        const written = parseGeneratedPrompts(raw, 'en');
+        assert(written.en?.trim(), 'EMPTY_PROMPT', 'H3 格式整理未返回有效提示词。');
+        return written.en!;
+      })
+      .then((prompt) => {
+        this.db.put('h3_tool_rewrite', cacheId, { prompt });
+        return prompt;
+      })
+      .finally(() => {
+        if (this.inFlightRewrites.get(cacheId)?.requestId === requestId)
+          this.inFlightRewrites.delete(cacheId);
+      });
+    const shared = { requestId, result, waiters: 0 };
+    this.inFlightRewrites.set(cacheId, shared);
+    return shared;
   }
 
-  private enqueue(snapshot: GenerationSnapshot): Job {
+  private enqueue(snapshot: GenerationSnapshot, jobId: string = randomUUID()): Job {
     // projectId 仅保留任务执行接口要求的作用域标识；不创建项目记录，也不挂在项目树下。
     const job = this.db.put(
       'job',
-      randomUUID(),
+      jobId,
       {
         projectId: H3_TOOL_SCOPE,
         status: 'created',

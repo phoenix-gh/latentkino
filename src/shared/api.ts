@@ -47,6 +47,7 @@ export const API_METHODS = {
     'list',
     'remove',
     'create',
+    'cancelSubmission',
     'importMedia',
     'importFavorites',
     'importHistoryImage',

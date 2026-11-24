@@ -1009,6 +1009,65 @@ test('simultaneous identical video requests share one rewrite and still create s
   expect(jobs[0].id).not.toBe(jobs[1].id);
 });
 
+test('取消共享改写中的一条提交，另一条仍可入队并按原编号取消', async () => {
+  const { tool, settings, llm, db } = fixture();
+  settings.resolveModel = vi.fn().mockReturnValue({ provider: {}, model: {} });
+  let finish!: (text: string) => void;
+  const rewrite = vi.spyOn(llm, 'generate').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const input = { ...DEFAULT_H3_INPUT, prompt: '开门', autoRewrite: true };
+  const firstId = randomUUID();
+  const secondId = randomUUID();
+  const first = tool.create({ ...input, requestId: firstId });
+  const second = tool.create({ ...input, requestId: secondId });
+  await tool.cancelSubmission({ requestId: firstId });
+  await expect(first).rejects.toMatchObject({ code: 'H3_SUBMISSION_CANCELLED' });
+  expect(db.list('job')).toHaveLength(0);
+  finish('integrated_multimodal_description: the door opens');
+  const queued = await second;
+  expect(queued.id).toBe(secondId);
+  expect(rewrite).toHaveBeenCalledTimes(1);
+  await tool.cancelSubmission({ requestId: secondId });
+  expect(db.require<Job>('job', secondId)).toMatchObject({
+    cancelRequested: true,
+    status: 'interrupted',
+  });
+  expect(db.list('job')).toHaveLength(1);
+});
+
+test('取消最后一条提交后立即重试，迟到的改写结果不能入队或写入缓存', async () => {
+  const { tool, settings, llm, db } = fixture();
+  settings.resolveModel = vi.fn().mockReturnValue({ provider: {}, model: {} });
+  let finishCancelled!: (text: string) => void;
+  const rewrite = vi
+    .spyOn(llm, 'generate')
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishCancelled = resolve;
+        }),
+    )
+    .mockResolvedValue('integrated_multimodal_description: new answer');
+  const input = { ...DEFAULT_H3_INPUT, prompt: '开门', autoRewrite: true };
+  const requestId = randomUUID();
+  const first = tool.create({ ...input, requestId });
+  await tool.cancelSubmission({ requestId });
+  await expect(first).rejects.toMatchObject({ code: 'H3_SUBMISSION_CANCELLED' });
+  const next = await tool.create(input);
+  finishCancelled('integrated_multimodal_description: obsolete answer');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(db.list('job')).toHaveLength(1);
+  expect(next.snapshot.prompt).toContain('new answer');
+  expect(db.list('h3_tool_rewrite')).toEqual([
+    expect.objectContaining({ prompt: next.snapshot.prompt }),
+  ]);
+  expect(rewrite).toHaveBeenCalledTimes(2);
+});
+
 test('disabled shots stay in history but only enabled shots reach the LLM and video executor', async () => {
   const { tool, settings, llm, jobs, db } = fixture();
   settings.resolveModel = vi.fn().mockReturnValue({ provider: {}, model: {} });

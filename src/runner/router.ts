@@ -252,6 +252,8 @@ export function createRouter(
       remove: (input: Parameters<H3ToolService['remove']>[0]) =>
         media.withExclusiveAccess(() => h3Tool.remove(input)),
       create: (input: Parameters<H3ToolService['create']>[0]) => h3Tool.create(input),
+      cancelSubmission: (input: Parameters<H3ToolService['cancelSubmission']>[0]) =>
+        h3Tool.cancelSubmission(input),
       importMedia: (input: Parameters<H3ToolService['importMedia']>[0]) =>
         h3Tool.importMedia(input),
       importHistoryImage: (input: Parameters<H3ToolService['importHistoryImage']>[0]) =>

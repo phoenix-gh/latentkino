@@ -9,6 +9,7 @@ import {
   FolderOpen,
   Save,
   Sparkles,
+  Square,
   WandSparkles,
 } from 'lucide-react';
 import type { Settings } from '../../shared/domain';
@@ -62,7 +63,8 @@ export function H3ToolPage({
   setGuard?: (guard: ((next: () => void) => void) | null) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
-  const [pending, setPending] = useState(false);
+  const [submissionId, setSubmissionId] = useState('');
+  const [cancelling, setCancelling] = useState(false);
   const [outputTab, setOutputTab] = useState<'video' | 'storyboard'>('video');
   const [boardTarget, setBoardTarget] = useState<ToolBoardTarget>({ kind: 'grid' });
   const [rewriting, setRewriting] = useState(false);
@@ -80,6 +82,7 @@ export function H3ToolPage({
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
   const [invalidField, setInvalidField] = useState('');
   const submitting = useRef(false);
+  const cancelIntent = useRef('');
   const promptRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -99,6 +102,7 @@ export function H3ToolPage({
     setInvalidField('');
     setBoardBusy(false);
   }, []);
+  const pending = !!submissionId || cancelling;
   const record = useVideoRecord({
     blocked:
       pending || rewriting || importing || boardBusy || !!imageDestination || !!favoriteDestination,
@@ -363,21 +367,43 @@ export function H3ToolPage({
   async function generate() {
     if (submitting.current) return;
     submitting.current = true;
-    setPending(true);
+    const requestId = crypto.randomUUID();
+    setSubmissionId(requestId);
     setInvalidField('');
     try {
       validateH3Input(input);
-      const job = await unwrap(window.studio.h3Tool.create(structuredClone(input)));
+      const result = await window.studio.h3Tool.create({ ...structuredClone(input), requestId });
+      if (!result.ok) {
+        if (result.error.code === 'H3_SUBMISSION_CANCELLED') return;
+        throw new Error(result.error.message);
+      }
+      const job = result.value;
       setOffset(0);
       setSelectedId(job.id);
-      showNotice('视频任务已加入队列。');
+      setOutputTab('video');
+      if (cancelIntent.current !== requestId) showNotice('视频任务已加入队列。');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       focusInputError(message);
       showNotice(message);
     } finally {
       submitting.current = false;
-      setPending(false);
+      setSubmissionId('');
+    }
+  }
+  async function cancelSubmission() {
+    if (!submissionId || cancelling) return;
+    cancelIntent.current = submissionId;
+    setCancelling(true);
+    try {
+      const result = await unwrap(
+        window.studio.h3Tool.cancelSubmission({ requestId: submissionId }),
+      );
+      showNotice(result.message);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : String(error));
+    } finally {
+      setCancelling(false);
     }
   }
   function useGeneratedImage(media: ToolMedia) {
@@ -665,12 +691,19 @@ export function H3ToolPage({
               <div className="h3-generate-button-group">
                 <Button
                   primary
-                  disabled={controlsBusy || importing}
-                  loading={pending}
-                  onClick={generate}
+                  disabled={pending ? cancelling : controlsBusy || importing}
+                  loading={cancelling}
+                  title={
+                    pending
+                      ? input.autoRewrite
+                        ? '正在整理提示词，点击取消本次提交'
+                        : '正在提交视频任务，点击取消'
+                      : undefined
+                  }
+                  onClick={() => (pending ? void cancelSubmission() : void generate())}
                 >
-                  <Sparkles size={17} />
-                  {pending ? (input.autoRewrite ? '整理提示词并提交…' : '正在提交…') : '生成视频'}
+                  {pending ? <Square size={15} /> : <Sparkles size={17} />}
+                  {cancelling ? '正在取消…' : pending ? '取消提交' : '生成视频'}
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger
