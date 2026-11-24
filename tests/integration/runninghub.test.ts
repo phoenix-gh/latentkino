@@ -148,7 +148,7 @@ test('RunningHub settings create a read-only execution service and keep the key 
       expect(JSON.stringify(f.db.list('runninghub_settings'))).not.toContain('rh-secret');
       expect(() =>
         settings.saveComfyService({ ...service, name: 'changed', revision: service.revision }),
-      ).toThrow(/RunningHub/);
+      ).toThrow(expect.objectContaining({ code: 'CLOUD_SERVICE_READONLY' }));
       expect(settings.generationTarget(saved.serviceId)?.provider).toBe('runninghub');
       const status = await runningHub.status();
       expect(status).toMatchObject({

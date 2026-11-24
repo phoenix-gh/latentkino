@@ -15,6 +15,7 @@ import {
   HardDrive,
   Play,
   Plug,
+  Settings2,
   Terminal,
   UserRound,
 } from 'lucide-react';
@@ -38,11 +39,21 @@ type SettingsPage = keyof typeof settingsPages;
 const pageKeys = Object.keys(settingsPages) as SettingsPage[];
 
 export function ColabPanel({
+  settingsOpen,
+  onEdit,
+  onClose,
+  onConfiguredChange,
+  refreshRequest,
   registeredModels,
   pluginSources,
   onSources,
   refreshSettings,
 }: {
+  settingsOpen: boolean;
+  onEdit: () => void;
+  onClose: () => void;
+  onConfiguredChange: (configured: boolean) => void;
+  refreshRequest: number;
   registeredModels: CatalogModel[];
   pluginSources: string[];
   onSources: (tab: SourceTab) => void;
@@ -60,7 +71,6 @@ export function ColabPanel({
     !!state?.pluginJobs?.some((job) => job.status === 'running' || job.status === 'queued');
   const busy = manualBusy || queueActive;
   const [authorizationUrl, setAuthorizationUrl] = useState('');
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [buildError, setBuildError] = useState('');
   const [view, setView] = useState<SettingsPage>('connection');
   const [logOrder, setLogOrder] = useState<readonly ColabScriptAction[]>(colabScriptActions);
@@ -80,35 +90,36 @@ export function ColabPanel({
   const pendingPoll = useRef<Promise<void> | undefined>(undefined);
   const api = window.studio.cloud;
   const mounted = useRef(false);
+  const lastRemoteRefresh = useRef(refreshRequest);
   const phase = state?.phase;
+  const configured = state && !!state.email;
+  useEffect(() => {
+    if (configured !== undefined) onConfiguredChange(configured);
+  }, [configured, onConfiguredChange]);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect(() => {
     const interval = workLabel || state?.task || queueActive ? 1000 : 5000;
     let live = true;
-    const timer = setInterval(() => {
-      void unwrap(api.colabState())
-        .then((value) => {
-          if (live) setState(value);
-        })
-        .catch(() => {});
-    }, interval);
+    async function readState(reportError: boolean) {
+      try {
+        const saved = await unwrap(api.colabState());
+        if (live) setState(saved);
+      } catch (error) {
+        if (live && reportError) setNotice(error instanceof Error ? error.message : String(error));
+      }
+    }
+    void readState(true);
+    const timer = setInterval(() => void readState(false), interval);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [api, workLabel, state?.task, queueActive]);
-  useEffect(() => {
-    mounted.current = true;
-    void unwrap(api.colabState())
-      .then((value) => {
-        if (mounted.current) setState(value);
-      })
-      .catch((error) => {
-        if (mounted.current) setNotice(error instanceof Error ? error.message : String(error));
-      });
-    return () => {
-      mounted.current = false;
-    };
-  }, [api]);
+  }, [api, workLabel, state?.task, queueActive, refreshRequest]);
   useEffect(() => {
     if (!state?.email) return;
     let live = true;
@@ -124,6 +135,8 @@ export function ColabPanel({
     };
   }, [api, state?.email]);
   useEffect(() => {
+    const requested = lastRemoteRefresh.current !== refreshRequest;
+    lastRemoteRefresh.current = refreshRequest;
     if (!phase || phase === 'off' || queueActive) return;
     let live = true;
     async function refreshInBackground() {
@@ -141,17 +154,16 @@ export function ColabPanel({
         pendingPoll.current = undefined;
       }
     }
-    const timer = setInterval(
-      () => {
-        if (!active.current && !pendingPoll.current) pendingPoll.current = refreshInBackground();
-      },
-      phase === 'running' ? 30000 : 4000,
-    );
+    const refresh = () => {
+      if (!active.current && !pendingPoll.current) pendingPoll.current = refreshInBackground();
+    };
+    if (requested) refresh();
+    const timer = setInterval(refresh, phase === 'running' ? 30000 : 4000);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, [api, phase, queueActive]);
+  }, [api, phase, queueActive, refreshRequest]);
   useEffect(() => setBuildError(''), [state?.runtimeId, state?.workspace?.id]);
   async function act(action: () => Promise<void>) {
     if (active.current) return;
@@ -351,13 +363,13 @@ export function ColabPanel({
     </>
   );
   return (
-    <section className="cloud-platform" aria-label="Google Colab 平台">
+    <>
       <NoticeToast message={notice} />
       {settingsOpen && !authorizationUrl && (
         <Modal
           wide
           title="Colab 设置"
-          onClose={() => setSettingsOpen(false)}
+          onClose={onClose}
           headerActions={
             <span className="colab-phase" data-running={phase === 'running'}>
               {phase ? phases[phase] : '读取状态中'}
@@ -580,28 +592,53 @@ export function ColabPanel({
           </div>
         </Modal>
       )}
-      <div className="cloud-platform-identity">
-        <Cloud size={20} />
-        <div>
-          <strong>Google Colab</strong>
-          {(workLabel || state?.task) && (
-            <span role="status" title={state?.progress}>
-              {' '}
-              · {workLabel || state?.task}中
-            </span>
-          )}
-          {state?.runtimeId && <p className="muted">运行时 ID · {state.runtimeId}</p>}
-          <p className="muted">
-            {state?.email ? state.email + ' · ' + phases[state.phase] : '未连接 Google 账号'}
-          </p>
-        </div>
-      </div>
-      <div className="row">
-        <Button small onClick={() => setSettingsOpen(true)}>
-          设置
-        </Button>
-        {powerControl}
-      </div>
-    </section>
+      {configured && (
+        <section className="panel cloud-card" aria-label="Google Colab 平台">
+          <div className="section-heading">
+            <div>
+              <h2>
+                <Cloud size={20} />
+                Google Colab
+              </h2>
+              <p className="muted">{state.email}</p>
+            </div>
+            <Button small onClick={onEdit}>
+              <Settings2 size={15} />
+              设置
+            </Button>
+          </div>
+          <dl className="cloud-facts">
+            <div>
+              <dt>运行状态</dt>
+              <dd>{phases[state.phase]}</dd>
+            </div>
+            <div>
+              <dt>机型</dt>
+              <dd>{selected ? colabSpecLabel(selected) : '待选择'}</dd>
+            </div>
+            {state.workspace && (
+              <div>
+                <dt>Drive 工作目录</dt>
+                <dd>{state.workspace.name}</dd>
+              </div>
+            )}
+            {state.runtimeId && (
+              <div>
+                <dt>运行时 ID</dt>
+                <dd>{state.runtimeId}</dd>
+              </div>
+            )}
+          </dl>
+          <div className="cloud-card-actions">
+            {powerControl}
+            {(workLabel || state.task) && (
+              <span role="status" title={state.progress}>
+                {workLabel || state.task}中
+              </span>
+            )}
+          </div>
+        </section>
+      )}
+    </>
   );
 }

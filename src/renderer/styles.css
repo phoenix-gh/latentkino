@@ -1168,7 +1168,12 @@
 .cloud-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  align-items: start;
   gap: 20px;
+}
+.cloud-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .cloud-card h2 {
   display: flex;
@@ -1186,6 +1191,7 @@
   gap: 20px;
 }
 .cloud-facts dt {
+  flex-shrink: 0;
   opacity: 0.65;
 }
 .cloud-facts dd {
@@ -1253,30 +1259,6 @@
 }
 .execution-target small {
   opacity: 0.7;
-}
-
-.cloud-platform {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 18px;
-  margin-bottom: 20px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--card);
-}
-.cloud-platform-identity {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.cloud-platform-identity > svg {
-  color: var(--muted-foreground);
-}
-.cloud-platform p {
-  margin: 3px 0 0;
-  font-size: 12px;
 }
 
 .cloud-power {

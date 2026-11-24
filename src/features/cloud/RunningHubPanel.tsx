@@ -23,85 +23,144 @@ const KEY_TYPE_LABELS: Record<string, string> = {
 /** 平台余额和队列变化不快，30 秒刷新一次即可。 */
 const STATUS_REFRESH_MS = 30000;
 
-export function RunningHubPanel() {
+export function RunningHubPanel({
+  editing,
+  onEdit,
+  onClose,
+  onConfiguredChange,
+  refreshRequest,
+}: {
+  editing: boolean;
+  onEdit: () => void;
+  onClose: () => void;
+  onConfiguredChange: (configured: boolean) => void;
+  refreshRequest: number;
+}) {
   const [settings, setSettings] = useState<RunningHubSettings | null>();
   const [status, setStatus] = useState<RunningHubStatus>();
-  const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState('');
-
-  async function load() {
-    const saved = await unwrap(window.studio.cloud.runningHubSettings());
-    setSettings(saved);
-    if (saved) setStatus(await unwrap(window.studio.cloud.runningHubStatus()));
-  }
 
   useEffect(() => {
     let live = true;
-    const refresh = () =>
-      load().catch((error) => {
+    async function refresh() {
+      try {
+        const saved = await unwrap(window.studio.cloud.runningHubSettings());
+        if (!live) return;
+        setSettings(saved);
+        onConfiguredChange(!!saved?.hasKey);
+      } catch (error) {
         if (live) setNotice(String(error));
-      });
+      }
+    }
+    void refresh();
+    const unsubscribe = window.studio.subscribe((event) => {
+      if (event.type === 'cloud.updated') void refresh();
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, [refreshRequest, onConfiguredChange]);
+
+  useEffect(() => {
+    if (!settings?.hasKey) return;
+    let live = true;
+    async function refresh() {
+      try {
+        const latest = await unwrap(window.studio.cloud.runningHubStatus());
+        if (live) setStatus(latest);
+      } catch (error) {
+        if (live) setNotice(String(error));
+      }
+    }
     void refresh();
     const timer = setInterval(() => void refresh(), STATUS_REFRESH_MS);
     return () => {
       live = false;
       clearInterval(timer);
     };
-  }, []);
+  }, [settings?.hasKey, settings?.revision, refreshRequest]);
 
   async function save(input: Parameters<RunningHubService['save']>[0]) {
-    await unwrap(window.studio.cloud.saveRunningHub(input));
-    setEditing(false);
+    const saved = await unwrap(window.studio.cloud.saveRunningHub(input));
+    setSettings(saved);
+    onConfiguredChange(saved.hasKey);
+    onClose();
     setNotice('RunningHub 设置已保存');
-    await load();
   }
 
   return (
     <>
       <NoticeToast message={notice} />
-      <section className="cloud-platform" aria-label="RunningHub 平台">
-        <div className="cloud-platform-identity">
-          <Cloud size={20} />
-          <div>
-            <strong>RunningHub</strong>
-            <p className="muted">{statusText(settings, status)}</p>
+      {settings?.hasKey && (
+        <section className="panel cloud-card" aria-label="RunningHub 平台">
+          <div className="section-heading">
+            <div>
+              <h2>
+                <Cloud size={20} />
+                RunningHub
+              </h2>
+              <p className="muted">按任务计费</p>
+            </div>
+            <Button small aria-label="RunningHub 设置" onClick={onEdit}>
+              <Settings2 size={15} />
+              设置
+            </Button>
           </div>
-        </div>
-        <Button small aria-label="RunningHub 设置" onClick={() => setEditing(true)}>
-          <Settings2 size={15} />
-          设置
-        </Button>
-      </section>
-      {editing && (
+          <dl className="cloud-facts">
+            <div>
+              <dt>显存档位</dt>
+              <dd>
+                {RUNNINGHUB_INSTANCE_TYPES.find((item) => item.value === settings.instanceType)
+                  ?.label ?? settings.instanceType}
+              </dd>
+            </div>
+            {status?.configured && status.queue && (
+              <>
+                <div>
+                  <dt>Key 类型</dt>
+                  <dd>{KEY_TYPE_LABELS[status.queue.apiKeyType] ?? status.queue.apiKeyType}</dd>
+                </div>
+                <div>
+                  <dt>并发上限</dt>
+                  <dd>{status.queue.concurrentLimit}</dd>
+                </div>
+                <div>
+                  <dt>任务</dt>
+                  <dd>
+                    运行 {status.queue.runningCount} / 排队 {status.queue.queuedCount}
+                  </dd>
+                </div>
+              </>
+            )}
+            {status?.configured && status.account?.remainCoins !== undefined && (
+              <div>
+                <dt>RH 币</dt>
+                <dd>{status.account.remainCoins}</dd>
+              </div>
+            )}
+            {status?.configured && status.account?.remainMoney && (
+              <div>
+                <dt>余额</dt>
+                <dd>
+                  {status.account.remainMoney}
+                  {status.account.currency}
+                </dd>
+              </div>
+            )}
+          </dl>
+          {status?.configured && status.error && <p className="muted">{status.error}</p>}
+        </section>
+      )}
+      {editing && settings !== undefined && (
         <RunningHubSettingsEditor
           settings={settings ?? undefined}
-          onClose={() => setEditing(false)}
+          onClose={onClose}
           onSave={save}
         />
       )}
     </>
   );
-}
-
-/** 卡片副标题：未配置、读取失败或账户与队列摘要。 */
-function statusText(settings?: RunningHubSettings | null, status?: RunningHubStatus) {
-  if (settings === undefined) return '正在读取…';
-  if (!settings) return '未配置 API Key · 按任务排队计费，无需开机';
-  const instance =
-    RUNNINGHUB_INSTANCE_TYPES.find((item) => item.value === settings.instanceType)?.label ??
-    settings.instanceType;
-  if (!status || !status.configured) return `已配置 · ${instance}`;
-  if (status.error) return `已配置 · ${instance} · ${status.error}`;
-  const parts = [`已配置 · ${instance}`];
-  if (status.queue) {
-    parts.push(KEY_TYPE_LABELS[status.queue.apiKeyType] ?? status.queue.apiKeyType);
-    parts.push(`并发 ${status.queue.concurrentLimit}`);
-    parts.push(`运行 ${status.queue.runningCount} / 排队 ${status.queue.queuedCount}`);
-  }
-  if (status.account?.remainCoins !== undefined) parts.push(`RH 币 ${status.account.remainCoins}`);
-  if (status.account?.remainMoney)
-    parts.push(`余额 ${status.account.remainMoney}${status.account.currency ?? ''}`);
-  return parts.join(' · ');
 }
 
 function RunningHubSettingsEditor({
@@ -137,7 +196,12 @@ function RunningHubSettingsEditor({
   }
 
   return (
-    <Modal title="RunningHub 设置" onClose={onClose}>
+    <Modal
+      title="RunningHub 设置"
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+    >
       <form onSubmit={submit}>
         <Field
           label="API Key"
@@ -174,7 +238,9 @@ function RunningHubSettingsEditor({
           </p>
         )}
         <div className="modal-actions">
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose} disabled={saving}>
+            取消
+          </Button>
           <Button primary type="submit" disabled={saving}>
             {saving ? '正在验证并保存…' : '保存设置'}
           </Button>

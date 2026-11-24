@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
 import { selectOption } from './helpers/select';
+import { chooseCloudProvider } from './helpers/cloud';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ModelDownloadJob } from '../../src/shared/colab-library';
@@ -47,6 +48,7 @@ test('模型立即下载可在已有任务时排队、取消并重新下载', as
           return {
             ok: true,
             value: {
+              email: 'fixture@example.org',
               phase: 'running',
               driveGranted: true,
               workspace: { id: 'project', name: '视频项目' },
@@ -207,10 +209,7 @@ test('Colab 登录从应用配置打开 Google 授权，无需选择文件', asy
         });
       });
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
-      await page
-        .getByRole('region', { name: 'Google Colab 平台' })
-        .getByRole('button', { name: '设置' })
-        .click();
+      await chooseCloudProvider(page, 'Google Colab');
       await page.getByRole('button', { name: '连接 Google 账号' }).click();
       const dialog = page.getByRole('dialog', { name: 'Google 账号授权' });
       const url = await dialog.getByLabel('Google 授权链接').inputValue();

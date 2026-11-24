@@ -3,10 +3,75 @@ import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
+import { chooseCloudProvider } from './helpers/cloud';
 import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
 import { resolve } from 'node:path';
 import { cloudKey } from '../../src/features/cloud/types';
+import type { RunningHubSettings } from '../../src/features/cloud/runninghub-service';
+
+test('添加菜单显示三个平台，保存和再次编辑 RunningHub 都只保留一张卡片', async () =>
+  withContinuousFixture(async (fixture) => {
+    const app = await launchDesktop(fixture.root);
+    try {
+      await app.evaluate(({ ipcMain }) => {
+        const original = (ipcMain as any)._invokeHandlers.get('studio:request');
+        let settings: RunningHubSettings | null = null;
+        ipcMain.removeHandler('studio:request');
+        ipcMain.handle('studio:request', (event, method, input) => {
+          if (method === 'cloud.runningHubSettings') return { ok: true, value: settings };
+          if (method === 'cloud.saveRunningHub') {
+            settings = {
+              id: 'runninghub',
+              serviceId: 'rh-fixture',
+              hasKey: true,
+              revision: (settings?.revision ?? 0) + 1,
+              instanceType: input.instanceType,
+              createdAt: '',
+              updatedAt: '',
+            };
+            return { ok: true, value: settings };
+          }
+          if (method === 'cloud.runningHubStatus') return { ok: true, value: { configured: true } };
+          if (method === 'cloud.colabState')
+            return { ok: true, value: { email: 'fixture@example.org', phase: 'off' } };
+          if (method === 'cloud.colabSpecs') return { ok: true, value: [] };
+          return original(event, method, input);
+        });
+      });
+      const page = await app.firstWindow();
+      await page.getByRole('button', { name: '云 GPU', exact: true }).click();
+      const grid = page.getByRole('region', { name: '已配置的云实例' });
+      await expect(grid.getByRole('region', { name: 'Google Colab 平台' })).toContainText('已关机');
+      await expect(grid.getByRole('region')).toHaveCount(1);
+      const add = page.getByRole('button', { name: '添加实例' });
+      await add.click();
+      await expect(page.getByRole('menuitem')).toHaveText(['仙宫云', 'Google Colab', 'RunningHub']);
+      await page.keyboard.press('Escape');
+      await chooseCloudProvider(page, 'RunningHub');
+      const editor = page.getByRole('dialog', { name: 'RunningHub 设置' });
+      await editor.getByLabel('API Key', { exact: true }).fill('fixture');
+      await selectOption(editor.getByLabel('显存档位'), 'plus');
+      await editor.getByRole('button', { name: '保存设置' }).click();
+      const card = grid.getByRole('region', { name: 'RunningHub 平台' });
+      await expect(card).toContainText('48G 显存');
+      await chooseCloudProvider(page, 'RunningHub');
+      await expect(editor.getByLabel('API Key', { exact: true })).toHaveValue('');
+      await selectOption(editor.getByLabel('显存档位'), 'ultra');
+      await editor.getByRole('button', { name: '保存设置' }).click();
+      await page.getByRole('button', { name: '刷新', exact: true }).click();
+      await expect(card).toContainText('84G 显存');
+      await page.reload();
+      await page.getByRole('button', { name: '云 GPU', exact: true }).click();
+      await expect(card).toContainText('84G 显存');
+      await expect(grid.getByRole('region')).toHaveCount(2);
+      await expect(page.getByRole('heading', { name: '暂无云实例' })).toHaveCount(0);
+      await card.getByRole('button', { name: 'RunningHub 设置' }).click();
+      await expect(editor).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  }));
 
 test('cloud account UI saves credentials and workflow inspection only warns beside an enabled submit action', async () =>
   withContinuousFixture(async (f) => {
@@ -54,27 +119,35 @@ test('cloud account UI saves credentials and workflow inspection only warns besi
       await app.evaluate(({ ipcMain }) => {
         const original = (ipcMain as any)._invokeHandlers.get('studio:request');
         ipcMain.removeHandler('studio:request');
-        ipcMain.handle('studio:request', (event, method, input) =>
-          method === 'cloud.lookupAccountName'
-            ? { ok: true, value: { name: '平台昵称' } }
-            : original(event, method, input),
-        );
+        ipcMain.handle('studio:request', (event, method, input) => {
+          if (method === 'cloud.instances') return { ok: true, value: [] };
+          if (method === 'cloud.lookupAccountName')
+            return { ok: true, value: { name: '平台昵称' } };
+          return original(event, method, input);
+        });
       });
       const page = await app.firstWindow();
       const errors: string[] = [];
       page.on('pageerror', (e) => errors.push(e.message));
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
       await expect(page.getByRole('heading', { name: '云 GPU', exact: true })).toBeVisible();
-      await expect(page.getByRole('button', { name: '添加账号', exact: true })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: '仙宫云设置', exact: true })).toHaveCount(1);
-      await page.getByRole('button', { name: '仙宫云设置', exact: true }).click();
+      const grid = page.getByRole('region', { name: '已配置的云实例' });
+      await expect(page.getByRole('heading', { name: '暂无云实例' })).toBeVisible();
+      await expect(grid.getByRole('region')).toHaveCount(0);
+      await chooseCloudProvider(page, 'RunningHub');
+      await page.getByRole('button', { name: '取消', exact: true }).click();
+      await chooseCloudProvider(page, '仙宫云');
       await page.getByLabel('账号名称').fill('我的云账号');
       await page.getByLabel('访问令牌', { exact: true }).fill('e2e-secret-not-a-real-token');
       await page.getByRole('button', { name: '保存设置', exact: true }).click();
-      await expect(page.getByText('已配置 · 我的云账号', { exact: true })).toBeVisible();
+      const picker = page.getByRole('dialog', { name: '连接已有仙宫云实例' });
+      await expect(picker.getByText('我的云账号')).toBeVisible();
       await page.getByRole('button', { name: '仙宫云设置', exact: true }).click();
       await expect(page.getByLabel('访问令牌', { exact: true })).toHaveValue('');
       await page.getByRole('button', { name: '取消', exact: true }).click();
+      await picker.getByRole('button', { name: '取消', exact: true }).click();
+      await expect(grid.getByRole('region')).toHaveCount(0);
+      await expect(page.getByRole('heading', { name: '暂无云实例' })).toBeVisible();
       await page.screenshot({ path: resolve('.cache/cloud-gpu-empty.png') });
       await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();
@@ -145,6 +218,10 @@ test('cloud instance card exposes power controls, execution selection and workfl
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
       const card = page.getByRole('region', { name: '云实例：视频生成 GPU' });
+      await expect(
+        page.getByRole('region', { name: '已配置的云实例' }).getByRole('region'),
+      ).toHaveCount(1);
+      await expect(page.getByRole('heading', { name: '暂无云实例' })).toHaveCount(0);
       await expect(card.getByText('NVIDIA RTX 4090')).toBeVisible();
       await expect(card.getByRole('button', { name: '开机', exact: true })).toBeEnabled();
       await expect(page.getByRole('button', { name: '检查节点与模型' })).toHaveCount(0);
@@ -189,7 +266,7 @@ test('account nickname is fetched before saving and stale replies never overwrit
       });
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
-      await page.getByRole('button', { name: '仙宫云设置', exact: true }).click();
+      await chooseCloudProvider(page, '仙宫云');
       const token = page.getByLabel('访问令牌', { exact: true }),
         name = page.getByLabel('账号名称（可选）', { exact: true });
       await token.fill('old');
@@ -249,7 +326,7 @@ test('selecting an instance fills GPU model and web URL and clears fields when a
       });
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
-      await page.getByRole('button', { name: '连接已有实例', exact: true }).first().click();
+      await chooseCloudProvider(page, '仙宫云');
       await expect(page.getByLabel('仙宫云账号', { exact: true })).toHaveCount(0);
       const name = page.getByLabel('连接名称', { exact: true }),
         url = page.getByLabel('ComfyUI 访问地址', { exact: true });

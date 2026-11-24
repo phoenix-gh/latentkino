@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
 import { selectOption } from './helpers/select';
+import { chooseCloudProvider } from './helpers/cloud';
 
 test('从 ComfyUI 侧栏维护插件源，Colab 安装列表引用同一仓库', async () =>
   withContinuousFixture(async (fixture) => {
@@ -19,10 +20,7 @@ test('从 ComfyUI 侧栏维护插件源，Colab 安装列表引用同一仓库',
       await page.getByRole('button', { name: '保存插件源' }).click();
       await expect(original).toHaveCount(0);
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
-      await page
-        .getByRole('region', { name: 'Google Colab 平台' })
-        .getByRole('button', { name: '设置' })
-        .click();
+      await chooseCloudProvider(page, 'Google Colab');
       const colab = page.getByRole('dialog', { name: 'Colab 设置' });
       await colab.getByRole('button', { name: '插件列表' }).click();
       await expect(
@@ -81,10 +79,7 @@ test('未连接 Colab 时工作流可核对模型、补录到共享列表并保�
       await expect(section.getByRole('group', { name: 'custom.gguf' })).toContainText('未收录');
       await page.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
       await page.getByRole('button', { name: '云 GPU', exact: true }).click();
-      await page
-        .getByRole('region', { name: 'Google Colab 平台' })
-        .getByRole('button', { name: '设置' })
-        .click();
+      await chooseCloudProvider(page, 'Google Colab');
       const colab = page.getByRole('dialog', { name: 'Colab 设置' });
       await colab.getByRole('button', { name: '模型列表' }).click();
       const registered = colab.getByRole('group', { name: 'loras/' + missing });
