@@ -63,7 +63,7 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const FONT_SIGNATURES = [Buffer.from([0, 1, 0, 0]), Buffer.from('true'), Buffer.from('OTTO')];
 const SAMPLE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
 /** 封面图片元素允许的格式。 */
-const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
+const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
 
 const briefReplySchema = z.object({
   scene: z.string().trim().min(1),
@@ -150,7 +150,7 @@ export class CoverService {
   }
 
   /**
-   * 图片元素和覆盖里引用的文件必须存在且是 PNG/JPEG/WebP。
+   * 图片元素和覆盖里引用的文件必须存在且可作为封面图层。
    * 本代码库的媒体文件没有项目归属，项目素材另由 assetImage 检查归属。
    */
   private assertImageFiles(elements: CoverElement[], patches: CoverElementPatch[] = []) {

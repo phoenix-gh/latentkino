@@ -1,9 +1,9 @@
 import type { Entity, VideoSpec } from '../../shared/domain';
 import type { EditSubtitle, TranslationTrack } from './subtitles';
 import type { SubtitleStyle } from './subtitle-style';
-import type { EditGraphic, GraphicAsset } from './graphics';
+import { withRelativeCanvasScale, type EditGraphic, type GraphicAsset } from './graphics';
 import type { ClipMask } from './clip-mask';
-import type { OutputCanvas } from './output-canvas';
+import { outputFrame, type OutputCanvas } from './output-canvas';
 // 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
 export type EditTrack = 'video' | 'video2' | 'video3' | 'music' | 'sfx';
 export const VIDEO_TRACKS = ['video', 'video2', 'video3'] as const;
@@ -137,6 +137,8 @@ export interface EditDocument extends Entity {
   notes?: EditNote[];
 }
 export interface EditOutput extends Entity {
+  /** 任务完成时释放。导出期间即使文档或撤销栈更新，FFmpeg 仍可读取对应版本。 */
+  graphicFileIds?: string[];
   videoId: string;
   editId: string;
   editRevision: number;
@@ -173,6 +175,20 @@ export function positionedClips(clips: EditClip[]) {
     return next;
   });
 }
+export function upgradeCanvasScales<
+  T extends Pick<EditDocument, 'spec' | 'canvas' | 'graphics' | 'graphicLibrary'>,
+>(doc: T): T {
+  const frame = outputFrame(doc);
+  const upgrade = <G extends EditGraphic | GraphicAsset>(items: G[] | undefined) =>
+    items?.some((item) => item.canvas && item.scale !== undefined)
+      ? items.map((item) => withRelativeCanvasScale(item, frame))
+      : items;
+  const graphics = upgrade(doc.graphics);
+  const graphicLibrary = upgrade(doc.graphicLibrary);
+  if (graphics === doc.graphics && graphicLibrary === doc.graphicLibrary) return doc;
+  return { ...doc, graphics, graphicLibrary };
+}
+
 // 只有一条视频轨、没有字幕和图文时保持旧格式，已有工程的签名和预览缓存不变。
 export function editContent(
   doc: Pick<

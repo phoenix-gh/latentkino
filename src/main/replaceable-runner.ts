@@ -28,6 +28,7 @@ export function createReplaceableRunner(
   let replacements: Promise<void> = Promise.resolve();
   /** 正在切换进程时存在；只有这段时间新请求需要排队。 */
   let switching: Promise<void> | undefined;
+  let exiting = false;
 
   async function shutdown(runner: RunnerProcess) {
     await Promise.race([
@@ -48,6 +49,7 @@ export function createReplaceableRunner(
   async function replaceWhenIdle() {
     const previous = current;
     await previous.whenIdle();
+    if (exiting) return;
     const switched = switchProcess(previous);
     switching = switched;
     try {
@@ -70,6 +72,16 @@ export function createReplaceableRunner(
       replacements = next;
       return next;
     },
-    shutdown: () => shutdown(current),
+    async shutdown() {
+      // 先让仍在响应心跳的后台完成磁盘回收，再启动关闭数据库的短超时。
+      exiting = true;
+      if (switching) await switching.catch(() => {});
+      const runner = current;
+      try {
+        await runner.request('_editing.releaseWorkspaceDrafts');
+      } finally {
+        await shutdown(runner);
+      }
+    },
   };
 }

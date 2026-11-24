@@ -17,7 +17,7 @@ type ImageDescriptionComposerProps = {
   onReferencesChange: (references: ReferenceImage[], description?: string) => void;
   modelControl: ReactNode;
   sizeControl: ReactNode;
-  onExpand: () => void;
+  onExpand?: () => void;
   onGenerate: () => void;
   expanding?: boolean;
   generating?: boolean;
@@ -112,17 +112,19 @@ export function ImageDescriptionComposer({
         </div>
         <div className="image-description-actions">
           {hint}
-          <Button
-            small
-            className="image-description-expand"
-            aria-label={uiText('扩写')}
-            title={uiText('扩写')}
-            disabled={disabled || expandDisabled || expanding}
-            loading={expanding}
-            onClick={onExpand}
-          >
-            <WandSparkles size={15} />
-          </Button>
+          {onExpand && (
+            <Button
+              small
+              className="image-description-expand"
+              aria-label={uiText('扩写')}
+              title={uiText('扩写')}
+              disabled={disabled || expandDisabled || expanding}
+              loading={expanding}
+              onClick={onExpand}
+            >
+              <WandSparkles size={15} />
+            </Button>
+          )}
           <Button
             primary
             small

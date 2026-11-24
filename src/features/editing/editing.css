@@ -785,14 +785,7 @@
     position: absolute;
     z-index: 10;
     object-fit: contain;
-    opacity: var(--graphic-opacity);
     pointer-events: none;
-    animation: edit-image-fade var(--graphic-fade-ms) linear both;
-  }
-  @keyframes edit-image-fade {
-    from {
-      opacity: 0;
-    }
   }
   @keyframes edit-graphic-pop {
     from {

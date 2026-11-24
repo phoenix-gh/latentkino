@@ -35,8 +35,8 @@ export function GraphicOutline({
   const bounds = graphicBounds(graphic, { width, height });
   if (!bounds) return null;
   // 中心的可用范围：整组图文留在画面内。
-  const halfX = bounds.width / 2 / width;
-  const halfY = bounds.height / 2 / height;
+  const halfX = Math.min(0.5, bounds.width / 2 / width);
+  const halfY = Math.min(0.5, bounds.height / 2 / height);
   const centerX = (bounds.left + bounds.width / 2) / width;
   const centerY = (bounds.top + bounds.height / 2) / height;
 

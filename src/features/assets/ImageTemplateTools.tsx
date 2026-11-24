@@ -89,18 +89,17 @@ export function ImageTemplateTools({
     );
   }
 
+  if (!isDesignAssetType(assetType)) return null;
   return (
     <>
-      {isDesignAssetType(assetType) && (
-        <CompositionPicker
-          project={project}
-          assetType={assetType}
-          asset={asset}
-          selection={selections?.composition}
-          onChange={(composition) => onChange({ ...selections, composition })}
-          disabled={disabled}
-        />
-      )}
+      <CompositionPicker
+        project={project}
+        assetType={assetType}
+        asset={asset}
+        selection={selections?.composition}
+        onChange={(composition) => onChange({ ...selections, composition })}
+        disabled={disabled}
+      />
       <Button
         small
         disabled={disabled}

@@ -11,6 +11,35 @@ import { AuthoringService } from '../../src/features/authoring/service';
 import { NO_COMPOSITION } from '../../src/shared/asset-template';
 import { applyExtractedAssets } from '../../src/features/assets/extraction';
 
+test('其他图片直接使用画面描述作为生成提示词', async () =>
+  withContinuousFixture(async (fixture) => {
+    const settings = new SettingsService(fixture.db, fixture.root, {
+      get: () => '',
+      set: () => {},
+    });
+    const authoring = new AuthoringService(fixture.db, fixture.projects, settings, {} as never);
+    const design = '透明背景，白色的节目角标';
+    const prompt = await authoring.generateImageCreationStage({
+      projectId: fixture.project.id,
+      assetType: 'other',
+      name: '节目角标',
+      stage: 'imagePrompt',
+      design,
+    });
+    expect(prompt.text).toBe(design);
+    const jobs = setup(fixture);
+    const asset = fixture.assets.create({
+      projectId: fixture.project.id,
+      type: 'other',
+      name: '节目角标',
+      design,
+      prompt: prompt.text,
+    });
+    const job = jobs.generateAsset({ assetId: asset.id, parameters: { width: 512 } });
+    expect(job.snapshot.parameters?.prompt).toBe(design);
+    expect(job.snapshot.assetContent?.type).toBe('other');
+  }));
+
 function setup(
   f: Parameters<Parameters<typeof withContinuousFixture>[0]>[0],
   baseUrl = 'http://127.0.0.1:1',

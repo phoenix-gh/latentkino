@@ -40,7 +40,7 @@ export class AssetService {
       assert(
         !asset.deletedAt && isLibraryAsset(asset),
         'INVALID_ASSET',
-        '请选择未删除的角色、场景、道具或音色。',
+        '请选择未删除的素材库条目。',
       );
       assert(
         !this.db
@@ -86,6 +86,11 @@ export class AssetService {
     },
   ): Asset {
     this.db.require('project', input.projectId);
+    assert(
+      input.type !== 'other' || !input.videoId,
+      'INVALID_ASSET',
+      '其他图片请存入项目共享素材。',
+    );
     if (input.videoId)
       assert(
         this.db.require<Video>('video', input.videoId).projectId === input.projectId,

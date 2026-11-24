@@ -1,5 +1,6 @@
 import { uiText } from '../../renderer/i18n/text';
-import { useCallback, useState } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
+import type { AssetImageChoice } from '../../shared/asset-editing';
 import {
   ChevronDown,
   Check,
@@ -7,6 +8,7 @@ import {
   ImagePlus,
   Library,
   MoreHorizontal,
+  Pencil,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -23,6 +25,7 @@ import {
 import { Button, mediaUrl } from '../../renderer/ui';
 import {
   cardColors,
+  graphicLabel,
   GRAPHIC_TEMPLATES,
   type GraphicAsset,
   type GraphicTemplate,
@@ -39,10 +42,13 @@ export const GRAPHIC_DRAG_TYPE = 'application/x-mk-graphic-asset';
 export function GraphicLibrary({
   assets,
   sharedAssets,
+  sharedImages,
   selectedId,
   busy,
   onExtract,
   onCreate,
+  onCreateCanvas,
+  onEditCanvas,
   onImportImage,
   onSelect,
   onInsert,
@@ -53,16 +59,19 @@ export function GraphicLibrary({
 }: {
   assets: GraphicAsset[];
   sharedAssets: SharedGraphicAsset[];
+  sharedImages: AssetImageChoice[];
   selectedId: string;
   busy: boolean;
   onExtract: () => void;
   onCreate: (template: Exclude<GraphicTemplate, 'image'>) => void;
+  onCreateCanvas: () => void;
+  onEditCanvas: (asset: GraphicAsset) => void;
   onImportImage: () => void;
   onSelect: (asset: GraphicAsset) => void;
   onInsert: (asset: GraphicAsset) => void;
   onRemove: (asset: GraphicAsset) => void;
   onShare: (asset: GraphicAsset) => void;
-  onCopyShared: (assets: SharedGraphicAsset[]) => Promise<boolean>;
+  onCopyShared: (sharedIds: string[], versionIds: string[]) => Promise<boolean>;
   onRemoveShared: (asset: SharedGraphicAsset) => void;
 }) {
   const [createMenu, setCreateMenu] = useState<{ left: number; top: number }>();
@@ -79,6 +88,8 @@ export function GraphicLibrary({
   const fromScript = assets.filter((asset) => asset.origin === 'script');
   const manual = assets.filter((asset) => asset.origin === 'manual');
   const checkedAssets = sharedAssets.filter((shared) => checkedIds.includes(shared.id));
+  const checkedImages = sharedImages.filter((image) => checkedIds.includes(image.versionId));
+  const selectedCount = checkedAssets.length + checkedImages.length;
 
   function toggleSharedAsset(sharedId: string) {
     setCheckedIds((previous) =>
@@ -89,8 +100,14 @@ export function GraphicLibrary({
   }
 
   async function importSharedAssets() {
-    if (!checkedAssets.length || busy) return;
-    if (await onCopyShared(checkedAssets)) setSharedOpen(false);
+    if (!selectedCount || busy) return;
+    if (
+      await onCopyShared(
+        checkedAssets.map((shared) => shared.id),
+        checkedImages.map((image) => image.versionId),
+      )
+    )
+      setSharedOpen(false);
   }
 
   function renderMenuButton(id: string, name: string, actions: MenuAction[]) {
@@ -114,7 +131,7 @@ export function GraphicLibrary({
   }
 
   function renderCard(asset: GraphicAsset) {
-    const label = GRAPHIC_TEMPLATES[asset.template].label;
+    const label = graphicLabel(asset);
     const text = asset.lines.map((line) => line.text).join(' / ');
     const name = asset.template === 'image' ? (asset.image?.name ?? uiText('图片')) : text;
     return (
@@ -147,6 +164,17 @@ export function GraphicLibrary({
           </span>
         </button>
         <div className="edit-graphic-actions" data-open={assetMenu?.id === asset.id}>
+          {asset.canvas && (
+            <button
+              className="edit-graphic-action"
+              disabled={busy}
+              aria-label={uiText('编辑子画布：{0}', name)}
+              title={uiText('编辑子画布')}
+              onClick={() => onEditCanvas(asset)}
+            >
+              <Pencil size={14} />
+            </button>
+          )}
           {renderMenuButton(asset.id, name, [
             { label: uiText('存入项目共享'), onSelect: () => onShare(asset) },
             { label: uiText('删除图文素材'), onSelect: () => onRemove(asset) },
@@ -158,44 +186,56 @@ export function GraphicLibrary({
 
   function renderSharedCard(shared: SharedGraphicAsset) {
     const asset = shared.asset;
-    const label = GRAPHIC_TEMPLATES[asset.template].label;
+    const label = graphicLabel(asset);
     const name =
       asset.template === 'image'
         ? (asset.image?.name ?? uiText('图片'))
         : asset.lines.map((line) => line.text).join(' / ');
+    return renderChoice(shared.id, name, label, <GraphicThumbnail asset={asset} />, () =>
+      onRemoveShared(shared),
+    );
+  }
+
+  function renderChoice(
+    id: string,
+    name: string,
+    label: string,
+    thumbnail: ReactNode,
+    remove?: () => void,
+  ) {
+    const selected = checkedIds.includes(id);
     return (
-      <div
-        className={`edit-graphic-asset shared ${checkedIds.includes(shared.id) ? 'selected' : ''}`}
-        key={shared.id}
-      >
+      <div className={`edit-graphic-asset shared ${selected ? 'selected' : ''}`} key={id}>
         <button
           className="edit-graphic-asset-preview"
           title={uiText('选择图文：{0}', name)}
           aria-label={uiText('选择共享图文：{0}', name)}
-          aria-pressed={checkedIds.includes(shared.id)}
+          aria-pressed={selected}
           disabled={busy}
-          onClick={() => toggleSharedAsset(shared.id)}
+          onClick={() => toggleSharedAsset(id)}
         >
-          <GraphicThumbnail asset={asset} />
+          {thumbnail}
           <span className="edit-graphic-check" aria-hidden="true">
-            {checkedIds.includes(shared.id) && <Check size={12} />}
+            {selected && <Check size={12} />}
           </span>
           <span className="edit-graphic-asset-name">
             <strong>{uiText(label)}</strong>
             {name}
           </span>
         </button>
-        <div className="edit-graphic-actions" data-open={assetMenu?.id === shared.id}>
-          <button
-            className="edit-graphic-action"
-            disabled={busy}
-            aria-label={uiText('删除共享图文：{0}', name)}
-            title={uiText('删除共享图文')}
-            onClick={() => onRemoveShared(shared)}
-          >
-            <Trash2 size={13} />
-          </button>
-        </div>
+        {remove && (
+          <div className="edit-graphic-actions">
+            <button
+              className="edit-graphic-action"
+              disabled={busy}
+              aria-label={uiText('删除共享图文：{0}', name)}
+              title={uiText('删除共享图文')}
+              onClick={remove}
+            >
+              <Trash2 size={13} />
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -264,24 +304,44 @@ export function GraphicLibrary({
               </DialogDescription>
             </DialogHeader>
             <div className="min-h-0 overflow-y-auto">
-              {sharedAssets.length ? (
+              {!!sharedAssets.length && (
                 <div className="edit-graphic-grid">{sharedAssets.map(renderSharedCard)}</div>
-              ) : (
+              )}
+              {!!sharedImages.length && (
+                <section>
+                  <h3 className="edit-source-list-title">{uiText('其他')}</h3>
+                  <div className="edit-graphic-grid">
+                    {sharedImages.map((image) =>
+                      renderChoice(
+                        image.versionId,
+                        image.name,
+                        '图片',
+                        <span className="edit-graphic-thumb image">
+                          <img src={mediaUrl(image.fileId)} alt="" />
+                        </span>,
+                      ),
+                    )}
+                  </div>
+                </section>
+              )}
+              {!sharedAssets.length && !sharedImages.length && (
                 <p className="muted">
-                  {uiText('暂无共享图文。在本集卡片的「⋯」菜单中选择「存入项目共享」。')}
+                  {uiText(
+                    '暂无共享素材。可在共享素材页添加「其他」图片，或将本集图文存入项目共享。',
+                  )}
                 </p>
               )}
             </div>
             <DialogFooter>
               <span className="muted mr-auto self-center">
-                {uiText('已选 {0} 个', checkedAssets.length)}
+                {uiText('已选 {0} 个', selectedCount)}
               </span>
               <Button disabled={busy} onClick={() => setSharedOpen(false)}>
                 {uiText('取消')}
               </Button>
               <Button
                 primary
-                disabled={busy || !checkedAssets.length}
+                disabled={busy || !selectedCount}
                 onClick={() => void importSharedAssets()}
               >
                 {busy ? uiText('正在导入…') : uiText('确定导入')}
@@ -320,10 +380,13 @@ export function GraphicLibrary({
           left={createMenu.left}
           top={createMenu.top}
           label={uiText('新建图文')}
-          actions={(['card', 'corner', 'title'] as const).map((template) => ({
-            label: uiText('新建{0}', uiText(GRAPHIC_TEMPLATES[template].label)),
-            onSelect: () => onCreate(template),
-          }))}
+          actions={[
+            { label: uiText('自定义图文'), onSelect: onCreateCanvas },
+            ...(['card', 'corner', 'title'] as const).map((template) => ({
+              label: uiText('新建{0}', uiText(GRAPHIC_TEMPLATES[template].label)),
+              onSelect: () => onCreate(template),
+            })),
+          ]}
           onClose={closeCreateMenu}
         />
       )}

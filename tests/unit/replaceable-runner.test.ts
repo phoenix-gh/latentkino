@@ -18,6 +18,30 @@ function fakeRunner(name: string) {
 }
 
 describe('可替换的后台任务进程', () => {
+  it('正常退出在草稿回收完成后才启动关闭超时', async () => {
+    vi.useFakeTimers();
+    try {
+      const runner = fakeRunner('runner');
+      let finishCleanup!: () => void;
+      const cleanup = new Promise<void>((resolve) => {
+        finishCleanup = resolve;
+      });
+      runner.request.mockImplementation(async (method) =>
+        method === '_editing.releaseWorkspaceDrafts' ? cleanup : true,
+      );
+      const host = createReplaceableRunner(() => runner, { shutdownTimeoutMs: 100 });
+      const closing = host.shutdown();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(runner.request).toHaveBeenCalledWith('_editing.releaseWorkspaceDrafts');
+      expect(runner.close).not.toHaveBeenCalled();
+      finishCleanup();
+      await closing;
+      expect(runner.request).toHaveBeenCalledWith('_shutdown');
+      expect(runner.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it('等待旧进程空闲时请求照常交给旧进程，切换期间的请求排队交给新进程', async () => {
     const runners: ReturnType<typeof fakeRunner>[] = [];
     let finishReady!: () => void;

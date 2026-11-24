@@ -81,19 +81,24 @@ import { MIN_SUBTITLE_US, manualSubtitleRange, subtitleAt, type EditSubtitle } f
 import { GenerateSubtitlesDialog } from './GenerateSubtitlesDialog';
 import { SubtitleProperties } from './SubtitleProperties';
 import { GraphicProperties } from './GraphicProperties';
+import { GraphicCanvasEditor } from './GraphicCanvasEditor';
+import type { GraphicCanvas } from './graphic-canvas';
 import { GRAPHIC_DRAG_TYPE, GraphicLibrary } from './GraphicLibrary';
 import {
-  GRAPHIC_TEMPLATES,
   MAX_GRAPHIC_TRACKS,
   MIN_GRAPHIC_US,
   graphicFromAsset,
-  graphicsAt,
+  graphicMediaIds,
+  graphicRelativeScale,
   type EditGraphic,
   type GraphicAsset,
+  graphicLabel,
+  type GraphicImage,
   type SharedGraphicAsset,
   type GraphicTemplate,
 } from './graphics';
 import { measureGraphic } from './graphics-measure';
+import { assetImageChoices } from '../../shared/asset-editing';
 import { ClipProperties } from './ClipProperties';
 import { CanvasProperties } from './CanvasProperties';
 import { outputFrame, storedCanvas, type OutputCanvas } from './output-canvas';
@@ -210,6 +215,9 @@ export function EditingWorkbench({
   const [trackMenu, setTrackMenu] = useState<{ left: number; top: number }>();
   // 导出进度弹窗：是否打开（可收起在后台继续）、合成进度（0–1，来自后台通知）、是否正在取消。
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  const [canvasEditor, setCanvasEditor] = useState<
+    { kind: 'new' } | { kind: 'asset' | 'clip'; id: string; canvas: GraphicCanvas }
+  >();
   const [exportProgress, setExportProgress] = useState<number>();
   const [exportCancelling, setExportCancelling] = useState(false);
   // 素材卡片「已用」定位：上次定位到的素材和第几处，连续点击同一素材时切到下一处。
@@ -247,6 +255,47 @@ export function EditingWorkbench({
   const playheadSeconds = useRef(0);
   // 素材无法播放等操作反馈，用浮动提示显示。
   const [notice, setNotice] = useState('');
+  const [graphicSessionId] = useState(() => crypto.randomUUID());
+  // 重复导入仍有新的暂存记录，即使撤销栈引用的文件集合没有变化也要确认交付。
+  const [sharedImportRevision, setSharedImportRevision] = useState(0);
+  const activeGraphicVideo = useRef('');
+  const draftMediaKey = useMemo(() => {
+    const ids = new Set<string>();
+    for (const document of [...past, doc, ...future]) {
+      if (!document || document.videoId !== w.video.id) continue;
+      for (const id of graphicMediaIds([
+        ...(document.graphics ?? []),
+        ...(document.graphicLibrary ?? []),
+      ]))
+        ids.add(id);
+    }
+    return [...ids].sort().join(',');
+  }, [past, doc, future, w.video.id]);
+  useEffect(() => {
+    const session = { videoId: w.video.id, sessionId: graphicSessionId };
+    activeGraphicVideo.current = session.videoId;
+    void unwrap(window.studio.editing.updateGraphicDraft({ ...session, action: 'open' })).catch(
+      (error) => setNotice(error.message),
+    );
+    return () => {
+      activeGraphicVideo.current = '';
+      // 热更新会重新挂载副作用，但草稿和撤销栈仍在。只在真正离开后释放。
+      queueMicrotask(() => {
+        if (activeGraphicVideo.current !== session.videoId)
+          void window.studio.editing.updateGraphicDraft({ ...session, action: 'close' });
+      });
+    };
+  }, [w.video.id, graphicSessionId]);
+  useEffect(() => {
+    void unwrap(
+      window.studio.editing.updateGraphicDraft({
+        videoId: w.video.id,
+        sessionId: graphicSessionId,
+        action: 'sync',
+        fileIds: draftMediaKey ? draftMediaKey.split(',') : [],
+      }),
+    ).catch((error) => setNotice(error.message));
+  }, [w.video.id, graphicSessionId, draftMediaKey, sharedImportRevision]);
   // 时间轴组件只能在同一行内拖动片段；拖动中按指针纵坐标判断要换到同类的哪条轨道。
   // target 是目标行 id（视频、音频轨的轨道名，或图文轨的行 id）。
   // ref 供拖动结束时的 onChange 同步读取，state 只用于画目标轨道的高亮。
@@ -293,6 +342,7 @@ export function EditingWorkbench({
   );
   const showSourceMonitor = monitorMode === 'source' && !!previewSource;
   const frame = doc ? outputFrame(doc) : w.video.spec;
+  const sharedImages = useMemo(() => assetImageChoices(w, 'other'), [w]);
   // 遮罩预览图：按遮罩参数和预览尺寸请求 ffmpeg 生成，结果缓存；拖动滑杆时等停下再生成。
   const maskSignature = JSON.stringify(
     (doc?.clips ?? [])
@@ -402,7 +452,6 @@ export function EditingWorkbench({
     if (!selectedTranslation) return uiText('原文');
     return uiText('译文 · {0}', uiText(publishLanguageLabel(doc.translationTrack.language)));
   }
-  const currentGraphics = graphicsAt(graphics, Math.round(time * 1e6));
   const mainClips = clips.filter((clip) => clip.track === 'video');
   const subtitleGenerationDisabled = busy || !mainClips.some((clip) => !isNoteClip(clip));
   const manualSubtitleDisabled = busy || !duration;
@@ -414,7 +463,7 @@ export function EditingWorkbench({
   const propertiesTitle = transitionClip
     ? uiText('转场')
     : selectedLook
-      ? GRAPHIC_TEMPLATES[selectedLook.template].label
+      ? uiText(graphicLabel(selectedLook))
       : selectedSubtitle
         ? uiText('字幕')
         : selected
@@ -576,15 +625,18 @@ export function EditingWorkbench({
         if (result) setNotice(uiText('成片已导出。'));
       });
   }, [state?.outputs, requested, busy]);
-  async function action(fn: () => Promise<unknown>) {
+  async function action(
+    fn: () => Promise<unknown>,
+    reportError: (message: string) => void = setError,
+  ) {
     if (loading.current) return;
     loading.current = true;
     setBusy(true);
-    setError('');
+    reportError('');
     try {
       await fn();
     } catch (e) {
-      if (mounted.current) setError(e instanceof Error ? e.message : String(e));
+      if (mounted.current) reportError(e instanceof Error ? e.message : String(e));
     } finally {
       loading.current = false;
       if (mounted.current) setBusy(false);
@@ -959,6 +1011,46 @@ export function EditingWorkbench({
     edit({ ...doc, graphicLibrary: [...kept, ...measured] });
     return measured;
   }
+  function openGraphicCanvas(kind: 'asset' | 'clip', graphic: GraphicAsset | EditGraphic) {
+    if (busy || !graphic.canvas) return;
+    stopPlayback(playhead());
+    selectItem(graphic.id);
+    setCanvasEditor({ kind, id: graphic.id, canvas: graphic.canvas });
+  }
+  function applyGraphicCanvas(canvas: GraphicCanvas, image: GraphicImage) {
+    const current = documentRef.current;
+    if (!mounted.current || !current || current.videoId !== w.video.id || !canvasEditor) return;
+    if (canvasEditor.kind === 'new') {
+      const asset: GraphicAsset = {
+        id: crypto.randomUUID(),
+        origin: 'manual',
+        template: 'image',
+        lines: [],
+        image,
+        canvas,
+        canvasScale: 0.8,
+        position: 'top-left',
+      };
+      edit({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), asset] });
+      selectItem(asset.id);
+    } else {
+      // 改变子画布长宽比时，保持用户在大小滑块上设置的相对比例。
+      const replaceCanvas = <T extends GraphicAsset | EditGraphic>(item: T): T =>
+        item.id === canvasEditor.id
+          ? {
+              ...item,
+              canvas,
+              image,
+              scale: undefined,
+              canvasScale: graphicRelativeScale(item, frame),
+            }
+          : item;
+      if (canvasEditor.kind === 'asset')
+        edit({ ...current, graphicLibrary: current.graphicLibrary?.map(replaceCanvas) });
+      else edit({ ...current, graphics: current.graphics?.map(replaceCanvas) });
+    }
+    setCanvasEditor(undefined);
+  }
   function shareGraphicAsset(asset: GraphicAsset) {
     return action(async () => {
       await unwrap(window.studio.editing.shareGraphicAsset({ videoId: w.video.id, asset }));
@@ -967,33 +1059,49 @@ export function EditingWorkbench({
     });
   }
 
-  async function copySharedGraphicAssets(sharedAssets: SharedGraphicAsset[]): Promise<boolean> {
+  async function copySharedGraphicAssets(
+    sharedIds: string[],
+    versionIds: string[],
+  ): Promise<boolean> {
+    if (!sharedIds.length && !versionIds.length) return false;
+    const session = { videoId: w.video.id, sessionId: graphicSessionId };
     let copied = false;
-    if (!sharedAssets.length) return false;
     await action(async () => {
-      // 全部素材都成功读取后才写入草稿，避免某项失效时留下半批副本。
-      const assets = await Promise.all(
-        sharedAssets.map((shared) =>
-          unwrap(
-            window.studio.editing.copySharedGraphicAsset({
-              videoId: w.video.id,
-              sharedId: shared.id,
-            }),
-          ),
-        ),
-      );
-      if (!mounted.current) return;
-      const current = documentRef.current;
-      if (!current) return;
-      // 请求期间禁用编辑；结果并入最新草稿，按本集画幅重新测量，并作为一步撤销。
-      const measured = assets.map((asset) => measureGraphic(asset, outputFrame(current)));
-      setPast((previous) => [...previous.slice(-99), current]);
-      setFuture([]);
-      setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), ...measured] });
-      selectItem(measured[0].id);
-      setNotice(uiText('已导入 {0} 个图文到本集，修改不会影响项目共享素材。', measured.length));
-      copied = true;
-    });
+      const assets: GraphicAsset[] = [];
+      try {
+        // 按顺序接收暂存文件，整批成功才写入草稿，同时限制图片探测进程数量。
+        for (const sharedId of sharedIds) {
+          const asset = await unwrap(
+            window.studio.editing.copySharedGraphicAsset({ ...session, sharedId }),
+          );
+          assets.push(asset);
+        }
+        for (const versionId of versionIds) {
+          const asset = await unwrap(
+            window.studio.editing.copySharedImage({ ...session, versionId }),
+          );
+          assets.push(asset);
+        }
+        const current = documentRef.current;
+        if (!mounted.current || current?.videoId !== session.videoId) return;
+        const measured = assets.map((asset) => measureGraphic(asset, outputFrame(current)));
+        setPast((previous) => [...previous.slice(-99), current]);
+        setFuture([]);
+        setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), ...measured] });
+        setSharedImportRevision((previous) => previous + 1);
+        copied = true;
+        selectItem(measured[0].id);
+        setNotice(uiText('已导入 {0} 个图文到本集，修改不会影响项目共享素材。', measured.length));
+      } finally {
+        if (!copied) {
+          const fileIds = assets.flatMap((asset) => (asset.image ? [asset.image.fileId] : []));
+          if (fileIds.length)
+            await unwrap(
+              window.studio.editing.updateGraphicDraft({ ...session, action: 'discard', fileIds }),
+            );
+        }
+      }
+    }, setNotice);
     return copied;
   }
 
@@ -1037,7 +1145,12 @@ export function EditingWorkbench({
   /** 导入图片（logo、徽章等）作为图片图文素材，默认放右下角。 */
   function importImageAsset() {
     return action(async () => {
-      const image = await unwrap(window.studio.editing.importGraphicImage({ videoId: w.video.id }));
+      const image = await unwrap(
+        window.studio.editing.importGraphicImage({
+          videoId: w.video.id,
+          sessionId: graphicSessionId,
+        }),
+      );
       if (!image || !mounted.current) return;
       // 导入期间 busy 为真，edit() 会忽略修改，这里直接写入文档和撤销历史。
       const current = documentRef.current;
@@ -2030,6 +2143,7 @@ export function EditingWorkbench({
               <GraphicLibrary
                 assets={graphicLibrary}
                 sharedAssets={state?.sharedGraphicAssets ?? []}
+                sharedImages={sharedImages}
                 onShare={(asset) => void shareGraphicAsset(asset)}
                 onCopyShared={copySharedGraphicAssets}
                 onRemoveShared={(shared) => void removeSharedGraphicAsset(shared)}
@@ -2037,7 +2151,12 @@ export function EditingWorkbench({
                 busy={busy}
                 onExtract={() => void extractScriptAssets()}
                 onCreate={createAsset}
+                onCreateCanvas={() => {
+                  stopPlayback(playhead());
+                  setCanvasEditor({ kind: 'new' });
+                }}
                 onImportImage={() => void importImageAsset()}
+                onEditCanvas={(asset) => openGraphicCanvas('asset', asset)}
                 onSelect={(asset) => selectItem(asset.id)}
                 onInsert={(asset) => placeAsset(asset, Math.round(playhead() * 1e6), 1)}
                 onRemove={(asset) =>
@@ -2052,6 +2171,15 @@ export function EditingWorkbench({
           />
         )}
         <NoticeToast message={notice} />
+        {canvasEditor && (
+          <GraphicCanvasEditor
+            sessionId={graphicSessionId}
+            workspace={w}
+            initial={canvasEditor.kind === 'new' ? undefined : canvasEditor.canvas}
+            onApply={applyGraphicCanvas}
+            onClose={() => setCanvasEditor(undefined)}
+          />
+        )}
         {subtitleDialogOpen && (
           <GenerateSubtitlesDialog
             existingLanguage={doc.translationTrack?.language}
@@ -2157,7 +2285,7 @@ export function EditingWorkbench({
                   translation={currentTranslation}
                   subtitleStyle={doc.subtitleStyle}
                   translationTrack={doc.translationTrack}
-                  graphics={currentGraphics}
+                  graphics={graphics}
                   graphicEditing={selectedGraphic}
                   onGraphicMove={(center) =>
                     selectedGraphic && patchGraphic({ ...selectedGraphic, center })
@@ -2204,6 +2332,7 @@ export function EditingWorkbench({
               graphic={selectedAsset}
               busy={busy}
               onChange={patchAsset}
+              onEditCanvas={() => openGraphicCanvas('asset', selectedAsset)}
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除素材')}
@@ -2214,6 +2343,7 @@ export function EditingWorkbench({
               graphic={selectedGraphic}
               busy={busy}
               onChange={patchGraphic}
+              onEditCanvas={() => openGraphicCanvas('clip', selectedGraphic)}
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除图文')}
@@ -2551,6 +2681,11 @@ export function EditingWorkbench({
               selectItem(p.action.id);
               seekOnTimeline(p.time);
             }}
+            onDoubleClickAction={(_event, { action, row }) => {
+              if (!graphicRowTrack(row.id)) return;
+              const graphic = graphics.find((item) => item.id === action.id);
+              if (graphic) openGraphicCanvas('clip', graphic);
+            }}
             // 点在轨道空白处才定位；点在片段上（含拖动结束）由 onClickActionOnly 处理，
             // 避免拖完片段播放头跳到松手位置。
             onClickRow={(event, p) => {
@@ -2580,14 +2715,11 @@ export function EditingWorkbench({
                     tabIndex={0}
                     aria-label={uiText('选择图文：{0}', text)}
                     aria-pressed={selectedId === action.id}
-                    title={text}
+                    title={graphic?.canvas ? uiText('{0}（双击编辑子画布）', text) : text}
                     onContextMenu={(event) => openClipMenu(event, action.id)}
                   >
                     <span className="edit-clip-name">
-                      <strong>
-                        {graphic ? uiText(GRAPHIC_TEMPLATES[graphic.template].label) : ''}
-                      </strong>{' '}
-                      {text}
+                      <strong>{graphic ? uiText(graphicLabel(graphic)) : ''}</strong> {text}
                     </span>
                   </div>
                 );

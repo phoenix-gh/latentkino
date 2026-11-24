@@ -68,9 +68,24 @@ export function removeRecordsAndOrphans(
   db.removeAll(owned.map((record) => record.id));
 
   // 已经不存在的 id：被删的记录和孤立的文件。派生缓存只要提到其中之一就失去意义。
-  const gone = new Set(owned.map((record) => record.id.toLowerCase()));
+  const gone = owned.map((record) => record.id.toLowerCase());
   // 可能变成孤立文件的 id：被删记录里出现过的全部 uuid。
-  const candidates = new Set(owned.flatMap((record) => uuidsIn(record.data)));
+  return removeOrphanedFiles(
+    db,
+    owned.flatMap((record) => uuidsIn(record.data)),
+    gone,
+  );
+}
+
+/** 草稿或文档替换引用时，只检查刚刚释放的文件，保留仍被其他记录使用的文件。 */
+export function removeOrphanedFiles(
+  db: StudioDb,
+  fileIds: Iterable<string>,
+  removedIds: string[] = [],
+): string[] {
+  const gone = new Set(removedIds);
+  const candidates = new Set(fileIds);
+  if (!candidates.size && !gone.size) return [];
   const orphanFiles: MediaFile[] = [];
   let changed = true;
   // 删除派生缓存后，缓存自己的文件（如缩略图）又可能变成孤立文件，反复处理直到没有变化。
@@ -85,6 +100,7 @@ export function removeRecordsAndOrphans(
       candidates.delete(id);
       changed = true;
     }
+    if (!gone.size) break;
     for (const kind of DERIVED_KINDS) {
       for (const record of db.list<{ id: string }>(kind)) {
         const text = JSON.stringify(record);

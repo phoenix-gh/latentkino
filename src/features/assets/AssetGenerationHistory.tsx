@@ -2,10 +2,9 @@ import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { Check, Trash2, ZoomIn } from 'lucide-react';
 import { toast } from 'sonner';
-import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
+import { ASSET_TYPE_LABELS, assetSummary, isDesignAsset } from '../../shared/asset-content';
 import { NO_COMPOSITION } from '../../shared/asset-template';
 import type { Asset, AssetEditableContent, AssetVersion, Job } from '../../shared/domain';
-import { assetSummary } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
 import { confirmAction } from '../../renderer/dialogs';
 import { Button, Empty, MediaImage, Modal, unwrap } from '../../renderer/ui';
@@ -33,22 +32,26 @@ function ContentSnapshot({ content }: { content: AssetEditableContent }) {
   return (
     <dl className="asset-history-snapshot-fields">
       <HistoryField label={uiText('名称')} value={content.name} />
-      <HistoryField label={uiText('类型')} value={ASSET_TYPE_LABELS[content.type]} />
+      <HistoryField label={uiText('类型')} value={uiText(ASSET_TYPE_LABELS[content.type])} />
       <HistoryField label={uiText('简单描述')} value={assetSummary(content)} />
       <HistoryField label={uiText('画面描述')} value={content.design} />
       <HistoryField label={uiText('原始图片提示词')} value={content.prompt} />
-      <HistoryField
-        label={uiText('美术设定模板版本')}
-        value={content.templateSelections?.design ?? uiText('跟随项目默认，未单独选择模板版本')}
-      />
-      <HistoryField
-        label={uiText('构图')}
-        value={
-          content.templateSelections?.composition === NO_COMPOSITION
-            ? uiText('无')
-            : (content.templateSelections?.composition ?? uiText('跟随创作方案默认'))
-        }
-      />
+      {isDesignAsset(content) && (
+        <>
+          <HistoryField
+            label={uiText('美术设定模板版本')}
+            value={content.templateSelections?.design ?? uiText('跟随项目默认，未单独选择模板版本')}
+          />
+          <HistoryField
+            label={uiText('构图')}
+            value={
+              content.templateSelections?.composition === NO_COMPOSITION
+                ? uiText('无')
+                : (content.templateSelections?.composition ?? uiText('跟随创作方案默认'))
+            }
+          />
+        </>
+      )}
     </dl>
   );
 }

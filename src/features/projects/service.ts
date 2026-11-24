@@ -23,6 +23,10 @@ import {
   STAGES,
   assert,
   type Project,
+  type Asset,
+  type AssetVersion,
+  type GenerationResult,
+  type Job,
   type Video,
   type Segment,
   type VideoSpec,
@@ -496,7 +500,8 @@ export class ProjectService {
     }
     return progress;
   }
-  workspace(videoId: string): Workspace {
+  /** 剪辑轮询只读取时间轴的来源，避免每次扫描共享素材版本和生成任务。 */
+  editingSources(videoId: string) {
     const video = this.db.require<Video>('video', videoId);
     assert(!video.deletedAt, 'NOT_FOUND', '视频已删除。');
     const project = this.db.require<Project>('project', video.projectId);
@@ -504,6 +509,14 @@ export class ProjectService {
       .list<Segment>('segment', videoId)
       .filter((s) => s.active)
       .sort((a, b) => a.order - b.order);
+    const results = this.db
+      .list<GenerationResult>('result')
+      .filter((result) => result.videoId === videoId);
+    return { project, video, segments: activeSegments, results };
+  }
+
+  workspace(videoId: string): Workspace {
+    const { project, video, segments: activeSegments, results } = this.editingSources(videoId);
     const currentRanges = activeSegments
       .filter((s) => s.adoptedSelection)
       .map((s) => ({ segmentId: s.id, ...s.adoptedSelection! }));
@@ -529,33 +542,37 @@ export class ProjectService {
             }
           : c,
       );
+    const assets = this.db
+      .list<Asset>('asset', project.id)
+      .filter((asset) => !asset.videoId || asset.videoId === videoId);
+    const assetIds = new Set(assets.map((asset) => asset.id));
+    const inheritedVersions = new Set(assets.map((asset) => asset.sourceAssetVersionId));
+    const assetVersions = this.db
+      .list<AssetVersion>('asset_version')
+      .filter(
+        (version) =>
+          version.projectId === project.id &&
+          (assetIds.has(version.assetId) || inheritedVersions.has(version.id)),
+      );
+    const sourceJobs = new Set(assetVersions.map((version) => version.sourceJobId));
     return {
       project,
       video,
       progress: this.progress(video, activeSegments, compositions),
       seams: this.db.list('seam', videoId),
       shots: this.db.list<Shot>('shot', videoId),
-      segments: this.db
-        .list<Segment>('segment', videoId)
-        .filter((s) => s.active)
-        .sort((a, b) => a.order - b.order),
-      assets: this.db
-        .list<import('../../shared/domain').Asset>('asset', project.id)
-        .filter((a) => !a.videoId || a.videoId === videoId),
-      assetVersions: this.db
-        .list<any>('asset_version')
-        .filter(
-          (a) =>
-            a.projectId === project.id &&
-            (!this.db.get<import('../../shared/domain').Asset>('asset', a.assetId)?.data.videoId ||
-              this.db.get<import('../../shared/domain').Asset>('asset', a.assetId)?.data.videoId ===
-                videoId),
-        ),
-      results: this.db.list<any>('result').filter((r) => r.videoId === videoId),
+      segments: activeSegments,
+      assets,
+      assetVersions,
+      results,
       stages: this.db.list('stage', videoId),
       jobs: this.db
-        .list<any>('job')
-        .filter((j) => j.videoId === videoId || (j.projectId === project.id && j.assetId)),
+        .list<Job>('job')
+        .filter(
+          (job) =>
+            job.videoId === videoId ||
+            (job.projectId === project.id && (job.assetId || sourceJobs.has(job.id))),
+        ),
       compositions,
     };
   }

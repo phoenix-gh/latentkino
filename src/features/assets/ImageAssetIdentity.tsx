@@ -1,6 +1,6 @@
 import { uiText } from '../../renderer/i18n/text';
 import type { Asset } from '../../shared/domain';
-import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
+import { ASSET_TYPE_LABELS, LIBRARY_IMAGE_TYPES } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -69,9 +69,11 @@ export function ImageAssetFields({
         value={type}
         onChange={(event) => onTypeChange(event.target.value as Asset['type'])}
       >
-        <option value="character">{uiText('角色')}</option>
-        <option value="scene">{uiText('场景')}</option>
-        <option value="prop">{uiText('道具')}</option>
+        {LIBRARY_IMAGE_TYPES.map((type) => (
+          <option key={type} value={type}>
+            {uiText(ASSET_TYPE_LABELS[type])}
+          </option>
+        ))}
       </NativeSelect>
       <span className="image-draft-status muted">{uiText('创作草稿')}</span>
     </fieldset>

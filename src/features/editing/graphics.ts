@@ -12,6 +12,7 @@
  */
 
 import type { Entity } from '../../shared/domain';
+import type { GraphicCanvas } from './graphic-canvas';
 
 export type GraphicTemplate = 'card' | 'corner' | 'title' | 'image';
 export type GraphicColor = 'yellow' | 'white' | 'purple';
@@ -33,10 +34,24 @@ export interface GraphicLine {
 /** 图片图文引用的图片文件与原始尺寸（用来按宽度算出高度）。 */
 export interface GraphicImage {
   fileId: string;
+  /** 实际探测到的输入格式；旧图片没有此字段，播放时再探测。 */
+  format?: 'still' | 'gif' | 'apng';
   width: number;
   height: number;
   /** 导入时的文件名，素材卡片上显示。 */
   name?: string;
+}
+
+/** 草稿、撤销栈和导出任务都需要保留快照；子画布还要保留可重新编辑的图片图层。 */
+export function graphicMediaIds(graphics: readonly GraphicContent[]): string[] {
+  const ids = new Set<string>();
+  for (const graphic of graphics) {
+    if (graphic.image) ids.add(graphic.image.fileId);
+    for (const layer of graphic.canvas?.layers ?? []) {
+      if (layer.kind === 'image') ids.add(layer.fileId);
+    }
+  }
+  return [...ids];
 }
 
 /** 图文的外观：文字、样式、位置；素材和时间轴上的图文共用。 */
@@ -61,11 +76,15 @@ export interface GraphicContent {
   center?: GraphicCenter;
   /** 图片宽度占画面宽度的比例（0.05–1）；只用于图片。 */
   scale?: number;
+  /** 子画布相对完整入画尺寸的比例，独立于源集的成片画幅。 */
+  canvasScale?: number;
   /** 不透明度（0.1–1）；只用于图片，缺省不透明。 */
   opacity?: number;
   /** 文字字体（GRAPHIC_FONTS 里的字体族名）；缺省为 Arial，中文由微软雅黑补齐。 */
   font?: GraphicFont;
   image?: GraphicImage;
+  /** 可编辑的子画布。image 是同次应用时生成的透明快照，时间轴预览与导出共用。 */
+  canvas?: GraphicCanvas;
 }
 
 export interface GraphicCenter {
@@ -96,6 +115,10 @@ export interface SharedGraphicAsset extends Entity {
 }
 
 export const MAX_GRAPHIC_TRACKS = 3;
+
+export function graphicLabel(content: GraphicContent) {
+  return content.canvas ? '自定义图文' : GRAPHIC_TEMPLATES[content.template].label;
+}
 
 export const GRAPHIC_TEMPLATES: Record<GraphicTemplate, { label: string; durationUs: number }> = {
   card: { label: '文字卡', durationUs: 4_500_000 },
@@ -393,19 +416,58 @@ export function graphicLayout(
   };
 }
 
+/** 子画布完整入画时，其宽度占成片宽度的比例。 */
+export function canvasFitScale(
+  canvas: Pick<GraphicCanvas, 'width' | 'height'>,
+  frame: { width: number; height: number },
+) {
+  return Math.min(1, (frame.height * canvas.width) / (frame.width * canvas.height));
+}
+
+export function graphicRelativeScale(
+  graphic: GraphicContent,
+  frame: { width: number; height: number },
+) {
+  if (!graphic.canvas) return graphic.scale ?? DEFAULT_IMAGE_SCALE;
+  const legacyScale =
+    graphic.scale === undefined
+      ? DEFAULT_IMAGE_SCALE
+      : graphic.scale / canvasFitScale(graphic.canvas, frame);
+  return Math.min(1, Math.max(0.05, graphic.canvasScale ?? legacyScale));
+}
+
+/** 旧文档以成片宽度保存大小。在原画幅上换算后，切换画幅或分享时保留同一百分比。 */
+export function withRelativeCanvasScale<T extends GraphicContent>(
+  graphic: T,
+  frame: { width: number; height: number },
+): T {
+  if (!graphic.canvas || graphic.scale === undefined) return graphic;
+  const { scale, ...content } = graphic;
+  return { ...content, canvasScale: graphicRelativeScale(graphic, frame) } as T;
+}
+
 /** 图片图文在画面上的位置和大小（像素，偶数，便于视频编码）。 */
 export function imageLayout(graphic: GraphicContent, frame: { width: number; height: number }) {
   const image = graphic.image;
-  const scale = Math.min(1, Math.max(0.05, graphic.scale ?? DEFAULT_IMAGE_SCALE));
-  const width = even(frame.width * scale);
-  const height = even(image ? (width * image.height) / image.width : width);
-  const { left, top } = placeBlock(
+  const fit = graphic.canvas ? canvasFitScale(graphic.canvas, frame) : 1;
+  const scale = Math.min(1, Math.max(0.05, graphicRelativeScale(graphic, frame))) * fit;
+  const scaledWidth = frame.width * scale;
+  const width = even(scaledWidth);
+  const height = even(
+    image ? ((graphic.canvas ? scaledWidth : width) * image.height) / image.width : width,
+  );
+  const position = placeBlock(
     graphic.position ?? defaultPosition('image'),
     frame,
     { width, height },
     graphic.center,
   );
-  return { left, top, width, height, opacity: Math.min(1, Math.max(0.1, graphic.opacity ?? 1)) };
+  // 子画布按完整入画计算缩放，预设位置的留白最多占用剩余空间。
+  if (graphic.canvas && width <= frame.width && height <= frame.height) {
+    position.left = Math.min(Math.max(0, position.left), frame.width - width);
+    position.top = Math.min(Math.max(0, position.top), frame.height - height);
+  }
+  return { ...position, width, height, opacity: Math.min(1, Math.max(0.1, graphic.opacity ?? 1)) };
 }
 
 /**

@@ -1,6 +1,7 @@
 import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
-import { Heading, MessageSquareText, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Heading, MessageSquareText, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Button } from '../../renderer/ui';
 import { SecondsField } from './PropertyFields';
 import { TimeRangeBar } from './TimeRangeBar';
 import { GraphicPositionPreview } from './GraphicPositionPreview';
@@ -10,7 +11,7 @@ import {
   GRAPHIC_FONTS,
   graphicFontStack,
   type GraphicFont,
-  DEFAULT_IMAGE_SCALE,
+  graphicRelativeScale,
   GRAPHIC_COLORS,
   GRAPHIC_TEMPLATES,
   MIN_GRAPHIC_US,
@@ -49,6 +50,7 @@ export function GraphicProperties<T extends EditableGraphic>({
   frame,
   busy,
   onChange,
+  onEditCanvas,
   onRemove,
   removeLabel,
   playheadUs,
@@ -58,6 +60,7 @@ export function GraphicProperties<T extends EditableGraphic>({
   frame: { width: number; height: number };
   busy: boolean;
   onChange: (next: T) => void;
+  onEditCanvas: () => void;
   onRemove: () => void;
   removeLabel: string;
   /** 当前播放头位置；有时开始、结束旁出现“设为播放头位置”按钮。 */
@@ -66,6 +69,7 @@ export function GraphicProperties<T extends EditableGraphic>({
   const timed = graphic.startUs !== undefined && graphic.endUs !== undefined;
   const lengthUs = timed ? graphic.endUs! - graphic.startUs! : Infinity;
   const image = graphic.template === 'image';
+  const relativeScale = graphicRelativeScale(graphic, frame);
   const colors = cardColors(graphic);
 
   // 显示时长不能短于最短时长，也不能比最晚出现的那一行还短。
@@ -104,6 +108,12 @@ export function GraphicProperties<T extends EditableGraphic>({
 
   return (
     <div className="graphic-editor">
+      {graphic.canvas && (
+        <Button small disabled={busy} onClick={onEditCanvas}>
+          <Pencil size={15} />
+          {uiText('编辑子画布')}
+        </Button>
+      )}
       <GraphicPositionPreview
         graphic={graphic}
         frame={frame}
@@ -117,12 +127,18 @@ export function GraphicProperties<T extends EditableGraphic>({
           <SliderField
             label={uiText('大小')}
             ariaLabel={uiText('图片大小')}
-            value={graphic.scale ?? DEFAULT_IMAGE_SCALE}
+            value={relativeScale}
             min={0.05}
-            max={0.6}
+            max={graphic.canvas ? 1 : 0.6}
             disabled={busy}
             format={(value) => `${Math.round(value * 100)}%`}
-            onChange={(scale) => onChange({ ...graphic, scale })}
+            onChange={(scale) =>
+              onChange(
+                graphic.canvas
+                  ? { ...graphic, scale: undefined, canvasScale: scale }
+                  : { ...graphic, scale },
+              )
+            }
           />
           <SliderField
             label={uiText('不透明度')}

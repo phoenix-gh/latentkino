@@ -1,4 +1,4 @@
-import { isDesignAsset } from '../../shared/asset-content';
+import { isLibraryImageType, LIBRARY_IMAGE_TYPES } from '../../shared/asset-content';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import {
@@ -20,7 +20,7 @@ import { AssetTemplateService } from '../prompts/asset-template-service';
 const editableContentSchema = z
   .object({
     name: z.string(),
-    type: z.enum(['character', 'scene', 'prop']),
+    type: z.enum(LIBRARY_IMAGE_TYPES),
     brief: z.string().optional(),
     description: z.string().optional(),
     design: z.string().optional(),
@@ -59,7 +59,7 @@ export class AssetDraftService {
   private requireEditableAsset(assetId: string): Asset {
     const asset = this.db.require<Asset>('asset', assetId);
     assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
-    assert(isDesignAsset(asset), 'INVALID_ASSET', '最近编辑仅适用于角色、场景和道具。');
+    assert(isLibraryImageType(asset.type), 'INVALID_ASSET', '最近编辑仅适用于素材库图片。');
     return asset;
   }
 

@@ -19,6 +19,10 @@ import {
   assetSummaryFields,
   isDesignAsset,
   isLibraryAsset,
+  isLibraryImageType,
+  LIBRARY_ASSET_TYPES,
+  LIBRARY_IMAGE_TYPES,
+  DESIGN_ASSET_TYPES,
 } from '../../shared/asset-content';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import { assetEditableContent } from '../../shared/asset-editing';
@@ -34,9 +38,6 @@ import {
 } from '../assets/compositions';
 import { videoSchemeId } from '../prompts/scheme-templates';
 
-const DESIGN_TYPES = ['character', 'scene', 'prop'] as const;
-const LIBRARY_TYPES = ['character', 'scene', 'prop', 'voice'] as const;
-
 const projectIdSchema = z.object({ projectId: z.string().uuid() });
 const videoIdSchema = z.object({ videoId: z.string().uuid() });
 const assetIdSchema = z.object({ assetId: z.string().uuid() });
@@ -44,11 +45,11 @@ const assetIdSchema = z.object({ assetId: z.string().uuid() });
 const listAssetsSchema = z.object({
   projectId: z.string().uuid(),
   videoId: z.string().uuid().optional(),
-  type: z.enum(LIBRARY_TYPES).optional(),
+  type: z.enum(LIBRARY_ASSET_TYPES).optional(),
 });
 
 const listCompositionsSchema = z.object({
-  assetType: z.enum(DESIGN_TYPES),
+  assetType: z.enum(DESIGN_ASSET_TYPES),
   projectId: z.string().uuid().optional(),
   videoId: z.string().uuid().optional(),
 });
@@ -56,7 +57,7 @@ const listCompositionsSchema = z.object({
 const createAssetSchema = z.object({
   projectId: z.string().uuid(),
   videoId: z.string().uuid().optional(),
-  type: z.enum(DESIGN_TYPES),
+  type: z.enum(LIBRARY_IMAGE_TYPES),
   name: z.string().trim().min(1, '请输入素材名称。').max(100),
   summary: z.string().max(10_000).optional(),
   design: z.string().max(50_000).optional(),
@@ -196,7 +197,7 @@ export class AgentAssetService {
 
   /**
    * 列出素材：不传 videoId 返回项目共享素材；传 videoId 返回本集素材与同项目可用的共享素材。
-   * 仅返回素材库管理的素材（角色、场景、道具、音色），不含分镜自动提取的镜头画面。
+   * 仅返回素材库管理的图片与音色，不含分镜自动提取的镜头画面。
    */
   listAssets(rawInput: { projectId: string; videoId?: string; type?: string }) {
     const input = listAssetsSchema.parse(rawInput);
@@ -249,7 +250,9 @@ export class AgentAssetService {
     const latestVersion = versions[0];
     const schemeId = this.resolveSchemeId(asset.projectId, asset.videoId);
 
-    const draftRecord = isDesignAsset(asset) ? this.assetDrafts.get({ assetId: asset.id }) : null;
+    const draftRecord = isLibraryImageType(asset.type)
+      ? this.assetDrafts.get({ assetId: asset.id })
+      : null;
     const effectiveComposition = isDesignAsset(asset)
       ? resolveComposition(this.db, {
           assetType: asset.type,
@@ -259,7 +262,7 @@ export class AgentAssetService {
       : undefined;
 
     const previewFiles: { label: string; fileId: string }[] = [];
-    if (isDesignAsset(asset)) {
+    if (isLibraryImageType(asset.type)) {
       if (adoptedVersion) {
         previewFiles.push({
           label: `已采纳版本 (${adoptedVersion.id})`,
@@ -377,9 +380,9 @@ export class AgentAssetService {
     const input = saveDraftSchema.parse(rawInput);
     const asset = this.db.require<Asset>('asset', input.assetId);
     assert(
-      !asset.deletedAt && isDesignAsset(asset),
+      !asset.deletedAt && isLibraryImageType(asset.type),
       'INVALID_ASSET',
-      '只能编辑角色、场景或道具草稿。',
+      '请选择素材库中的图片。',
     );
     const current = this.assetDrafts.get({ assetId: asset.id });
     const nextContent = structuredClone(current.content);
@@ -474,9 +477,9 @@ export class AgentAssetService {
     if (input.target === 'version') {
       const asset = this.db.require<Asset>('asset', input.assetId);
       assert(
-        !asset.deletedAt && isDesignAsset(asset),
+        !asset.deletedAt && isLibraryImageType(asset.type),
         'INVALID_ASSET',
-        '只能为角色、场景或道具导入候选图片。',
+        '请选择素材库中的图片。',
       );
       const draft = this.assetDrafts.get({ assetId: asset.id });
       const version = await this.assets.addVersion(asset.id, input.path, undefined, draft.content);
@@ -525,7 +528,7 @@ export class AgentAssetService {
       (version) => version.assetId === asset.id || version.id === asset.sourceAssetVersionId,
     );
     const adopted = versions.find((version) => version.id === asset.adoptedVersionId);
-    const storedDraft = isDesignAsset(asset)
+    const storedDraft = isLibraryImageType(asset.type)
       ? this.db.get('asset_draft', `asset-draft:${asset.id}`)
       : undefined;
     return {

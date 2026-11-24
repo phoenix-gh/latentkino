@@ -26,7 +26,7 @@ import {
 import { SOUND_LEAD_US, transitionEffectAt, transitionWindows } from './transitions';
 import { MaskOutline } from './MaskOutline';
 import { GraphicOutline } from './GraphicOutline';
-import type { GraphicCenter } from './graphics';
+import { graphicsAt, type GraphicCenter } from './graphics';
 import { maskBackground, type ClipMask } from './clip-mask';
 import { frameFit } from './frame-fit';
 import type { VideoSpec } from '../../shared/domain';
@@ -51,7 +51,7 @@ interface Props {
   translation?: EditSubtitle;
   subtitleStyle?: SubtitleStyle;
   translationTrack?: TranslationTrack;
-  // 当前时刻正在显示的图文；逐行出现时刻按 timeUs 判断。
+  // 图文按监视器播放时钟选帧，独立于工作台时间显示的刷新频率。
   graphics?: EditGraphic[];
   // 转场音效的播放地址（嗖、叮）；还没生成时缺省，预览不发声。
   transitionSoundUrls?: Partial<Record<TransitionSound, string>>;
@@ -122,7 +122,20 @@ export function ProgramMonitor(props: Props) {
   // 拖动选中图文时的中心：监视器上的图文跟着画到新位置，松开后由工作台写回。
   const [graphicDrag, setGraphicDrag] = useState<GraphicCenter>();
   const editingGraphic = props.graphicEditing;
-  const shownGraphics = (props.graphics ?? []).map((graphic) =>
+  const [playingGraphicFrame, setPlayingGraphicFrame] = useState<number>();
+  const hasAnimatedGraphics = useMemo(
+    () =>
+      props.graphics?.some(
+        (graphic) => graphic.image && !graphic.canvas && graphic.image.format !== 'still',
+      ),
+    [props.graphics],
+  );
+  const graphicFrame =
+    playing && hasAnimatedGraphics && playingGraphicFrame !== undefined
+      ? playingGraphicFrame
+      : Math.floor(((timeUs + 0.5) * props.fps) / 1e6);
+  const graphicTimeUs = Math.round((graphicFrame * 1e6) / props.fps);
+  const shownGraphics = graphicsAt(props.graphics ?? [], graphicTimeUs).map((graphic) =>
     graphicDrag && graphic.id === editingGraphic?.id
       ? { ...graphic, center: graphicDrag }
       : graphic,
@@ -175,8 +188,8 @@ export function ProgramMonitor(props: Props) {
   const elements = useRef<Partial<Record<EditTrack, (HTMLMediaElement | null)[]>>>({});
   const slots = useRef<Record<string, Slot[]>>({});
   // 回调和最新数据放在 ref 里，rAF 循环里读取，避免闭包拿到旧值。
-  const latest = useRef(props);
-  latest.current = props;
+  const latest = useRef({ ...props, hasAnimatedGraphics });
+  latest.current = { ...props, hasAnimatedGraphics };
   const urlsRef = useRef(urls);
   urlsRef.current = urls;
   const clock = useRef({ timeUs, wallMs: 0 });
@@ -339,7 +352,10 @@ export function ProgramMonitor(props: Props) {
 
   // 播放循环。
   useEffect(() => {
-    if (!playing) return;
+    if (!playing) {
+      setPlayingGraphicFrame(undefined);
+      return;
+    }
     clock.current = { timeUs: latest.current.timeUs, wallMs: performance.now() };
     let frame = 0;
     function tick(nowMs: number) {
@@ -359,6 +375,8 @@ export function ProgramMonitor(props: Props) {
         currentUs = clock.current.timeUs;
       }
       clock.current = { timeUs: currentUs, wallMs: nowMs };
+      if (latest.current.hasAnimatedGraphics)
+        setPlayingGraphicFrame(Math.floor(((currentUs + 0.5) * latest.current.fps) / 1e6));
       latest.current.onTime(currentUs);
       frame = requestAnimationFrame(tick);
     }
@@ -482,7 +500,13 @@ export function ProgramMonitor(props: Props) {
           />
         )}
         {!!shownGraphics.length && (
-          <ProgramGraphics graphics={shownGraphics} timeUs={timeUs} width={width} height={height} />
+          <ProgramGraphics
+            graphics={shownGraphics}
+            timeUs={graphicTimeUs}
+            durationUs={programDuration(clips)}
+            width={width}
+            height={height}
+          />
         )}
         {draggableGraphic && props.onGraphicMove && (
           <GraphicOutline

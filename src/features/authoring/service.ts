@@ -8,6 +8,7 @@ import {
   assetSummaryFields,
   videoReferenceText,
   isDesignAsset,
+  LIBRARY_IMAGE_TYPES,
 } from '../../shared/asset-content';
 import { assetEditableContent, assetWithDraft } from '../../shared/asset-editing';
 import { isEpisodeAsset } from '../../shared/asset-scope';
@@ -42,7 +43,6 @@ import { selectTemplate } from '../prompts/template-source';
 import { AssetTemplateService } from '../prompts/asset-template-service';
 import {
   ASSET_TEMPLATE_STAGES,
-  ASSET_TEMPLATE_TYPES,
   assetDesignSignature,
   type AssetTemplateStage,
 } from '../../shared/asset-template';
@@ -162,7 +162,7 @@ const editNotesReplySchema = z.array(
 const imageCreationStageSchema = z
   .object({
     projectId: z.string().min(1),
-    assetType: z.enum(ASSET_TEMPLATE_TYPES),
+    assetType: z.enum(LIBRARY_IMAGE_TYPES),
     name: z.string(),
     stage: z.enum(ASSET_TEMPLATE_STAGES),
     brief: z.string().optional(),
@@ -1373,6 +1373,15 @@ export class AuthoringService {
       templateSelections,
       contextAsset?.templateSelections,
     );
+    // 标志、贴图等通用图片直接按用户描述生成，不套用角色或道具的设定模板。
+    if (requestInput.assetType === 'other') {
+      assert(
+        requestInput.stage === 'imagePrompt',
+        'INVALID_ASSET_STAGE',
+        '其他图片直接使用画面描述。',
+      );
+      return { text: design };
+    }
     const templateInput = {
       projectId: project.id,
       assetId: savedAsset?.id,

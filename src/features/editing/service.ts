@@ -4,6 +4,12 @@ import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
+import { GraphicDraftMedia, type GraphicDraftUpdate } from './graphic-draft-media';
+import { loopingApngInput, probeImagePlayback } from './animated-image-input';
+import type { ImagePlayback } from './animated-image';
+import { removeOrphanedFiles, unlinkFiles } from '../projects/project-removal';
+import { assetHistoryVersions } from '../../shared/asset-editing';
+import { graphicCanvasSchema, type GraphicCanvas } from './graphic-canvas';
 import type { ProjectService } from '../projects/service';
 import type { BoardShot } from '../storyboard/types';
 import { storyText } from '../b-roll/markers';
@@ -28,10 +34,21 @@ import {
   assert,
   StudioError,
   type GenerationResult,
+  type Asset,
+  type AssetVersion,
+  type MediaFile,
+  type Job,
+  type Video,
   type Project,
   type StageRevision,
 } from '../../shared/domain';
-import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
+import {
+  ffmpegFilterPath,
+  probeGraphicImage,
+  probeMedia,
+  resolveToolPath,
+  runMediaTool,
+} from '../media/process';
 import { frameFit, frameFitFilter } from './frame-fit';
 import {
   CANVAS_RATIOS,
@@ -48,6 +65,8 @@ import {
   GRAPHIC_FADE_OUT_MS,
   MIN_GRAPHIC_US,
   imageLayout,
+  withRelativeCanvasScale,
+  graphicMediaIds,
   parseScriptGraphicMarkers,
   type EditGraphic,
   type GraphicAsset,
@@ -75,6 +94,7 @@ import type { SubtitleRecognizer } from './subtitle-model';
 import { translateSubtitles, type TranslateSubtitleBatch } from './subtitle-translation';
 import {
   editContent,
+  upgradeCanvasScales,
   editDuration,
   programDuration,
   positionedClips,
@@ -93,7 +113,9 @@ import {
   type EditSource,
 } from './types';
 export const editSignature = (doc: Parameters<typeof editContent>[0]) =>
-  createHash('sha256').update(editContent(doc)).digest('hex');
+  createHash('sha256')
+    .update(editContent(upgradeCanvasScales(doc)))
+    .digest('hex');
 
 const canvasSchema = z
   .object({
@@ -215,7 +237,9 @@ const subtitleSchema = z.object({
   style: subtitleStyleSchema.optional(),
 });
 // 图文的外观（素材和时间轴上的图文共用）：文字图文至少一行，图片图文必须带图片。
+const MAX_GRAPHIC_IMAGE_NAME_LENGTH = 200;
 const graphicContentShape = {
+  canvas: graphicCanvasSchema.optional(),
   template: z.enum(['card', 'corner', 'title', 'image']),
   color: z.enum(['yellow', 'white', 'purple', 'custom']).optional(),
   background: z
@@ -231,7 +255,8 @@ const graphicContentShape = {
     .enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'left', 'center', 'right'])
     .optional(),
   center: z.object({ x: z.number().min(0).max(1), y: z.number().min(0).max(1) }).optional(),
-  scale: z.number().min(0.05).max(1).optional(),
+  scale: z.number().positive().max(1).optional(),
+  canvasScale: z.number().min(0.05).max(1).optional(),
   opacity: z.number().min(0.1).max(1).optional(),
   // 只接受预设字体，字体名会写进 ASS 覆盖标签。
   font: z
@@ -240,9 +265,10 @@ const graphicContentShape = {
   image: z
     .object({
       fileId: z.string().min(1),
+      format: z.enum(['still', 'gif', 'apng']).optional(),
       width: z.number().int().positive(),
       height: z.number().int().positive(),
-      name: z.string().max(200).optional(),
+      name: z.string().max(MAX_GRAPHIC_IMAGE_NAME_LENGTH).optional(),
     })
     .optional(),
   lines: z
@@ -304,6 +330,23 @@ export function tempoFilters(speed: number) {
 }
 
 export class EditingService {
+  private imageTimings = new Map<string, Promise<ImagePlayback | null>>();
+
+  graphicImagePlayback(fileId: string) {
+    assert(this.db.require<MediaFile>('file', fileId).mime.startsWith('image/'), 'INVALID_MEDIA');
+    const path = this.media.resolve(fileId);
+    const cached = this.imageTimings.get(fileId);
+    if (cached) return cached;
+    const pending = probeImagePlayback(path).catch((error) => {
+      if (this.imageTimings.get(fileId) === pending) this.imageTimings.delete(fileId);
+      throw error;
+    });
+    if (this.imageTimings.size >= 128)
+      this.imageTimings.delete(this.imageTimings.keys().next().value!);
+    this.imageTimings.set(fileId, pending);
+    return pending;
+  }
+  private graphicDrafts: GraphicDraftMedia;
   private waveforms = new Map<string, Promise<{ fileId: string }>>();
   // 正在处理的预览、成片：用于取消（中止 ffmpeg）和读进度（0–1，只在内存里，不落库）。
   private renders = new Map<string, { controller: AbortController; progress: number }>();
@@ -314,23 +357,49 @@ export class EditingService {
     private notify: (event: unknown) => void,
     private recognition?: SubtitleRecognition,
   ) {
+    this.graphicDrafts = new GraphicDraftMedia(db);
     for (const o of db.list<EditOutput>('edit_output'))
-      if (o.status === 'running')
+      if (o.status === 'running') {
         db.put(
           'edit_output',
           o.id,
-          { ...o, status: 'interrupted', error: '上次处理已中断，请重新生成。' },
+          {
+            ...o,
+            graphicFileIds: undefined,
+            status: 'interrupted',
+            error: '上次处理已中断，请重新生成。',
+          },
           o.revision,
         );
+        this.releaseGraphicFiles(o.graphicFileIds ?? []);
+      }
+  }
+  updateGraphicDraft(input: GraphicDraftUpdate) {
+    const parsed = z
+      .object({
+        videoId: z.string().uuid(),
+        sessionId: z.string().uuid(),
+        action: z.enum(['open', 'sync', 'close', 'discard']),
+        fileIds: z.array(z.string().uuid()).optional(),
+      })
+      .parse(input);
+    if (parsed.action === 'open') this.db.require<Video>('video', parsed.videoId);
+    return this.graphicDrafts.update(parsed);
+  }
+  releaseWorkspaceDrafts() {
+    return this.graphicDrafts.releaseWorkspace();
+  }
+  private releaseGraphicFiles(ids: string[]) {
+    if (ids.length) void unlinkFiles(this.db.transaction(() => removeOrphanedFiles(this.db, ids)));
   }
   get(videoId: string) {
-    const w = this.projects.workspace(videoId);
+    const { project, video, segments, results } = this.projects.editingSources(videoId);
     // 按来源分镜段标上剪辑用途、讲解原句和镜头台词，供 V1 初始铺放和“按标注插入”使用。
     const boardShots = new Map(
       this.db.list<BoardShot>('board_shot', videoId).map((shot) => [shot.id, shot]),
     );
     const boardShotOf = (segmentId?: string) => {
-      const segment = w.segments.find((item) => item.id === segmentId);
+      const segment = segments.find((item) => item.id === segmentId);
       const boardShotId = segment?.planSource?.boardShotId;
       return { segment, shot: boardShotId ? boardShots.get(boardShotId) : undefined };
     };
@@ -340,8 +409,8 @@ export class EditingService {
     const signature = createHash('sha256')
       .update(
         JSON.stringify({
-          spec: w.video.spec,
-          segments: w.segments
+          spec: video.spec,
+          segments: segments
             .filter((s) => !isBRoll(s.id))
             .map((s) => ({
               id: s.id,
@@ -354,12 +423,12 @@ export class EditingService {
       .digest('hex');
     let sources = this.db.list<EditSource>('edit_source', videoId);
     // 只登记当前段落的生成结果；重新规划或删除后被替换的段落（active 为 false）不进素材库。
-    const activeSegmentIds = new Set(w.segments.map((segment) => segment.id));
-    for (const r of w.results.filter(
+    const activeSegmentIds = new Set(segments.map((segment) => segment.id));
+    for (const r of results.filter(
       (r) => r.segmentId && r.info && activeSegmentIds.has(r.segmentId),
     ))
       if (!sources.some((s) => s.resultId === r.id)) {
-        const segment = w.segments.find((s) => s.id === r.segmentId),
+        const segment = segments.find((s) => s.id === r.segmentId),
           durationUs = Math.round(r.info!.durationSeconds * 1e6);
         if (durationUs > 0)
           sources.push(
@@ -383,10 +452,10 @@ export class EditingService {
             ).data,
           );
       }
-    const resultVersions = segmentResultVersions(w.results);
+    const resultVersions = segmentResultVersions(results);
     sources = sources.map((source) => {
       const segment = source.resultId
-        ? w.segments.find((s) => s.adoptedResultId === source.resultId)
+        ? segments.find((s) => s.adoptedResultId === source.resultId)
         : undefined;
       const version = source.resultId ? resultVersions.get(source.resultId) : undefined;
       const annotated = version ? { ...source, version } : source;
@@ -422,7 +491,7 @@ export class EditingService {
         : { ...source, roll };
     });
     const initialClips = quantizedClips(
-      w.segments.flatMap((s) => {
+      segments.flatMap((s) => {
         if (!s.adoptedResultId || isBRoll(s.id)) return [];
         const source = sources.find(
           (r) => r.kind === 'video' && r.resultId === s.adoptedResultId && r.segmentId === s.id,
@@ -430,7 +499,7 @@ export class EditingService {
         if (
           !source ||
           s.continuityState === 'needs_review' ||
-          (w.video.productionMode === 'continuous' && s.continuityState !== 'confirmed')
+          (video.productionMode === 'continuous' && s.continuityState !== 'confirmed')
         )
           return [];
         return [
@@ -445,18 +514,18 @@ export class EditingService {
           },
         ];
       }),
-      w.video.spec.fps,
+      video.spec.fps,
       sources,
     ).filter((c) => c.outUs > c.inUs);
     const existing = this.db.list<EditDocument>('edit', videoId)[0];
     const document: EditDocument =
-      (existing && upgradeSubtitleTracks(existing)) ??
+      (existing && upgradeCanvasScales(upgradeSubtitleTracks(existing))) ??
       this.db.put(
         'edit',
         randomUUID(),
         {
           videoId,
-          spec: w.video.spec,
+          spec: video.spec,
           clips: positionedClips(initialClips),
           sourceSignature: signature,
         },
@@ -471,7 +540,7 @@ export class EditingService {
     );
     return {
       document,
-      sharedGraphicAssets: this.db.list<SharedGraphicAsset>('shared_graphic', w.project.id),
+      sharedGraphicAssets: this.db.list<SharedGraphicAsset>('shared_graphic', project.id),
       sources: visibleSources,
       initialClips: positionedClips(initialClips),
       sourceSignature: signature,
@@ -494,7 +563,8 @@ export class EditingService {
       'REVISION_CONFLICT',
       '剪辑工程已更新，请重新打开后编辑。',
     );
-    const currentSpec = this.projects.workspace(old.videoId).video.spec;
+    const video = this.projects.workspace(old.videoId).video;
+    const currentSpec = video.spec;
     const parsedCanvas = canvasSchema.safeParse(input.canvas);
     assert(parsedCanvas.success, 'INVALID_CANVAS', '成片画布设置无效。');
     const canvas = storedCanvas(parsedCanvas.data);
@@ -600,8 +670,13 @@ export class EditingService {
       'INVALID_TRACK_COUNT',
       '图文轨数量超出范围。',
     );
-    const graphics = this.validGraphics(input.graphics, graphicTrackCount);
-    const graphicLibrary = this.validGraphicLibrary(input.graphicLibrary);
+    const graphicFrame = outputFrame(input);
+    const graphics = this.validGraphics(input.graphics, graphicTrackCount, video.projectId).map(
+      (item) => withRelativeCanvasScale(item, graphicFrame),
+    );
+    const graphicLibrary = this.validGraphicLibrary(input.graphicLibrary, video.projectId).map(
+      (item) => withRelativeCanvasScale(item, graphicFrame),
+    );
     const notesParsed = z.array(noteSchema).max(100).optional().safeParse(input.notes);
     assert(notesParsed.success, 'INVALID_NOTES', '剪辑占位无效。');
     const notes = notesParsed.data ?? [];
@@ -659,17 +734,27 @@ export class EditingService {
       },
       old.revision,
     ).data;
+    const retained = new Set(graphicMediaIds([...graphics, ...graphicLibrary]));
+    this.releaseGraphicFiles(
+      graphicMediaIds([...(old.graphics ?? []), ...(old.graphicLibrary ?? [])]).filter(
+        (id) => !retained.has(id),
+      ),
+    );
     this.notify({ type: 'editing.updated', payload: { videoId: old.videoId } });
     return saved;
   }
   /** 图文：模板和颜色是已知值，时长不短于最短显示时长，每行出现时刻落在图文时长内。 */
-  private validGraphics(input: unknown, graphicTrackCount: number): EditGraphic[] {
+  private validGraphics(
+    input: unknown,
+    graphicTrackCount: number,
+    projectId: string,
+  ): EditGraphic[] {
     if (input === undefined) return [];
     const parsed = z.array(graphicSchema).max(2000).safeParse(input);
     assert(parsed.success, 'INVALID_GRAPHIC', '图文内容无效。');
     const ids = new Set<string>();
     for (const graphic of parsed.data) {
-      this.assertGraphicContent(graphic);
+      this.assertGraphicContent(graphic, projectId);
       assert(
         graphic.endUs - graphic.startUs >= MIN_GRAPHIC_US && graphic.endUs <= 6 * 3600 * 1e6,
         'INVALID_GRAPHIC',
@@ -689,11 +774,18 @@ export class EditingService {
   /** 共享库立即保存快照，本集草稿及其撤销历史保持独立。 */
   shareGraphicAsset(input: { videoId: string; asset: GraphicAsset }): SharedGraphicAsset {
     const workspace = this.projects.workspace(input.videoId);
-    const [asset] = this.validGraphicLibrary([input.asset]);
+    const [asset] = this.validGraphicLibrary([input.asset], workspace.project.id);
     return this.db.put(
       'shared_graphic',
       randomUUID(),
-      { projectId: workspace.project.id, asset: this.copyGraphicAsset(asset) },
+      {
+        projectId: workspace.project.id,
+        asset: this.copyGraphicAsset(
+          asset.canvas && asset.scale !== undefined
+            ? withRelativeCanvasScale(asset, outputFrame(this.get(input.videoId).document))
+            : asset,
+        ),
+      },
       0,
       workspace.project.id,
     ).data;
@@ -710,32 +802,112 @@ export class EditingService {
     return shared;
   }
 
+  private upgradeSharedCanvas(shared: SharedGraphicAsset, asset: GraphicAsset) {
+    if (!asset.canvas || !asset.image || asset.scale === undefined) return asset;
+    // 旧共享快照只记了宽度比例。优先用快照文件所属集的成片画幅换算，
+    // 源集已删除才退回项目规格。固定换算结果，后续复制不再依赖源集。
+    const sourceId = this.db.require<MediaFile>('file', asset.image.fileId).owner?.videoId;
+    const source = sourceId ? this.db.list<EditDocument>('edit', sourceId)[0] : undefined;
+    const sourceSpec = sourceId ? this.db.get<Video>('video', sourceId)?.data.spec : undefined;
+    const frame = source
+      ? outputFrame(source)
+      : (sourceSpec ?? this.db.require<Project>('project', shared.projectId).defaultSpec);
+    const normalized = withRelativeCanvasScale(asset, frame);
+    this.db.put(
+      'shared_graphic',
+      shared.id,
+      { ...shared, asset: normalized },
+      shared.revision,
+      shared.projectId,
+    );
+    return normalized;
+  }
+
   /** 返回独立素材供界面加入草稿，用户仍可撤销或放弃这次复制。 */
-  copySharedGraphicAsset(input: { videoId: string; sharedId: string }): GraphicAsset {
+  copySharedGraphicAsset(input: {
+    videoId: string;
+    sharedId: string;
+    sessionId?: string;
+  }): GraphicAsset {
     const shared = this.sharedGraphicAsset(input.videoId, input.sharedId);
-    const [asset] = this.validGraphicLibrary([shared.asset]);
+    const [snapshot] = this.validGraphicLibrary([shared.asset], shared.projectId);
+    const asset = this.upgradeSharedCanvas(shared, snapshot);
+    if (asset.image) {
+      const ids = graphicMediaIds([asset]);
+      if (input.sessionId)
+        this.graphicDrafts.stage(
+          input.videoId,
+          input.sessionId,
+          asset.image.fileId,
+          ids.filter((id) => id !== asset.image!.fileId),
+        );
+      else for (const id of ids) this.retainGraphicMedia(shared.projectId, id);
+    }
     return this.copyGraphicAsset(asset);
+  }
+
+  async copySharedImage(input: {
+    videoId: string;
+    versionId: string;
+    sessionId?: string;
+  }): Promise<GraphicAsset> {
+    const video = this.db.require<Video>('video', input.videoId);
+    const version = this.db.require<AssetVersion>('asset_version', input.versionId);
+    const asset = this.db.require<Asset>('asset', version.assetId);
+    assert(
+      !video.deletedAt &&
+        !asset.deletedAt &&
+        !asset.videoId &&
+        asset.type === 'other' &&
+        version.projectId === video.projectId &&
+        asset.projectId === video.projectId,
+      'INVALID_SOURCE',
+      '请选择当前项目共享的其他图片。',
+    );
+    const file = this.db.require<MediaFile>('file', version.fileId);
+    assert(file.mime.startsWith('image/'), 'INVALID_MEDIA');
+    const dimensions = await probeGraphicImage(this.media.resolve(file.id));
+    // 探测尺寸期间版本可能已被删除，确认后再为剪辑草稿保留图片。
+    const currentVersion = this.db.require<AssetVersion>('asset_version', version.id);
+    const currentAsset = this.db.require<Asset>('asset', asset.id);
+    const job = currentVersion.sourceJobId
+      ? this.db.get<Job>('job', currentVersion.sourceJobId)?.data
+      : undefined;
+    assert(
+      !currentAsset.deletedAt &&
+        assetHistoryVersions(currentAsset, [currentVersion], job ? [job] : []).length,
+      'INVALID_SOURCE',
+      '请选择当前项目共享的其他图片。',
+    );
+    if (input.sessionId) this.graphicDrafts.stage(video.id, input.sessionId, file.id);
+    else this.retainGraphicMedia(video.projectId, file.id);
+    return {
+      id: randomUUID(),
+      origin: 'manual',
+      template: 'image',
+      lines: [],
+      image: {
+        fileId: file.id,
+        ...dimensions,
+        name: asset.name.slice(0, MAX_GRAPHIC_IMAGE_NAME_LENGTH),
+      },
+    };
+  }
+
+  private retainGraphicMedia(projectId: string, fileId: string) {
+    // 已导入的图片可能还在未保存的剪辑里，保留到项目删除时再统一清理。
+    const referenceId = `${projectId}:graphic-media:${fileId}`;
+    if (!this.db.get('shared_graphic_media', referenceId))
+      this.db.put('shared_graphic_media', referenceId, { projectId, fileId }, 0, projectId);
   }
 
   removeSharedGraphicAsset(input: { videoId: string; sharedId: string }): void {
     const shared = this.sharedGraphicAsset(input.videoId, input.sharedId);
-    this.db.transaction(() => {
-      // 图片可能被未保存的副本使用，保留项目级引用，待删除整个项目时统一清理。
-      const fileId = shared.asset.image?.fileId;
-      if (fileId) {
-        const referenceId = `${shared.projectId}:graphic-media:${fileId}`;
-        if (!this.db.get('shared_graphic_media', referenceId)) {
-          this.db.put(
-            'shared_graphic_media',
-            referenceId,
-            { projectId: shared.projectId, fileId },
-            0,
-            shared.projectId,
-          );
-        }
-      }
+    const paths = this.db.transaction(() => {
       this.db.remove('shared_graphic', shared.id);
+      return removeOrphanedFiles(this.db, graphicMediaIds([shared.asset]));
     });
+    void unlinkFiles(paths);
   }
 
   private copyGraphicAsset(asset: GraphicAsset): GraphicAsset {
@@ -748,23 +920,38 @@ export class EditingService {
   }
 
   /** 图文素材：外观规则与时间轴上的图文相同，id 不重复。 */
-  private validGraphicLibrary(input: unknown): GraphicAsset[] {
+  private validGraphicLibrary(input: unknown, projectId: string): GraphicAsset[] {
     if (input === undefined) return [];
     const parsed = z.array(graphicAssetSchema).max(500).safeParse(input);
     assert(parsed.success, 'INVALID_GRAPHIC', '图文素材无效。');
     const ids = new Set<string>();
     for (const asset of parsed.data) {
-      this.assertGraphicContent(asset);
+      this.assertGraphicContent(asset, projectId);
       assert(!ids.has(asset.id), 'INVALID_GRAPHIC', '图文素材 id 重复。');
       ids.add(asset.id);
     }
     return parsed.data as GraphicAsset[];
   }
   // 文字图文至少有一行文字；图片图文必须引用一个存在的图片文件。
-  private assertGraphicContent(content: GraphicContent) {
+  private assertGraphicContent(content: GraphicContent, projectId: string) {
+    assert(
+      content.canvas || content.scale === undefined || content.scale >= 0.05,
+      'INVALID_GRAPHIC',
+      '图文大小无效。',
+    );
+    if (content.canvas) {
+      assert(
+        content.template === 'image' &&
+          content.image?.width === content.canvas.width &&
+          content.image.height === content.canvas.height,
+        'INVALID_GRAPHIC',
+        '子画布与图文图片尺寸不符。',
+      );
+      this.validateCanvasSources(content.canvas, projectId);
+    }
     if (content.template === 'image') {
       assert(content.image, 'INVALID_GRAPHIC', '图片图文缺少图片。');
-      this.media.resolve(content.image.fileId);
+      this.validateGraphicImage(content.image.fileId, projectId);
     } else
       assert(
         content.lines.some((line) => line.text.trim()),
@@ -934,21 +1121,68 @@ export class EditingService {
     }));
     return { assets };
   }
-  /** 导入图片（logo、徽章等）作为图片图文素材：复制进媒体库，记下原始尺寸。 */
-  async importGraphicImage(input: { videoId: string; path?: string }) {
+  private validateGraphicImage(fileId: string, projectId: string) {
+    const file = this.db.require<MediaFile>('file', fileId);
+    assert(
+      file.mime.startsWith('image/') &&
+        (!file.owner?.projectId || file.owner.projectId === projectId),
+      'INVALID_MEDIA',
+      '请选择当前项目可用的图片。',
+    );
+    this.media.resolve(fileId);
+  }
+  private validateCanvasSources(canvas: GraphicCanvas, projectId: string) {
+    const sourceIds = new Set(
+      canvas.layers.flatMap((layer) => (layer.kind === 'image' ? [layer.fileId] : [])),
+    );
+    for (const fileId of sourceIds) this.validateGraphicImage(fileId, projectId);
+    return [...sourceIds];
+  }
+  /** 保存子画布的透明快照。成片使用这个版本，源图层随图文保留供下次编辑。 */
+  async saveGraphicCanvas(input: {
+    videoId: string;
+    canvas: GraphicCanvas;
+    dataUrl: string;
+    sessionId?: string;
+  }) {
+    const video = this.db.require<Video>('video', input.videoId);
+    assert(!video.deletedAt, 'NOT_FOUND');
+    const canvas = graphicCanvasSchema.parse(input.canvas);
+    const sourceIds = this.validateCanvasSources(canvas, video.projectId);
+    const prefix = 'data:image/png;base64,';
+    assert(
+      typeof input.dataUrl === 'string' &&
+        input.dataUrl.startsWith(prefix) &&
+        input.dataUrl.length < 32 * 1024 * 1024,
+      'INVALID_MEDIA',
+    );
+    const png = Buffer.from(input.dataUrl.slice(prefix.length), 'base64');
+    assert(
+      png.length >= 33 &&
+        png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
+        png.toString('ascii', 12, 16) === 'IHDR' &&
+        png.readUInt32BE(16) === canvas.width &&
+        png.readUInt32BE(20) === canvas.height,
+      'INVALID_MEDIA',
+      '子画布图片尺寸不符。',
+    );
+    const file = await this.media.writeBuffer(png, '.png', this.media.owner({ videoId: video.id }));
+    this.graphicDrafts.stage(video.id, input.sessionId, file.id, sourceIds);
+    return { fileId: file.id, name: canvas.name, width: canvas.width, height: canvas.height };
+  }
+
+  /** 把图片复制到媒体库，按显示方向记录宽高，供图文和子画布共用。 */
+  async importGraphicImage(input: { videoId: string; path?: string; sessionId?: string }) {
     this.projects.workspace(input.videoId);
     assert(input.path, 'INVALID_PATH');
-    const info = await probeMedia(input.path).catch(() => undefined);
-    assert(
-      info && info.width > 0 && info.height > 0,
-      'INVALID_MEDIA',
-      '无法读取图片，请选择 PNG、JPG 或 WebP 图片。',
-    );
+    const dimensions = await probeGraphicImage(input.path).catch(() => undefined);
+    assert(dimensions, 'INVALID_MEDIA', '无法读取图片，请选择 PNG、JPG、WebP、GIF 或 APNG 图片。');
     const file = await this.media.importFile(
       input.path,
       this.media.owner({ videoId: input.videoId }),
     );
-    return { fileId: file.id, width: info.width, height: info.height, name: basename(input.path) };
+    if (input.sessionId) this.graphicDrafts.stage(input.videoId, input.sessionId, file.id);
+    return { fileId: file.id, ...dimensions, name: basename(input.path) };
   }
   /** 版本选择弹窗加入素材栏，或把手动加入的素材移出素材栏；只改显示标记，不删除生成结果。 */
   setInLibrary(input: { videoId: string; sourceIds: string[]; inLibrary: boolean }) {
@@ -1237,6 +1471,7 @@ export class EditingService {
         purpose: input.purpose,
         includeSubtitles,
         status: 'running' as const,
+        graphicFileIds: graphicMediaIds(doc.graphics ?? []),
       },
       0,
       doc.videoId,
@@ -1263,7 +1498,13 @@ export class EditingService {
   ) {
     const update = (patch: Partial<EditOutput>) => {
       const old = this.db.require<EditOutput>('edit_output', output.id);
-      this.db.put('edit_output', old.id, { ...old, ...patch }, old.revision);
+      this.db.put(
+        'edit_output',
+        old.id,
+        { ...old, ...patch, graphicFileIds: undefined },
+        old.revision,
+      );
+      this.releaseGraphicFiles(old.graphicFileIds ?? []);
       this.notify({ type: 'editing.updated', payload: { videoId: doc.videoId } });
     };
     const render = { controller: new AbortController(), progress: 0 };
@@ -1271,6 +1512,8 @@ export class EditingService {
     const { signal } = render.controller;
     let path = '';
     let subtitleFile = '';
+    const apngInputs = new Map<string, string>();
+    const temporaryImages: string[] = [];
     try {
       // 成片时长包含超出 V1 结尾的上层片段；V1 之后用黑场和静音补齐，上层画面叠在黑场上。
       const duration = programDuration(doc.clips) / 1e6,
@@ -1420,8 +1663,7 @@ export class EditingService {
           `amix=inputs=${mixInputs.length + audio.length + 1}:duration=first:normalize=0,alimiter=limit=0.95:level=false:latency=true[audio]`,
       );
       await mkdir(this.media.root, { recursive: true });
-      // 图片图文（logo 等）：每张图作为循环的静止画面输入，按位置缩放、设透明度，
-      // 只在自己的时段叠加并淡入淡出；按图文轨从下到上叠，文字图文和字幕再盖在上面。
+      // 图片图文按轨从下往上叠加。动画和淡入淡出均从片段起点计时，再对齐到成片时间轴。
       let videoLabel = '[video]';
       const frame = outputFrame(doc);
       const canvasFilter = outputCanvasFilter(doc);
@@ -1435,18 +1677,32 @@ export class EditingService {
         .sort(
           (left, right) => (left.track ?? 1) - (right.track ?? 1) || left.startUs - right.startUs,
         );
-      images.forEach((graphic, index) => {
+      for (const [index, graphic] of images.entries()) {
         const input = media.length + soundWindows.length + maskedClips.length + index;
         const layout = imageLayout(graphic, frame);
         const start = graphic.startUs / 1e6;
         const end = Math.min(graphic.endUs / 1e6, duration);
+        const clipDuration = end - start;
         const fadeIn = GRAPHIC_FADE_IN_MS / 500;
         const fadeOut = GRAPHIC_FADE_OUT_MS / 1000;
-        args.push('-loop', '1', '-framerate', String(fps), '-t', String(end), '-i');
-        args.push(this.media.resolve(graphic.image!.fileId));
+        const image = graphic.image!;
+        const format =
+          image.format ?? (await this.graphicImagePlayback(image.fileId))?.format ?? 'still';
+        let imagePath = this.media.resolve(image.fileId);
+        if (format === 'gif') args.push('-stream_loop', '-1', '-ignore_loop', '1');
+        else if (format === 'apng') {
+          if (!apngInputs.has(image.fileId)) {
+            const temporary = join(this.media.root, randomUUID() + '.apng');
+            temporaryImages.push(temporary);
+            apngInputs.set(image.fileId, await loopingApngInput(imagePath, temporary));
+          }
+          imagePath = apngInputs.get(image.fileId)!;
+          args.push('-ignore_loop', '0');
+        } else args.push('-loop', '1', '-framerate', String(fps));
+        args.push('-t', String(clipDuration), '-i', imagePath);
         const output = `[img${index}]`;
         filters.push(
-          `[${input}:v]format=rgba,scale=${layout.width}:${layout.height},` +
+          `[${input}:v]settb=AVTB,setpts=PTS-STARTPTS+${start}/TB,fps=${fps}:round=up,format=rgba,scale=${layout.width}:${layout.height},` +
             `colorchannelmixer=aa=${layout.opacity},` +
             `fade=t=in:st=${start}:d=${fadeIn}:alpha=1,` +
             `fade=t=out:st=${Math.max(start, end - fadeOut)}:d=${fadeOut}:alpha=1[image${index}]`,
@@ -1454,7 +1710,7 @@ export class EditingService {
             `enable='between(t,${start},${end})':eof_action=pass${output}`,
         );
         videoLabel = output;
-      });
+      }
       // 字幕和文字图文最后烧进合成好的画面，盖在所有视频轨和图片之上。
       if (doc.subtitles?.length || doc.graphics?.some((graphic) => graphic.template !== 'image')) {
         subtitleFile = join(this.media.root, randomUUID() + '.ass');
@@ -1542,6 +1798,7 @@ export class EditingService {
       this.renders.delete(output.id);
       if (path) await unlink(path).catch(() => {});
       if (subtitleFile) await unlink(subtitleFile).catch(() => {});
+      for (const temporary of temporaryImages) await unlink(temporary).catch(() => {});
     }
   }
 }

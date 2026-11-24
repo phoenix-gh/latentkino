@@ -346,7 +346,7 @@ export function StandaloneImageCreationEditor({
         onChange={setDesign}
         modelControl={options.modelControl}
         sizeControl={options.sizeControl}
-        onExpand={openExpansion}
+        onExpand={type === 'other' ? undefined : openExpansion}
         onGenerate={() => void create()}
         expanding={expanding}
         generating={pending || !!active}

@@ -1,7 +1,7 @@
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { ReferenceImageService } from './reference-image-service';
 import { supportsModelCapability } from '../../shared/model-capabilities';
-import { assetSummaryFields } from '../../shared/asset-content';
+import { assetSummaryFields, isLibraryImageType } from '../../shared/asset-content';
 import { assetEditableContent } from '../../shared/asset-editing';
 import { AssetTemplateService } from '../prompts/asset-template-service';
 import { readFileSync } from 'node:fs';
@@ -127,7 +127,7 @@ export class ImageCreationService {
       input.referenceImageIds ?? [],
     );
     assert(input.prompt.trim() && input.name.trim(), 'EMPTY_PROMPT', '请填写素材名称和画面描述。');
-    assert(['character', 'scene', 'prop'].includes(input.assetType), 'INVALID_TYPE');
+    assert(isLibraryImageType(input.assetType), 'INVALID_TYPE');
     assert(['workflow', 'openai'].includes(input.source), 'INVALID_SOURCE');
     assert(typeof input.size === 'string' && isValidImageSize(input.size), 'INVALID_SIZE');
     const asset = input.assetId ? this.db.require<Asset>('asset', input.assetId) : undefined;
@@ -411,12 +411,12 @@ export class ImageCreationService {
   }
   async upload(input: { projectId: string; type: Asset['type']; paths?: string[] }) {
     this.db.require('project', input.projectId);
-    assert(['character', 'scene', 'prop'].includes(input.type), 'INVALID_TYPE');
+    assert(isLibraryImageType(input.type), 'INVALID_TYPE');
     assert(input.paths?.length, 'INVALID_PATH');
     const files: { file: import('../../shared/domain').MediaFile; name: string }[] = [];
     for (const path of input.paths) {
       assert(
-        ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(extname(path).toLowerCase()),
+        ['.png', '.apng', '.jpg', '.jpeg', '.webp', '.gif'].includes(extname(path).toLowerCase()),
         'INVALID_MEDIA',
       );
       await probeMedia(path);

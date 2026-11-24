@@ -15,6 +15,7 @@ const assetNames: Record<string, string> = {
   character: '角色',
   scene: '场景',
   prop: '道具',
+  other: '其他',
   voice: '音色',
   frame: '图片',
 };

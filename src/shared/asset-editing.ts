@@ -1,5 +1,12 @@
-import type { Asset, AssetDraft, AssetEditableContent, AssetVersion, Job } from './domain';
-import { assetSummary, assetSummaryFields } from './asset-content';
+import type {
+  Asset,
+  AssetDraft,
+  AssetEditableContent,
+  AssetVersion,
+  Job,
+  Workspace,
+} from './domain';
+import { assetSummary, assetSummaryFields, type LibraryImageType } from './asset-content';
 
 /** 草稿和生成快照只包含可编辑内容，素材身份及正式图片始终由正式记录管理。 */
 export function assetEditableContent(asset: AssetEditableContent): AssetEditableContent {
@@ -62,5 +69,22 @@ export function assetHistoryVersions(
       job.projectId === version.projectId &&
       (!job.assetId || job.assetId === version.assetId)
     );
+  });
+}
+
+export type AssetImageChoice = { assetId: string; name: string; versionId: string; fileId: string };
+
+/** 封面与剪辑固定选中时的图片版本。未采纳时取最近一张可用图片。 */
+export function assetImageChoices(
+  workspace: Workspace,
+  type: LibraryImageType,
+): AssetImageChoice[] {
+  return workspace.assets.flatMap((asset) => {
+    if (asset.type !== type || asset.deletedAt || (type === 'other' && asset.videoId)) return [];
+    const versions = assetHistoryVersions(asset, workspace.assetVersions, workspace.jobs);
+    const version = versions.find((item) => item.id === asset.adoptedVersionId) ?? versions.at(-1);
+    return version
+      ? [{ assetId: asset.id, name: asset.name, versionId: version.id, fileId: version.fileId }]
+      : [];
   });
 }

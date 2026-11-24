@@ -5,6 +5,11 @@
  * 写入只改动素材草稿、角色资料、升级共享或导入候选/参考图；不删除素材，也不直接提交生图或采纳。
  */
 import { z } from 'zod';
+import {
+  DESIGN_ASSET_TYPES,
+  LIBRARY_ASSET_TYPES,
+  LIBRARY_IMAGE_TYPES,
+} from '../shared/asset-content';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -14,9 +19,6 @@ import {
   errorResult,
   type StudioToolDependencies,
 } from './mcp-tools';
-
-const DESIGN_TYPES = ['character', 'scene', 'prop'] as const;
-const LIBRARY_TYPES = ['character', 'scene', 'prop', 'voice'] as const;
 
 type AssetDetailResult = {
   previewFiles?: { label: string; fileId: string }[];
@@ -114,11 +116,11 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '素材列表（共享与本集）',
       description:
-        '列出项目共享素材或某个视频的本集素材（角色、场景、道具、音色）。不传 videoId 时返回项目共享素材；传 videoId 时同时返回本集素材（含从本集升级的共享素材）和同项目其他可用共享素材。',
+        '列出素材库中的图片与音色。不传 videoId 时返回项目共享素材；传 videoId 时同时返回本集素材（含从本集升级的共享素材）和同项目其他可用共享素材。',
       inputSchema: {
         projectId: z.string().uuid().describe('项目 id'),
         videoId: z.string().uuid().optional().describe('可选；传入则查询该视频的本集素材'),
-        type: z.enum(LIBRARY_TYPES).optional().describe('可选；按类型筛选'),
+        type: z.enum(LIBRARY_ASSET_TYPES).optional().describe('可选；按类型筛选'),
       },
       annotations: READ_ONLY,
     },
@@ -167,7 +169,7 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
       description:
         '列出某素材类型（角色、场景、道具）可用的内置和自定义构图，以及该项目/视频所用创作方案的默认构图。为素材选构图或优化出图提示词前先调用。',
       inputSchema: {
-        assetType: z.enum(DESIGN_TYPES).describe('素材类型：character、scene 或 prop'),
+        assetType: z.enum(DESIGN_ASSET_TYPES).describe('素材类型：character、scene 或 prop'),
         projectId: z.string().uuid().optional().describe('可选；用来解析项目默认方案的构图'),
         videoId: z.string().uuid().optional().describe('可选；优先按该视频的创作方案解析默认构图'),
       },
@@ -181,11 +183,13 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '新建共享或本集素材',
       description:
-        '新建角色、场景或道具素材。不传 videoId 创建为项目共享素材；传 videoId 创建为该视频的本集素材。创建后用户可在界面上直接检查并点击生成图片。',
+        '新建图片素材。不传 videoId 时创建项目共享素材；角色、场景、道具也可传 videoId 创建本集素材。创建后用户可在界面上检查并生成图片。',
       inputSchema: {
         projectId: z.string().uuid().describe('项目 id'),
         videoId: z.string().uuid().optional().describe('可选；不传为共享素材，传入为本集素材'),
-        type: z.enum(DESIGN_TYPES).describe('character 角色、scene 场景、prop 道具'),
+        type: z
+          .enum(LIBRARY_IMAGE_TYPES)
+          .describe('character 角色、scene 场景、prop 道具、other 其他共享图片'),
         name: z.string().min(1).max(100).describe('素材名称'),
         summary: z
           .string()
@@ -212,7 +216,7 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '更新素材草稿',
       description:
-        '更新角色、场景或道具的最近编辑草稿（只覆盖传入字段），不会覆盖已采纳的正式图片和设定；用户在界面确认后自行点生成和采纳。expectedRevision 填 get_asset 返回的 draft.revision。',
+        '更新图片素材的最近编辑草稿（只覆盖传入字段），不会覆盖已采纳的正式图片和设定；用户在界面确认后自行点生成和采纳。expectedRevision 填 get_asset 返回的 draft.revision。',
       inputSchema: {
         assetId: z.string().uuid().describe('素材 id'),
         expectedRevision: z.number().int().min(0).describe('get_asset 返回的 draft.revision'),

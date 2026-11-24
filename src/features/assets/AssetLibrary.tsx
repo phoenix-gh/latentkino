@@ -1,7 +1,13 @@
 import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
-import { assetSummary, isDesignAsset, isVoiceAsset } from '../../shared/asset-content';
+import {
+  ASSET_TYPE_LABELS,
+  assetSummary,
+  isDesignAsset,
+  isVoiceAsset,
+  LIBRARY_IMAGE_TYPES,
+} from '../../shared/asset-content';
 import { VoiceAssetCard } from './VoiceAssetCard';
 import { VoiceAssetEditor } from './VoiceAssetEditor';
 import './voice-assets.css';
@@ -173,9 +179,11 @@ export function AssetLibrary({
         value={uploadType}
         onChange={(e) => setUploadType(e.target.value as Asset['type'])}
       >
-        <option value="character">{uiText('角色')}</option>
-        <option value="scene">{uiText('场景')}</option>
-        <option value="prop">{uiText('道具')}</option>
+        {LIBRARY_IMAGE_TYPES.map((type) => (
+          <option key={type} value={type}>
+            {uiText(ASSET_TYPE_LABELS[type])}
+          </option>
+        ))}
       </NativeSelect>
       <Button disabled={view.busy} onClick={upload}>
         <Upload size={16} />
@@ -284,7 +292,7 @@ export function AssetLibrary({
         <div className="page-heading ea-heading">
           <div>
             <h1>{uiText('共享素材')}</h1>
-            <p>{uiText('角色、场景、道具和音色在项目内复用，镜头始终引用选定版本。')}</p>
+            <p>{uiText('在项目内复用图片和音色。「其他」图片可用于封面和剪辑。')}</p>
           </div>
           {entries}
         </div>

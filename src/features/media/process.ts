@@ -97,6 +97,37 @@ export function runMediaTool(
     });
   });
 }
+/** JPEG 的 EXIF 方向存放在解码后的首帧上；图文排版需要和浏览器一致的显示宽高。 */
+export async function probeGraphicImage(path: string) {
+  const text = await runMediaTool(resolveToolPath('ffprobe'), [
+    '-v',
+    'error',
+    '-select_streams',
+    'v:0',
+    '-read_intervals',
+    '%+#1',
+    '-show_entries',
+    'stream=codec_name:frame=width,height:frame_side_data=rotation',
+    '-of',
+    'json',
+    path,
+  ]);
+  const result: {
+    streams?: { codec_name: string }[];
+    frames?: { width: number; height: number; side_data_list?: { rotation?: number }[] }[];
+  } = JSON.parse(text);
+  const frame = result.frames?.[0];
+  assert(frame && frame.width > 0 && frame.height > 0, 'INVALID_MEDIA', '无法读取图片尺寸。');
+  const rotation = frame.side_data_list?.find((item) => item.rotation !== undefined)?.rotation ?? 0;
+  const dimensions =
+    Math.abs(rotation) % 180 === 90
+      ? { width: frame.height, height: frame.width }
+      : { width: frame.width, height: frame.height };
+  const codec = result.streams?.[0]?.codec_name;
+  const format: 'gif' | 'apng' | 'still' = codec === 'gif' || codec === 'apng' ? codec : 'still';
+  return { ...dimensions, format };
+}
+
 export async function probeMedia(path: string): Promise<MediaInfo> {
   const text = await runMediaTool(resolveToolPath('ffprobe'), [
     '-v',

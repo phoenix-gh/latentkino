@@ -11,11 +11,14 @@ import type Konva from 'konva';
 import { Image as KonvaImage, Layer, Line, Rect, Shape, Stage, Transformer } from 'react-konva';
 import {
   coverFrameScale,
+  rectBox,
   resolveCoverElements,
+  SNAP_SCREEN_PX,
   snapMove,
   type CoverElementPatch,
   type CoverTemplate,
   type CoverTextElement,
+  type SnapBox,
   type SnapGuide,
   type VideoCover,
 } from '../../shared/cover';
@@ -32,12 +35,9 @@ import {
 
 type Frame = { width: number; height: number };
 type PreparedText = PreparedCoverElement & { element: CoverTextElement };
-type Box = { left: number; right: number; top: number; bottom: number };
 
 /** 右下角平台时长标签区（相对画面宽高），只提示不阻止。 */
 const RESERVED = { left: 0.82, top: 0.86 };
-/** 吸附距离（屏幕像素）。 */
-const SNAP_PX = 6;
 const ALL_SNAPS = Array.from({ length: 24 }, (_, index) => index * 15);
 const RIGHT_ANGLES = [0, 90, 180, 270];
 const CORNER_ANCHORS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
@@ -90,10 +90,6 @@ export interface CoverStageProps {
   onError: (message: string) => void;
 }
 
-function rectBox(rect: { x: number; y: number; width: number; height: number }): Box {
-  return { left: rect.x, right: rect.x + rect.width, top: rect.y, bottom: rect.y + rect.height };
-}
-
 export function CoverStage(props: CoverStageProps) {
   const { template, cover, frame, selected, groups, onSelect, onCommit } = props;
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -109,7 +105,7 @@ export function CoverStage(props: CoverStageProps) {
   const [fontsVersion, setFontsVersion] = useState(0);
   const [shiftHeld, setShiftHeld] = useState(false);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
-  const [marquee, setMarquee] = useState<Box>();
+  const [marquee, setMarquee] = useState<SnapBox>();
   const [editing, setEditing] = useState<{
     id: string;
     text: string;
@@ -311,7 +307,7 @@ export function CoverStage(props: CoverStageProps) {
         const other = stage.findOne(`#${item.element.id}`);
         return other ? [rectBox(other.getClientRect({ relativeTo: layer }))] : [];
       });
-    const snap = snapMove({ box, others, frame, threshold: SNAP_PX / viewScale });
+    const snap = snapMove({ box, others, frame, threshold: SNAP_SCREEN_PX / viewScale });
     node.x(node.x() + snap.dx);
     node.y(node.y() + snap.dy);
     setGuides(snap.guides);

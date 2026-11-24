@@ -69,6 +69,14 @@ export function normalizeStoredAssetContent<T>(kind: string, input: T): T {
  * 镜头画面（frame）和音色（voice）不是设计素材，判断“是不是角色/场景/道具”统一用这里。
  */
 export const DESIGN_ASSET_TYPES = ['character', 'scene', 'prop'] as const;
+export const LIBRARY_IMAGE_TYPES = [...DESIGN_ASSET_TYPES, 'other'] as const;
+export const LIBRARY_ASSET_TYPES = [...LIBRARY_IMAGE_TYPES, 'voice'] as const;
+
+export type LibraryImageType = (typeof LIBRARY_IMAGE_TYPES)[number];
+
+export function isLibraryImageType(type: string): type is LibraryImageType {
+  return (LIBRARY_IMAGE_TYPES as readonly string[]).includes(type);
+}
 
 export type DesignAssetType = (typeof DESIGN_ASSET_TYPES)[number];
 
@@ -87,9 +95,9 @@ export function isVoiceAsset(asset: { type: string }): boolean {
   return asset.type === 'voice';
 }
 
-/** 素材库管理的素材：设计素材和音色，可删除、提升为共享；镜头画面由分镜流程管理。 */
+/** 素材库管理可复用的图片和音色；镜头画面由分镜流程管理。 */
 export function isLibraryAsset(asset: { type: string }): boolean {
-  return isDesignAsset(asset) || isVoiceAsset(asset);
+  return isLibraryImageType(asset.type) || isVoiceAsset(asset);
 }
 
 /** 各类素材的中文名称，用于徽标和标题；图片参考用途选择另有清单，不包含音色。 */
@@ -97,6 +105,7 @@ export const ASSET_TYPE_LABELS: Record<Asset['type'], string> = {
   character: '角色',
   scene: '场景',
   prop: '道具',
+  other: '其他',
   frame: '镜头画面',
   voice: '音色',
 };

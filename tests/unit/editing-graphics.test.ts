@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  canvasFitScale,
   cardColors,
   graphicAssEvents,
   graphicBounds,
@@ -117,6 +118,27 @@ describe('graphicLayout', () => {
 });
 
 describe('imageLayout', () => {
+  test.each([
+    { width: 1920, height: 540, position: 'top-left' as const, left: 0, top: 43 },
+    { width: 540, height: 1080, position: 'bottom-right' as const, left: 1337, top: 0 },
+    { width: 1920, height: 1080, position: 'bottom-right' as const, left: 0, top: 0 },
+  ])('100% 子画布在 $position 预设下完整入画 ($width × $height)', (sample) => {
+    const { width, height, position, left, top } = sample;
+    const canvas = { name: '角标', width, height, layers: [] };
+    const layout = imageLayout(
+      {
+        template: 'image',
+        lines: [],
+        image: { fileId: 'canvas', width, height },
+        canvas,
+        position,
+        scale: canvasFitScale(canvas, landscape),
+      },
+      landscape,
+    );
+    expect(layout).toMatchObject({ left, top, width, height });
+  });
+
   test('sizes the image by frame width, keeps its aspect and places it bottom-right by default', () => {
     const layout = imageLayout(
       { template: 'image', lines: [], image: { fileId: 'f', width: 400, height: 200 }, scale: 0.1 },

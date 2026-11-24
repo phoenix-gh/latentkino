@@ -3,7 +3,7 @@ import {
   workflowAcceptsAudio,
   type SegmentVoice,
 } from '../../shared/segment-voices';
-import { assetSummary, isDesignAsset } from '../../shared/asset-content';
+import { assetSummary, isDesignAsset, isLibraryImageType } from '../../shared/asset-content';
 import { assetEditableContent } from '../../shared/asset-editing';
 import { ReferenceImageService } from '../assets/reference-image-service';
 import { AssetDraftService } from '../assets/draft-service';
@@ -549,7 +549,9 @@ export class GenerationService {
     assert(prompt.trim(), 'EMPTY_PROMPT', '请先编辑并确认素材提示词。');
     const videoSpec = structuredClone(video?.spec ?? project.defaultSpec);
     const parameters =
-      input.parameters && isDesignAsset(asset) ? { ...input.parameters, prompt } : input.parameters;
+      input.parameters && isLibraryImageType(asset.type)
+        ? { ...input.parameters, prompt }
+        : input.parameters;
     const snapshot: Job['snapshot'] = {
       // 保存提交时的编辑内容；任务完成时继续输入的草稿不能改变图片对应的设定。
       assetContent: structuredClone({ ...assetEditableContent(asset), prompt }),

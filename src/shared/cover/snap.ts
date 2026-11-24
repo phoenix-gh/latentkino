@@ -2,7 +2,12 @@
  * 拖动吸附：元素的左/中/右（上/中/下）靠近画布或其他元素的对应线时对齐，并给出参考线。
  * 横竖两个方向各只取一条最近的线。
  */
-type Box = { left: number; right: number; top: number; bottom: number };
+export const SNAP_SCREEN_PX = 6;
+export type SnapBox = { left: number; right: number; top: number; bottom: number };
+
+export function rectBox(rect: { x: number; y: number; width: number; height: number }): SnapBox {
+  return { left: rect.x, right: rect.x + rect.width, top: rect.y, bottom: rect.y + rect.height };
+}
 
 export interface SnapGuide {
   orientation: 'vertical' | 'horizontal';
@@ -22,8 +27,8 @@ function nearest(edges: number[], targets: number[], threshold: number) {
 }
 
 export function snapMove(input: {
-  box: Box;
-  others: Box[];
+  box: SnapBox;
+  others: SnapBox[];
   frame: { width: number; height: number };
   threshold: number;
 }): { dx: number; dy: number; guides: SnapGuide[] } {

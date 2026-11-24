@@ -320,6 +320,10 @@ const startup = app
         if (!url.startsWith('data:')) workspaceReadiness.start();
       },
     });
+    // 新页面提交后旧撤销栈才确实消失；取消离开时原草稿还会用到这些文件。
+    window.webContents.on('did-navigate', () => {
+      void host!.request('_editing.releaseWorkspaceDrafts').catch((error) => console.error(error));
+    });
     window.on('closed', () => workspaceReadiness.complete());
     const logStartup = (event: string, details: unknown) => {
       try {
@@ -450,7 +454,7 @@ const startup = app
           title: '上传素材',
           kind: 'open',
           multiple: true,
-          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+          extensions: ['png', 'apng', 'jpg', 'jpeg', 'webp', 'gif'],
         });
         if (!selection) return { ok: true, value: null };
         input = { projectId: input.projectId, type: input.type, paths: selection.paths };
@@ -459,7 +463,7 @@ const startup = app
         const selection = await desktopDialogs!.chooseFiles({
           title: '导入参考素材',
           kind: 'open',
-          extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
+          extensions: ['png', 'apng', 'jpg', 'jpeg', 'webp', 'gif'],
         });
         if (!selection) return { ok: true, value: null };
         input = {
@@ -511,10 +515,10 @@ const startup = app
         const selection = await desktopDialogs!.chooseFiles({
           title: '导入图片（logo、徽章等）',
           kind: 'open',
-          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+          extensions: ['png', 'apng', 'jpg', 'jpeg', 'webp', 'gif'],
         });
         if (!selection) return { ok: true, value: null };
-        input = { videoId: input.videoId, path: selection.paths[0] };
+        input = { videoId: input.videoId, sessionId: input.sessionId, path: selection.paths[0] };
       }
       if (method === 'subtitles.chooseModel') {
         const selection = await desktopDialogs!.chooseFiles({

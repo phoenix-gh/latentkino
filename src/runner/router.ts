@@ -346,7 +346,11 @@ export function createRouter(
       list: (input: { projectId: string }) => images.list(id(input.projectId)),
       create: (input: Parameters<ImageCreationService['create']>[0]) => images.create(input),
       save: (input: Parameters<ImageCreationService['save']>[0]) => images.save(input),
-      upload: (input: Parameters<ImageCreationService['upload']>[0]) => images.upload(input),
+      upload: async (input: Parameters<ImageCreationService['upload']>[0]) => {
+        const versions = await images.upload(input);
+        if (versions.length) notify({ type: 'asset.updated', entityId: versions[0].assetId });
+        return versions;
+      },
       uploadReferences: (input: Parameters<ImageCreationService['uploadReferences']>[0]) =>
         images.uploadReferences(input),
     },
@@ -498,8 +502,9 @@ export function createRouter(
         editing.scriptGraphicAssets({ videoId: id(input.videoId) }),
       shareGraphicAsset: (input: Parameters<EditingService['shareGraphicAsset']>[0]) =>
         editing.shareGraphicAsset({ ...input, videoId: id(input.videoId) }),
-      copySharedGraphicAsset: (input: { videoId: string; sharedId: string }) =>
+      copySharedGraphicAsset: (input: Parameters<EditingService['copySharedGraphicAsset']>[0]) =>
         editing.copySharedGraphicAsset({
+          sessionId: input.sessionId && id(input.sessionId),
           videoId: id(input.videoId),
           sharedId: id(input.sharedId),
         }),
@@ -508,8 +513,22 @@ export function createRouter(
           videoId: id(input.videoId),
           sharedId: id(input.sharedId),
         }),
-      importGraphicImage: (input: { videoId: string; path?: string }) =>
-        editing.importGraphicImage({ videoId: id(input.videoId), path: input.path }),
+      copySharedImage: (input: Parameters<EditingService['copySharedImage']>[0]) =>
+        editing.copySharedImage({
+          ...input,
+          videoId: id(input.videoId),
+          versionId: id(input.versionId),
+        }),
+      graphicImagePlayback: (input: { fileId: string }) =>
+        editing.graphicImagePlayback(id(input.fileId)),
+      updateGraphicDraft: (input: Parameters<EditingService['updateGraphicDraft']>[0]) =>
+        editing.updateGraphicDraft(input),
+      saveGraphicCanvas: (input: Parameters<EditingService['saveGraphicCanvas']>[0]) =>
+        media.withExclusiveAccess(() =>
+          editing.saveGraphicCanvas({ ...input, videoId: id(input.videoId) }),
+        ),
+      importGraphicImage: (input: Parameters<EditingService['importGraphicImage']>[0]) =>
+        editing.importGraphicImage({ ...input, videoId: id(input.videoId) }),
       transcribe: (input: Parameters<EditingService['transcribe']>[0]) =>
         editing.transcribe({ ...input, videoId: id(input.videoId) }),
     },
@@ -1105,6 +1124,7 @@ export function createRouter(
   };
   return {
     routes,
+    releaseWorkspaceDrafts: () => editing.releaseWorkspaceDrafts(),
     resolveFile: (fileId: string) => ({
       path: assets.media.resolve(fileId),
       file: db.require<any>('file', fileId),

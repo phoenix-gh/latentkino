@@ -319,7 +319,7 @@ export function AssetImageCreationEditor({
             spec={project.defaultSpec}
           />
         }
-        onExpand={() => setDescriptionOpen(true)}
+        onExpand={asset.type === 'other' ? undefined : () => setDescriptionOpen(true)}
         onGenerate={() => void runAction('generate', generateImage)}
         expanding={pending === 'expand'}
         generating={pending === 'generate' || !!activeJob}

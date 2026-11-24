@@ -8,7 +8,7 @@
  * - 仍被其他素材、分镜或记录引用的版本。
  */
 import { assert, type Asset, type AssetVersion, type Job } from '../../shared/domain';
-import { isDesignAsset } from '../../shared/asset-content';
+import { isLibraryImageType } from '../../shared/asset-content';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { StudioDb } from '../../storage/database';
 import {
@@ -24,7 +24,11 @@ export async function removeAssetVersion(
 ): Promise<RecordTreeRemoval & { assetId: string; versionId: string }> {
   const paths = db.transaction(() => {
     const asset = db.require<Asset>('asset', input.assetId);
-    assert(!asset.deletedAt && isDesignAsset(asset), 'INVALID_ASSET', '找不到该素材或素材已删除。');
+    assert(
+      !asset.deletedAt && isLibraryImageType(asset.type),
+      'INVALID_ASSET',
+      '找不到该素材或素材已删除。',
+    );
     const version = db.get<AssetVersion>('asset_version', input.versionId)?.data;
     assert(version, 'NOT_FOUND', '这个历史版本不存在或已删除。');
     assert(

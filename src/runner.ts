@@ -74,7 +74,9 @@ port.on('message', async ({ data }: any) => {
     if (method === '_shutdown') {
       app.dispose();
       value = true;
-    } else if (method === '_files.resolve') value = app.resolveFile(input.id);
+    } else if (method === '_editing.releaseWorkspaceDrafts')
+      value = await app.releaseWorkspaceDrafts();
+    else if (method === '_files.resolve') value = app.resolveFile(input.id);
     else {
       if (!isAllowedMethod(method)) throw new StudioError('INVALID_COMMAND', '不支持的操作。');
       const [g, m] = method.split('.');

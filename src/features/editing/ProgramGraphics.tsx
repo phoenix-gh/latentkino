@@ -1,7 +1,9 @@
 import type { CSSProperties } from 'react';
 import { mediaUrl } from '../../renderer/ui';
+import { TimelineImage } from './TimelineImage';
 import {
   GRAPHIC_FADE_IN_MS,
+  GRAPHIC_FADE_OUT_MS,
   GRAPHIC_POP_FROM,
   GRAPHIC_POP_MS,
   graphicLayout,
@@ -21,12 +23,14 @@ export function ProgramGraphics({
   timeUs,
   width,
   height,
+  durationUs,
 }: {
   /** 当前时刻正在显示的图文，已按图文轨从下到上排好。 */
   graphics: EditGraphic[];
   timeUs: number;
   width: number;
   height: number;
+  durationUs?: number;
 }) {
   const toWidth = (pixels: number) => `${(pixels / width) * 100}cqw`;
   const frame = { width, height };
@@ -36,14 +40,36 @@ export function ProgramGraphics({
     <>
       {images.map((graphic) => {
         const layout = imageLayout(graphic, frame);
-        const style: CSSProperties & Record<string, string> = {
+        const localUs = Math.max(0, timeUs - graphic.startUs);
+        const endUs = Math.min(graphic.endUs, durationUs ?? graphic.endUs);
+        const fade =
+          durationUs === undefined
+            ? 1
+            : Math.max(
+                0,
+                Math.min(
+                  1,
+                  localUs / (GRAPHIC_FADE_IN_MS * 2000),
+                  (endUs - timeUs) / (GRAPHIC_FADE_OUT_MS * 1000),
+                ),
+              );
+        const style: CSSProperties = {
           left: `${(layout.left / width) * 100}%`,
           top: `${(layout.top / height) * 100}%`,
           width: `${(layout.width / width) * 100}%`,
           height: `${(layout.height / height) * 100}%`,
-          '--graphic-opacity': String(layout.opacity),
-          '--graphic-fade-ms': `${GRAPHIC_FADE_IN_MS * 2}ms`,
+          opacity: layout.opacity * fade,
         };
+        if (!graphic.canvas && graphic.image!.format !== 'still')
+          return (
+            <TimelineImage
+              key={graphic.id + graphic.image!.fileId}
+              image={graphic.image!}
+              graphicId={graphic.id}
+              localUs={localUs}
+              style={style}
+            />
+          );
         return (
           <img
             key={graphic.id}
