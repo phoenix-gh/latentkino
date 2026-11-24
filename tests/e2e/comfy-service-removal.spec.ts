@@ -29,6 +29,15 @@ test('cloud service cards show origin and no edit action, and local services can
     f.db.put('cloud_runtime', cloudKey(binding), {
       instance: { gpuModel: 'RTX 4090', status: 'running' },
     });
+    for (const type of ['runningHub', 'colab']) {
+      f.db.put('comfy_service', type, {
+        name: type,
+        baseUrl: local.baseUrl,
+        headers: [],
+        enabled: true,
+        [type]: type === 'colab' ? { accountId: 'fixture', workspaceId: 'fixture' } : true,
+      });
+    }
     const app = await launchDesktop(f.root);
     try {
       const page = await app.firstWindow();
@@ -67,6 +76,24 @@ test('cloud service cards show origin and no edit action, and local services can
       await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '服务连接', exact: true }).click();
       await expect(cloud.getByText('https://updated.example.test', { exact: true })).toBeVisible();
+      for (const provider of ['colab', 'runningHub']) {
+        const providerCard = page.getByRole('region', {
+          name: 'ComfyUI 服务：' + provider,
+          exact: true,
+        });
+        await providerCard.getByRole('button', { name: '删除', exact: true }).click();
+        await page.getByRole('button', { name: '确认删除', exact: true }).click();
+        await expect(providerCard).toHaveCount(0);
+      }
+      await cloud.getByRole('button', { name: '管理云 GPU' }).click();
+      await page.getByRole('button', { name: '更多实例操作' }).click();
+      await page.getByRole('menuitem', { name: '移除 ComfyUI 连接' }).click();
+      await page.getByRole('button', { name: '确认删除', exact: true }).click();
+      await expect(page.getByRole('region', { name: '云实例：GPU connection' })).toHaveCount(0);
+      await page.reload();
+      await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+      await page.getByRole('tab', { name: '服务连接', exact: true }).click();
+      await expect(page.getByRole('heading', { name: '连接 ComfyUI' })).toBeVisible();
       await expect(cloud.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     } finally {
       await app.close();

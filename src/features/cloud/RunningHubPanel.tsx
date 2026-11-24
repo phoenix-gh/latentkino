@@ -28,11 +28,13 @@ export function RunningHubPanel({
   onEdit,
   onClose,
   onConfiguredChange,
+  removeConnection,
   refreshRequest,
 }: {
   editing: boolean;
   onEdit: () => void;
   onClose: () => void;
+  removeConnection: React.ReactNode;
   onConfiguredChange: (configured: boolean) => void;
   refreshRequest: number;
 }) {
@@ -143,6 +145,7 @@ export function RunningHubPanel({
               </div>
             )}
           </dl>
+          {removeConnection}
           {status?.configured && (status.queue || status.error) && (
             <footer className="cloud-card-footer">
               {status.queue && (

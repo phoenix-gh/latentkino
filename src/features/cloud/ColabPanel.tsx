@@ -43,6 +43,7 @@ export function ColabPanel({
   onEdit,
   onClose,
   onConfiguredChange,
+  removeConnection,
   refreshRequest,
   registeredModels,
   pluginSources,
@@ -52,6 +53,7 @@ export function ColabPanel({
   settingsOpen: boolean;
   onEdit: () => void;
   onClose: () => void;
+  removeConnection: React.ReactNode;
   onConfiguredChange: (configured: boolean) => void;
   refreshRequest: number;
   registeredModels: CatalogModel[];
@@ -470,6 +472,7 @@ export function ColabPanel({
                       {state?.email && <div className="row colab-machine">{machineControls}</div>}
                     </div>
                     {powerControl}
+                    {removeConnection}
                   </section>
                   <ColabTunnelSettings
                     port={state?.tunnelPort ?? null}

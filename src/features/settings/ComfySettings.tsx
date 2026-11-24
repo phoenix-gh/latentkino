@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Check, Cloud, Plus, Server, Trash2 } from 'lucide-react';
 import type { ComfyService, Settings } from '../../shared/domain';
 import { Badge } from '../../components/ui/badge';
-import { Button, Empty, Modal, unwrap, type ViewProps } from '../../renderer/ui';
+import { Button, Empty, unwrap, type ViewProps } from '../../renderer/ui';
 import { INSTANCE_STATUS } from '../cloud/types';
 import { ComfyServiceEditor } from './ProviderEditor';
+import { RemoveComfyConnectionDialog } from './RemoveComfyConnectionDialog';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 
 type ComfySettingsProps = ViewProps & {
@@ -37,26 +38,6 @@ export function ComfySettings({ settings, onCloud, onNotice, ...view }: ComfySet
     return view.run(async () => {
       const result = await unwrap(window.studio.settings.testComfy({ serviceId: service.id }));
       onNotice(`${service.name} 连接成功，读取到 ${result.nodeCount} 类节点。`);
-    });
-  }
-
-  function closeRemovalDialog() {
-    if (!view.busy) setRemovingService(undefined);
-  }
-
-  function removeService() {
-    const service = removingService;
-    if (!service) return;
-    return view.run(async () => {
-      await unwrap(
-        window.studio.settings.removeComfyService({
-          serviceId: service.id,
-          revision: service.revision,
-        }),
-      );
-      setRemovingService(undefined);
-      await view.refresh();
-      onNotice(`已删除 ${service.name}。`);
     });
   }
 
@@ -181,21 +162,12 @@ export function ComfySettings({ settings, onCloud, onNotice, ...view }: ComfySet
         />
       )}
       {removingService && (
-        <Modal title="删除 ComfyUI 连接" onClose={closeRemovalDialog}>
-          <p>删除“{removingService.name}”？</p>
-          <p className="muted">
-            删除后将从服务列表移除。已有素材、任务历史和工作流会保留，绑定此连接的工作流需要重新选择服务。
-            {removingService.cloud ? '此操作不会关机或销毁云实例，运行中的实例仍可能计费。' : ''}
-          </p>
-          <div className="modal-actions">
-            <Button disabled={view.busy} onClick={closeRemovalDialog}>
-              取消
-            </Button>
-            <Button primary disabled={view.busy} onClick={removeService}>
-              确认删除
-            </Button>
-          </div>
-        </Modal>
+        <RemoveComfyConnectionDialog
+          service={removingService}
+          onClose={() => setRemovingService(undefined)}
+          onNotice={onNotice}
+          {...view}
+        />
       )}
     </>
   );

@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
 } from '../../components/ui/dropdown-menu';
 import { Button as MenuButton } from '../../components/ui/button';
+import { RemoveComfyConnectionDialog } from '../settings/RemoveComfyConnectionDialog';
 import { HeaderEditor } from '../settings/ProviderEditor';
 import { CloudPowerButton } from './CloudPowerButton';
 import { ColabPanel } from './ColabPanel';
@@ -58,6 +59,7 @@ export function CloudGpuPage({
     setCancelTasks(false);
     setShutdownChoice({ serviceId, release });
   };
+  const [removingConnection, setRemovingConnection] = useState<ComfyService>();
   const [editingConnection, setEditingConnection] = useState<ComfyService>();
   const load = async () => setData(await unwrap(window.studio.cloud.list()));
   useEffect(() => {
@@ -120,6 +122,13 @@ export function CloudGpuPage({
   const runtime = selected?.cloud
     ? data?.runtimes.find((r) => r.id === cloudKey(selected.cloud!))
     : undefined;
+  function connectionAction(service?: ComfyService) {
+    return service ? (
+      <Button small disabled={view.busy} onClick={() => setRemovingConnection(service)}>
+        移除 ComfyUI 连接
+      </Button>
+    ) : null;
+  }
   const empty = data?.services.length === 0 && hasColab === false && hasRunningHub === false;
   return (
     <>
@@ -157,8 +166,23 @@ export function CloudGpuPage({
         </div>
       </div>
       <NoticeToast message={notice} />
+      {removingConnection && (
+        <RemoveComfyConnectionDialog
+          {...view}
+          refresh={async () => {
+            await load();
+            await view.refresh();
+          }}
+          service={removingConnection}
+          onClose={() => setRemovingConnection(undefined)}
+          onNotice={setNotice}
+        />
+      )}
       <div className="cloud-grid" role="region" aria-label="已配置的云实例">
         <RunningHubPanel
+          removeConnection={connectionAction(
+            settings.services.find((service) => service.runningHub),
+          )}
           editing={editor === 'runninghub'}
           onEdit={() => setEditor('runninghub')}
           onClose={() => setEditor(undefined)}
@@ -166,6 +190,7 @@ export function CloudGpuPage({
           refreshRequest={refreshRequest}
         />
         <ColabPanel
+          removeConnection={connectionAction(settings.services.find((service) => service.colab))}
           settingsOpen={editor === 'colab'}
           onEdit={() => setEditor('colab')}
           onClose={() => setEditor(undefined)}
@@ -308,6 +333,9 @@ export function CloudGpuPage({
                       }
                     >
                       测试连接
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => setRemovingConnection(service)}>
+                      移除 ComfyUI 连接
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setDetail(service.id)}>
                       实例详情
