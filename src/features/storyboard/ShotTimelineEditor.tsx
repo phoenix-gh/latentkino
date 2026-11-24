@@ -10,7 +10,7 @@
  * 环境声和衔接是段落级的独立编辑器，放在列表下方。
  */
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { GripVertical, ImagePlus, Play, Plus, Trash2 } from 'lucide-react';
+import { GripVertical, ImageMinus, ImagePlus, Play, Plus, Trash2 } from 'lucide-react';
 import { confirmAction } from '../../renderer/dialogs';
 import { MediaImage } from '../../renderer/ui';
 import { ReferenceDescriptionEditor, type CaretAnchor } from '../assets/ReferenceDescriptionEditor';
@@ -258,12 +258,14 @@ export function ShotTimelineEditor({
                 </button>
                 <button
                   type="button"
-                  aria-label={`为 Shot ${number} 添加关键帧`}
-                  title={beat.keyframe ? '这个镜头已有关键帧' : '添加关键帧图片'}
-                  disabled={disabled || !!beat.keyframe}
-                  onClick={() => onKeyframeAction(beat.id, 'add')}
+                  aria-label={
+                    beat.keyframe ? `移除 Shot ${number} 关键帧` : `为 Shot ${number} 添加关键帧`
+                  }
+                  title={beat.keyframe ? '移除关键帧' : '添加关键帧图片'}
+                  disabled={disabled}
+                  onClick={() => onKeyframeAction(beat.id, beat.keyframe ? 'remove' : 'add')}
                 >
-                  <ImagePlus size={14} />
+                  {beat.keyframe ? <ImageMinus size={14} /> : <ImagePlus size={14} />}
                 </button>
                 <button
                   type="button"

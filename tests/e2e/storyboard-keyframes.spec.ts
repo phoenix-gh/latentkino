@@ -124,6 +124,11 @@ test('adds keyframes from the context menu and the hover button, and they follow
     await expect(
       page.locator('.shot-timeline-keyframe-badges').filter({ hasText: '首帧' }),
     ).toHaveCount(0);
+    await rows.nth(0).hover();
+    await rows.nth(0).getByRole('button', { name: '移除 Shot 1 关键帧' }).click();
+    await expect(rows.nth(0).locator('.shot-timeline-keyframe')).toHaveCount(0);
+    await expect(rows.nth(0).getByRole('button', { name: '为 Shot 1 添加关键帧' })).toBeEnabled();
+    await expect(rows.nth(1).locator('.shot-timeline-keyframe')).toHaveCount(1);
   } finally {
     await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
