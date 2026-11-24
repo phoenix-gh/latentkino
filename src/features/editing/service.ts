@@ -33,6 +33,15 @@ import {
 import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
 import { frameFit, frameFitFilter } from './frame-fit';
 import {
+  CANVAS_RATIOS,
+  MAX_CANVAS_SCALE,
+  MIN_CANVAS_SCALE,
+  evenFrame,
+  outputCanvasFilter,
+  outputFrame,
+  storedCanvas,
+} from './output-canvas';
+import {
   MAX_GRAPHIC_TRACKS,
   GRAPHIC_FADE_IN_MS,
   GRAPHIC_FADE_OUT_MS,
@@ -79,21 +88,18 @@ import {
   type EditOutput,
   type EditSource,
 } from './types';
-export const editSignature = (
-  doc: Pick<
-    EditDocument,
-    | 'clips'
-    | 'spec'
-    | 'videoTrackCount'
-    | 'subtitles'
-    | 'graphics'
-    | 'audioTracks'
-    | 'graphicTrackCount'
-    | 'graphicLibrary'
-    | 'notes'
-    | 'subtitleStyle'
-  >,
-) => createHash('sha256').update(editContent(doc)).digest('hex');
+export const editSignature = (doc: Parameters<typeof editContent>[0]) =>
+  createHash('sha256').update(editContent(doc)).digest('hex');
+
+const canvasSchema = z
+  .object({
+    ratio: z.enum(CANVAS_RATIOS),
+    scale: z.number().min(MIN_CANVAS_SCALE).max(MAX_CANVAS_SCALE),
+    x: z.number().min(0).max(1),
+    y: z.number().min(0).max(1),
+  })
+  .strict()
+  .optional();
 /**
  * 同一段落的生成结果按生成时间编号（第 1 版、第 2 版…），供素材栏区分多次生成。
  * 生成时间相同时保持结果列表原有顺序（稳定排序）。
@@ -475,6 +481,9 @@ export class EditingService {
       '剪辑工程已更新，请重新打开后编辑。',
     );
     const currentSpec = this.projects.workspace(old.videoId).video.spec;
+    const parsedCanvas = canvasSchema.safeParse(input.canvas);
+    assert(parsedCanvas.success, 'INVALID_CANVAS', '成片画布设置无效。');
+    const canvas = storedCanvas(parsedCanvas.data);
     assert(
       JSON.stringify(input.spec) === JSON.stringify(old.spec) ||
         JSON.stringify(input.spec) === JSON.stringify(currentSpec),
@@ -586,6 +595,7 @@ export class EditingService {
       graphicLibrary: _previousGraphicLibrary,
       notes: _previousNotes,
       subtitleStyle: _previousSubtitleStyle,
+      canvas: _previousCanvas,
       ...oldFields
     } = old;
     const saved = this.db.put(
@@ -593,6 +603,7 @@ export class EditingService {
       old.id,
       {
         ...oldFields,
+        ...(canvas ? { canvas } : {}),
         ...(videoTrackCount > 1 ? { videoTrackCount } : {}),
         ...(subtitles.length ? { subtitles } : {}),
         ...(graphics.length ? { graphics } : {}),
@@ -1227,22 +1238,24 @@ export class EditingService {
       const soundFiles = soundWindows.length ? await this.transitionSounds() : undefined;
       for (const window of soundWindows)
         args.push('-i', this.media.resolve(soundFiles![window.sound!]));
-      // 遮罩：每个带遮罩的视频片段一张成片尺寸的遮罩图，循环成与成片等长的画面输入。
+      const videoFrame = doc.canvas ? evenFrame(doc.spec) : doc.spec;
+      const { width, height } = videoFrame;
+      const fps = doc.spec.fps;
+      // 遮罩和转场先在视频轨区域合成，再随整个画面放入输出画布。
       const maskedClips = [...videos, ...overlays].filter((clip) => clip.mask);
       const maskInputs = new Map<string, number>();
       for (const [index, clip] of maskedClips.entries()) {
         const fileId = await this.maskImage({
           mask: clip.mask!,
-          width: doc.spec.width,
-          height: doc.spec.height,
+          width,
+          height,
         });
         args.push('-loop', '1', '-framerate', String(doc.spec.fps), '-t', String(duration), '-i');
         args.push(this.media.resolve(fileId));
         maskInputs.set(clip.id, media.length + soundWindows.length + index);
       }
-      const filters: string[] = [],
-        { width, height, fps } = doc.spec;
-      // 第 index 个输入的缩放：与成片比例只差一点的素材铺满裁边，其余整幅补黑边（与预览一致）。
+      const filters: string[] = [];
+      // 与制作画幅比例接近的素材铺满裁边，其余整幅补黑边。
       const fitFilter = (index: number) =>
         frameFitFilter(frameFit(media[index].info, doc.spec), width, height);
       videos.forEach((c, i) => {
@@ -1345,6 +1358,12 @@ export class EditingService {
       // 图片图文（logo 等）：每张图作为循环的静止画面输入，按位置缩放、设透明度，
       // 只在自己的时段叠加并淡入淡出；按图文轨从下到上叠，文字图文和字幕再盖在上面。
       let videoLabel = '[video]';
+      const frame = outputFrame(doc);
+      const canvasFilter = outputCanvasFilter(doc);
+      if (canvasFilter) {
+        filters.push(`${videoLabel}${canvasFilter}[canvas]`);
+        videoLabel = '[canvas]';
+      }
       const images = (doc.graphics ?? [])
         .filter((graphic) => graphic.template === 'image' && graphic.image)
         .filter((graphic) => graphic.startUs / 1e6 < duration)
@@ -1353,7 +1372,7 @@ export class EditingService {
         );
       images.forEach((graphic, index) => {
         const input = media.length + soundWindows.length + maskedClips.length + index;
-        const layout = imageLayout(graphic, { width, height });
+        const layout = imageLayout(graphic, frame);
         const start = graphic.startUs / 1e6;
         const end = Math.min(graphic.endUs / 1e6, duration);
         const fadeIn = GRAPHIC_FADE_IN_MS / 500;
@@ -1378,7 +1397,7 @@ export class EditingService {
           subtitleFile,
           buildAss(
             doc.subtitles ?? [],
-            { width, height },
+            frame,
             doc.graphics ?? [],
             doc.subtitleStyle,
             subtitleLayouts,

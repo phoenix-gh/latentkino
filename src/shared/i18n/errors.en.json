@@ -1,5 +1,6 @@
 {
   "后台任务进程尚未启动。": "Background task runner has not started.",
+  "成片画布设置无效。": "The output canvas settings are invalid.",
   "系统凭据加密暂不可用，请重新登录 Windows 后再试。": "System credential encryption is unavailable. Sign in to Windows again and retry.",
   "此版本尚未配置 Google 登录，请联系 Studio 维护者。": "Google sign-in has not been configured for this build. Contact the Studio maintainer.",
   "不支持的操作。": "Unsupported operation.",

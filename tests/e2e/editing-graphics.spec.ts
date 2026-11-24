@@ -13,6 +13,52 @@ import { selectOption } from './helpers/select';
 
 type Fixture = Parameters<Parameters<typeof withContinuousFixture>[0]>[0];
 
+test('窄素材栏内图文工具按钮整项换行，文字完整可见', async () =>
+  withContinuousFixture(async (fixture) => {
+    const app = await launchDesktop(fixture.root);
+    try {
+      const page = await app.firstWindow();
+      await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      await page.getByRole('tab', { name: /^图文/ }).click();
+      const toolbar = page.locator('.edit-graphic-library .edit-library-toolbar');
+      const buttons = toolbar.getByRole('button');
+      await expect(buttons).toHaveCount(4);
+      for (const width of [1100, 1672]) {
+        await page.setViewportSize({ width, height: 900 });
+        const clippedLabels = await buttons.evaluateAll((elements) =>
+          elements.flatMap((button) => {
+            const label = Array.from(button.childNodes).find(
+              (node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim(),
+            );
+            if (!label) throw new Error('图文操作缺少文字');
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const lines = range.getClientRects();
+            const text = range.getBoundingClientRect();
+            const bounds = button.getBoundingClientRect();
+            const toolbarBounds = button.parentElement!.getBoundingClientRect();
+            const fits =
+              lines.length === 1 &&
+              text.top >= bounds.top &&
+              text.bottom <= bounds.bottom &&
+              text.left >= bounds.left &&
+              text.right <= bounds.right &&
+              bounds.right <= toolbarBounds.right + 1;
+            return fits ? [] : [label.textContent];
+          }),
+        );
+        expect(clippedLabels).toEqual([]);
+      }
+      await toolbar.getByRole('button', { name: '新建图文' }).click();
+      await expect(page.getByRole('menuitem', { name: '新建文字卡' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await toolbar.getByRole('button', { name: '从项目共享导入' }).click();
+      await expect(page.getByRole('dialog', { name: '从项目共享导入' })).toBeVisible();
+    } finally {
+      await app.close();
+    }
+  }));
+
 async function adoptVideo(f: Fixture) {
   const segment = f.projects.workspace(f.video.id).segments[0];
   const adopted = await seedResult(

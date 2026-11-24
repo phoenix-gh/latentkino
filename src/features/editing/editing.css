@@ -3,12 +3,13 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
     min-height: 660px;
   }
   /* 标题栏只占一行：视频名、保存状态和时长跟在标题右边，不另起一行，也不画分割线。 */
   .workbench.editing-workbench > .workbench-heading {
     align-items: center;
+    padding-top: 14px;
     padding-bottom: 4px;
     border-bottom: 0;
   }
@@ -28,44 +29,19 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /*
-   * 上半区：素材栏 | 预览 | 属性。预览宽度按项目画幅比例（--edit-aspect，宽 / 高，由页面写入）
-   * 由可用高度算出（扣掉预览顶栏），剩下的宽度都给属性栏；窗口太窄时预览让出宽度，
-   * 保证属性栏至少 --edit-properties-min。预览卡片始终与两侧面板等高、底边对齐，
-   * 监视器是自适应容器，画面在里面按成片比例等比放到最大并居中。
-   * 上半区作为尺寸容器，预览用 cqh / cqw 读它的高宽。
-   */
+  /* 两个工具栏有可读的宽度上限，其余空间留给监视器。画幅只约束监视器内的成片。 */
   .edit-upper {
-    --edit-library-width: 340px;
-    --edit-properties-min: 240px;
-    /* 预览顶栏 40px + 预览框上下边框各 1px。 */
-    --edit-preview-head: 42px;
-    --edit-upper-gap: 12px;
-    --edit-aspect: 1.7778;
-    container-type: size;
+    --edit-library-width: clamp(216px, 19%, 288px);
+    --edit-properties-width: clamp(236px, 22%, 344px);
     display: grid;
-    grid-template-columns: var(--edit-library-width) auto minmax(var(--edit-properties-min), 1fr);
-    gap: var(--edit-upper-gap);
+    grid-template-columns: var(--edit-library-width) minmax(0, 1fr) var(--edit-properties-width);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 12px;
     flex: 1;
     min-height: 260px;
-    max-height: 620px;
   }
   .edit-upper-collapsed {
-    grid-template-columns: auto minmax(var(--edit-properties-min), 1fr);
-  }
-  .edit-upper > .edit-preview {
-    width: min(
-      calc((100cqh - var(--edit-preview-head)) * var(--edit-aspect)),
-      calc(
-        100cqw - var(--edit-library-width) - var(--edit-properties-min) - 2 * var(--edit-upper-gap)
-      )
-    );
-  }
-  .edit-upper-collapsed > .edit-preview {
-    width: min(
-      calc((100cqh - var(--edit-preview-head)) * var(--edit-aspect)),
-      calc(100cqw - var(--edit-properties-min) - var(--edit-upper-gap))
-    );
+    grid-template-columns: minmax(0, 1fr) var(--edit-properties-width);
   }
   .edit-library,
   .edit-properties {
@@ -84,25 +60,37 @@
     margin-bottom: 12px;
     font-size: 13px;
   }
-  /* 素材栏顶部一行小工具按钮：导入、选择版本，收起靠右。 */
+  .edit-properties[data-canvas-open='true'] {
+    border-color: var(--primary);
+  }
+  /* 素材栏变窄时整颗按钮换行，标签和图标始终处于同一点击区域。 */
   .edit-library-toolbar {
+    --tool-gap: 4px;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 4px;
+    gap: var(--tool-gap);
     padding-bottom: 8px;
     border-bottom: 1px solid var(--border);
   }
   .edit-library-tool {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 3px;
-    height: 24px;
+    min-height: 24px;
     padding: 0 7px;
     border: 1px solid var(--border);
     border-radius: 5px;
     background: transparent;
     color: var(--foreground);
     font-size: 12px;
+    white-space: nowrap;
+  }
+  .edit-graphic-library .edit-library-tool {
+    flex: 1 0 calc((100% - var(--tool-gap)) / 2);
+    min-width: max-content;
+    justify-content: center;
   }
   .edit-library-tool:hover:not(:disabled) {
     border-color: var(--primary);
@@ -669,6 +657,8 @@
     }
   }
   .edit-preview {
+    position: relative;
+    container: edit-preview / size;
     min-width: 0;
     min-height: 0;
     background: var(--card);
@@ -686,10 +676,31 @@
     color: var(--muted-foreground);
     font-size: 11px;
     gap: 10px;
-    /* 固定高度：预览按 16:9 算宽度时要扣掉它（见 --edit-preview-head）。 */
     box-sizing: border-box;
     height: 40px;
     flex-shrink: 0;
+  }
+  .edit-preview-controls {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    gap: 8px;
+  }
+  .edit-preview-resize {
+    flex: none;
+  }
+  /* 竖屏画布两旁足够宽时，把监视器控件放进侧边空白，画面可用满整栏高度。 */
+  @container edit-preview (min-width: 700px) and (min-aspect-ratio: 4/3) {
+    .edit-preview[data-gutter-controls='true'] .edit-preview-head {
+      position: absolute;
+      inset: 0 0 auto;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .edit-preview[data-gutter-controls='true'] .edit-preview-controls {
+      pointer-events: auto;
+      color: #c9ced7;
+    }
   }
   .edit-monitor {
     flex: 1;
@@ -722,10 +733,24 @@
     height: min(100cqh, 100cqw / var(--stage-aspect));
     flex: none;
     background: #000;
+    outline: 1px solid rgb(255 255 255 / 0.12);
   }
   .edit-program-stage video {
     inset: 0;
     background: #000;
+  }
+  .edit-video-frame {
+    position: absolute;
+    overflow: hidden;
+    isolation: isolate;
+    background: #000;
+  }
+  .edit-video-frame[data-movable='true'] {
+    cursor: grab;
+    touch-action: none;
+  }
+  .edit-video-frame[data-movable='true']:active {
+    cursor: grabbing;
   }
   /* 字幕字号按画面宽度（cqw）换算，需要画面区域作为尺寸容器。 */
   .edit-program-stage {
@@ -1851,6 +1876,22 @@
   .edit-timeline-toolbar-end {
     justify-content: flex-end;
   }
+  /* 放大时沿用同一监视器和时间轴实例，保留播放头、选中项和素材栏的收起状态。 */
+  .editing-workbench[data-preview-expanded='true']
+    :is(
+      .edit-library,
+      .edit-timeline-body,
+      .edit-empty-timeline,
+      .edit-timeline-toolbar-start,
+      .edit-timeline-toolbar-end
+    ) {
+    display: none;
+  }
+  .editing-workbench[data-preview-expanded='true'] .edit-timeline-toolbar {
+    display: flex;
+    justify-content: center;
+    border-bottom: 0;
+  }
   .edit-playback-rate {
     width: 76px;
     flex-shrink: 0;
@@ -2292,11 +2333,6 @@
     color: var(--muted-foreground);
   }
   @media (max-width: 1400px) {
-    /* 窄窗口：素材栏和属性栏都收窄，列宽规则不变。 */
-    .edit-upper {
-      --edit-library-width: 300px;
-      --edit-properties-min: 200px;
-    }
     .editing-workbench .workbench-heading p {
       max-width: 360px;
     }

@@ -5,6 +5,7 @@ import {
   seedResult,
 } from '../helpers/continuous-fixture';
 import { EditingService } from '../../src/features/editing/service';
+import { DEFAULT_CANVAS } from '../../src/features/editing/output-canvas';
 import { probeMedia, runMediaTool, resolveToolPath } from '../../src/features/media/process';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -377,7 +378,12 @@ async function exportEdit(
   );
 }
 
-async function pixelAt(path: string, directory: string, time: number) {
+async function pixelAt(
+  path: string,
+  directory: string,
+  time: number,
+  point?: { x: number; y: number },
+) {
   const frame = join(directory, `pixel-${time}-${Math.random()}.rgb`);
   await runMediaTool(resolveToolPath('ffmpeg'), [
     '-y',
@@ -388,7 +394,7 @@ async function pixelAt(path: string, directory: string, time: number) {
     '-frames:v',
     '1',
     '-vf',
-    'scale=1:1',
+    point ? `crop=2:2:${point.x}:${point.y},scale=1:1` : 'scale=1:1',
     '-pix_fmt',
     'rgb24',
     '-f',
@@ -401,6 +407,56 @@ async function pixelAt(path: string, directory: string, time: number) {
 function dominantChannel(rgb: number[]) {
   return ['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))];
 }
+
+test('独立竖屏画布保存与复原：上层视频随主线定位，黑边、声音和输出尺寸正确', async () =>
+  withContinuousFixture(async (fixture) => {
+    const { editor, state, base, green } = await multitrackFixture(fixture);
+    const canvas = { ratio: '9:16' as const, scale: 0.8, x: 1, y: 1 };
+    const layered = editor.save({
+      ...state.document,
+      videoTrackCount: 2,
+      clips: [base, { ...base, id: 'overlay', track: 'video2', sourceId: green.id, outUs: 500000 }],
+    });
+    const initial = editor.get(fixture.video.id);
+    for (const invalid of [
+      { ...canvas, scale: 0 },
+      { ...canvas, x: 2 },
+      { ...canvas, ratio: 'BAD' as never },
+    ])
+      expect(() => editor.save({ ...layered, canvas: invalid })).toThrow(
+        expect.objectContaining({ code: 'INVALID_CANVAS' }),
+      );
+    const saved = editor.save({ ...layered, canvas });
+    const reopened = editor.get(fixture.video.id);
+    expect(reopened.document.canvas).toEqual(canvas);
+    expect(reopened.signature).not.toBe(initial.signature);
+    expect(fixture.projects.workspace(fixture.video.id).video.spec).toEqual(state.document.spec);
+    const path = await exportEdit(fixture, editor, saved.revision);
+    expect(await probeMedia(path)).toMatchObject({
+      width: 90,
+      height: 160,
+      fps: 24,
+      hasAudio: true,
+      durationSeconds: 1,
+    });
+    // 视频框在右下角 (18,120)，前半秒显示绿色 V2，后半秒显示蓝色 V1。
+    expect(dominantChannel(await pixelAt(path, fixture.root, 0.25, { x: 60, y: 140 }))).toBe(
+      'green',
+    );
+    expect(dominantChannel(await pixelAt(path, fixture.root, 0.75, { x: 60, y: 140 }))).toBe(
+      'blue',
+    );
+    expect(Math.max(...(await pixelAt(path, fixture.root, 0.25, { x: 60, y: 100 })))).toBeLessThan(
+      15,
+    );
+    expect(Math.max(...(await pixelAt(path, fixture.root, 0.25, { x: 4, y: 140 })))).toBeLessThan(
+      15,
+    );
+    editor.save({ ...saved, canvas: DEFAULT_CANVAS });
+    const restored = editor.get(fixture.video.id);
+    expect(restored.document).not.toHaveProperty('canvas');
+    expect(restored.signature).toBe(initial.signature);
+  }));
 
 async function audioRms(path: string, directory: string, start: number, end: number) {
   const pcm = join(directory, `audio-${Math.random()}.pcm`);

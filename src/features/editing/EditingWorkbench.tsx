@@ -6,10 +6,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
   Captions,
+  Proportions,
   ChevronDown,
   Download,
   ListPlus,
   Maximize2,
+  Minimize2,
   Plus,
   LoaderCircle,
   Pause,
@@ -89,6 +91,8 @@ import {
 } from './graphics';
 import { measureGraphic } from './graphics-measure';
 import { ClipProperties } from './ClipProperties';
+import { CanvasProperties } from './CanvasProperties';
+import { outputFrame, storedCanvas, type OutputCanvas } from './output-canvas';
 import { insertBRoll } from './b-roll-placement';
 import { TransitionProperties } from './TransitionProperties';
 import { maskShapeKey, type ClipMask } from './clip-mask';
@@ -109,6 +113,8 @@ import {
 } from './timeline-zoom';
 
 type State = ReturnType<EditingService['get']>;
+type ItemSelection = { kind: 'item' | 'transition'; id: string };
+type PropertySelection = ItemSelection | { kind: 'canvas'; previous?: ItemSelection };
 type Props = ViewProps & {
   workspace: Workspace;
   onStage: (s: Stage) => void;
@@ -161,7 +167,6 @@ export function EditingWorkbench({
 }: Props) {
   const [state, setState] = useState<State>(),
     [doc, setDoc] = useState<EditDocument>(),
-    [selectedId, setSelectedId] = useState(''),
     [past, setPast] = useState<EditDocument[]>([]),
     [future, setFuture] = useState<EditDocument[]>([]),
     [busy, setBusy] = useState(false),
@@ -175,6 +180,7 @@ export function EditingWorkbench({
     [collapsed, setCollapsed] = useState(false);
   // 监视器显示整片预览（program）还是单个素材（source）；素材模式用于截取区间。
   const [monitorMode, setMonitorMode] = useState<'program' | 'source'>('program');
+  const [previewExpanded, setPreviewExpanded] = useState(false);
   // 预览倍速只影响本次播放，不写入剪辑工程或改变导出速度。
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitleFocusId, setSubtitleFocusId] = useState('');
@@ -195,8 +201,8 @@ export function EditingWorkbench({
   const locateCursor = useRef<{ sourceId: string; index: number }>(undefined);
   // 素材栏页签：视频音频素材或图文素材。
   const [libraryTab, setLibraryTab] = useState<LibraryTab>('media');
-  // 选中的转场（所在片段的 id）；与片段、字幕、图文的选中互斥。
-  const [transitionClipId, setTransitionClipId] = useState('');
+  // 画布是独立的属性页。收起时回到之前的选择，直接点时间轴则显示新选中项。
+  const [propertySelection, setPropertySelection] = useState<PropertySelection>();
   // 片段遮罩的预览遮罩图地址（按片段 id），参数停止变化 0.2 秒后由 ffmpeg 生成。
   const [maskUrls, setMaskUrls] = useState<Record<string, string>>({});
   const maskCache = useRef(new Map<string, string>());
@@ -252,6 +258,9 @@ export function EditingWorkbench({
   const dirty =
     (!!doc && !!state && editContent(doc) !== editContent(state.document)) ||
     (!!doc && !!state && doc.sourceSignature !== state.document.sourceSignature);
+  const showCanvasSettings = propertySelection?.kind === 'canvas';
+  const selectedId = propertySelection?.kind === 'item' ? propertySelection.id : '';
+  const transitionClipId = propertySelection?.kind === 'transition' ? propertySelection.id : '';
   const duration = doc ? programDuration(doc.clips) / 1e6 : 0,
     clips = useMemo(() => positionedClips(doc?.clips ?? []), [doc?.clips]),
     selected = clips.find((c) => c.id === selectedId),
@@ -263,9 +272,7 @@ export function EditingWorkbench({
     (item) => item.id === previewSourceId && item.kind === 'video',
   );
   const showSourceMonitor = monitorMode === 'source' && !!previewSource;
-  useEffect(() => {
-    if (selectedId) setTransitionClipId('');
-  }, [selectedId]);
+  const frame = doc ? outputFrame(doc) : w.video.spec;
   // 遮罩预览图：按遮罩参数和预览尺寸请求 ffmpeg 生成，结果缓存；拖动滑杆时等停下再生成。
   const maskSignature = JSON.stringify(
     (doc?.clips ?? [])
@@ -351,7 +358,9 @@ export function EditingWorkbench({
           ? isVideoTrack(selected.track)
             ? uiText('视频片段')
             : uiText('音频片段')
-          : uiText('属性');
+          : showCanvasSettings
+            ? uiText('画布设置')
+            : uiText('属性');
   const propertiesTrack = transitionClip
     ? uiText('V1 接缝')
     : selectedAsset
@@ -388,7 +397,7 @@ export function EditingWorkbench({
       if (!documentRef.current) {
         setDoc(next.document);
         const preferredId = readEditingPreference(`editing-selected-clip:${w.video.id}`);
-        setSelectedId(
+        selectItem(
           next.document.clips.find((clip) => clip.id === preferredId)?.id ??
             next.document.clips[0]?.id ??
             '',
@@ -440,9 +449,10 @@ export function EditingWorkbench({
   }, [dirty]);
   useEffect(() => {
     if (!doc || !state) return;
-    writeEditingPreference(`editing-selected-clip:${w.video.id}`, selectedId);
+    if (!showCanvasSettings)
+      writeEditingPreference(`editing-selected-clip:${w.video.id}`, selectedId);
     writeEditingPreference(`editing-position:${w.video.id}`, String(time));
-  }, [doc, state, selectedId, time, w.video.id]);
+  }, [doc, state, selectedId, time, w.video.id, showCanvasSettings]);
   // 时间轴只有横向内容，普通鼠标滚轮（纵向）在这里改为左右滚动；触控板横扫和 Shift+滚轮
   // 本身就是横向，交给浏览器处理。需要非被动监听才能阻止外层页面跟着上下滚动。
   const timelineReady = Boolean(doc && state);
@@ -612,7 +622,7 @@ export function EditingWorkbench({
         subtitleLayouts: measureSubtitleLayouts(
           includeSubtitles ? (saved.subtitles ?? []) : [],
           saved.subtitleStyle,
-          saved.spec,
+          outputFrame(saved),
         ),
       }),
     );
@@ -661,7 +671,7 @@ export function EditingWorkbench({
     locateCursor.current = { sourceId: source.id, index };
     const clip = uses[index];
     setPlaying(false);
-    setSelectedId(clip.id);
+    selectItem(clip.id);
     seekOnTimeline(clip.startUs / 1e6);
     const area = timelineBody.current?.querySelector('.timeline-editor-edit-area');
     const visibleWidth = area?.clientWidth ?? 0;
@@ -716,22 +726,22 @@ export function EditingWorkbench({
         ...doc,
         graphicLibrary: graphicLibrary.filter((item) => item.id !== selectedAsset.id),
       });
-      setSelectedId('');
+      selectItem('');
       return;
     }
     if (doc && selectedGraphic) {
       edit({ ...doc, graphics: graphics.filter((item) => item.id !== selectedGraphic.id) });
-      setSelectedId('');
+      selectItem('');
       return;
     }
     if (doc && selectedSubtitle) {
       edit({ ...doc, subtitles: subtitles.filter((item) => item.id !== selectedSubtitle.id) });
-      setSelectedId('');
+      selectItem('');
       return;
     }
     if (doc && selected) {
       edit({ ...doc, clips: doc.clips.filter((c) => c.id !== selected.id) });
-      setSelectedId('');
+      selectItem('');
     }
   }
   // 播放头在片段内部时返回素材内的分割点（对齐到帧），否则 undefined。
@@ -746,8 +756,7 @@ export function EditingWorkbench({
   }
   // 选中某个 V1 片段尾部的接缝，在属性面板编辑转场。
   function selectTransition(clipId: string) {
-    setSelectedId('');
-    setTransitionClipId(clipId);
+    setPropertySelection({ kind: 'transition', id: clipId });
   }
   function changeTransition(clipId: string, transition: EditTransition | undefined) {
     if (!doc) return;
@@ -785,7 +794,7 @@ export function EditingWorkbench({
         c.id === selected.id ? [{ ...c, outUs: point, transitionOut: undefined }, next] : [c],
       ),
     });
-    setSelectedId(next.id);
+    selectItem(next.id);
   }
   function move(direction: number) {
     if (!doc || !selected || selected.track !== 'video') return;
@@ -812,7 +821,7 @@ export function EditingWorkbench({
     setMonitorMode('program');
     const existingSubtitle = subtitleAt(subtitles, Math.round(position * 1e6));
     if (existingSubtitle) {
-      setSelectedId(existingSubtitle.id);
+      selectItem(existingSubtitle.id);
       setSubtitleFocusId(existingSubtitle.id);
       setNotice(uiText('当前位置已有字幕，可以直接修改；补录新字幕请把播放头移到空白处。'));
       return;
@@ -827,7 +836,7 @@ export function EditingWorkbench({
       ...doc,
       subtitles: [...subtitles, subtitle].sort((first, second) => first.startUs - second.startUs),
     });
-    setSelectedId(subtitle.id);
+    selectItem(subtitle.id);
     setSubtitleFocusId(subtitle.id);
   }
   // 修改时间轴上的图文后按当前画面重新量字，导出才能画出包住文字的色块。
@@ -835,7 +844,7 @@ export function EditingWorkbench({
     if (!doc) return;
     if (next.endUs - next.startUs < MIN_GRAPHIC_US) return;
     if (next.lines.some((line) => line.atUs >= next.endUs - next.startUs)) return;
-    const measured = measureGraphic(next, doc.spec);
+    const measured = measureGraphic(next, frame);
     edit({
       ...doc,
       graphics: graphics.map((item) => (item.id === measured.id ? measured : item)),
@@ -844,7 +853,7 @@ export function EditingWorkbench({
   // 修改素材栏里的图文素材；不影响已经放到时间轴上的图文。
   function patchAsset(next: GraphicAsset) {
     if (!doc) return;
-    const measured = measureGraphic(next, doc.spec);
+    const measured = measureGraphic(next, frame);
     edit({
       ...doc,
       graphicLibrary: graphicLibrary.map((item) => (item.id === measured.id ? measured : item)),
@@ -855,7 +864,7 @@ export function EditingWorkbench({
     const kept = replaceScript
       ? graphicLibrary.filter((item) => item.origin !== 'script')
       : graphicLibrary;
-    const measured = assets.map((asset) => measureGraphic(asset, doc.spec));
+    const measured = assets.map((asset) => measureGraphic(asset, frame));
     edit({ ...doc, graphicLibrary: [...kept, ...measured] });
     return measured;
   }
@@ -886,11 +895,11 @@ export function EditingWorkbench({
       const current = documentRef.current;
       if (!current) return;
       // 请求期间禁用编辑；结果并入最新草稿，按本集画幅重新测量，并作为一步撤销。
-      const measured = assets.map((asset) => measureGraphic(asset, current.spec));
+      const measured = assets.map((asset) => measureGraphic(asset, outputFrame(current)));
       setPast((previous) => [...previous.slice(-99), current]);
       setFuture([]);
       setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), ...measured] });
-      setSelectedId(measured[0].id);
+      selectItem(measured[0].id);
       setNotice(uiText('已导入 {0} 个图文到本集，修改不会影响项目共享素材。', measured.length));
       copied = true;
     });
@@ -932,7 +941,7 @@ export function EditingWorkbench({
           })),
         },
       ]) ?? [];
-    if (asset) setSelectedId(asset.id);
+    if (asset) selectItem(asset.id);
   }
   /** 导入图片（logo、徽章等）作为图片图文素材，默认放右下角。 */
   function importImageAsset() {
@@ -952,7 +961,7 @@ export function EditingWorkbench({
       setPast((p) => [...p.slice(-99), current]);
       setFuture([]);
       setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), asset] });
-      setSelectedId(asset.id);
+      selectItem(asset.id);
     });
   }
   /**
@@ -984,7 +993,7 @@ export function EditingWorkbench({
         return;
       }
       const current = documentRef.current ?? doc;
-      const measured = result.assets.map((asset) => measureGraphic(asset, current.spec));
+      const measured = result.assets.map((asset) => measureGraphic(asset, outputFrame(current)));
       setPast((p) => [...p.slice(-99), current]);
       setFuture([]);
       setDoc({
@@ -1002,15 +1011,35 @@ export function EditingWorkbench({
     if (!doc) return;
     const graphic = measureGraphic(
       graphicFromAsset(asset, { id: crypto.randomUUID(), startUs, track }),
-      doc.spec,
+      frame,
     );
     edit({ ...doc, graphics: [...graphics, graphic] });
-    setSelectedId(graphic.id);
+    selectItem(graphic.id);
     setMonitorMode('program');
   }
   function addGraphicTrack() {
     if (!doc || graphicTrackCount >= MAX_GRAPHIC_TRACKS) return;
     edit({ ...doc, graphicTrackCount: graphicTrackCount + 1 });
+  }
+  function selectItem(id: string) {
+    setPropertySelection(id ? { kind: 'item', id } : undefined);
+  }
+  function toggleCanvasSettings() {
+    if (!showCanvasSettings) setMonitorMode('program');
+    setPropertySelection((current) =>
+      current?.kind === 'canvas' ? current.previous : { kind: 'canvas', previous: current },
+    );
+  }
+  function changeCanvas(settings: OutputCanvas) {
+    if (!doc) return;
+    const next = { ...doc, canvas: storedCanvas(settings) };
+    const nextFrame = outputFrame(next);
+    if (nextFrame.width !== frame.width || nextFrame.height !== frame.height) {
+      // 图文折行依赖输出尺寸；与画幅变更一起撤销，拖动视频时无需重新量字。
+      next.graphics = doc.graphics?.map((graphic) => measureGraphic(graphic, nextFrame));
+      next.graphicLibrary = doc.graphicLibrary?.map((asset) => measureGraphic(asset, nextFrame));
+    }
+    edit(next);
   }
   // 只能删除最上面一条空的图文轨，避免轨道编号错位。
   const canRemoveGraphicTrack =
@@ -1211,7 +1240,7 @@ export function EditingWorkbench({
     };
     const anchorId = selected?.track === 'video' ? selected.id : '';
     edit({ ...doc, clips: insertVideoClipAfter(doc.clips, clip, anchorId) });
-    setSelectedId(clip.id);
+    selectItem(clip.id);
   }
   function appendAdoptedVideos() {
     if (!doc || !state || busy) return;
@@ -1220,7 +1249,7 @@ export function EditingWorkbench({
     // 每次补入都生成新片段标识，作为一次编辑进入撤销记录。
     const additions = missing.map((clip) => ({ ...clip, id: crypto.randomUUID() }));
     edit({ ...doc, clips: [...doc.clips, ...additions] });
-    setSelectedId(additions[0].id);
+    selectItem(additions[0].id);
     setMonitorMode('program');
   }
   function replaceSelectedRange(range: ClipRange) {
@@ -1360,7 +1389,7 @@ export function EditingWorkbench({
       const block = noteClip(note);
       const index = videoInsertIndex(doc.clips, target.pointerUs);
       edit({ ...doc, clips: insertVideoClipAt(doc.clips, block, index) });
-      setSelectedId(block.id);
+      selectItem(block.id);
       return;
     }
     const kind = draggedSourceKind(event.dataTransfer.types);
@@ -1380,7 +1409,7 @@ export function EditingWorkbench({
           ? selection
           : { sourceId: dropped.id, inUs: dropped.defaultInUs, outUs: dropped.defaultOutUs };
       edit({ ...doc, clips: replaceClipRange(doc.clips, placeholder.id, range) });
-      setSelectedId(placeholder.id);
+      selectItem(placeholder.id);
       return;
     }
     const result = dropClip(doc, {
@@ -1391,7 +1420,7 @@ export function EditingWorkbench({
       durationUs: Math.round(duration * 1e6),
     });
     edit({ ...doc, clips: result.clips });
-    setSelectedId(result.clipId);
+    selectItem(result.clipId);
   }
   function addVideoTrack() {
     if (!doc || videoTrackCount >= MAX_VIDEO_TRACKS) return;
@@ -1453,7 +1482,7 @@ export function EditingWorkbench({
   function openClipMenu(event: React.MouseEvent, clipId: string) {
     event.preventDefault();
     if (busy) return;
-    setSelectedId(clipId);
+    selectItem(clipId);
     setMonitorMode('program');
     setClipMenu({ clipId, left: event.clientX, top: event.clientY });
   }
@@ -1504,6 +1533,11 @@ export function EditingWorkbench({
       if (document.querySelector('[data-dialog-layer][data-open]')) return;
       if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
         return;
+      if (e.key === 'Escape' && previewExpanded && !e.defaultPrevented) {
+        if (!document.querySelector('[role=listbox], [role=menu]')) setPreviewExpanded(false);
+        return;
+      }
+      if (e.key === ' ' && (e.target as HTMLElement)?.closest('.edit-preview-resize')) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -1528,6 +1562,7 @@ export function EditingWorkbench({
     const keyUp = (e: KeyboardEvent) => {
       if (document.querySelector('[data-dialog-layer][data-open]')) return;
       if (e.key !== ' ' || showSourceMonitor) return;
+      if ((e.target as HTMLElement)?.closest('.edit-preview-resize')) return;
       if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))
         return;
       e.preventDefault();
@@ -1538,7 +1573,19 @@ export function EditingWorkbench({
       window.removeEventListener('keydown', key);
       window.removeEventListener('keyup', keyUp);
     };
-  }, [doc, past, future, selectedId, dirty, busy, time, playing, duration, showSourceMonitor]);
+  }, [
+    doc,
+    past,
+    future,
+    selectedId,
+    dirty,
+    busy,
+    time,
+    playing,
+    duration,
+    showSourceMonitor,
+    previewExpanded,
+  ]);
   const rows = useMemo(
     () =>
       trackRows
@@ -1717,7 +1764,7 @@ export function EditingWorkbench({
       </div>
     );
   return (
-    <div className="workbench editing-workbench">
+    <div className="workbench editing-workbench" data-preview-expanded={previewExpanded}>
       <div className="workbench-heading">
         <div className="edit-heading-title">
           <h1>{uiText('成片剪辑')}</h1>
@@ -1727,6 +1774,16 @@ export function EditingWorkbench({
           </p>
         </div>
         <div className="top-actions">
+          <Button
+            disabled={busy}
+            primary={showCanvasSettings}
+            aria-expanded={showCanvasSettings}
+            aria-controls="edit-properties"
+            onClick={toggleCanvasSettings}
+          >
+            <Proportions size={16} />
+            {uiText('画布设置')}
+          </Button>
           <Button
             small
             title={uiText('撤销 Ctrl+Z')}
@@ -1808,11 +1865,7 @@ export function EditingWorkbench({
           </button>
         </div>
       )}
-      <div
-        className={`edit-upper ${collapsed ? 'edit-upper-collapsed' : ''}`}
-        // 预览框按项目画幅比例排版（见 editing.css 的 --edit-aspect）。
-        style={{ '--edit-aspect': doc.spec.width / doc.spec.height } as React.CSSProperties}
-      >
+      <div className={`edit-upper ${collapsed || previewExpanded ? 'edit-upper-collapsed' : ''}`}>
         {!collapsed && (
           <EditingSourceLibrary
             sources={state.sources}
@@ -1869,7 +1922,7 @@ export function EditingWorkbench({
                 onExtract={() => void extractScriptAssets()}
                 onCreate={createAsset}
                 onImportImage={() => void importImageAsset()}
-                onSelect={(asset) => setSelectedId(asset.id)}
+                onSelect={(asset) => selectItem(asset.id)}
                 onInsert={(asset) => placeAsset(asset, Math.round(playhead() * 1e6), 1)}
                 onRemove={(asset) =>
                   doc &&
@@ -1891,35 +1944,55 @@ export function EditingWorkbench({
             onHide={() => setExportDialogOpen(false)}
           />
         )}
-        <section className="edit-preview" aria-label={uiText('剪辑预览')}>
+        <section
+          className="edit-preview"
+          aria-label={uiText('剪辑预览')}
+          data-gutter-controls={
+            !showSourceMonitor && frame.height > frame.width && (!collapsed || previewExpanded)
+          }
+        >
           <div className="edit-preview-head">
-            {collapsed && (
-              <Button small onClick={() => setCollapsed(false)}>
-                {uiText('素材栏')}
-              </Button>
-            )}
-            <div className="edit-monitor-modes" role="group" aria-label={uiText('监视器')}>
-              <button
-                aria-pressed={showSourceMonitor}
-                disabled={!previewSource}
-                title={
-                  previewSource
-                    ? uiText(sourceLabel(previewSource))
-                    : uiText('在素材栏单击一个视频版本')
-                }
-                onClick={() => setMonitorMode('source')}
-              >
-                {uiText('素材')}
-              </button>
-              <button aria-pressed={!showSourceMonitor} onClick={() => setMonitorMode('program')}>
-                {uiText('成片')}
-              </button>
+            <div className="edit-preview-controls">
+              {collapsed && !previewExpanded && (
+                <Button small onClick={() => setCollapsed(false)}>
+                  {uiText('素材栏')}
+                </Button>
+              )}
+              <div className="edit-monitor-modes" role="group" aria-label={uiText('监视器')}>
+                <button
+                  aria-pressed={showSourceMonitor}
+                  disabled={!previewSource}
+                  title={
+                    previewSource
+                      ? uiText(sourceLabel(previewSource))
+                      : uiText('在素材栏单击一个视频版本')
+                  }
+                  onClick={() => setMonitorMode('source')}
+                >
+                  {uiText('素材')}
+                </button>
+                <button aria-pressed={!showSourceMonitor} onClick={() => setMonitorMode('program')}>
+                  {uiText('成片')}
+                </button>
+              </div>
             </div>
-            <span className="edit-monitor-status">
-              {showSourceMonitor && previewSource
-                ? uiText(sourceLabel(previewSource))
-                : `${doc.spec.aspectRatio} · ${doc.spec.fps} fps`}
-            </span>
+            <div className="edit-preview-controls">
+              <span className="edit-monitor-status">
+                {showSourceMonitor && previewSource
+                  ? uiText(sourceLabel(previewSource))
+                  : `${frame.aspectRatio} · ${frame.fps} fps`}
+              </span>
+              <Button
+                small
+                className="edit-preview-resize"
+                aria-pressed={previewExpanded}
+                title={previewExpanded ? uiText('还原预览（Esc）') : uiText('放大预览')}
+                aria-label={previewExpanded ? uiText('还原预览（Esc）') : uiText('放大预览')}
+                onClick={() => setPreviewExpanded((expanded) => !expanded)}
+              >
+                {previewExpanded ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </Button>
+            </div>
           </div>
           {showSourceMonitor && previewSource ? (
             <SourceMonitor
@@ -1947,8 +2020,9 @@ export function EditingWorkbench({
                   }
                   clips={clips}
                   sources={state.sources}
-                  width={doc.spec.width}
-                  height={doc.spec.height}
+                  spec={doc.spec}
+                  canvas={doc.canvas}
+                  onCanvasMove={showCanvasSettings && !busy ? changeCanvas : undefined}
                   fps={doc.spec.fps}
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
@@ -1977,7 +2051,12 @@ export function EditingWorkbench({
             </>
           )}
         </section>
-        <aside className="edit-properties">
+        <aside
+          key={showCanvasSettings ? 'canvas' : 'selection'}
+          id="edit-properties"
+          className="edit-properties"
+          data-canvas-open={showCanvasSettings}
+        >
           <div className="edit-panel-title">
             <strong>{propertiesTitle}</strong>
             {propertiesTrack && <span className="edit-property-track">{propertiesTrack}</span>}
@@ -1998,7 +2077,7 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchAsset}
               onRemove={remove}
-              frame={doc.spec}
+              frame={frame}
               removeLabel={uiText('删除素材')}
             />
           ) : selectedGraphic ? (
@@ -2008,7 +2087,7 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchGraphic}
               onRemove={remove}
-              frame={doc.spec}
+              frame={frame}
               removeLabel={uiText('删除图文')}
               playheadUs={Math.round(time * 1e6)}
             />
@@ -2034,6 +2113,13 @@ export function EditingWorkbench({
               isLastMain={mainClips.at(-1)?.id === selected.id}
               onPatch={patchClip}
               onMove={move}
+            />
+          ) : showCanvasSettings ? (
+            <CanvasProperties
+              spec={doc.spec}
+              canvas={doc.canvas}
+              busy={busy}
+              onChange={changeCanvas}
             />
           ) : (
             <p className="muted">
@@ -2296,7 +2382,7 @@ export function EditingWorkbench({
             }}
             onChange={timelineChange}
             onClickActionOnly={(_e, p) => {
-              setSelectedId(p.action.id);
+              selectItem(p.action.id);
               seekOnTimeline(p.time);
             }}
             // 点在轨道空白处才定位；点在片段上（含拖动结束）由 onClickActionOnly 处理，
@@ -2416,7 +2502,7 @@ export function EditingWorkbench({
                   onContextMenu={(event) => openClipMenu(event, action.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
-                      setSelectedId(action.id);
+                      selectItem(action.id);
                       seek(action.start);
                     }
                   }}

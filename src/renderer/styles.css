@@ -1118,9 +1118,6 @@
     height: max(490px, 65vh);
     object-fit: contain;
   }
-  .edit-upper {
-    max-height: none;
-  }
   .asset-art .media-image,
   .asset-art .media-placeholder {
     height: auto;
@@ -1135,12 +1132,6 @@
     .asset-grid,
     .video-grid {
       grid-template-columns: repeat(auto-fill, minmax(max(280px, 17vw), 1fr));
-    }
-    /* 剪辑页上半区的列宽由 editing.css 决定（预览 16:9，其余给属性栏），这里只放宽素材栏。 */
-    .edit-upper {
-      --edit-library-width: max(340px, 17vw);
-      /* 大屏上半区会随窗口长高，预览按 16:9 跟着变宽；属性栏至少留 320px。 */
-      --edit-properties-min: 320px;
     }
   }
   @media (max-width: 1400px) {

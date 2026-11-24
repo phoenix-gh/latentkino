@@ -3,6 +3,7 @@ import type { EditSubtitle } from './subtitles';
 import type { SubtitleStyle } from './subtitle-style';
 import type { EditGraphic, GraphicAsset } from './graphics';
 import type { ClipMask } from './clip-mask';
+import type { OutputCanvas } from './output-canvas';
 // 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
 export type EditTrack = 'video' | 'video2' | 'video3' | 'music' | 'sfx';
 export const VIDEO_TRACKS = ['video', 'video2', 'video3'] as const;
@@ -112,6 +113,8 @@ export interface EditSource extends Entity {
 export interface EditDocument extends Entity {
   videoId: string;
   spec: VideoSpec;
+  // 独立于制作规格的成片画布；缺省沿用原画幅。
+  canvas?: OutputCanvas;
   clips: EditClip[];
   sourceSignature: string;
   // 视频轨数量（1–3），用于记住空的上层轨道；缺省为 1。
@@ -174,6 +177,7 @@ export function editContent(
     EditDocument,
     | 'clips'
     | 'spec'
+    | 'canvas'
     | 'videoTrackCount'
     | 'subtitles'
     | 'graphics'
@@ -185,6 +189,7 @@ export function editContent(
   >,
 ) {
   const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
+  if (doc.canvas) content.canvas = doc.canvas;
   if ((doc.videoTrackCount ?? 1) > 1) content.videoTrackCount = doc.videoTrackCount;
   if (doc.subtitles?.length) content.subtitles = doc.subtitles;
   if (doc.graphics?.length) content.graphics = doc.graphics;

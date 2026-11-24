@@ -35,12 +35,16 @@ import { GraphicOutline } from './GraphicOutline';
 import type { GraphicCenter } from './graphics';
 import { maskBackground, type ClipMask } from './clip-mask';
 import { frameFit } from './frame-fit';
+import type { VideoSpec } from '../../shared/domain';
+import { outputFrame, type OutputCanvas } from './output-canvas';
+import { ProgramVideoFrame } from './ProgramVideoFrame';
 
 interface Props {
   clips: EditClip[];
   sources: EditSource[];
-  width: number;
-  height: number;
+  spec: VideoSpec;
+  canvas?: OutputCanvas;
+  onCanvasMove?: (canvas: OutputCanvas) => void;
   fps: number;
   timeUs: number;
   playing: boolean;
@@ -111,7 +115,9 @@ function isVideoElement(track: EditTrack) {
 }
 
 export function ProgramMonitor(props: Props) {
-  const { clips, sources, width, height, timeUs, playing, playbackRate = 1 } = props;
+  const { clips, sources, spec, timeUs, playing, playbackRate = 1 } = props;
+  const frame = outputFrame(props);
+  const { width, height } = frame;
   // 转场：按与导出相同的窗口算出这一刻的颜色层透明度和画面缩放。
   const windows = useMemo(() => transitionWindows(clips), [clips]);
   const effect = transitionEffectAt(windows, timeUs);
@@ -382,7 +388,7 @@ export function ProgramMonitor(props: Props) {
   // 换片段后按新素材的尺寸决定铺满裁边还是整幅显示，规则与导出相同（见 frame-fit.ts）。
   function fitVideo(element: HTMLVideoElement) {
     const source = { width: element.videoWidth, height: element.videoHeight };
-    element.style.objectFit = frameFit(source, { width, height });
+    element.style.objectFit = frameFit(source, spec);
   }
   function handleError(track: EditTrack, index: number) {
     const fileId = slotsFor(track)[index].fileId;
@@ -396,34 +402,75 @@ export function ProgramMonitor(props: Props) {
         style={
           {
             '--stage-aspect': width / height,
-            background: stageBackground,
           } as React.CSSProperties
         }
       >
-        {currentNote?.note && (
-          <div className="edit-program-note">
-            <strong>
-              {currentNote.note.kind} · {currentNote.note.title}
-            </strong>
-            {currentNote.note.hint && <span>{currentNote.note.hint}</span>}
-            <small>{uiText('剪辑占位：把素材拖到时间轴上的占位块里')}</small>
-          </div>
-        )}
-        {effect.color && effect.opacity > 0 && (
-          <div
-            className="edit-program-transition"
-            data-color={effect.color}
-            style={{ background: effect.color, opacity: effect.opacity }}
-          />
-        )}
-        {props.maskEditing && props.onMaskMove && (
-          <MaskOutline
-            mask={props.maskEditing}
-            width={width}
-            height={height}
-            onMove={props.onMaskMove}
-          />
-        )}
+        <ProgramVideoFrame
+          source={spec}
+          frame={frame}
+          canvas={props.canvas}
+          onMove={props.onCanvasMove}
+          background={stageBackground}
+        >
+          {currentNote?.note && (
+            <div className="edit-program-note">
+              <strong>
+                {currentNote.note.kind} · {currentNote.note.title}
+              </strong>
+              {currentNote.note.hint && <span>{currentNote.note.hint}</span>}
+              <small>{uiText('剪辑占位：把素材拖到时间轴上的占位块里')}</small>
+            </div>
+          )}
+          {effect.color && effect.opacity > 0 && (
+            <div
+              className="edit-program-transition"
+              data-color={effect.color}
+              style={{ background: effect.color, opacity: effect.opacity }}
+            />
+          )}
+          {props.maskEditing && props.onMaskMove && (
+            <MaskOutline
+              mask={props.maskEditing}
+              width={spec.width}
+              height={spec.height}
+              onMove={props.onMaskMove}
+            />
+          )}
+          {ALL_TRACKS.map((track) =>
+            [0, 1].map((index) =>
+              isVideoElement(track) ? (
+                <video
+                  key={`${track}-${index}`}
+                  ref={bind(track, index)}
+                  data-track={track}
+                  data-visible="false"
+                  preload="auto"
+                  playsInline
+                  style={{
+                    visibility: 'hidden',
+                    // V1、V2、V3 依次为 2、4、6，转场颜色层（3）只盖住 V1，与导出一致。
+                    zIndex: (VIDEO_TRACKS.indexOf(track as never) + 1) * 2,
+                    // 推近转场只作用在 V1 画面上，与导出一致。
+                    transform:
+                      track === 'video' && effect.scale !== 1
+                        ? `scale(${effect.scale})`
+                        : undefined,
+                  }}
+                  onLoadedMetadata={(event) => fitVideo(event.currentTarget)}
+                  onError={() => handleError(track, index)}
+                />
+              ) : (
+                <audio
+                  key={`${track}-${index}`}
+                  ref={bind(track, index)}
+                  data-track={track}
+                  preload="auto"
+                  onError={() => handleError(track, index)}
+                />
+              ),
+            ),
+          )}
+        </ProgramVideoFrame>
         {props.subtitle && (
           <ProgramSubtitle
             text={props.subtitle}
@@ -443,38 +490,6 @@ export function ProgramMonitor(props: Props) {
             onPreview={setGraphicDrag}
             onMove={props.onGraphicMove}
           />
-        )}
-        {ALL_TRACKS.map((track) =>
-          [0, 1].map((index) =>
-            isVideoElement(track) ? (
-              <video
-                key={`${track}-${index}`}
-                ref={bind(track, index)}
-                data-track={track}
-                data-visible="false"
-                preload="auto"
-                playsInline
-                style={{
-                  visibility: 'hidden',
-                  // V1、V2、V3 依次为 2、4、6，转场颜色层（3）只盖住 V1，与导出一致。
-                  zIndex: (VIDEO_TRACKS.indexOf(track as never) + 1) * 2,
-                  // 推近转场只作用在 V1 画面上，与导出一致。
-                  transform:
-                    track === 'video' && effect.scale !== 1 ? `scale(${effect.scale})` : undefined,
-                }}
-                onLoadedMetadata={(event) => fitVideo(event.currentTarget)}
-                onError={() => handleError(track, index)}
-              />
-            ) : (
-              <audio
-                key={`${track}-${index}`}
-                ref={bind(track, index)}
-                data-track={track}
-                preload="auto"
-                onError={() => handleError(track, index)}
-              />
-            ),
-          ),
         )}
       </div>
     </div>
