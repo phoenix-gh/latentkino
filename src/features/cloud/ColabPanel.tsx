@@ -629,14 +629,14 @@ export function ColabPanel({
               </div>
             )}
           </dl>
-          <div className="cloud-card-actions">
+          <footer className="cloud-card-footer">
             {powerControl}
             {(workLabel || state.task) && (
               <span role="status" title={state.progress}>
                 {workLabel || state.task}中
               </span>
             )}
-          </div>
+          </footer>
         </section>
       )}
     </>

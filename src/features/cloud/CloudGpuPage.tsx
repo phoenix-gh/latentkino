@@ -210,40 +210,55 @@ export function CloudGpuPage({
                     仙宫云 · {data.accounts.find((a) => a.id === binding.accountId)?.name}
                   </p>
                 </div>
-                <div className="row">
-                  <Button small disabled={view.busy} onClick={() => setEditingConnection(service)}>
-                    连接设置
-                  </Button>
-                </div>
+                <Button small disabled={view.busy} onClick={() => setEditingConnection(service)}>
+                  <Settings2 size={15} />
+                  连接设置
+                </Button>
               </div>
-              <dl className="cloud-facts">
-                <div>
-                  <dt>实例</dt>
-                  <dd>
-                    {status}
-                    {pending && ' · 操作待完成'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>ComfyUI</dt>
-                  <dd>{health?.ready ? '已就绪' : (health?.message ?? '尚未检查连接')}</dd>
-                </div>
-                <div>
-                  <dt>GPU</dt>
-                  <dd>{state?.instance?.gpuModel ?? '—'}</dd>
-                </div>
-                <div>
-                  <dt>当前任务</dt>
-                  <dd>{jobs.length} 个</dd>
-                </div>
-                {state?.instance?.pricePerHour !== undefined && (
+              <div>
+                <dl className="cloud-facts">
                   <div>
-                    <dt>平台小时价格</dt>
-                    <dd>¥{state.instance.pricePerHour}</dd>
+                    <dt>实例</dt>
+                    <dd>
+                      {status}
+                      {pending && ' · 操作待完成'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>ComfyUI</dt>
+                    <dd>{health?.ready ? '已就绪' : (health?.message ?? '尚未检查连接')}</dd>
+                  </div>
+                  <div>
+                    <dt>GPU</dt>
+                    <dd>{state?.instance?.gpuModel ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>当前任务</dt>
+                    <dd>{jobs.length} 个</dd>
+                  </div>
+                  {state?.instance?.pricePerHour !== undefined && (
+                    <div>
+                      <dt>平台小时价格</dt>
+                      <dd>¥{state.instance.pricePerHour}</dd>
+                    </div>
+                  )}
+                </dl>
+                {(settings.activeComfyServiceId === service.id ||
+                  binding.autoShutdown ||
+                  state?.shutdownRequested) && (
+                  <div className="cloud-active-options">
+                    {settings.activeComfyServiceId === service.id && <span>默认执行</span>}
+                    {binding.autoShutdown && <span>自动关机</span>}
+                    {state?.shutdownRequested && (
+                      <span>
+                        <Clock size={12} />
+                        本次完成后关机
+                      </span>
+                    )}
                   </div>
                 )}
-              </dl>
-              <div className="cloud-card-actions">
+              </div>
+              <footer className="cloud-card-footer">
                 <CloudPowerButton
                   state={state}
                   busy={view.busy}
@@ -349,21 +364,7 @@ export function CloudGpuPage({
                     </DropdownMenuCheckboxItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
-              </div>
-              {(settings.activeComfyServiceId === service.id ||
-                binding.autoShutdown ||
-                state?.shutdownRequested) && (
-                <div className="cloud-active-options">
-                  {settings.activeComfyServiceId === service.id && <span>默认执行</span>}
-                  {binding.autoShutdown && <span>自动关机</span>}
-                  {state?.shutdownRequested && (
-                    <span>
-                      <Clock size={12} />
-                      本次完成后关机
-                    </span>
-                  )}
-                </div>
-              )}
+              </footer>
             </section>
           );
         })}

@@ -125,12 +125,6 @@ export function RunningHubPanel({
                   <dt>并发上限</dt>
                   <dd>{status.queue.concurrentLimit}</dd>
                 </div>
-                <div>
-                  <dt>任务</dt>
-                  <dd>
-                    运行 {status.queue.runningCount} / 排队 {status.queue.queuedCount}
-                  </dd>
-                </div>
               </>
             )}
             {status?.configured && status.account?.remainCoins !== undefined && (
@@ -149,7 +143,21 @@ export function RunningHubPanel({
               </div>
             )}
           </dl>
-          {status?.configured && status.error && <p className="muted">{status.error}</p>}
+          {status?.configured && (status.queue || status.error) && (
+            <footer className="cloud-card-footer">
+              {status.queue && (
+                <dl className="cloud-facts cloud-queue">
+                  <div>
+                    <dt>任务</dt>
+                    <dd>
+                      运行 {status.queue.runningCount} / 排队 {status.queue.queuedCount}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+              {status.error && <p className="muted">{status.error}</p>}
+            </footer>
+          )}
         </section>
       )}
       {editing && settings !== undefined && (

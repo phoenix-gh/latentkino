@@ -1155,8 +1155,7 @@
 
 /* Cloud execution resources */
 .cloud-tabs,
-.cloud-accounts,
-.cloud-card-actions {
+.cloud-accounts {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
@@ -1167,39 +1166,55 @@
 }
 .cloud-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
-  align-items: start;
-  gap: 20px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr));
+  gap: 16px;
 }
 .cloud-card {
+  /* 同一行共用标题、信息、底栏的高度，长名称及换行的操作都能自然撑开。 */
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
   min-width: 0;
+  padding: 18px;
   overflow-wrap: anywhere;
+}
+.cloud-card > .section-heading {
+  align-items: flex-start;
+  margin: 0;
+}
+.cloud-card > .section-heading > div {
+  min-width: 0;
 }
 .cloud-card h2 {
   display: flex;
   align-items: center;
   gap: 8px;
 }
+.cloud-card h2 svg {
+  flex-shrink: 0;
+}
 .cloud-facts {
   display: grid;
-  gap: 10px;
-  margin: 20px 0;
+  align-content: start;
+  gap: 8px;
+  margin: 0;
 }
 .cloud-facts > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 20px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
 }
 .cloud-facts dt {
-  flex-shrink: 0;
   opacity: 0.65;
 }
 .cloud-facts dd {
   margin: 0;
   text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-.cloud-card-actions {
-  margin-top: 18px;
+.cloud-queue {
+  width: 100%;
 }
 .cloud-policies {
   border-top: 1px solid var(--border, #344451);
@@ -1292,14 +1307,24 @@
   color: var(--muted-foreground);
 }
 
-.cloud-card .cloud-card-actions {
+.cloud-card-footer {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  margin: 16px 0 0;
-  padding-top: 16px;
+  align-content: flex-start;
+  gap: 6px;
+  padding-top: 12px;
   border-top: 1px solid var(--border);
 }
-.cloud-card-actions > [aria-label='更多实例操作'] {
+.cloud-card-footer .button,
+.cloud-card-footer > [aria-label='更多实例操作'] {
+  height: 32px;
+}
+.cloud-card-footer > .cloud-queue {
+  min-height: 32px;
+  align-content: center;
+}
+.cloud-card-footer > [aria-label='更多实例操作'] {
   margin-left: auto;
   flex-shrink: 0;
 }
