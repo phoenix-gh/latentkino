@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useState } from 'react';
 import type { StylePreset } from '../../shared/visual-style';
@@ -14,30 +15,32 @@ export function StylePresets({
     initial?: { name: string; prompt: string };
   }>();
   return (
-    <section aria-label="视频风格预设">
+    <section aria-label={uiText('视频风格预设')}>
       <div className="section-heading">
         <div>
-          <h2>视频风格</h2>
-          <p className="muted">创建可复用的视觉风格，在视频设置中选择，再为当前视频微调。</p>
+          <h2>{uiText('视频风格')}</h2>
+          <p className="muted">
+            {uiText('创建可复用的视觉风格，在视频设置中选择，再为当前视频微调。')}
+          </p>
         </div>
         <Button primary onClick={() => setEditor({})}>
-          新增风格
+          {uiText('新增风格')}
         </Button>
       </div>
       {!presets.length ? (
         <Empty
-          title="还没有风格预设"
-          description="用具体的材质、色彩和光线描述，建立自己的风格库。"
+          title={uiText('还没有风格预设')}
+          description={uiText('用具体的材质、色彩和光线描述，建立自己的风格库。')}
         />
       ) : (
         <div className="settings-list">
           {presets.map((p) => (
-            <section className="panel" key={p.id} aria-label={`风格：${p.name}`}>
+            <section className="panel" key={p.id} aria-label={uiText('风格：{0}', p.name)}>
               <div className="section-heading">
                 <h3>{p.name}</h3>
                 <div className="row">
                   <Button small onClick={() => setEditor({ preset: p })}>
-                    编辑
+                    {uiText('编辑')}
                   </Button>
                   <Button
                     small
@@ -47,7 +50,7 @@ export function StylePresets({
                       })
                     }
                   >
-                    复制
+                    {uiText('复制')}
                   </Button>
                   <Button
                     small
@@ -55,7 +58,9 @@ export function StylePresets({
                     onClick={() =>
                       view.run(async () => {
                         if (
-                          !(await confirmAction(`删除风格“${p.name}”？已应用到视频的风格会保留。`))
+                          !(await confirmAction(
+                            uiText('删除风格“{0}”？已应用到视频的风格会保留。', p.name),
+                          ))
                         )
                           return;
                         await unwrap(
@@ -65,7 +70,7 @@ export function StylePresets({
                       })
                     }
                   >
-                    删除
+                    {uiText('删除')}
                   </Button>
                 </div>
               </div>

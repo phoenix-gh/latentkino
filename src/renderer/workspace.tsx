@@ -1,4 +1,5 @@
 // 先建立 Tailwind 层顺序，避免功能页面先声明 components 后被 base 重置覆盖。
+import { uiText } from './i18n/text';
 import './styles.css';
 import React, { useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -27,9 +28,9 @@ class AppErrorBoundary extends React.Component<React.PropsWithChildren, { failed
   render() {
     return this.state.failed ? (
       <main className="empty">
-        <h1>工作台加载异常</h1>
-        <p>项目和设置仍保留。请重新加载界面。</p>
-        <Button onClick={() => window.studio.desktop.reload()}>重新加载</Button>
+        <h1>{uiText('工作台加载异常')}</h1>
+        <p>{uiText('项目和设置仍保留。请重新加载界面。')}</p>
+        <Button onClick={() => window.studio.desktop.reload()}>{uiText('重新加载')}</Button>
       </main>
     ) : (
       this.props.children
@@ -63,7 +64,7 @@ export async function renderWorkspace({ signal, onReady }: WorkspaceStartup) {
         {!window.studio ? (
           <main className="empty">
             <h1>MK Video Studio</h1>
-            <p>请通过桌面应用打开工作台。</p>
+            <p>{uiText('请通过桌面应用打开工作台。')}</p>
           </main>
         ) : failure ? (
           <DesktopFailure {...failure} />

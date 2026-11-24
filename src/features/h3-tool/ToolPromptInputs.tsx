@@ -1,4 +1,5 @@
 /** 工具箱直接插入片段原文；视频描述额外复用项目分镜的景别、角度与运镜词库。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState, type ComponentProps } from 'react';
 import { Textarea } from '../../components/ui/textarea';
 import { unwrap } from '../../renderer/ui';
@@ -18,7 +19,7 @@ function ToolPromptPicker({
   portalHost?: HTMLElement;
 }) {
   const [terms, setTerms] = useState<ShotTerm[]>([]);
-  const [message, setMessage] = useState('正在加载片段…');
+  const [message, setMessage] = useState(uiText('正在加载片段…'));
   useEffect(() => {
     let live = true;
     void unwrap(window.studio.promptFragments.list())
@@ -33,7 +34,7 @@ function ToolPromptPicker({
               hint: fragment.content,
             })),
         );
-        setMessage('暂无自定义提示词片段，可在设置中添加。');
+        setMessage(uiText('暂无自定义提示词片段，可在设置中添加。'));
       })
       .catch((error: Error) => {
         if (live) setMessage(error.message);
@@ -42,11 +43,11 @@ function ToolPromptPicker({
       live = false;
     };
   }, []);
-  const fragments = { id: 'fragments', label: '自定义片段', terms };
+  const fragments = { id: 'fragments', label: uiText('自定义片段'), terms };
   return (
     <ShotTermPicker
       anchor={anchor}
-      label="插入提示词"
+      label={uiText('插入提示词')}
       groups={video ? [...SHOT_TERM_GROUPS, fragments] : [fragments]}
       emptyMessage={message}
       onClose={onClose}

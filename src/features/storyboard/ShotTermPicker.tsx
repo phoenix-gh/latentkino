@@ -6,6 +6,7 @@
  * 用途说明放在悬浮说明里；左键点选择器以外的任何地方或按 Esc 关闭，不改变编辑区布局。
  * 顶部可放一组镜头操作（如添加关键帧），点选后关闭选择器。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { CaretAnchor } from '../assets/ReferenceDescriptionEditor';
@@ -26,7 +27,7 @@ export function ShotTermPicker({
   anchor,
   actions = [],
   groups = SHOT_TERM_GROUPS,
-  label = '插入景别与运镜',
+  label = uiText('插入景别与运镜'),
   emptyMessage,
   portalHost = document.body,
   onClose,
@@ -89,11 +90,11 @@ export function ShotTermPicker({
       ref={pickerRef}
       className="shot-term-picker"
       role="dialog"
-      aria-label={label}
+      aria-label={uiText(label)}
       style={position}
     >
       {actions.length > 0 && (
-        <div className="shot-term-actions" role="group" aria-label="镜头操作">
+        <div className="shot-term-actions" role="group" aria-label={uiText('镜头操作')}>
           {actions.map((action) => (
             <button
               type="button"
@@ -104,7 +105,7 @@ export function ShotTermPicker({
                 action.onSelect();
               }}
             >
-              {action.label}
+              {uiText(action.label)}
             </button>
           ))}
         </div>
@@ -119,22 +120,22 @@ export function ShotTermPicker({
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => setGroupId(item.id)}
           >
-            {item.label}
+            {uiText(item.label)}
           </button>
         ))}
       </div>
-      <div className="shot-term-list" role="tabpanel" aria-label={group.label}>
+      <div className="shot-term-list" role="tabpanel" aria-label={uiText(group.label)}>
         {!group.terms.length && <p className="muted">{emptyMessage}</p>}
         {group.terms.map((term) => (
           <button
             type="button"
             key={term.label}
-            title={term.hint}
+            title={uiText(term.hint)}
             // 不抢编辑器焦点，插入到当前光标处。
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => anchor.insert(term.insert)}
           >
-            {term.label}
+            {uiText(term.label)}
           </button>
         ))}
       </div>

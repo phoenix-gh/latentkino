@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/text';
 import { confirmAction } from '../dialogs';
 import {
   canRetryImageDownload,
@@ -91,13 +92,15 @@ export function ContinuousBrief({
   return (
     <div className="continuous-brief creative-development">
       {replan && (
-        <Modal title="重新规划段落" onClose={() => setReplan(false)}>
-          <p>将根据当前完整内容与目标时长，重新生成整套段落规划。</p>
+        <Modal title={uiText('重新规划段落')} onClose={() => setReplan(false)}>
+          <p>{uiText('将根据当前完整内容与目标时长，重新生成整套段落规划。')}</p>
           <p className="muted">
-            新规划成功后替换当前段落，需重新制作和采用。原有生成结果保留在历史中，已有剪辑草稿不会被覆盖；规划失败时保留当前段落。
+            {uiText(
+              '新规划成功后替换当前段落，需重新制作和采用。原有生成结果保留在历史中，已有剪辑草稿不会被覆盖；规划失败时保留当前段落。',
+            )}
           </p>
           <div className="modal-actions">
-            <Button onClick={() => setReplan(false)}>取消</Button>
+            <Button onClick={() => setReplan(false)}>{uiText('取消')}</Button>
             <Button
               primary
               disabled={busy || !!planBlocked}
@@ -106,7 +109,7 @@ export function ContinuousBrief({
                 return onPlan();
               }}
             >
-              确认重新规划
+              {uiText('确认重新规划')}
             </Button>
           </div>
         </Modal>
@@ -121,21 +124,21 @@ export function ContinuousBrief({
         >
           <span className="creative-step-number">01</span>
           <div>
-            <h2>原始创意</h2>
-            <p>{video.brief || '从一句想法开始'}</p>
+            <h2>{uiText('原始创意')}</h2>
+            <p>{video.brief || uiText('从一句想法开始')}</p>
           </div>
         </summary>
         <div className="creative-step-body">
-          <Field label="文字创意">
+          <Field label={uiText('文字创意')}>
             <Textarea
               rows={5}
               value={video.brief}
-              placeholder="例如：清晨森林小路，镜头缓慢向前，薄雾流动"
+              placeholder={uiText('例如：清晨森林小路，镜头缓慢向前，薄雾流动')}
               onChange={(e) => onChange({ ...video, brief: e.target.value })}
             />
           </Field>
           <Button primary disabled={busy || !video.brief.trim()} onClick={onGenerate}>
-            润色展开
+            {uiText('润色展开')}
           </Button>
         </div>
       </details>
@@ -148,20 +151,20 @@ export function ContinuousBrief({
         >
           <span className="creative-step-number">02</span>
           <div>
-            <h2>完整内容</h2>
-            <p>{c.motionIntent || '将想法展开成连贯的画面、动作与运镜，也可以直接填写'}</p>
+            <h2>{uiText('完整内容')}</h2>
+            <p>{c.motionIntent || uiText('将想法展开成连贯的画面、动作与运镜，也可以直接填写')}</p>
           </div>
         </summary>
         <div className="creative-step-body">
-          <Field label="完整视频内容与运镜">
+          <Field label={uiText('完整视频内容与运镜')}>
             <Textarea
               rows={10}
               value={c.motionIntent}
               onChange={(e) => patch({ motionIntent: e.target.value })}
-              placeholder="描述整条视频的内容、动作进展与连续运镜。确认后在这里拆分段落。"
+              placeholder={uiText('描述整条视频的内容、动作进展与连续运镜。确认后在这里拆分段落。')}
             />
           </Field>
-          <Field label="目标视频时长（秒，可选）">
+          <Field label={uiText('目标视频时长（秒，可选）')}>
             <Input
               type="number"
               min={1}
@@ -171,7 +174,7 @@ export function ContinuousBrief({
               }
             />
           </Field>
-          <p className="muted">未填写时，由完整内容决定计划时长。</p>
+          <p className="muted">{uiText('未填写时，由完整内容决定计划时长。')}</p>
           {planBlocked && (
             <p role="status" className="context-hint">
               {planBlocked}
@@ -182,7 +185,7 @@ export function ContinuousBrief({
             disabled={busy || !!planBlocked || !c.motionIntent.trim()}
             onClick={requestPlan}
           >
-            {hasPlan ? '重新规划' : '拆分段落'}
+            {hasPlan ? uiText('重新规划') : uiText('拆分段落')}
           </Button>
         </div>
       </details>
@@ -195,22 +198,29 @@ export function ContinuousBrief({
         >
           <span className="creative-step-number">03</span>
           <div>
-            <h2>段落规划</h2>
+            <h2>{uiText('段落规划')}</h2>
             <p>
               {hasPlan
-                ? `${stale ? '内容已修改，需核对 · ' : ''}${planned.length} 段 · 预计 ${planned.reduce((sum, s) => sum + s.plannedSeconds, 0).toFixed(1)} 秒`
-                : '确认完整内容后，拆分为连续的生成段落'}
+                ? uiText(
+                    '{0}{1} 段 · 预计 {2} 秒',
+                    stale ? uiText('内容已修改，需核对 · ') : '',
+                    planned.length,
+                    planned.reduce((sum, s) => sum + s.plannedSeconds, 0).toFixed(1),
+                  )
+                : uiText('确认完整内容后，拆分为连续的生成段落')}
             </p>
           </div>
         </summary>
         <div className="creative-step-body">
           {!hasPlan ? (
-            <p className="muted">请先在“完整内容”中完成段落拆分。</p>
+            <p className="muted">{uiText('请先在“完整内容”中完成段落拆分。')}</p>
           ) : (
             <>
               {stale && (
                 <p className="context-hint">
-                  完整内容已修改，段落规划需要更新。可调整段落，或根据最新完整内容重新规划。
+                  {uiText(
+                    '完整内容已修改，段落规划需要更新。可调整段落，或根据最新完整内容重新规划。',
+                  )}
                 </p>
               )}
               <div className="row">
@@ -218,10 +228,10 @@ export function ContinuousBrief({
                   disabled={busy || !!planBlocked || !c.motionIntent.trim()}
                   onClick={requestPlan}
                 >
-                  重新规划
+                  {uiText('重新规划')}
                 </Button>
                 <Button disabled={busy} onClick={() => setStep('content')}>
-                  修改完整内容
+                  {uiText('修改完整内容')}
                 </Button>
               </div>
               {planBlocked && (
@@ -238,7 +248,7 @@ export function ContinuousBrief({
                         if (
                           segmentDirty &&
                           draft?.id !== s.id &&
-                          !(await confirmAction('放弃当前段落未保存修改？'))
+                          !(await confirmAction(uiText('放弃当前段落未保存修改？')))
                         )
                           return;
                         onSelectSegment(s);
@@ -250,17 +260,17 @@ export function ContinuousBrief({
                         <strong>{s.title}</strong>
                         <p>{s.description}</p>
                       </div>
-                      <span>{s.plannedSeconds} 秒</span>
+                      <span>{uiText('{0} 秒', s.plannedSeconds)}</span>
                     </button>
                     {editingSegment === s.id && draft?.id === s.id && (
                       <div className="creative-segment-editor">
-                        <Field label="段落名称">
+                        <Field label={uiText('段落名称')}>
                           <Input
                             value={draft.title}
                             onChange={(e) => onSegmentChange({ ...draft, title: e.target.value })}
                           />
                         </Field>
-                        <Field label="段落内容">
+                        <Field label={uiText('段落内容')}>
                           <Textarea
                             rows={3}
                             value={draft.description}
@@ -269,7 +279,7 @@ export function ContinuousBrief({
                             }
                           />
                         </Field>
-                        <Field label="段落时长（秒）">
+                        <Field label={uiText('段落时长（秒）')}>
                           <Input
                             type="number"
                             min={0.1}
@@ -281,20 +291,23 @@ export function ContinuousBrief({
                           />
                         </Field>
                         <Button disabled={busy || !segmentDirty} onClick={onSaveSegment}>
-                          保存段落
+                          {uiText('保存段落')}
                         </Button>
                       </div>
                     )}
                   </div>
                 ))}
               </div>
-              <p className="muted">点击段落可调整内容与时长。</p>
+              <p className="muted">{uiText('点击段落可调整内容与时长。')}</p>
             </>
           )}
         </div>
       </details>
       <details className="creative-optional">
-        <summary>添加起始图（可选）{frame ? ' · 已选择' : ''}</summary>
+        <summary>
+          {uiText('添加起始图（可选）')}
+          {frame ? uiText(' · 已选择') : ''}
+        </summary>
         <label className="check-row">
           <input
             type="checkbox"
@@ -306,31 +319,33 @@ export function ContinuousBrief({
               })
             }
           />
-          使用起始图（可选）
+          {uiText('使用起始图（可选）')}
         </label>
-        <p className="muted">不使用起始图时，从文字直接生成首段视频。</p>
+        <p className="muted">{uiText('不使用起始图时，从文字直接生成首段视频。')}</p>
         {c.firstMode === 'I2VA' && (
           <Card>
             <CardHeader>
-              <CardTitle>起始画面</CardTitle>
-              <CardDescription>选择已有图片，或生成一张作为首段起始帧。</CardDescription>
+              <CardTitle>{uiText('起始画面')}</CardTitle>
+              <CardDescription>
+                {uiText('选择已有图片，或生成一张作为首段起始帧。')}
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <div className="row">
-                <Button onClick={onPick}>使用已有图片</Button>
-                <Button onClick={onImport}>导入起始图</Button>
+                <Button onClick={onPick}>{uiText('使用已有图片')}</Button>
+                <Button onClick={onImport}>{uiText('导入起始图')}</Button>
                 <Button
                   disabled={busy && !imagePromptPending}
                   loading={imagePromptPending}
                   cancelable
                   onClick={onWriteImagePrompt}
                 >
-                  {imagePromptPending ? '取消编写' : '编写起始图提示词'}
+                  {imagePromptPending ? uiText('取消编写') : uiText('编写起始图提示词')}
                 </Button>
               </div>
               {asset && (
                 <>
-                  <Field label="起始图最终提示词">
+                  <Field label={uiText('起始图最终提示词')}>
                     <Textarea
                       rows={5}
                       value={imagePrompt}
@@ -349,7 +364,7 @@ export function ContinuousBrief({
                     }
                     onClick={() => onGenerateImage(recoveryAvailable ? 'recover' : 'generate')}
                   >
-                    {recoveryAvailable ? '重新下载图片' : '生成起始图'}
+                    {recoveryAvailable ? uiText('重新下载图片') : uiText('生成起始图')}
                   </Button>
                 </>
               )}
@@ -367,15 +382,17 @@ export function ContinuousBrief({
                     className={'image-choice ' + (c.firstFrameVersionId === v.id ? 'active' : '')}
                     onClick={() => patch({ firstFrameVersionId: v.id })}
                   >
-                    <img src={mediaUrl(v.fileId)} alt="起始图候选" />
-                    <span>{c.firstFrameVersionId === v.id ? '当前起始图' : '采用这张图'}</span>
+                    <img src={mediaUrl(v.fileId)} alt={uiText('起始图候选')} />
+                    <span>
+                      {c.firstFrameVersionId === v.id ? uiText('当前起始图') : uiText('采用这张图')}
+                    </span>
                   </button>
                 ))}
               </div>
               {frame && (
                 <MediaImage
                   fileId={frame.fileId}
-                  alt="已选择的起始图"
+                  alt={uiText('已选择的起始图')}
                   className="continuous-start-frame"
                 />
               )}
@@ -395,7 +412,7 @@ export function ContinuousBrief({
           }
           onClick={onSave}
         >
-          确认并进入生成
+          {uiText('确认并进入生成')}
         </Button>
       </div>
     </div>

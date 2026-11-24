@@ -1,6 +1,7 @@
 /**
  * 素材库里的音色卡片：波形缩略图、名称、时长与语言，可直接试听当前采用版本。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useRef, useState } from 'react';
 import { MoreHorizontal, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import type { Asset, AssetVersion } from '../../shared/domain';
@@ -55,34 +56,36 @@ export function VoiceAssetCard({
       <button
         type="button"
         className="asset-art voice-asset-art"
-        aria-label={`编辑素材 ${asset.name}`}
+        aria-label={uiText('编辑素材 {0}', asset.name)}
         aria-pressed={selected}
         onClick={onEdit}
       >
         {adoptedVersion ? (
           <VoiceWaveform fileId={adoptedVersion.fileId} />
         ) : (
-          <span className="muted">还没有参考音频</span>
+          <span className="muted">{uiText('还没有参考音频')}</span>
         )}
       </button>
       <div className="asset-card-body">
         <div className="section-heading">
           <h3 title={asset.description || asset.name}>{asset.name}</h3>
           <Badge variant="secondary" className="asset-card-type">
-            音色
+            {uiText('音色')}
           </Badge>
         </div>
         <div className="voice-card-meta">
           <span>{formatVoiceDuration(adoptedVersion?.durationSeconds)}</span>
           {asset.voiceLanguage && (
-            <span>{LANGUAGE_LABELS[asset.voiceLanguage] ?? asset.voiceLanguage}</span>
+            <span>{uiText(LANGUAGE_LABELS[asset.voiceLanguage]) ?? asset.voiceLanguage}</span>
           )}
           {adoptedVersion && (
             <>
               <Button
                 variant="outline"
                 size="icon-sm"
-                aria-label={playing ? `停止试听 ${asset.name}` : `试听 ${asset.name}`}
+                aria-label={
+                  playing ? uiText('停止试听 {0}', asset.name) : uiText('试听 {0}', asset.name)
+                }
                 onClick={togglePlay}
               >
                 {playing ? <Pause /> : <Play />}
@@ -106,8 +109,8 @@ export function VoiceAssetCard({
                 variant="outline"
                 size="icon-sm"
                 className="asset-card-menu-button"
-                aria-label={`素材操作 ${asset.name}`}
-                title="素材操作"
+                aria-label={uiText('素材操作 {0}', asset.name)}
+                title={uiText('素材操作')}
               />
             }
           >
@@ -117,7 +120,7 @@ export function VoiceAssetCard({
             <DropdownMenuGroup>
               <DropdownMenuItem onSelect={onEdit}>
                 <Pencil />
-                编辑音色
+                {uiText('编辑音色')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
@@ -125,11 +128,11 @@ export function VoiceAssetCard({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={busy}
-                aria-label={`删除资产 ${asset.name}`}
+                aria-label={uiText('删除资产 {0}', asset.name)}
                 onSelect={onRemove}
               >
                 <Trash2 />
-                删除素材
+                {uiText('删除素材')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>

@@ -1,4 +1,5 @@
 /** 双视频共用时间轴，以左侧为时钟校正右侧；缓冲和关闭时同时暂停，避免各自播放。 */
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 import { Button, Modal, unwrap } from '../../renderer/ui';
@@ -118,7 +119,7 @@ export function ToolVideoComparison({
     } catch (error) {
       if (sequence !== playSequence.current) return;
       pause();
-      onNotice(error instanceof Error ? error.message : '无法同步播放视频。');
+      onNotice(error instanceof Error ? error.message : uiText('无法同步播放视频。'));
     }
   }
 
@@ -144,19 +145,22 @@ export function ToolVideoComparison({
   function handleError() {
     pause();
     setFailed(true);
-    onNotice('对比视频无法读取，请检查生成文件是否仍存在。');
+    onNotice(uiText('对比视频无法读取，请检查生成文件是否仍存在。'));
   }
 
   return (
-    <Modal title="视频同步对比" wide onClose={onClose}>
+    <Modal title={uiText('视频同步对比')} wide onClose={onClose}>
       <div className="h3-video-comparison">
         <div className="h3-comparison-screens">
           {items.map((item, index) => (
-            <section key={item.id} aria-label={index === 0 ? '左侧视频' : '右侧视频'}>
+            <section
+              key={item.id}
+              aria-label={index === 0 ? uiText('左侧视频') : uiText('右侧视频')}
+            >
               <h3>
-                {index === 0 ? '视频 A' : '视频 B'}{' '}
+                {index === 0 ? uiText('视频 A') : uiText('视频 B')}{' '}
                 <small>
-                  {new Date(item.createdAt).toLocaleString('zh-CN')} ·{' '}
+                  {new Date(item.createdAt).toLocaleString(getInterfaceLanguage())} ·{' '}
                   {item.snapshot.videoSpec.resolution}
                 </small>
               </h3>
@@ -166,7 +170,7 @@ export function ToolVideoComparison({
                 preload="auto"
                 playsInline
                 muted={audioSource !== String(index)}
-                aria-label={index === 0 ? '对比视频 A' : '对比视频 B'}
+                aria-label={index === 0 ? uiText('对比视频 A') : uiText('对比视频 B')}
                 onLoadedMetadata={(event) => {
                   const seconds = event.currentTarget.duration;
                   if (!Number.isFinite(seconds) || seconds <= 0) {
@@ -196,7 +200,7 @@ export function ToolVideoComparison({
             onClick={() => (playing || wantsPlayback.current ? pause() : play())}
           >
             {playing ? <Pause size={16} /> : <Play size={16} />}
-            {playing ? '同步暂停' : '同步播放'}
+            {playing ? uiText('同步暂停') : uiText('同步播放')}
           </Button>
           <Button
             disabled={!ready}
@@ -206,12 +210,12 @@ export function ToolVideoComparison({
             }}
           >
             <RotateCcw size={16} />
-            回到开头
+            {uiText('回到开头')}
           </Button>
           <label>
-            倍速
+            {uiText('倍速')}
             <NativeSelect
-              aria-label="对比播放倍速"
+              aria-label={uiText('对比播放倍速')}
               value={speed}
               onChange={(event) => setSpeed(event.target.value)}
             >
@@ -223,25 +227,23 @@ export function ToolVideoComparison({
             </NativeSelect>
           </label>
           <label>
-            声音
+            {uiText('声音')}
             <NativeSelect
-              aria-label="对比声音来源"
+              aria-label={uiText('对比声音来源')}
               value={audioSource}
               onChange={(event) => setAudioSource(event.target.value)}
             >
-              <option value="none">静音</option>
-              <option value="0">视频 A</option>
-              <option value="1">视频 B</option>
+              <option value="none">{uiText('静音')}</option>
+              <option value="0">{uiText('视频 A')}</option>
+              <option value="1">{uiText('视频 B')}</option>
             </NativeSelect>
           </label>
         </div>
         <label className="h3-comparison-progress">
-          <span>
-            {position.toFixed(2)} / {duration.toFixed(2)} 秒
-          </span>
+          <span>{uiText('{0} / {1} 秒', position.toFixed(2), duration.toFixed(2))}</span>
           <input
             type="range"
-            aria-label="同步播放进度"
+            aria-label={uiText('同步播放进度')}
             min={0}
             max={duration || 1}
             step={0.01}
@@ -252,10 +254,10 @@ export function ToolVideoComparison({
         </label>
         <p className="muted">
           {failed
-            ? '视频读取失败，请关闭后重新选择。'
+            ? uiText('视频读取失败，请关闭后重新选择。')
             : !ready
-              ? '正在读取两条视频…'
-              : '两侧共用时间轴，在较短视频结束处一起暂停。'}
+              ? uiText('正在读取两条视频…')
+              : uiText('两侧共用时间轴，在较短视频结束处一起暂停。')}
         </p>
       </div>
     </Modal>

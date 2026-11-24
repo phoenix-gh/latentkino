@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/text';
 import { WorkflowWarning } from '../../features/workflows/WorkflowWarning';
 import type { Settings } from '../../shared/domain';
 import { Badge } from '../../components/ui/badge';
@@ -42,25 +43,25 @@ export function SegmentCards({
   if (!always && w.segments.length <= 1) return null;
   return (
     <section className="segment-section" data-testid="segment-cards">
-      <h2>视频段落 · {w.segments.length} 段</h2>
+      <h2>{uiText('视频段落 · {0} 段', w.segments.length)}</h2>
       <div className="segment-cards">
         {w.segments.map((s, i) => {
           const job = w.jobs.filter((j) => j.segmentId === s.id).at(-1),
             state =
               s.continuityState === 'needs_review'
-                ? '来源需要更新'
+                ? uiText('来源需要更新')
                 : s.adoptedResultId
-                  ? '已采用'
+                  ? uiText('已采用')
                   : s.candidateSelection
-                    ? '待验收接缝'
+                    ? uiText('待验收接缝')
                     : s.order > 0 && s.continuousPlanned && !s.continuationSource
-                      ? '等待接续帧'
+                      ? uiText('等待接续帧')
                       : job?.status === 'succeeded'
-                        ? '已生成'
+                        ? uiText('已生成')
                         : !job
                           ? s.continuousPlanned
-                            ? '待制作'
-                            : '待确认'
+                            ? uiText('待制作')
+                            : uiText('待确认')
                           : undefined;
           const result = segmentResult(w, s);
           return (
@@ -74,7 +75,7 @@ export function SegmentCards({
                 onPreview={onPreview}
               />
               <Badge variant="media" className="segment-card-seconds">
-                {s.plannedSeconds} 秒
+                {uiText('{0} 秒', s.plannedSeconds)}
               </Badge>
               <Badge
                 variant="media"
@@ -83,15 +84,15 @@ export function SegmentCards({
               >
                 {state ??
                   (job?.followUpStoppedAt
-                    ? '已停止跟进'
+                    ? uiText('已停止跟进')
                     : job
-                      ? (STATUS[job.status] ?? job.status)
-                      : '待制作')}
+                      ? (uiText(STATUS[job.status]) ?? job.status)
+                      : uiText('待制作'))}
               </Badge>
               <button
                 className={'segment-select ' + (result ? 'has-preview' : '')}
                 disabled={busy}
-                aria-label={`选择段落：${s.title}`}
+                aria-label={uiText('选择段落：{0}', s.title)}
                 aria-pressed={selectedId === s.id}
                 title={s.title}
                 onClick={() => onSelect(s)}
@@ -175,7 +176,7 @@ export function SegmentEditor({
   });
   const warnings = [
     (draft.prompts.zh || draft.prompts.en) && (draft.promptsForMode ?? 'T2VA') !== mode
-      ? '生成类型已改变，请重新编写或核对最终提示词。'
+      ? uiText('生成类型已改变，请重新编写或核对最终提示词。')
       : undefined,
     promptVoicesChanged({
       segment: draft,
@@ -183,32 +184,32 @@ export function SegmentEditor({
       assets: w.assets,
       versions: w.assetVersions,
     })
-      ? '角色音色已变化，建议重新编写最终提示词。'
+      ? uiText('角色音色已变化，建议重新编写最终提示词。')
       : undefined,
     continuous
       ? mode !== 'T2VA' && !draft.references.length
         ? draft.order > 0
-          ? '采用上一段后，将默认使用其尾帧。'
-          : '请在创意开发中选择起始图。'
+          ? uiText('采用上一段后，将默认使用其尾帧。')
+          : uiText('请在创意开发中选择起始图。')
         : undefined
       : modeInputError(mode, draft.references),
   ].filter((v): v is string => !!v);
   return (
-    <div className="editor-columns" aria-label="当前段编辑" aria-busy={busy}>
+    <div className="editor-columns" aria-label={uiText('当前段编辑')} aria-busy={busy}>
       <section className="editor-panel left-editor">
         <div className="segment-editor-heading">
           <h2>
-            第 {String(draft.order + 1).padStart(2, '0')} 段 · {draft.title}
+            {uiText('第 {0} 段 · {1}', String(draft.order + 1).padStart(2, '0'), draft.title)}
           </h2>
           {resultId && (
             <Button small onClick={() => onPreview(resultId)}>
               <Play size={15} />
-              预览结果
+              {uiText('预览结果')}
             </Button>
           )}
           <label className="segment-duration">
             <Input
-              aria-label={continuous ? '本次生成时长（秒）' : '当前段落秒数'}
+              aria-label={continuous ? uiText('本次生成时长（秒）') : uiText('当前段落秒数')}
               type="number"
               min="0.1"
               step="0.1"
@@ -216,13 +217,13 @@ export function SegmentEditor({
               value={draft.plannedSeconds || ''}
               onChange={(e) => onChange({ ...draft, plannedSeconds: Number(e.target.value) })}
             />
-            秒
+            {uiText('秒')}
           </label>
           {continuous ? (
             <span className="badge">{mode}</span>
           ) : (
             <NativeSelect
-              aria-label="当前段生成类型"
+              aria-label={uiText('当前段生成类型')}
               disabled={busy}
               value={mode}
               onChange={(e) =>
@@ -235,7 +236,7 @@ export function SegmentEditor({
             >
               {GENERATION_MODES.map(([m, label]) => (
                 <option key={m} value={m}>
-                  {label}
+                  {uiText(label)}
                 </option>
               ))}
             </NativeSelect>
@@ -245,19 +246,19 @@ export function SegmentEditor({
         <p className="mode-guidance">
           {continuous
             ? mode === 'T2VA'
-              ? '从文字生成本段画面，只完成当前段落计划，保持镜头连续。'
-              : '使用选定的起始画面或接续帧，完成本段动作与运镜，保持同一个镜头。'
+              ? uiText('从文字生成本段画面，只完成当前段落计划，保持镜头连续。')
+              : uiText('使用选定的起始画面或接续帧，完成本段动作与运镜，保持同一个镜头。')
             : MODE_REQUIREMENTS[mode]}
         </p>
         {mode !== 'T2VA' &&
           (referenceContent ?? (
             <>
               <div className="reference-heading">
-                <h3>引用素材</h3>
+                <h3>{uiText('引用素材')}</h3>
                 {onPick && (
                   <button disabled={busy} className="text-button" onClick={onPick}>
                     <Folder size={17} />
-                    选择素材
+                    {uiText('选择素材')}
                   </button>
                 )}
               </div>
@@ -285,11 +286,11 @@ export function SegmentEditor({
                         <MediaImage fileId={version?.fileId} />
                         <span>
                           {asset?.type === 'character'
-                            ? '角色'
+                            ? uiText('角色')
                             : asset?.type === 'scene'
-                              ? '场景'
-                              : '素材'}{' '}
-                          · {asset?.name ?? '素材不可用'} v{number}
+                              ? uiText('场景')
+                              : uiText('素材')}{' '}
+                          · {asset?.name ?? uiText('素材不可用')} v{number}
                         </span>
                       </button>
                       {voiceState && (
@@ -316,9 +317,13 @@ export function SegmentEditor({
                 {!draft.references.length && (
                   <button disabled={busy || !onPick} className="reference-empty" onClick={onPick}>
                     <ImageIcon size={24} />
-                    <span>{continuous ? '等待上一段的接续帧' : '选择项目中的参考素材'}</span>
+                    <span>
+                      {continuous ? uiText('等待上一段的接续帧') : uiText('选择项目中的参考素材')}
+                    </span>
                     <small>
-                      {continuous ? '完成上一段后手动选帧' : '角色、场景、道具或首尾帧'}
+                      {continuous
+                        ? uiText('完成上一段后手动选帧')
+                        : uiText('角色、场景、道具或首尾帧')}
                     </small>
                   </button>
                 )}
@@ -326,7 +331,7 @@ export function SegmentEditor({
             </>
           ))}
         <label className="description-label" htmlFor={id + '-description'}>
-          {continuous ? '本段画面与运动描述' : '镜头描述'}
+          {continuous ? uiText('本段画面与运动描述') : uiText('镜头描述')}
         </label>
         <div className="description-input-wrap">
           <Textarea
@@ -335,7 +340,7 @@ export function SegmentEditor({
             className="description-editor"
             value={draft.description}
             onChange={(e) => onChange({ ...draft, description: e.target.value })}
-            placeholder="描述这一段的动作、镜头运动、人物表演和声音。"
+            placeholder={uiText('描述这一段的动作、镜头运动、人物表演和声音。')}
           />
           <div className="description-input-actions">
             {!!warnings.length && (
@@ -344,13 +349,13 @@ export function SegmentEditor({
                   disabled={busy}
                   type="button"
                   className="prompt-warning-trigger"
-                  aria-label="查看提示词警示"
+                  aria-label={uiText('查看提示词警示')}
                   aria-describedby={warningId}
                 >
                   <TriangleAlert size={19} />
                 </button>
                 <span id={warningId} className="prompt-warning-popover" role="tooltip">
-                  <strong>提示词生成前请注意</strong>
+                  <strong>{uiText('提示词生成前请注意')}</strong>
                   {warnings.map((w) => (
                     <span key={w}>{w}</span>
                   ))}
@@ -362,16 +367,19 @@ export function SegmentEditor({
               loading={pendingPromptStep === 'describe'}
               cancelable={pendingPromptStep === 'describe'}
               aria-describedby={promptNotice ? id + '-notice' : undefined}
-              title="先写与模型无关的中文描述，再用右侧“适配为最终提示词”改写"
+              title={uiText('先写与模型无关的中文描述，再用右侧“适配为最终提示词”改写')}
               onClick={() => onPrompt('describe')}
             >
               <Sparkles size={17} />
-              {pendingPromptStep === 'describe' ? '取消编写' : '写中文描述'}
+              {pendingPromptStep === 'describe' ? uiText('取消编写') : uiText('写中文描述')}
             </Button>
           </div>
         </div>
-        <div className="prompt-run-bar" title="提示词写法跟随视频工作流，可在工作流设置中更改">
-          <span className="prompt-run-adapter">提示词写法：{adapter}</span>
+        <div
+          className="prompt-run-bar"
+          title={uiText('提示词写法跟随视频工作流，可在工作流设置中更改')}
+        >
+          <span className="prompt-run-adapter">{uiText('提示词写法：{0}', adapter)}</span>
         </div>
         {promptNotice && <div id={id + '-notice'}>{promptNotice}</div>}
         {tools}
@@ -379,7 +387,7 @@ export function SegmentEditor({
       <section className="editor-panel prompt-panel">
         <div className="prompt-block source-description-block">
           <div className="section-heading">
-            <label htmlFor={id + '-source-description'}>中文描述</label>
+            <label htmlFor={id + '-source-description'}>{uiText('中文描述')}</label>
             <div className="row">
               <Button
                 small
@@ -387,11 +395,11 @@ export function SegmentEditor({
                 loading={pendingPromptStep === 'adapt'}
                 cancelable={pendingPromptStep === 'adapt'}
                 className="text-button"
-                title="用所选适配器把中文描述改写为最终提示词；描述为空时使用镜头描述"
+                title={uiText('用所选适配器把中文描述改写为最终提示词；描述为空时使用镜头描述')}
                 onClick={() => onPrompt('adapt')}
               >
                 <Wand2 size={15} />
-                {pendingPromptStep === 'adapt' ? '取消编写' : '适配为最终提示词'}
+                {pendingPromptStep === 'adapt' ? uiText('取消编写') : uiText('适配为最终提示词')}
               </Button>
               <CopyButton text={draft.prompts.description ?? ''} />
             </div>
@@ -403,25 +411,31 @@ export function SegmentEditor({
             onChange={(e) =>
               onChange({ ...draft, prompts: { ...draft.prompts, description: e.target.value } })
             }
-            placeholder="点击“写中文描述”生成，或直接填写；为空时适配使用镜头描述。"
+            placeholder={uiText('点击“写中文描述”生成，或直接填写；为空时适配使用镜头描述。')}
           />
         </div>
         {(['zh', 'en'] as const).map((lang) => (
           <div className="prompt-block" key={lang}>
             <div className="section-heading">
               <label htmlFor={id + '-' + lang}>
-                最终提示词 · {lang === 'zh' ? '中文' : 'English'}
+                {uiText('最终提示词 ·')} {lang === 'zh' ? uiText('中文') : 'English'}
               </label>
               <div className="row">
                 <Button
                   small
                   disabled={busy}
                   className="text-button"
-                  title={lang === 'zh' ? '以中文为源更新英文' : '以英文为源更新中文'}
+                  title={
+                    lang === 'zh' ? uiText('以中文为源更新英文') : uiText('以英文为源更新中文')
+                  }
                   onClick={() => onTranslate(lang)}
                 >
                   <Languages size={15} />
-                  {continuous ? (lang === 'zh' ? '翻译为英文' : '翻译为中文') : null}
+                  {continuous
+                    ? lang === 'zh'
+                      ? uiText('翻译为英文')
+                      : uiText('翻译为中文')
+                    : null}
                 </Button>
                 <CopyButton text={draft.prompts[lang]} />
               </div>
@@ -438,15 +452,20 @@ export function SegmentEditor({
               }
               placeholder={
                 lang === 'zh'
-                  ? '用于理解和调整的中文最终提示词'
+                  ? uiText('用于理解和调整的中文最终提示词')
                   : 'Final prompt sent to the video workflow'
               }
             />
           </div>
         ))}
         <div className="submit-language">
-          <span>本次提交：{draft.prompts.submitLanguage === 'zh' ? '中文' : '英文'}</span>
-          {draft.prompts.syncState === 'outdated' && <small>双语内容需核对</small>}
+          <span>
+            {uiText(
+              '本次提交：{0}',
+              draft.prompts.submitLanguage === 'zh' ? uiText('中文') : uiText('英文'),
+            )}
+          </span>
+          {draft.prompts.syncState === 'outdated' && <small>{uiText('双语内容需核对')}</small>}
           <div className="segmented">
             {(['zh', 'en'] as const).map((lang) => (
               <button
@@ -457,7 +476,7 @@ export function SegmentEditor({
                   onChange({ ...draft, prompts: { ...draft.prompts, submitLanguage: lang } })
                 }
               >
-                {lang === 'zh' ? '中文' : '英文'}
+                {lang === 'zh' ? uiText('中文') : uiText('英文')}
               </button>
             ))}
           </div>
@@ -468,7 +487,7 @@ export function SegmentEditor({
             onClick={() => onGenerate()}
           >
             <Play size={17} />
-            生成当前段落
+            {uiText('生成当前段落')}
           </Button>
         </div>
       </section>

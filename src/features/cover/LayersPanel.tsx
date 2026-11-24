@@ -2,6 +2,7 @@
  * 左侧栏“元素”：添加文字或图片，图层列表分“本集”“系列”两组（上层在前）。
  * 每行可显隐、双击重命名、拖动排序（只在本组内）；组合的成员标出所属组合。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useState, type DragEvent } from 'react';
 import { Eye, EyeOff, Image as ImageIcon, ImagePlus, Type } from 'lucide-react';
 import { Button } from '../../renderer/ui';
@@ -45,7 +46,7 @@ function LayerGroup(props: {
   return (
     <section className="cover-layer-group" aria-label={props.title}>
       <h3>{props.title}</h3>
-      {!rows.length && <p className="cover-muted">没有元素</p>}
+      {!rows.length && <p className="cover-muted">{uiText('没有元素')}</p>}
       {rows.map((item) => {
         const groupIndex = props.groups.findIndex((group) => group.includes(item.id));
         return (
@@ -60,7 +61,7 @@ function LayerGroup(props: {
             {item.kind === 'text' ? <Type size={14} /> : <ImageIcon size={14} />}
             {renaming?.id === item.id ? (
               <input
-                aria-label="图层名称"
+                aria-label={uiText('图层名称')}
                 autoFocus
                 value={renaming.name}
                 onChange={(event) => setRenaming({ id: item.id, name: event.target.value })}
@@ -82,11 +83,15 @@ function LayerGroup(props: {
                 {item.name}
               </button>
             )}
-            {groupIndex >= 0 && <span className="cover-layer-tag">组合 {groupIndex + 1}</span>}
+            {groupIndex >= 0 && (
+              <span className="cover-layer-tag">{uiText('组合 {0}', groupIndex + 1)}</span>
+            )}
             <button
               type="button"
               className="cover-icon-button"
-              aria-label={item.hidden ? `显示 ${item.name}` : `隐藏 ${item.name}`}
+              aria-label={
+                item.hidden ? uiText('显示 {0}', item.name) : uiText('隐藏 {0}', item.name)
+              }
               onClick={() => props.onToggleHidden(item.id)}
             >
               {item.hidden ? <EyeOff size={14} /> : <Eye size={14} />}
@@ -126,7 +131,7 @@ export function LayersPanel(props: {
       <div className="cover-add-row">
         <Button small disabled={props.busy} onClick={props.onAddText}>
           <Type size={14} />
-          添加文字
+          {uiText('添加文字')}
         </Button>
         <span className="cover-menu-anchor">
           <Button
@@ -137,7 +142,7 @@ export function LayersPanel(props: {
             onClick={() => setImageMenu(!imageMenu)}
           >
             <ImagePlus size={14} />
-            添加图片
+            {uiText('添加图片')}
           </Button>
           {imageMenu && (
             <div className="cover-menu" role="menu">
@@ -149,7 +154,7 @@ export function LayersPanel(props: {
                   props.onAddLocalImage();
                 }}
               >
-                本地文件
+                {uiText('本地文件')}
               </button>
               <button
                 type="button"
@@ -159,14 +164,14 @@ export function LayersPanel(props: {
                   props.onAddAssetImage();
                 }}
               >
-                项目素材
+                {uiText('项目素材')}
               </button>
             </div>
           )}
         </span>
       </div>
-      <LayerGroup title="本集" scope="episode" items={props.episode} {...shared} />
-      <LayerGroup title="系列" scope="series" items={props.series} {...shared} />
+      <LayerGroup title={uiText('本集')} scope="episode" items={props.episode} {...shared} />
+      <LayerGroup title={uiText('系列')} scope="series" items={props.series} {...shared} />
     </div>
   );
 }

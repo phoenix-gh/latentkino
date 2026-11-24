@@ -13,16 +13,17 @@ export async function chooseNativeFiles(
   window: BrowserWindow,
   options: FileDialogOptions,
   signal?: AbortSignal,
+  translate: (source: string) => string = (source) => source,
 ): Promise<FileSelection | null> {
   if (window.isDestroyed() || signal?.aborted) return null;
   const extensions = options.extensions?.map((extension) =>
     extension.replace(/^\./, '').toLowerCase(),
   );
-  const filters = extensions?.length ? [{ name: '支持的文件', extensions }] : undefined;
+  const filters = extensions?.length ? [{ name: translate('支持的文件'), extensions }] : undefined;
 
   if (options.kind === 'save') {
     const saveOptions: SaveDialogOptions = {
-      title: options.title,
+      title: translate(options.title),
       defaultPath: options.defaultName
         ? join(options.initialPath ?? '', options.defaultName)
         : options.initialPath,
@@ -52,7 +53,7 @@ export async function chooseNativeFiles(
     options.kind === 'directory' ? ['openDirectory'] : ['openFile'];
   if (options.kind === 'open' && options.multiple) properties.push('multiSelections');
   const selected = await dialog.showOpenDialog(window, {
-    title: options.title,
+    title: translate(options.title),
     defaultPath: options.initialPath,
     ...(options.kind === 'directory' ? {} : { filters }),
     properties,

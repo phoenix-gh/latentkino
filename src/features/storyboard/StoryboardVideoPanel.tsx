@@ -5,6 +5,7 @@
  * 最终提示词是唯一提交给视频模型的文字。
  * 中栏镜头列表可以请求播放某个镜头的时间区间：从开始时间播到结束时间后暂停。
  */
+import { uiError, uiText } from '../../renderer/i18n/text';
 import { promptVoicesChanged, workflowAcceptsAudio } from '../../shared/segment-voices';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Info, Languages, Play, Video, WandSparkles } from 'lucide-react';
@@ -64,7 +65,7 @@ export function StoryboardVideoPanel(props: StoryboardVideoPanelProps) {
     return (
       <div className="board-video-empty">
         <Video size={28} />
-        <p>保存分镜段后即可编写提示词并生成视频。</p>
+        <p>{uiText('保存分镜段后即可编写提示词并生成视频。')}</p>
       </div>
     );
   const segment = segments[0];
@@ -105,7 +106,7 @@ function SegmentVideo({
   const status = segmentStatus(workspace, segment);
   const generation = generationFor(mode);
   const workflow = generation?.workflow;
-  const issue = generationIssue(segment, generation);
+  const issue = uiError(generationIssue(segment, generation) ?? '');
   const prompts = segment.prompts;
   const modeChanged = !!(prompts.zh || prompts.en) && (segment.promptsForMode ?? mode) !== mode;
   const voicesChanged = promptVoicesChanged({
@@ -115,15 +116,15 @@ function SegmentVideo({
     versions: workspace.assetVersions,
   });
   const promptHint = modeChanged
-    ? '生成方式已改变，请重新编写或核对最终提示词。'
+    ? uiText('生成方式已改变，请重新编写或核对最终提示词。')
     : voicesChanged
-      ? '角色音色已变化，建议重新编写最终提示词。'
+      ? uiText('角色音色已变化，建议重新编写最终提示词。')
       : status === '内容已改'
-        ? '分镜段内容已修改，请核对提示词后重新生成。'
+        ? uiText('分镜段内容已修改，请核对提示词后重新生成。')
         : keyframeNotice
-          ? `${keyframeNotice}，可在分镜图栏重新生成或重新采用。`
+          ? uiText('{0}，可在分镜图栏重新生成或重新采用。', uiError(keyframeNotice))
           : prompts.syncState === 'outdated'
-            ? '中英文内容可能不一致，可用翻译同步。'
+            ? uiText('中英文内容可能不一致，可用翻译同步。')
             : undefined;
   const resultAdopted = !!result && result.id === segment.adoptedResultId;
   const adoptedResult = results.find((item) => item.id === segment.adoptedResultId);
@@ -138,7 +139,7 @@ function SegmentVideo({
           defaultName: segmentExportName(workspace.video.title, segment.title),
         }),
       );
-      if (saved) toast('已导出这一段', { duration: 3500 });
+      if (saved) toast(uiText('已导出这一段'), { duration: 3500 });
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : String(reason));
     }
@@ -168,7 +169,7 @@ function SegmentVideo({
               ref={videoRef}
               controls
               src={mediaUrl(result.fileId)}
-              aria-label="分镜段视频预览"
+              aria-label={uiText('分镜段视频预览')}
               onLoadedMetadata={(event) => {
                 const video = event.currentTarget;
                 setVideoDimensions({
@@ -181,7 +182,7 @@ function SegmentVideo({
             {videoDimensions?.resultId === result.id &&
               videoDimensions.width > 0 &&
               videoDimensions.height > 0 && (
-                <span className="board-video-resolution" aria-label="视频实际分辨率">
+                <span className="board-video-resolution" aria-label={uiText('视频实际分辨率')}>
                   {videoDimensions.width} × {videoDimensions.height}
                 </span>
               )}
@@ -189,11 +190,13 @@ function SegmentVideo({
         ) : (
           <div className="board-video-placeholder">
             <Play size={28} />
-            <strong>{activeJob ? '正在生成视频…' : '还没有视频'}</strong>
+            <strong>{activeJob ? uiText('正在生成视频…') : uiText('还没有视频')}</strong>
             {latestJob && !activeJob && latestJob.status !== 'succeeded' && (
-              <Status value={latestJob.followUpStoppedAt ? '已停止跟进' : latestJob.status} />
+              <Status
+                value={latestJob.followUpStoppedAt ? uiText('已停止跟进') : latestJob.status}
+              />
             )}
-            <p>{latestJob?.error || '写好最终提示词后点击“生成本段”。'}</p>
+            <p>{latestJob?.error || uiText('写好最终提示词后点击“生成本段”。')}</p>
           </div>
         )}
       </div>
@@ -204,14 +207,16 @@ function SegmentVideo({
             type="button"
             key={item.id}
             className={item.id === result?.id ? 'selected' : ''}
-            aria-label={`预览视频版本 ${item.number}`}
+            aria-label={uiText('预览视频版本 {0}', item.number)}
             onClick={() => setSelectedResultId(item.id)}
           >
             v{item.number}
-            {item.id === segment.adoptedResultId && <Check size={12} aria-label="已采用" />}
+            {item.id === segment.adoptedResultId && (
+              <Check size={12} aria-label={uiText('已采用')} />
+            )}
           </button>
         ))}
-        {activeJob && <span className="muted">生成中…</span>}
+        {activeJob && <span className="muted">{uiText('生成中…')}</span>}
         <div className="board-video-version-actions">
           {result && !resultAdopted && (
             <Button
@@ -222,31 +227,35 @@ function SegmentVideo({
               onClick={() => onAdopt(segment, result.id)}
             >
               <Check size={15} />
-              采用此版本
+              {uiText('采用此版本')}
             </Button>
           )}
           {resultAdopted && (
             <Badge variant={status === '内容已改' ? 'warning' : 'success'}>
-              {status === '内容已改' ? '已采用 · 内容已改' : '已采用'}
+              {status === '内容已改' ? uiText('已采用 · 内容已改') : uiText('已采用')}
             </Badge>
           )}
           {adoptedResult?.fileId && (
             <Button
               small
               disabled={busy}
-              title="把这一段的采用版本另存为视频文件"
+              title={uiText('把这一段的采用版本另存为视频文件')}
               onClick={() => void exportAdopted()}
             >
               <Download size={15} />
-              导出这一段
+              {uiText('导出这一段')}
             </Button>
           )}
         </div>
       </div>
 
       <div className="board-video-prompt">
-        <div className="board-image-prompt-tabs" role="tablist" aria-label="最终提示词语言">
-          <span>最终提示词</span>
+        <div
+          className="board-image-prompt-tabs"
+          role="tablist"
+          aria-label={uiText('最终提示词语言')}
+        >
+          <span>{uiText('最终提示词')}</span>
           {(['zh', 'en'] as const).map((item) => (
             <button
               type="button"
@@ -256,16 +265,16 @@ function SegmentVideo({
               disabled={busy}
               onClick={() => changePrompts({ submitLanguage: item })}
             >
-              {LANGUAGE_LABELS[item]}
+              {uiText(LANGUAGE_LABELS[item])}
             </button>
           ))}
         </div>
         <PromptTextEditor
           key={language}
-          aria-label={`最终提示词 · ${LANGUAGE_LABELS[language]}`}
+          aria-label={uiText('最终提示词 · {0}', uiText(LANGUAGE_LABELS[language]))}
           placeholder={
             language === 'zh'
-              ? '点击“编写”生成，或直接填写。'
+              ? uiText('点击“编写”生成，或直接填写。')
               : 'Final prompt sent to the video model or workflow.'
           }
           disabled={busy}
@@ -275,25 +284,28 @@ function SegmentVideo({
         <div className="board-image-prompt-toolbar">
           <Button
             small
-            aria-label="编写最终提示词"
-            title={`根据分镜内容生成最终提示词 · 写法：${adapterName(workflowAdapterId(workflow))}`}
+            aria-label={uiText('编写最终提示词')}
+            title={uiText(
+              '根据分镜内容生成最终提示词 · 写法：{0}',
+              adapterName(workflowAdapterId(workflow)),
+            )}
             disabled={busy && pending !== 'write-prompt'}
             loading={pending === 'write-prompt'}
             cancelable={pending === 'write-prompt'}
             onClick={() => onWritePrompt(segment)}
           >
             <WandSparkles size={15} />
-            {pending === 'write-prompt' ? '取消编写' : '编写'}
+            {pending === 'write-prompt' ? uiText('取消编写') : uiText('编写')}
           </Button>
           <Button
             small
-            title={language === 'zh' ? '以中文为源更新英文' : '以英文为源更新中文'}
+            title={language === 'zh' ? uiText('以中文为源更新英文') : uiText('以英文为源更新中文')}
             disabled={busy || !prompts[language].trim()}
             loading={pending === 'translate'}
             onClick={() => onTranslate(segment, language)}
           >
             <Languages size={15} />
-            翻译
+            {uiText('翻译')}
           </Button>
           <div className="board-video-prompt-actions">
             {promptHint && (
@@ -310,9 +322,13 @@ function SegmentVideo({
             <WorkflowWarning workflowId={workflow?.id} settings={settings} />
             <span
               className="board-video-generate-control"
-              title={issue ?? (!generation ? '请在视频设置中选择兼容的生成方案。' : undefined)}
+              title={
+                issue || (!generation ? uiText('请在视频设置中选择兼容的生成方案。') : undefined)
+              }
               tabIndex={issue || !generation ? 0 : undefined}
-              aria-label={issue ?? (!generation ? '请在视频设置中选择兼容的生成方案。' : undefined)}
+              aria-label={
+                issue || (!generation ? uiText('请在视频设置中选择兼容的生成方案。') : undefined)
+              }
             >
               <Button
                 small
@@ -322,7 +338,9 @@ function SegmentVideo({
                 onClick={() => generation && onGenerate(segment, generation.target)}
               >
                 <Play size={15} />
-                {segment.adoptedResultId || results.length ? '重新生成本段' : '生成本段'}
+                {segment.adoptedResultId || results.length
+                  ? uiText('重新生成本段')
+                  : uiText('生成本段')}
               </Button>
             </span>
           </div>

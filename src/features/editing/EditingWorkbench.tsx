@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -341,24 +342,24 @@ export function EditingWorkbench({
     (clip) => clip.id === transitionClipId && clip.track === 'video',
   );
   const propertiesTitle = transitionClip
-    ? '转场'
+    ? uiText('转场')
     : selectedLook
       ? GRAPHIC_TEMPLATES[selectedLook.template].label
       : selectedSubtitle
-        ? '字幕'
+        ? uiText('字幕')
         : selected
           ? isVideoTrack(selected.track)
-            ? '视频片段'
-            : '音频片段'
-          : '属性';
+            ? uiText('视频片段')
+            : uiText('音频片段')
+          : uiText('属性');
   const propertiesTrack = transitionClip
-    ? 'V1 接缝'
+    ? uiText('V1 接缝')
     : selectedAsset
-      ? '图文素材'
+      ? uiText('图文素材')
       : selectedGraphic
-        ? `图文 ${selectedGraphic.track ?? 1}`
+        ? uiText('图文 {0}', selectedGraphic.track ?? 1)
         : selectedSubtitle
-          ? '字幕轨'
+          ? uiText('字幕轨')
           : selected
             ? trackLabels[selected.track]
             : '';
@@ -430,7 +431,7 @@ export function EditingWorkbench({
   useEffect(() => {
     onDirtyChange(dirty);
     setGuard(async (next) => {
-      if (!dirty || (await confirmAction('剪辑有未保存修改，放弃修改并离开？'))) next();
+      if (!dirty || (await confirmAction(uiText('剪辑有未保存修改，放弃修改并离开？')))) next();
     });
     return () => {
       onDirtyChange(false);
@@ -476,11 +477,11 @@ export function EditingWorkbench({
     setExportDialogOpen(false);
     setExportCancelling(false);
     if (output.status === 'cancelled') {
-      setNotice(output.purpose === 'export' ? '已取消导出。' : '已取消预览。');
+      setNotice(output.purpose === 'export' ? uiText('已取消导出。') : uiText('已取消预览。'));
       return;
     }
     if (output.status !== 'succeeded') {
-      setError(output.error ?? '处理已中断，请重试。');
+      setError(output.error ?? uiText('处理已中断，请重试。'));
       return;
     }
     if (requested?.purpose === 'export' && output.fileId)
@@ -491,7 +492,7 @@ export function EditingWorkbench({
             defaultName: `${w.video.title}${output.includeSubtitles === false ? '-无字幕版' : ''}.mp4`,
           }),
         );
-        if (result) setNotice('成片已导出。');
+        if (result) setNotice(uiText('成片已导出。'));
       });
   }, [state?.outputs, requested, busy]);
   async function action(fn: () => Promise<unknown>) {
@@ -530,7 +531,7 @@ export function EditingWorkbench({
     setFuture([]);
     const normalized = quantizedClips(next.clips, next.spec.fps, state?.sources ?? []);
     if (normalized.some((c) => c.outUs <= c.inUs)) {
-      setError('视频片段至少需要保留一帧。');
+      setError(uiText('视频片段至少需要保留一帧。'));
       return;
     }
     setDoc({ ...next, clips: normalized });
@@ -551,7 +552,7 @@ export function EditingWorkbench({
     setFuture((f) => f.slice(1));
   }
   async function save() {
-    if (!doc || !state) throw Error('剪辑工程未就绪');
+    if (!doc || !state) throw Error(uiText('剪辑工程未就绪'));
     if (!dirty) return state.document;
     const saved = await unwrap(window.studio.editing.save(doc));
     if (mounted.current) {
@@ -563,7 +564,7 @@ export function EditingWorkbench({
   }
   async function exportSubtitles() {
     if (!doc?.subtitles?.length) {
-      setNotice('请先添加或生成字幕。');
+      setNotice(uiText('请先添加或生成字幕。'));
       return;
     }
     const saved = await save();
@@ -579,20 +580,24 @@ export function EditingWorkbench({
         defaultName: `${w.video.title}.srt`,
       }),
     );
-    if (result) setNotice('字幕已导出。');
+    if (result) setNotice(uiText('字幕已导出。'));
   }
 
   async function render(purpose: 'preview' | 'export', includeSubtitles = true) {
     const unfilled = (doc?.clips ?? []).filter(isNoteClip).length;
     const mainClips = (doc?.clips ?? []).filter((clip) => clip.track === 'video');
     if (unfilled && mainClips.every(isNoteClip)) {
-      setNotice('视频轨上只有剪辑占位块，请先把素材放进去。');
+      setNotice(uiText('视频轨上只有剪辑占位块，请先把素材放进去。'));
       return;
     }
     if (
       unfilled &&
       !(await confirmAction(
-        `还有 ${unfilled} 个占位没有放素材，${purpose === 'export' ? '导出' : '预览'}时会跳过它们，继续吗？`,
+        uiText(
+          '还有 {0} 个占位没有放素材，{1}时会跳过它们，继续吗？',
+          unfilled,
+          purpose === 'export' ? uiText('导出') : uiText('预览'),
+        ),
       ))
     )
       return;
@@ -662,7 +667,7 @@ export function EditingWorkbench({
     const visibleWidth = area?.clientWidth ?? 0;
     const clipLeft = TIMELINE_START_LEFT + (clip.startUs / 1e6) * zoom;
     timeline.current?.setScrollLeft(Math.max(0, clipLeft - visibleWidth / 3));
-    if (uses.length > 1) setNotice(`第 ${index + 1} 处，共 ${uses.length} 处`);
+    if (uses.length > 1) setNotice(uiText('第 {0} 处，共 {1} 处', index + 1, uses.length));
   }
   function seekOnTimeline(next: number) {
     setMonitorMode('program');
@@ -809,12 +814,12 @@ export function EditingWorkbench({
     if (existingSubtitle) {
       setSelectedId(existingSubtitle.id);
       setSubtitleFocusId(existingSubtitle.id);
-      setNotice('当前位置已有字幕，可以直接修改；补录新字幕请把播放头移到空白处。');
+      setNotice(uiText('当前位置已有字幕，可以直接修改；补录新字幕请把播放头移到空白处。'));
       return;
     }
     const range = manualSubtitleRange(subtitles, position * 1e6, duration * 1e6);
     if (!range) {
-      setNotice('当前位置剩余空隙不足 0.2 秒，请把播放头移到需要补字幕的空白处。');
+      setNotice(uiText('当前位置剩余空隙不足 0.2 秒，请把播放头移到需要补字幕的空白处。'));
       return;
     }
     const subtitle: EditSubtitle = { id: crypto.randomUUID(), ...range, text: '新字幕' };
@@ -858,7 +863,7 @@ export function EditingWorkbench({
     return action(async () => {
       await unwrap(window.studio.editing.shareGraphicAsset({ videoId: w.video.id, asset }));
       await load();
-      if (mounted.current) setNotice('已存入项目共享，其他集可复制使用。');
+      if (mounted.current) setNotice(uiText('已存入项目共享，其他集可复制使用。'));
     });
   }
 
@@ -886,7 +891,7 @@ export function EditingWorkbench({
       setFuture([]);
       setDoc({ ...current, graphicLibrary: [...(current.graphicLibrary ?? []), ...measured] });
       setSelectedId(measured[0].id);
-      setNotice(`已导入 ${measured.length} 个图文到本集，修改不会影响项目共享素材。`);
+      setNotice(uiText('已导入 {0} 个图文到本集，修改不会影响项目共享素材。', measured.length));
       copied = true;
     });
     return copied;
@@ -894,7 +899,8 @@ export function EditingWorkbench({
 
   function removeSharedGraphicAsset(shared: SharedGraphicAsset) {
     return action(async () => {
-      if (!(await confirmAction('删除这条项目共享图文？已复制到各集的素材不受影响。'))) return;
+      if (!(await confirmAction(uiText('删除这条项目共享图文？已复制到各集的素材不受影响。'))))
+        return;
       await unwrap(
         window.studio.editing.removeSharedGraphicAsset({
           videoId: w.video.id,
@@ -902,7 +908,7 @@ export function EditingWorkbench({
         }),
       );
       await load();
-      if (mounted.current) setNotice('已删除项目共享图文。');
+      if (mounted.current) setNotice(uiText('已删除项目共享图文。'));
     });
   }
 
@@ -960,7 +966,10 @@ export function EditingWorkbench({
       if (
         previous.length &&
         !(await confirmAction(
-          `重新提取会替换之前从剧本提取的 ${previous.length} 个图文素材（可撤销），继续吗？`,
+          uiText(
+            '重新提取会替换之前从剧本提取的 {0} 个图文素材（可撤销），继续吗？',
+            previous.length,
+          ),
         ))
       )
         return;
@@ -969,7 +978,9 @@ export function EditingWorkbench({
       );
       if (!mounted.current) return;
       if (!result.assets.length) {
-        setNotice('剧本里没有图文标记。在剧本里单独一行写【图文：文字卡｜第一行｜第二行】。');
+        setNotice(
+          uiText('剧本里没有图文标记。在剧本里单独一行写【图文：文字卡｜第一行｜第二行】。'),
+        );
         return;
       }
       const current = documentRef.current ?? doc;
@@ -983,7 +994,7 @@ export function EditingWorkbench({
           ...measured,
         ],
       });
-      setNotice(`已从剧本提取 ${measured.length} 个图文素材，拖到图文轨上使用。`);
+      setNotice(uiText('已从剧本提取 {0} 个图文素材，拖到图文轨上使用。', measured.length));
     });
   }
   /** 把图文素材放到时间轴上（素材的副本），并选中它。 */
@@ -1026,7 +1037,7 @@ export function EditingWorkbench({
       if (!doc) return;
       if (
         subtitles.length &&
-        !(await confirmAction('重新生成会替换字幕轨上的全部字幕（可撤销），继续吗？'))
+        !(await confirmAction(uiText('重新生成会替换字幕轨上的全部字幕（可撤销），继续吗？')))
       )
         return;
       subtitleRunning.current = true;
@@ -1044,12 +1055,12 @@ export function EditingWorkbench({
           setFuture([]);
           setDoc(nextDocument);
         }
-        setNotice(`已生成 ${result.subtitles.length} 条字幕。`);
+        setNotice(uiText('已生成 {0} 条字幕。', result.subtitles.length));
         // 失败原因（如服务不支持语音识别）需要看清楚，放进可手动关闭的错误条，同样的原因只写一次。
         if (result.failures.length) {
           const titles = result.failures.map((item) => item.title).join('、');
           const reasons = [...new Set(result.failures.map((item) => item.message))].join('；');
-          setError(`${result.failures.length} 段识别失败（${titles}）：${reasons}`);
+          setError(uiText('{0} 段识别失败（{1}）：{2}', result.failures.length, titles, reasons));
         }
       } finally {
         subtitleRunning.current = false;
@@ -1064,9 +1075,12 @@ export function EditingWorkbench({
   async function placeBRoll() {
     if (!doc || !state) return;
     const message = subtitles.length
-      ? '在原句说完处切开主线片段，插入带标注的 B-roll（可撤销）。继续？'
-      : '还没有字幕，将按分镜镜头的时间估算插入点；先生成字幕会更准。继续插入（可撤销）？';
-    if (!(await confirmAction(message, { title: '按标注插入', confirmLabel: '插入' }))) return;
+      ? uiText('在原句说完处切开主线片段，插入带标注的 B-roll（可撤销）。继续？')
+      : uiText('还没有字幕，将按分镜镜头的时间估算插入点；先生成字幕会更准。继续插入（可撤销）？');
+    if (
+      !(await confirmAction(message, { title: uiText('按标注插入'), confirmLabel: uiText('插入') }))
+    )
+      return;
     const result = insertBRoll({
       clips: doc.clips,
       sources: state.sources,
@@ -1083,13 +1097,13 @@ export function EditingWorkbench({
         ...(doc.graphics ? { graphics: result.graphics } : {}),
       });
     const missing = result.unplaced.length
-      ? `${result.unplaced.length} 段未找到插入点：${result.unplaced.join('、')}`
+      ? uiText('{0} 段未找到插入点：{1}', result.unplaced.length, result.unplaced.join('、'))
       : '';
     if (!result.placed.length && !result.unplaced.length) {
-      setNotice('没有需要插入的 B-roll：带标注的 B-roll 都已在视频轨上。');
+      setNotice(uiText('没有需要插入的 B-roll：带标注的 B-roll 都已在视频轨上。'));
       return;
     }
-    setNotice([`已插入 ${result.placed.length} 段`, missing].filter(Boolean).join('；'));
+    setNotice([uiText('已插入 {0} 段', result.placed.length), missing].filter(Boolean).join('；'));
   }
   // 素材栏标记是独立于剪辑工程的显示状态，立即落库，不进入撤销历史和未保存状态。
   function changeLibrary(sourceIds: string[], inLibrary: boolean) {
@@ -1121,13 +1135,15 @@ export function EditingWorkbench({
       analyzeRequest.current = '';
       setAnalyzingNotes(false);
       await window.studio.authoring.cancel({ requestId });
-      setNotice('已取消分析。');
+      setNotice(uiText('已取消分析。'));
       return;
     }
     if (!doc || busy) return;
     if (
       notes.length &&
-      !(await confirmAction('重新分析会替换现有的剪辑占位（时间轴上的占位块不受影响），继续吗？'))
+      !(await confirmAction(
+        uiText('重新分析会替换现有的剪辑占位（时间轴上的占位块不受影响），继续吗？'),
+      ))
     )
       return;
     const requestId = crypto.randomUUID();
@@ -1149,8 +1165,8 @@ export function EditingWorkbench({
       }
       setNotice(
         result.notes.length
-          ? `已分析出 ${result.notes.length} 个剪辑占位`
-          : '剧本里没有需要剪辑处理的设计',
+          ? uiText('已分析出 {0} 个剪辑占位', result.notes.length)
+          : uiText('剧本里没有需要剪辑处理的设计'),
       );
     } catch (reason) {
       if (mounted.current && analyzeRequest.current === requestId)
@@ -1397,15 +1413,15 @@ export function EditingWorkbench({
   function trackMenuActions(): MenuAction[] {
     const actions: MenuAction[] = [];
     if (videoTrackCount < MAX_VIDEO_TRACKS)
-      actions.push({ label: '添加视频轨', onSelect: addVideoTrack });
+      actions.push({ label: uiText('添加视频轨'), onSelect: addVideoTrack });
     for (const track of AUDIO_TRACKS)
       if (!audioTracks.includes(track))
         actions.push({
-          label: `添加${trackLabels[track]}轨`,
+          label: uiText('添加{0}轨', uiText(trackLabels[track])),
           onSelect: () => addAudioTrack(track),
         });
     if (graphicTrackCount < MAX_GRAPHIC_TRACKS)
-      actions.push({ label: '添加图文轨', onSelect: addGraphicTrack });
+      actions.push({ label: uiText('添加图文轨'), onSelect: addGraphicTrack });
     return actions;
   }
   // ActionMenu 依赖 onClose 注册全局监听，保持引用稳定。
@@ -1451,12 +1467,12 @@ export function EditingWorkbench({
     const actions: MenuAction[] = [];
     // 菜单项不支持禁用，播放头不在片段内时不显示分割。
     if (splitPointFor(selected) !== undefined)
-      actions.push({ label: '在播放头处分割', onSelect: split });
+      actions.push({ label: uiText('在播放头处分割'), onSelect: split });
     if (selected && isVideoTrack(selected.track) && !selected.note) {
       for (const track of VIDEO_TRACKS.slice(0, videoTrackCount))
         if (track !== selected.track)
           actions.push({
-            label: `移到 ${trackLabels[track]}`,
+            label: uiText('移到 {0}', uiText(trackLabels[track])),
             onSelect: () => moveSelectedToTrack(track),
           });
     }
@@ -1464,13 +1480,16 @@ export function EditingWorkbench({
     if (selectedGraphic)
       for (const track of graphicTracks)
         if (track !== (selectedGraphic.track ?? 1))
-          actions.push({ label: `移到图文 ${track}`, onSelect: () => moveGraphicToTrack(track) });
+          actions.push({
+            label: uiText('移到图文 {0}', track),
+            onSelect: () => moveGraphicToTrack(track),
+          });
     if (selected?.track === 'video')
       actions.push({
-        label: selected.transitionOut ? '编辑转场' : '添加转场',
+        label: selected.transitionOut ? uiText('编辑转场') : uiText('添加转场'),
         onSelect: addTransition,
       });
-    actions.push({ label: '删除', onSelect: remove });
+    actions.push({ label: uiText('删除'), onSelect: remove });
     return actions;
   }
   async function importMedia(kind: 'audio' | 'video') {
@@ -1687,12 +1706,12 @@ export function EditingWorkbench({
   if (!doc || !state)
     return (
       <div className="workbench">
-        <h1>成片剪辑</h1>
+        <h1>{uiText('成片剪辑')}</h1>
         {error ? (
           <p role="alert">{error}</p>
         ) : (
           <p>
-            <LoaderCircle className="spin" size={18} /> 正在载入剪辑工程…
+            <LoaderCircle className="spin" size={18} /> {uiText('正在载入剪辑工程…')}
           </p>
         )}
       </div>
@@ -1701,16 +1720,17 @@ export function EditingWorkbench({
     <div className="workbench editing-workbench">
       <div className="workbench-heading">
         <div className="edit-heading-title">
-          <h1>成片剪辑</h1>
+          <h1>{uiText('成片剪辑')}</h1>
           <p>
-            {w.video.title} · {dirty ? '有未保存修改' : '已保存'} · {labelTime(duration)}
+            {w.video.title} · {dirty ? uiText('有未保存修改') : uiText('已保存')} ·{' '}
+            {labelTime(duration)}
           </p>
         </div>
         <div className="top-actions">
           <Button
             small
-            title="撤销 Ctrl+Z"
-            aria-label="撤销剪辑"
+            title={uiText('撤销 Ctrl+Z')}
+            aria-label={uiText('撤销剪辑')}
             disabled={!past.length || busy}
             onClick={undo}
           >
@@ -1718,8 +1738,8 @@ export function EditingWorkbench({
           </Button>
           <Button
             small
-            title="重做 Ctrl+Shift+Z"
-            aria-label="重做剪辑"
+            title={uiText('重做 Ctrl+Shift+Z')}
+            aria-label={uiText('重做剪辑')}
             disabled={!future.length || busy}
             onClick={redo}
           >
@@ -1727,7 +1747,7 @@ export function EditingWorkbench({
           </Button>
           <Button disabled={busy || !dirty} onClick={() => action(save)}>
             <Save size={16} />
-            保存剪辑
+            {uiText('保存剪辑')}
           </Button>
           {activeExport ? (
             // 导出进行中：按钮显示进度，点它重新打开进度弹窗（可取消）。两个按钮用不同的 key，
@@ -1739,7 +1759,7 @@ export function EditingWorkbench({
               onClick={() => setExportDialogOpen(true)}
             >
               <LoaderCircle className="spin" size={16} />
-              导出中 {exportPercent}%
+              {uiText('导出中 {0}%', exportPercent)}
             </Button>
           ) : (
             <Button
@@ -1750,13 +1770,13 @@ export function EditingWorkbench({
               onClick={() => action(() => render('export'))}
             >
               <Download size={16} />
-              导出成片
+              {uiText('导出成片')}
             </Button>
           )}
           <Button
             small
-            aria-label="更多导出"
-            title="导出无字幕版或字幕文件"
+            aria-label={uiText('更多导出')}
+            title={uiText('导出无字幕版或字幕文件')}
             disabled={busy || !!active || !duration}
             onClick={openExportMenu}
           >
@@ -1772,7 +1792,7 @@ export function EditingWorkbench({
             disabled={busy}
             onClick={() =>
               action(async () => {
-                if (dirty && !(await confirmAction('放弃本地剪辑修改并重新载入？'))) return;
+                if (dirty && !(await confirmAction(uiText('放弃本地剪辑修改并重新载入？')))) return;
                 const next = await load();
                 setDoc(next.document);
                 setPast([]);
@@ -1781,10 +1801,10 @@ export function EditingWorkbench({
               })
             }
           >
-            重新载入工程
+            {uiText('重新载入工程')}
           </Button>
           <button className="text-button" onClick={() => setError('')}>
-            关闭
+            {uiText('关闭')}
           </button>
         </div>
       )}
@@ -1871,29 +1891,33 @@ export function EditingWorkbench({
             onHide={() => setExportDialogOpen(false)}
           />
         )}
-        <section className="edit-preview" aria-label="剪辑预览">
+        <section className="edit-preview" aria-label={uiText('剪辑预览')}>
           <div className="edit-preview-head">
             {collapsed && (
               <Button small onClick={() => setCollapsed(false)}>
-                素材栏
+                {uiText('素材栏')}
               </Button>
             )}
-            <div className="edit-monitor-modes" role="group" aria-label="监视器">
+            <div className="edit-monitor-modes" role="group" aria-label={uiText('监视器')}>
               <button
                 aria-pressed={showSourceMonitor}
                 disabled={!previewSource}
-                title={previewSource ? sourceLabel(previewSource) : '在素材栏单击一个视频版本'}
+                title={
+                  previewSource
+                    ? uiText(sourceLabel(previewSource))
+                    : uiText('在素材栏单击一个视频版本')
+                }
                 onClick={() => setMonitorMode('source')}
               >
-                素材
+                {uiText('素材')}
               </button>
               <button aria-pressed={!showSourceMonitor} onClick={() => setMonitorMode('program')}>
-                成片
+                {uiText('成片')}
               </button>
             </div>
             <span className="edit-monitor-status">
               {showSourceMonitor && previewSource
-                ? sourceLabel(previewSource)
+                ? uiText(sourceLabel(previewSource))
                 : `${doc.spec.aspectRatio} · ${doc.spec.fps} fps`}
             </span>
           </div>
@@ -1945,7 +1969,7 @@ export function EditingWorkbench({
                   <div className="edit-preview-placeholder">
                     <span>
                       <Play size={32} />
-                      <strong>添加视频，开始剪辑</strong>
+                      <strong>{uiText('添加视频，开始剪辑')}</strong>
                     </span>
                   </div>
                 </div>
@@ -1975,7 +1999,7 @@ export function EditingWorkbench({
               onChange={patchAsset}
               onRemove={remove}
               frame={doc.spec}
-              removeLabel="删除素材"
+              removeLabel={uiText('删除素材')}
             />
           ) : selectedGraphic ? (
             <GraphicProperties
@@ -1985,7 +2009,7 @@ export function EditingWorkbench({
               onChange={patchGraphic}
               onRemove={remove}
               frame={doc.spec}
-              removeLabel="删除图文"
+              removeLabel={uiText('删除图文')}
               playheadUs={Math.round(time * 1e6)}
             />
           ) : selectedSubtitle ? (
@@ -2012,17 +2036,19 @@ export function EditingWorkbench({
               onMove={move}
             />
           ) : (
-            <p className="muted">选择时间轴上的片段、图文或字幕，调整时间、文字和音量。</p>
+            <p className="muted">
+              {uiText('选择时间轴上的片段、图文或字幕，调整时间、文字和音量。')}
+            </p>
           )}
         </aside>
       </div>
-      <section className="edit-timeline-panel" aria-label="剪辑时间轴">
+      <section className="edit-timeline-panel" aria-label={uiText('剪辑时间轴')}>
         <div className="edit-timeline-toolbar">
           <div className="edit-timeline-toolbar-start">
             <Button
               small
-              aria-label="添加轨道"
-              title={TIMELINE_HINT}
+              aria-label={uiText('添加轨道')}
+              title={uiText(TIMELINE_HINT)}
               disabled={busy || !trackMenuActions().length}
               onClick={openTrackMenu}
             >
@@ -2030,41 +2056,47 @@ export function EditingWorkbench({
             </Button>
             <Button
               small
-              title="在播放头位置补录一条字幕"
+              title={uiText('在播放头位置补录一条字幕')}
               disabled={busy || !duration}
               onClick={addSubtitle}
             >
               <Plus size={15} />
-              添加字幕
+              {uiText('添加字幕')}
             </Button>
             <Button
               small
-              title="识别 V1 片段里的台词，生成字幕轨（需要先在设置里准备字幕识别模型）"
+              title={uiText('识别 V1 片段里的台词，生成字幕轨（需要先在设置里准备字幕识别模型）')}
               loading={!!subtitleProgress}
               disabled={busy || !clips.some((c) => c.track === 'video')}
               onClick={generateSubtitles}
             >
               <Captions size={15} />
               {subtitleProgress
-                ? `识别字幕 ${Math.min(subtitleProgress.done + 1, subtitleProgress.total)}/${subtitleProgress.total}`
-                : '自动生成字幕'}
+                ? uiText(
+                    '识别字幕 {0}/{1}',
+                    Math.min(subtitleProgress.done + 1, subtitleProgress.total),
+                    subtitleProgress.total,
+                  )
+                : uiText('自动生成字幕')}
             </Button>
             {hasMarkedBRoll && (
               <Button
                 small
-                title="在原句说完处切开主线片段，插入讲解等带标注的 B-roll（可撤销）；有字幕时插入点更准"
+                title={uiText(
+                  '在原句说完处切开主线片段，插入讲解等带标注的 B-roll（可撤销）；有字幕时插入点更准',
+                )}
                 disabled={busy || !clips.some((c) => c.track === 'video')}
                 onClick={placeBRoll}
               >
                 <ListPlus size={15} />
-                按标注插入
+                {uiText('按标注插入')}
               </Button>
             )}
           </div>
           <div className="edit-timeline-transport">
             <Button
               small
-              aria-label="上一帧"
+              aria-label={uiText('上一帧')}
               disabled={!duration}
               onClick={() => seek(time - 1 / doc.spec.fps)}
             >
@@ -2072,7 +2104,7 @@ export function EditingWorkbench({
             </Button>
             <Button
               small
-              aria-label={playing ? '暂停预览' : '播放剪辑预览'}
+              aria-label={playing ? uiText('暂停预览') : uiText('播放剪辑预览')}
               disabled={!duration}
               onClick={togglePlayback}
             >
@@ -2080,7 +2112,7 @@ export function EditingWorkbench({
             </Button>
             <Button
               small
-              aria-label="下一帧"
+              aria-label={uiText('下一帧')}
               disabled={!duration}
               onClick={() => seek(time + 1 / doc.spec.fps)}
             >
@@ -2090,8 +2122,8 @@ export function EditingWorkbench({
               {labelTime(time)} <span>/ {labelTime(duration)}</span>
             </span>
             <NativeSelect
-              aria-label="预览播放倍速"
-              title="预览播放倍速，不影响导出"
+              aria-label={uiText('预览播放倍速')}
+              title={uiText('预览播放倍速，不影响导出')}
               className="edit-playback-rate"
               size="sm"
               value={playbackRate}
@@ -2106,7 +2138,7 @@ export function EditingWorkbench({
           </div>
           <div className="edit-timeline-toolbar-end">
             <input
-              aria-label="时间轴缩放"
+              aria-label={uiText('时间轴缩放')}
               type="range"
               min={MIN_ZOOM}
               max={MAX_ZOOM}
@@ -2114,7 +2146,12 @@ export function EditingWorkbench({
               value={zoom}
               onChange={(e) => changeZoom(Number(e.target.value))}
             />
-            <Button small aria-label="适应宽度" title="适应宽度" onClick={fitTimelineWidth}>
+            <Button
+              small
+              aria-label={uiText('适应宽度')}
+              title={uiText('适应宽度')}
+              onClick={fitTimelineWidth}
+            >
               <Maximize2 size={15} />
             </Button>
           </div>
@@ -2145,15 +2182,15 @@ export function EditingWorkbench({
             {trackRows.map((track, index) => (
               <div key={track} data-track={track}>
                 <span className={`edit-track-chip ${isVideoTrack(track) ? 'video' : 'audio'}`}>
-                  {trackLabels[track]}
+                  {uiText(trackLabels[track])}
                 </span>
                 {index === 0 && isOverlayTrack(track) && (
                   <button
                     className="edit-track-remove"
                     disabled={busy || !canRemoveVideoTrack(doc.clips, videoTrackCount)}
                     onClick={removeTopVideoTrack}
-                    aria-label={`删除视频轨 ${trackLabels[track]}`}
-                    title="删除这条空视频轨"
+                    aria-label={uiText('删除视频轨 {0}', uiText(trackLabels[track]))}
+                    title={uiText('删除这条空视频轨')}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -2163,11 +2200,11 @@ export function EditingWorkbench({
                     className="edit-track-remove"
                     disabled={busy || !canRemoveAudioTrack(doc, track)}
                     onClick={() => removeAudioTrack(track)}
-                    aria-label={`删除${trackLabels[track]}轨`}
+                    aria-label={uiText('删除{0}轨', uiText(trackLabels[track]))}
                     title={
                       canRemoveAudioTrack(doc, track)
-                        ? `删除这条空的${trackLabels[track]}轨`
-                        : '轨道上还有片段，删掉或移走后才能删除'
+                        ? uiText('删除这条空的{0}轨', uiText(trackLabels[track]))
+                        : uiText('轨道上还有片段，删掉或移走后才能删除')
                     }
                   >
                     <Trash2 size={13} />
@@ -2178,15 +2215,15 @@ export function EditingWorkbench({
             {graphicTracks.map((track, index) => (
               <div key={track} className="edit-track-label-text" data-graphic-track={track}>
                 <span className="edit-track-chip graphic">
-                  {graphicTrackCount > 1 ? `图文 ${track}` : '图文'}
+                  {graphicTrackCount > 1 ? uiText('图文 {0}', track) : uiText('图文')}
                 </span>
                 {index === 0 && track > 1 && (
                   <button
                     className="edit-track-remove"
                     disabled={busy || !canRemoveGraphicTrack}
                     onClick={removeTopGraphicTrack}
-                    aria-label={`删除图文轨 ${track}`}
-                    title="删除这条空图文轨"
+                    aria-label={uiText('删除图文轨 {0}', track)}
+                    title={uiText('删除这条空图文轨')}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -2194,20 +2231,20 @@ export function EditingWorkbench({
               </div>
             ))}
             <div className="edit-track-label-text" data-subtitle-track>
-              <span className="edit-track-chip subtitle">字幕</span>
+              <span className="edit-track-chip subtitle">{uiText('字幕')}</span>
             </div>
           </div>
           <Timeline
             ref={timeline}
             editorData={rows}
             effects={{
-              video: { id: 'video', name: '视频' },
-              video2: { id: 'video2', name: 'V2 视频' },
-              video3: { id: 'video3', name: 'V3 视频' },
-              music: { id: 'music', name: '配乐' },
-              sfx: { id: 'sfx', name: '音效' },
-              graphic: { id: 'graphic', name: '图文' },
-              [SUBTITLE_ROW]: { id: SUBTITLE_ROW, name: '字幕' },
+              video: { id: 'video', name: uiText('视频') },
+              video2: { id: 'video2', name: uiText('V2 视频') },
+              video3: { id: 'video3', name: uiText('V3 视频') },
+              music: { id: 'music', name: uiText('配乐') },
+              sfx: { id: 'sfx', name: uiText('音效') },
+              graphic: { id: 'graphic', name: uiText('图文') },
+              [SUBTITLE_ROW]: { id: SUBTITLE_ROW, name: uiText('字幕') },
             }}
             // 刻度区 42px、视频音频轨各 64px、图文轨和字幕轨各一行文字高，另留滚动条空间。
             style={{
@@ -2276,26 +2313,28 @@ export function EditingWorkbench({
             onScroll={({ scrollLeft }) => {
               timelineScrollLeft.current = scrollLeft;
             }}
-            getScaleRender={(t) => <span>{rulerLabel(t)}</span>}
+            getScaleRender={(t) => <span>{uiText(rulerLabel(t))}</span>}
             getActionRender={(action, row) => {
               if (graphicRowTrack(row.id)) {
                 const graphic = graphics.find((item) => item.id === action.id);
                 const text =
                   graphic?.template === 'image'
-                    ? (graphic.image?.name ?? '图片')
+                    ? (graphic.image?.name ?? uiText('图片'))
                     : (graphic?.lines.map((line) => line.text).join(' / ') ?? '');
                 return (
                   <div
                     className={`edit-timeline-clip graphic ${selectedId === action.id ? 'selected' : ''}`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`选择图文：${text}`}
+                    aria-label={uiText('选择图文：{0}', text)}
                     aria-pressed={selectedId === action.id}
                     title={text}
                     onContextMenu={(event) => openClipMenu(event, action.id)}
                   >
                     <span className="edit-clip-name">
-                      <strong>{graphic ? GRAPHIC_TEMPLATES[graphic.template].label : ''}</strong>{' '}
+                      <strong>
+                        {graphic ? uiText(GRAPHIC_TEMPLATES[graphic.template].label) : ''}
+                      </strong>{' '}
                       {text}
                     </span>
                   </div>
@@ -2308,7 +2347,7 @@ export function EditingWorkbench({
                     className={`edit-timeline-clip subtitle ${selectedId === action.id ? 'selected' : ''}`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`选择字幕：${subtitle?.text ?? ''}`}
+                    aria-label={uiText('选择字幕：{0}', subtitle?.text ?? '')}
                     aria-pressed={selectedId === action.id}
                     title={subtitle?.text}
                     onContextMenu={(event) => openClipMenu(event, action.id)}
@@ -2325,9 +2364,9 @@ export function EditingWorkbench({
                     className={`edit-timeline-clip ${row.id} note ${selectedId === action.id ? 'selected' : ''}`}
                     role="button"
                     tabIndex={0}
-                    aria-label={`选择剪辑占位：${c.note.kind} ${c.note.title}`}
+                    aria-label={uiText('选择剪辑占位：{0} {1}', c.note.kind, c.note.title)}
                     aria-pressed={selectedId === action.id}
-                    title={`${c.note.hint}\n把素材拖到这里替换占位块`}
+                    title={uiText('{0}\n把素材拖到这里替换占位块', c.note.hint)}
                     onContextMenu={(event) => openClipMenu(event, action.id)}
                   >
                     <span className="edit-clip-name">
@@ -2339,13 +2378,20 @@ export function EditingWorkbench({
                         className={`edit-transition-handle ${c?.transitionOut ? 'set' : ''} ${transitionClipId === action.id ? 'selected' : ''}`}
                         aria-label={
                           c?.transitionOut
-                            ? `转场：${TRANSITION_DEFAULTS[c.transitionOut.type].label}`
-                            : '添加转场'
+                            ? uiText(
+                                '转场：{0}',
+                                uiText(TRANSITION_DEFAULTS[c.transitionOut.type].label),
+                              )
+                            : uiText('添加转场')
                         }
                         title={
                           c?.transitionOut
-                            ? `${TRANSITION_DEFAULTS[c.transitionOut.type].label} ${(c.transitionOut.durationUs / 1e6).toFixed(2)} 秒`
-                            : '在这里加转场'
+                            ? uiText(
+                                '{0} {1} 秒',
+                                uiText(TRANSITION_DEFAULTS[c.transitionOut.type].label),
+                                (c.transitionOut.durationUs / 1e6).toFixed(2),
+                              )
+                            : uiText('在这里加转场')
                         }
                         onMouseDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
@@ -2365,7 +2411,7 @@ export function EditingWorkbench({
                   className={`edit-timeline-clip ${row.id} ${selectedId === action.id ? 'selected' : ''}`}
                   role="button"
                   tabIndex={0}
-                  aria-label={`选择剪辑片段：${sourceLabel(s)}`}
+                  aria-label={uiText('选择剪辑片段：{0}', uiText(sourceLabel(s)))}
                   aria-pressed={selectedId === action.id}
                   onContextMenu={(event) => openClipMenu(event, action.id)}
                   onKeyDown={(e) => {
@@ -2383,10 +2429,12 @@ export function EditingWorkbench({
                 >
                   {c && s && <ClipStrip clip={c} source={s} pixelsPerSecond={zoom} />}
                   <span className="edit-clip-name">
-                    {sourceLabel(s)}
-                    {c?.volume === 0 && <VolumeX size={12} role="img" aria-label="静音" />}
+                    {uiText(sourceLabel(s))}
+                    {c?.volume === 0 && (
+                      <VolumeX size={12} role="img" aria-label={uiText('静音')} />
+                    )}
                     {c?.speed && c.speed !== 1 && (
-                      <span className="edit-clip-speed" aria-label={`速度 ${c.speed} 倍`}>
+                      <span className="edit-clip-speed" aria-label={uiText('速度 {0} 倍', c.speed)}>
                         {c.speed}×
                       </span>
                     )}
@@ -2397,13 +2445,20 @@ export function EditingWorkbench({
                       className={`edit-transition-handle ${c?.transitionOut ? 'set' : ''} ${transitionClipId === action.id ? 'selected' : ''}`}
                       aria-label={
                         c?.transitionOut
-                          ? `转场：${TRANSITION_DEFAULTS[c.transitionOut.type].label}`
-                          : '添加转场'
+                          ? uiText(
+                              '转场：{0}',
+                              uiText(TRANSITION_DEFAULTS[c.transitionOut.type].label),
+                            )
+                          : uiText('添加转场')
                       }
                       title={
                         c?.transitionOut
-                          ? `${TRANSITION_DEFAULTS[c.transitionOut.type].label} ${(c.transitionOut.durationUs / 1e6).toFixed(2)} 秒`
-                          : '在这里加转场'
+                          ? uiText(
+                              '{0} {1} 秒',
+                              uiText(TRANSITION_DEFAULTS[c.transitionOut.type].label),
+                              (c.transitionOut.durationUs / 1e6).toFixed(2),
+                            )
+                          : uiText('在这里加转场')
                       }
                       onMouseDown={(event) => event.stopPropagation()}
                       onClick={(event) => {
@@ -2423,12 +2478,12 @@ export function EditingWorkbench({
         </div>
         {!clips.length && (
           <div className="edit-empty-timeline">
-            从左侧把素材拖到时间轴，或
+            {uiText('从左侧把素材拖到时间轴，或')}
             <Button
               small
               onClick={() => onStage(w.video.productionMode === 'continuous' ? 'plan' : 'review')}
             >
-              返回生成阶段
+              {uiText('返回生成阶段')}
             </Button>
           </div>
         )}
@@ -2437,7 +2492,7 @@ export function EditingWorkbench({
         <ActionMenu
           left={clipMenu.left}
           top={clipMenu.top}
-          label="剪辑片段操作"
+          label={uiText('剪辑片段操作')}
           actions={clipMenuActions()}
           onClose={closeClipMenu}
         />
@@ -2446,10 +2501,13 @@ export function EditingWorkbench({
         <ActionMenu
           left={exportMenu.left}
           top={exportMenu.top}
-          label="更多导出"
+          label={uiText('更多导出')}
           actions={[
-            { label: '导出无字幕版', onSelect: () => void action(() => render('export', false)) },
-            { label: '导出字幕（SRT）', onSelect: () => void action(exportSubtitles) },
+            {
+              label: uiText('导出无字幕版'),
+              onSelect: () => void action(() => render('export', false)),
+            },
+            { label: uiText('导出字幕（SRT）'), onSelect: () => void action(exportSubtitles) },
           ]}
           onClose={closeExportMenu}
         />
@@ -2458,7 +2516,7 @@ export function EditingWorkbench({
         <ActionMenu
           left={trackMenu.left}
           top={trackMenu.top}
-          label="添加轨道"
+          label={uiText('添加轨道')}
           actions={trackMenuActions()}
           onClose={closeTrackMenu}
         />

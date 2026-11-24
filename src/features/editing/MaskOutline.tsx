@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useRef, useState } from 'react';
 import { maskBox, type ClipMask } from './clip-mask';
 
@@ -43,8 +44,12 @@ export function MaskOutline({
     <div
       className="edit-mask-outline"
       role="slider"
-      aria-label="遮罩位置"
-      aria-valuetext={`水平 ${Math.round(center.x * 100)}%，垂直 ${Math.round(center.y * 100)}%`}
+      aria-label={uiText('遮罩位置')}
+      aria-valuetext={uiText(
+        '水平 {0}%，垂直 {1}%',
+        Math.round(center.x * 100),
+        Math.round(center.y * 100),
+      )}
       tabIndex={0}
       style={{
         left: `${((box.cx - box.rx) / width) * 100}%`,

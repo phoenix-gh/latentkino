@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { History, MoreHorizontal, Pencil, Sparkles, Trash2, Upload } from 'lucide-react';
 import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
@@ -48,14 +49,14 @@ export function SharedAssetCard({
       <button
         type="button"
         className="asset-art"
-        aria-label={`编辑素材 ${asset.name}`}
+        aria-label={uiText('编辑素材 {0}', asset.name)}
         aria-pressed={selected}
         onClick={onEdit}
       >
         <MediaImage fileId={cover?.fileId} alt={asset.name} />
         {activeJob && (
           <Badge variant="secondary" className="version-tag asset-card-status">
-            {STATUS[activeJob.status]}
+            {uiText(STATUS[activeJob.status])}
           </Badge>
         )}
       </button>
@@ -63,7 +64,7 @@ export function SharedAssetCard({
         <div className="section-heading">
           <h3 title={assetSummary(asset) || asset.name}>{asset.name}</h3>
           <Badge variant="secondary" className="asset-card-type">
-            {ASSET_TYPE_LABELS[asset.type]}
+            {uiText(ASSET_TYPE_LABELS[asset.type])}
           </Badge>
         </div>
       </div>
@@ -76,8 +77,8 @@ export function SharedAssetCard({
                 variant="outline"
                 size="icon-sm"
                 className="asset-card-menu-button"
-                aria-label={`素材操作 ${asset.name}`}
-                title="素材操作"
+                aria-label={uiText('素材操作 {0}', asset.name)}
+                title={uiText('素材操作')}
               />
             }
           >
@@ -87,19 +88,19 @@ export function SharedAssetCard({
             <DropdownMenuGroup>
               <DropdownMenuItem onSelect={onEdit}>
                 <Pencil />
-                编辑素材
+                {uiText('编辑素材')}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={busy} onSelect={onImport}>
                 <Upload />
-                导入图片
+                {uiText('导入图片')}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={busy || !!activeJob} onSelect={onGenerate}>
                 <Sparkles />
-                {activeJob ? '生成中' : '生成参考图'}
+                {activeJob ? uiText('生成中') : uiText('生成参考图')}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!hasHistory} onSelect={onHistory}>
                 <History />
-                生成历史
+                {uiText('生成历史')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
@@ -107,11 +108,11 @@ export function SharedAssetCard({
               <DropdownMenuItem
                 variant="destructive"
                 disabled={busy || !!activeJob}
-                aria-label={`删除资产 ${asset.name}`}
+                aria-label={uiText('删除资产 {0}', asset.name)}
                 onSelect={onRemove}
               >
                 <Trash2 />
-                删除素材
+                {uiText('删除素材')}
               </DropdownMenuItem>
             </DropdownMenuGroup>
           </DropdownMenuContent>

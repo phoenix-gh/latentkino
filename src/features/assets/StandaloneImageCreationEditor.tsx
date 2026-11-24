@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDownToLine, Check, History, ImagePlus, Sparkles } from 'lucide-react';
 import type { Asset, Project } from '../../shared/domain';
@@ -154,7 +155,7 @@ export function StandaloneImageCreationEditor({
           setRecords(rows);
         }
       } catch (error) {
-        console.error('图片创作记录读取失败', error);
+        console.error(uiText('图片创作记录读取失败'), error);
       } finally {
         loading = false;
       }
@@ -184,11 +185,11 @@ export function StandaloneImageCreationEditor({
   async function expandDescription() {
     const active = expansionRequest.current;
     if (active) {
-      if (!(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (!(await confirmAction(uiText('确定取消当前提示词编写？')))) return;
       if (expansionRequest.current !== active) return;
       active.cancelled = true;
       await unwrap(window.studio.authoring.cancel({ requestId: active.id }));
-      toast.info('已取消编写。');
+      toast.info(uiText('已取消编写。'));
       return;
     }
     if (expansionPending.current || !simpleDescription.trim()) return;
@@ -378,7 +379,7 @@ export function StandaloneImageCreationEditor({
     <ImageCreationEditorFrame
       identity={
         asset ? (
-          <ImageAssetHeading name={name} type={type} status="创作草稿" />
+          <ImageAssetHeading name={name} type={type} status={uiText('创作草稿')} />
         ) : (
           <ImageAssetFields
             name={name}
@@ -399,7 +400,7 @@ export function StandaloneImageCreationEditor({
         <div className="image-stage">
           {current && (current.status !== 'succeeded' || current.followUpStoppedAt) && (
             <span className="image-stage-status">
-              <Status value={current.followUpStoppedAt ? '已停止跟进' : current.status} />
+              <Status value={current.followUpStoppedAt ? uiText('已停止跟进') : current.status} />
             </span>
           )}
           {fileId ? (
@@ -409,28 +410,30 @@ export function StandaloneImageCreationEditor({
               <ImagePlus size={38} />
               <h3>
                 {current?.followUpStoppedAt
-                  ? '已停止跟进'
+                  ? uiText('已停止跟进')
                   : current?.status === 'unknown'
-                    ? '请求结果待核实'
+                    ? uiText('请求结果待核实')
                     : current?.status === 'failed'
-                      ? '这次生成未完成'
+                      ? uiText('这次生成未完成')
                       : active
-                        ? '正在准备你的画面'
-                        : '让第一个画面在这里诞生'}
+                        ? uiText('正在准备你的画面')
+                        : uiText('让第一个画面在这里诞生')}
               </h3>
               <p>
                 {current?.error ??
-                  (active ? '可以收起编辑器，稍后回来查看。' : '选择图片模型，写下你想要的画面。')}
+                  (active
+                    ? uiText('可以收起编辑器，稍后回来查看。')
+                    : uiText('选择图片模型，写下你想要的画面。'))}
               </p>
             </div>
           )}
         </div>
         <div className="image-result-tools image-asset-actions">
-          <span>{fileId ? current?.fileIds.length + ' 张图片' : '暂无图片'}</span>
+          <span>{fileId ? current?.fileIds.length + uiText(' 张图片') : uiText('暂无图片')}</span>
           <div className="row">
             {current?.recoveryAvailable && current.status === 'failed' && (
               <Button small disabled={view.busy} onClick={() => void retryDownload()}>
-                重新下载图片
+                {uiText('重新下载图片')}
               </Button>
             )}
             {fileId && (
@@ -441,7 +444,7 @@ export function StandaloneImageCreationEditor({
                   onClick={() => view.run(() => unwrap(window.studio.media.saveAs({ fileId })))}
                 >
                   <ArrowDownToLine size={15} />
-                  导出
+                  {uiText('导出')}
                 </Button>
                 <Button
                   primary
@@ -452,10 +455,10 @@ export function StandaloneImageCreationEditor({
                   {current?.saved[fileId] ? (
                     <>
                       <Check size={15} />
-                      已存入素材
+                      {uiText('已存入素材')}
                     </>
                   ) : (
-                    '存入素材'
+                    uiText('存入素材')
                   )}
                 </Button>
               </>
@@ -465,7 +468,7 @@ export function StandaloneImageCreationEditor({
         {visible.length > 0 && (
           <div className="image-history-heading">
             <History size={15} />
-            <span>生成记录</span>
+            <span>{uiText('生成记录')}</span>
             <span className="muted">{visible.length}</span>
           </div>
         )}
@@ -475,7 +478,7 @@ export function StandaloneImageCreationEditor({
               <button
                 type="button"
                 key={id}
-                aria-label="选择生成图片"
+                aria-label={uiText('选择生成图片')}
                 aria-pressed={fileId === id}
                 onClick={() => setSelectedFile(id)}
               >
@@ -501,23 +504,23 @@ export function StandaloneImageCreationEditor({
                   <strong>{record.name}</strong>
                   <small>
                     {record.source === 'workflow' ? 'ComfyUI' : record.model} ·{' '}
-                    {new Date(record.createdAt).toLocaleTimeString()}
+                    {new Date(record.createdAt).toLocaleTimeString(getInterfaceLanguage())}
                   </small>
                 </span>
-                <Status value={record.followUpStoppedAt ? '已停止跟进' : record.status} />
+                <Status value={record.followUpStoppedAt ? uiText('已停止跟进') : record.status} />
               </button>
             ))}
           </div>
         )}
         {current && (
           <details className="image-submission-details">
-            <summary>生成详情</summary>
+            <summary>{uiText('生成详情')}</summary>
             <dl>
-              <dt>实际提交提示词</dt>
+              <dt>{uiText('实际提交提示词')}</dt>
               <dd>{current.finalPrompt ?? current.prompt}</dd>
               {current.error && (
                 <>
-                  <dt>任务详情</dt>
+                  <dt>{uiText('任务详情')}</dt>
                   <dd>{current.error}</dd>
                 </>
               )}
@@ -527,12 +530,12 @@ export function StandaloneImageCreationEditor({
       </ImageCreationLayout>
       {expandOpen && (
         <Modal
-          title="简单描述"
+          title={uiText('简单描述')}
           onClose={() => {
             if (!expanding) setExpandOpen(false);
           }}
         >
-          <Field label="简单描述">
+          <Field label={uiText('简单描述')}>
             <Textarea
               rows={6}
               value={simpleDescription}
@@ -541,12 +544,12 @@ export function StandaloneImageCreationEditor({
                 setSimpleDescription(event.target.value);
                 setBrief(event.target.value);
               }}
-              placeholder="写下角色、场景或道具的简单想法…"
+              placeholder={uiText('写下角色、场景或道具的简单想法…')}
             />
           </Field>
           <div className="modal-actions">
             <Button disabled={expanding} onClick={() => setExpandOpen(false)}>
-              关闭
+              {uiText('关闭')}
             </Button>
             <Button
               primary
@@ -556,7 +559,7 @@ export function StandaloneImageCreationEditor({
               onClick={() => void expandDescription()}
             >
               <Sparkles size={15} />
-              {expanding ? '取消编写' : '扩写画面描述'}
+              {expanding ? uiText('取消编写') : uiText('扩写画面描述')}
             </Button>
           </div>
         </Modal>

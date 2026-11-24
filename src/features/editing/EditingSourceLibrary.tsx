@@ -1,6 +1,7 @@
 // 成片剪辑左侧素材栏：只放这次剪辑要用的视频（采用版本、时间轴在用、手动加入、导入），按分镜段落分组。
 // 其他生成版本通过「选择生成版本」弹窗挑进来；单击版本在素材监视器里预览和截取，
 // 拖到时间轴按默认区间添加。音乐与音效和视频放在同一个网格里，拖到音轨添加。
+import { uiText } from '../../renderer/i18n/text';
 import React, { useCallback, useMemo, useState } from 'react';
 import {
   ChevronDown,
@@ -146,19 +147,21 @@ export function EditingSourceLibrary({
           onDragStart={(event) => startDrag(event, source)}
           onClick={() => onPreview(source)}
           onDoubleClick={() => onInsert(source)}
-          aria-label={`预览素材：${label}`}
+          aria-label={uiText('预览素材：{0}', uiText(label))}
           aria-pressed={previewSourceId === source.id}
-          title={`${group?.label ?? label}
-单击在监视器中预览截取，双击插到选中片段之后，拖到时间轴添加整段`}
+          title={uiText(
+            '{0}\n单击在监视器中预览截取，双击插到选中片段之后，拖到时间轴添加整段',
+            group?.label ?? uiText(label),
+          )}
         >
           <span className="edit-source-image">
             <SourceThumbnail source={source} onImage={onThumbnail} />
             <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
-            {take.adopted && <span className="edit-source-adopted">采用</span>}
+            {take.adopted && <span className="edit-source-adopted">{uiText('采用')}</span>}
             {source.roll === 'b-roll' && (
               <span
                 className="edit-source-roll"
-                title="B-roll：不自动铺进视频轨，可按标注插入或拖入"
+                title={uiText('B-roll：不自动铺进视频轨，可按标注插入或拖入')}
               >
                 B-roll
               </span>
@@ -172,14 +175,14 @@ export function EditingSourceLibrary({
             type="button"
             className="edit-source-badge edit-source-locate"
             onClick={() => onLocate(source)}
-            aria-label={`在时间轴上定位：${label}`}
+            aria-label={uiText('在时间轴上定位：{0}', uiText(label))}
             title={
               take.usage > 1
-                ? `时间轴上用了 ${take.usage} 处，点击依次定位`
-                : '点击定位到时间轴上的片段'
+                ? uiText('时间轴上用了 {0} 处，点击依次定位', take.usage)
+                : uiText('点击定位到时间轴上的片段')
             }
           >
-            已用 ×{take.usage}
+            {uiText('已用 ×{0}', take.usage)}
           </button>
         )}
         <span className="edit-source-tools">
@@ -187,8 +190,8 @@ export function EditingSourceLibrary({
             <button
               disabled={busy}
               onClick={() => setVersionDialog({ segmentId: group.segmentId })}
-              aria-label={`选择版本：${group.label}`}
-              title="从这一段的其他生成版本中选择"
+              aria-label={uiText('选择版本：{0}', uiText(group.label))}
+              title={uiText('从这一段的其他生成版本中选择')}
             >
               <Layers size={13} />
             </button>
@@ -197,8 +200,8 @@ export function EditingSourceLibrary({
             <button
               disabled={busy}
               onClick={() => void onLibraryChange([source.id], false)}
-              aria-label={`移出素材栏：${label}`}
-              title="移出素材栏（不删除文件）"
+              aria-label={uiText('移出素材栏：{0}', uiText(label))}
+              title={uiText('移出素材栏（不删除文件）')}
             >
               <X size={13} />
             </button>
@@ -210,7 +213,9 @@ export function EditingSourceLibrary({
 
   // 卡片名称：分镜素材用段落序号加版本（完整标题在悬停说明里），导入素材用文件标题。
   function takeName(take: VideoSourceTake, prefix: string) {
-    const version = take.source.version ? `第 ${take.source.version} 版` : take.source.title;
+    const version = take.source.version
+      ? uiText('第 {0} 版', take.source.version)
+      : take.source.title;
     return prefix ? `${prefix} · ${version}` : version;
   }
 
@@ -233,9 +238,8 @@ export function EditingSourceLibrary({
         className="edit-source edit-source-draggable"
         draggable={!busy}
         onDragStart={(event) => startDrag(event, source)}
-        aria-label={`音频素材：${source.title}`}
-        title={`${source.title}
-拖到配乐或音效轨`}
+        aria-label={uiText('音频素材：{0}', source.title)}
+        title={uiText('{0}\n拖到配乐或音效轨', source.title)}
       >
         <span className="edit-source-image">
           <SourceThumbnail source={source} onImage={onThumbnail} />
@@ -258,7 +262,7 @@ export function EditingSourceLibrary({
   // 参考常见剪辑软件的素材面板：顶部一行小工具按钮，视频、音乐与音效平铺在同一个网格里。
   return (
     <aside className="edit-library">
-      <div className="edit-library-tabs" role="tablist" aria-label="素材类型">
+      <div className="edit-library-tabs" role="tablist" aria-label={uiText('素材类型')}>
         {LIBRARY_TABS.map(({ id, label, Icon }) => {
           const count = id === 'graphics' ? graphicCount : id === 'notes' ? noteCount : 0;
           return (
@@ -266,21 +270,21 @@ export function EditingSourceLibrary({
               key={id}
               role="tab"
               aria-selected={tab === id}
-              aria-label={count ? `${label} ${count}` : label}
+              aria-label={count ? `${label} ${count}` : uiText(label)}
               onClick={() => onTabChange(id)}
             >
               <span className="edit-library-tab-icon" aria-hidden="true">
                 <Icon size={15} strokeWidth={1.8} />
                 {count > 0 && <span className="edit-library-tab-count">{count}</span>}
               </span>
-              <span aria-hidden="true">{label}</span>
+              <span aria-hidden="true">{uiText(label)}</span>
             </button>
           );
         })}
         <button
           className="edit-library-tool edit-library-collapse"
-          aria-label="收起素材栏"
-          title="收起素材栏"
+          aria-label={uiText('收起素材栏')}
+          title={uiText('收起素材栏')}
           onClick={onCollapse}
         >
           <PanelLeftClose size={14} />
@@ -297,47 +301,52 @@ export function EditingSourceLibrary({
               className="edit-library-tool"
               disabled={busy || appendAdoptedCount === 0}
               onClick={onAppendAdopted}
-              aria-label="按分镜补入主轨"
+              aria-label={uiText('按分镜补入主轨')}
               title={
                 appendAdoptedCount
-                  ? `按分镜顺序将 ${appendAdoptedCount} 个已采用视频追加到 V1，跳过已有段落，可撤销`
-                  : '可铺入主轨的已采用视频均已在 V1，无需补入'
+                  ? uiText(
+                      '按分镜顺序将 {0} 个已采用视频追加到 V1，跳过已有段落，可撤销',
+                      appendAdoptedCount,
+                    )
+                  : uiText('可铺入主轨的已采用视频均已在 V1，无需补入')
               }
             >
               <ListPlus size={13} />
-              补入主轨
+              {uiText('补入主轨')}
             </button>
             <button
               className="edit-library-tool"
               disabled={busy}
               onClick={openImportMenu}
-              aria-label="导入素材"
+              aria-label={uiText('导入素材')}
               aria-haspopup="menu"
             >
               <Plus size={13} />
-              导入
+              {uiText('导入')}
               <ChevronDown size={12} />
             </button>
             <button
               className="edit-library-tool"
               disabled={busy}
               onClick={() => setVersionDialog({})}
-              aria-label="选择生成版本"
-              title="从分镜的生成版本中挑选放进素材栏"
+              aria-label={uiText('选择生成版本')}
+              title={uiText('从分镜的生成版本中挑选放进素材栏')}
             >
               <Layers size={13} />
-              版本
+              {uiText('版本')}
             </button>
           </div>
           <div className="edit-source-list">
-            <span className="edit-source-list-title">全部</span>
+            <span className="edit-source-list-title">{uiText('全部')}</span>
             {hasSource ? (
               <div className="edit-source-grid">
                 {renderVideoCards()}
                 {renderAudioCards()}
               </div>
             ) : (
-              <p className="muted">采用生成结果、选择生成版本，或导入本地视频和音频。</p>
+              <p className="muted">
+                {uiText('采用生成结果、选择生成版本，或导入本地视频和音频。')}
+              </p>
             )}
           </div>
         </>
@@ -346,10 +355,10 @@ export function EditingSourceLibrary({
         <ActionMenu
           left={importMenu.left}
           top={importMenu.top}
-          label="导入素材"
+          label={uiText('导入素材')}
           actions={[
-            { label: '导入视频', onSelect: () => onImport('video') },
-            { label: '导入音频', onSelect: () => onImport('audio') },
+            { label: uiText('导入视频'), onSelect: () => onImport('video') },
+            { label: uiText('导入音频'), onSelect: () => onImport('audio') },
           ]}
           onClose={closeImportMenu}
         />

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { ColorPicker, SliderField } from './GraphicProperties';
 import type { EditSubtitle } from './subtitles';
@@ -54,7 +55,7 @@ export function SubtitleStyleFields({
 
   return (
     <div className="graphic-background subtitle-style">
-      <div className="graphic-segments" role="radiogroup" aria-label="字幕样式范围">
+      <div className="graphic-segments" role="radiogroup" aria-label={uiText('字幕样式范围')}>
         <button
           type="button"
           role="radio"
@@ -62,7 +63,7 @@ export function SubtitleStyleFields({
           disabled={busy}
           onClick={() => setScope('video')}
         >
-          本视频默认
+          {uiText('本视频默认')}
         </button>
         <button
           type="button"
@@ -71,38 +72,40 @@ export function SubtitleStyleFields({
           disabled={busy}
           onClick={() => setScope('subtitle')}
         >
-          只改这条
+          {uiText('只改这条')}
         </button>
       </div>
       {scope === 'video' && overridden.length > 0 && (
         <span className="graphic-background-hint">
-          这条字幕单独设置了{overridden.map((field) => STYLE_FIELD_LABELS[field]).join('、')}
-          ，这些项不随默认变化。
+          {uiText(
+            '这条字幕单独设置了{0}，这些项不随默认变化。',
+            overridden.map((field) => STYLE_FIELD_LABELS[field]).join('、'),
+          )}
         </span>
       )}
 
       <SliderField
-        label="最大宽度"
-        ariaLabel="字幕最大宽度"
+        label={uiText('最大宽度')}
+        ariaLabel={uiText('字幕最大宽度')}
         value={look.maxWidth}
         min={MIN_SUBTITLE_WIDTH}
         max={1}
         disabled={busy}
-        format={(value) => `画面的 ${Math.round(value * 100)}%`}
+        format={(value) => uiText('画面的 {0}%', Math.round(value * 100))}
         onChange={(maxWidth) => patch({ maxWidth })}
       />
 
       <div className="graphic-background-row">
-        <span className="graphic-background-label">文字</span>
-        <div className="graphic-swatches" role="radiogroup" aria-label="字幕颜色">
+        <span className="graphic-background-label">{uiText('文字')}</span>
+        <div className="graphic-swatches" role="radiogroup" aria-label={uiText('字幕颜色')}>
           {SUBTITLE_TEXT_COLORS.map((color) => (
             <button
               key={color.value}
               type="button"
               role="radio"
               aria-checked={look.color === color.value}
-              aria-label={color.label}
-              title={color.label}
+              aria-label={uiText(color.label)}
+              title={uiText(color.label)}
               disabled={busy}
               style={{ background: color.value }}
               onClick={() => patch({ color: color.value })}
@@ -112,7 +115,7 @@ export function SubtitleStyleFields({
             className={`graphic-swatch-custom ${isCustom(look.color, SUBTITLE_TEXT_COLORS) ? 'picked' : ''}`}
             role="radio"
             checked={isCustom(look.color, SUBTITLE_TEXT_COLORS)}
-            label="自定义字幕颜色"
+            label={uiText('自定义字幕颜色')}
             value={look.color}
             disabled={busy}
             style={
@@ -124,15 +127,15 @@ export function SubtitleStyleFields({
       </div>
 
       <div className="graphic-background-row">
-        <span className="graphic-background-label">背景</span>
-        <div className="graphic-swatches" role="radiogroup" aria-label="字幕背景">
+        <span className="graphic-background-label">{uiText('背景')}</span>
+        <div className="graphic-swatches" role="radiogroup" aria-label={uiText('字幕背景')}>
           <button
             type="button"
             role="radio"
             className="subtitle-swatch-none"
             aria-checked={!hasBackground}
-            aria-label="无背景"
-            title="无背景"
+            aria-label={uiText('无背景')}
+            title={uiText('无背景')}
             disabled={busy}
             onClick={() => patch({ background: 'none' })}
           />
@@ -142,8 +145,8 @@ export function SubtitleStyleFields({
               type="button"
               role="radio"
               aria-checked={look.background === color.value}
-              aria-label={color.label}
-              title={color.label}
+              aria-label={uiText(color.label)}
+              title={uiText(color.label)}
               disabled={busy}
               style={{ background: color.value }}
               onClick={() => patch({ background: color.value })}
@@ -153,7 +156,7 @@ export function SubtitleStyleFields({
             className={`graphic-swatch-custom ${hasBackground && isCustom(look.background, SUBTITLE_BACKGROUNDS) ? 'picked' : ''}`}
             role="radio"
             checked={hasBackground && isCustom(look.background, SUBTITLE_BACKGROUNDS)}
-            label="自定义字幕背景颜色"
+            label={uiText('自定义字幕背景颜色')}
             value={hasBackground ? look.background : '#000000'}
             disabled={busy}
             style={
@@ -167,8 +170,8 @@ export function SubtitleStyleFields({
       </div>
       {hasBackground && (
         <SliderField
-          label="背景不透明度"
-          ariaLabel="字幕背景不透明度"
+          label={uiText('背景不透明度')}
+          ariaLabel={uiText('字幕背景不透明度')}
           value={look.backgroundOpacity}
           min={MIN_SUBTITLE_BACKGROUND_OPACITY}
           max={1}
@@ -179,14 +182,18 @@ export function SubtitleStyleFields({
       )}
       {hasBackground && (
         <SliderField
-          label="背景圆角"
-          ariaLabel="字幕背景圆角"
+          label={uiText('背景圆角')}
+          ariaLabel={uiText('字幕背景圆角')}
           value={look.backgroundRadius}
           min={0}
           max={1}
           disabled={busy}
           format={(value) =>
-            value === 0 ? '直角' : value === 1 ? '两端半圆' : `${Math.round(value * 100)}%`
+            value === 0
+              ? uiText('直角')
+              : value === 1
+                ? uiText('两端半圆')
+                : `${Math.round(value * 100)}%`
           }
           onChange={(backgroundRadius) => patch({ backgroundRadius })}
         />
@@ -199,7 +206,7 @@ export function SubtitleStyleFields({
           disabled={busy}
           onClick={() => onChangeOwn(undefined)}
         >
-          恢复为本视频默认
+          {uiText('恢复为本视频默认')}
         </button>
       )}
     </div>

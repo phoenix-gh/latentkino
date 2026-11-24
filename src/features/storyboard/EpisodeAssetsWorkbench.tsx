@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
 import {
@@ -204,9 +205,9 @@ function EpisodeAssetsSession({
       const active = isJobFollowUpActive(job);
       observedActiveJobs.current.set(job.id, active);
       if (!wasActive || active || job.followUpStoppedAt) continue;
-      const assetName = assets.find((asset) => asset.id === job.assetId)?.name ?? '素材';
+      const assetName = assets.find((asset) => asset.id === job.assetId)?.name ?? uiText('素材');
       if (job.status === 'succeeded') {
-        toast.success(`${assetName}：图片已生成，可预览后采用。`, { duration: 3500 });
+        toast.success(uiText('{0}：图片已生成，可预览后采用。', assetName), { duration: 3500 });
       } else if (job.status === 'failed' || job.status === 'interrupted') {
         toast.error(`${assetName}：${STATUS[job.status]}${job.error ? ` · ${job.error}` : ''}`, {
           duration: 6500,
@@ -284,12 +285,12 @@ function EpisodeAssetsSession({
     onDirtyChange(dirty);
     setGuard(async (next) => {
       if (lock.current) {
-        setNotice('操作进行中，请稍候再离开。');
+        setNotice(uiText('操作进行中，请稍候再离开。'));
         return;
       }
       if (!(await prepareEditorAction())) return;
       if (!rowsDirty && !settingsDirty) next();
-      else if (await confirmAction('素材有未保存修改，放弃修改并离开？')) next();
+      else if (await confirmAction(uiText('素材有未保存修改，放弃修改并离开？'))) next();
     });
     const unregisterUnsavedChanges = registerUnsavedChanges(() => dirty || lock.current);
     return () => {
@@ -317,7 +318,8 @@ function EpisodeAssetsSession({
     if (editorState.current.pending) return false;
     try {
       const saved = await editorState.current.flush?.();
-      if (saved?.dirty && !(await confirmAction('模板有未保存修改，放弃修改？'))) return false;
+      if (saved?.dirty && !(await confirmAction(uiText('模板有未保存修改，放弃修改？'))))
+        return false;
       return true;
     } catch (reason) {
       toast.error(reason instanceof Error ? reason.message : String(reason));
@@ -328,7 +330,10 @@ function EpisodeAssetsSession({
     return action('delete', async () => {
       if (
         !(await confirmAction(
-          `删除本集资产「${a.name}」？将移除资产并放弃其未保存修改，已有分镜、视频和历史图片引用会保留。`,
+          uiText(
+            '删除本集资产「{0}」？将移除资产并放弃其未保存修改，已有分镜、视频和历史图片引用会保留。',
+            a.name,
+          ),
         ))
       )
         return;
@@ -337,7 +342,7 @@ function EpisodeAssetsSession({
         setSelectedId('');
       }
       await refresh();
-      setNotice('资产已删除，已有作品引用保留。');
+      setNotice(uiText('资产已删除，已有作品引用保留。'));
     });
   }
   async function select(asset: ScopedAsset) {
@@ -350,7 +355,7 @@ function EpisodeAssetsSession({
     setShowList(false);
   }
   async function saveRows() {
-    if (rows.some((a) => !a.name.trim())) throw Error('请补全清单中的素材名称。');
+    if (rows.some((a) => !a.name.trim())) throw Error(uiText('请补全清单中的素材名称。'));
     const saved = await unwrap(
       window.studio.authoring.save({
         videoId: workspace.video.id,
@@ -385,15 +390,15 @@ function EpisodeAssetsSession({
       setShowList(false);
       setNotice(
         assetResolutions.some((c) => c.action === 'new_version')
-          ? '清单已确认，新图片正在生成；旧图片和采用状态已保留。'
-          : '素材清单已确认，已按选择处理同名资产。',
+          ? uiText('清单已确认，新图片正在生成；旧图片和采用状态已保留。')
+          : uiText('素材清单已确认，已按选择处理同名资产。'),
       );
     }
   }
   async function prepareConfirmation() {
     const keys = rows.map(extractedAssetKey);
     if (new Set(keys).size !== keys.length)
-      throw Error('清单中存在同类型同名条目，请合并或移除重复条目后确认。');
+      throw Error(uiText('清单中存在同类型同名条目，请合并或移除重复条目后确认。'));
     await saveAll();
     await saveRows();
     const fresh = await unwrap(window.studio.videos.get({ videoId: workspace.video.id })),
@@ -436,14 +441,14 @@ function EpisodeAssetsSession({
       setPicker(false);
       setSelectedId(saved.id);
       setShowList(false);
-      setNotice('已创建本集素材副本；共享素材保持原样。');
+      setNotice(uiText('已创建本集素材副本；共享素材保持原样。'));
     }
   }
   const navigate = async (stage: Stage) => {
     if (busy || !(await prepareEditorAction())) return;
     if (
       !(rowsDirty || settingsDirty) ||
-      (await confirmAction('素材有未保存修改，放弃修改并离开？'))
+      (await confirmAction(uiText('素材有未保存修改，放弃修改并离开？')))
     )
       onStage(stage);
   };
@@ -472,7 +477,7 @@ function EpisodeAssetsSession({
             <article className="ea-suggestion" key={index}>
               <div className="ea-suggestion-title">
                 <NativeSelect
-                  aria-label={`条目 ${index + 1} 类型`}
+                  aria-label={uiText('条目 {0} 类型', index + 1)}
                   disabled={busy}
                   value={row.type}
                   onChange={(e) =>
@@ -487,13 +492,13 @@ function EpisodeAssetsSession({
                 >
                   {Object.entries(TYPES).map(([key, label]) => (
                     <option key={key} value={key}>
-                      {label}
+                      {uiText(label)}
                     </option>
                   ))}
                 </NativeSelect>
                 <Input
-                  aria-label={`条目 ${index + 1} 名称`}
-                  placeholder="素材名称"
+                  aria-label={uiText('条目 {0} 名称', index + 1)}
+                  placeholder={uiText('素材名称')}
                   disabled={busy}
                   value={row.name}
                   onChange={(e) =>
@@ -505,13 +510,13 @@ function EpisodeAssetsSession({
                 <Button
                   small
                   disabled={busy}
-                  aria-label={`移除条目 ${index + 1}`}
+                  aria-label={uiText('移除条目 {0}', index + 1)}
                   onClick={() => setRows((current) => current.filter((_, i) => i !== index))}
                 >
                   <Trash2 size={15} />
                 </Button>
               </div>
-              <Field label="外观与用途">
+              <Field label={uiText('外观与用途')}>
                 <Textarea
                   rows={3}
                   disabled={busy}
@@ -533,7 +538,7 @@ function EpisodeAssetsSession({
       </div>
       <div className="ea-confirm">
         <span className="muted">
-          共享素材确认后关联，本集已有的原样沿用，新素材创建为本集素材。
+          {uiText('共享素材确认后关联，本集已有的原样沿用，新素材创建为本集素材。')}
         </span>
         <Button
           primary
@@ -542,7 +547,7 @@ function EpisodeAssetsSession({
           onClick={() => action('confirm', prepareConfirmation)}
         >
           <Check size={16} />
-          确认素材清单
+          {uiText('确认素材清单')}
         </Button>
       </div>
     </>
@@ -552,21 +557,25 @@ function EpisodeAssetsSession({
       <header className="ea-heading">
         <div>
           <p className="ea-eyebrow">
-            {freeCreation ? '素材准备 / 视频创作' : '故事脚本 / 素材准备 / 视频创作'}
+            {freeCreation
+              ? uiText('素材准备 / 视频创作')
+              : uiText('故事脚本 / 素材准备 / 视频创作')}
           </p>
-          <h1>素材准备</h1>
-          <p className="muted">为本集准备角色、场景和道具。图片可随时补充，不影响开始分镜。</p>
+          <h1>{uiText('素材准备')}</h1>
+          <p className="muted">
+            {uiText('为本集准备角色、场景和道具。图片可随时补充，不影响开始分镜。')}
+          </p>
         </div>
         <div className="ea-actions">
           {!freeCreation && (
             <Button disabled={busy} onClick={() => navigate('script')}>
               <ArrowLeft size={16} />
-              故事脚本
+              {uiText('故事脚本')}
             </Button>
           )}
           <Button disabled={busy || !settings} onClick={() => setSettingsOpen(true)}>
             <Settings2 size={16} />
-            视频设置
+            {uiText('视频设置')}
           </Button>
           <Button
             disabled={busy || (!editorDirty && !rowsDirty)}
@@ -574,10 +583,11 @@ function EpisodeAssetsSession({
             onClick={() => action('save', saveAll)}
           >
             <Save size={16} />
-            保存修改{dirty ? ' *' : ''}
+            {uiText('保存修改')}
+            {dirty ? ' *' : ''}
           </Button>
           <Button primary disabled={busy} onClick={() => navigate('storyboard')}>
-            前往分镜
+            {uiText('前往分镜')}
             <ArrowRight size={16} />
           </Button>
         </div>
@@ -594,23 +604,23 @@ function EpisodeAssetsSession({
             <label className="ea-search">
               <Search size={17} aria-hidden="true" />
               <Input
-                aria-label="搜索本集素材"
-                placeholder="搜索名称或描述"
+                aria-label={uiText('搜索本集素材')}
+                placeholder={uiText('搜索名称或描述')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </label>
             <NativeSelect
-              aria-label="图片状态筛选"
+              aria-label={uiText('图片状态筛选')}
               value={filter}
               onChange={(event) => setFilter(event.target.value as typeof filter)}
             >
-              <option value="all">全部素材</option>
-              <option value="missing">缺图片 / 未采用</option>
-              <option value="ready">已就绪</option>
+              <option value="all">{uiText('全部素材')}</option>
+              <option value="missing">{uiText('缺图片 / 未采用')}</option>
+              <option value="ready">{uiText('已就绪')}</option>
             </NativeSelect>
             <Button disabled={busy} onClick={() => setPicker(true)}>
-              从共享库选择
+              {uiText('从共享库选择')}
             </Button>
           </div>
           <div className="ea-actions">
@@ -623,7 +633,7 @@ function EpisodeAssetsSession({
                     if (
                       (rowsDirty || rows.length) &&
                       !(await confirmAction(
-                        '重新提取将替换当前建议清单，已有素材和图片会保留。继续？',
+                        uiText('重新提取将替换当前建议清单，已有素材和图片会保留。继续？'),
                       ))
                     )
                       return;
@@ -645,7 +655,7 @@ function EpisodeAssetsSession({
                 }
               >
                 <Sparkles size={16} />
-                从脚本提取
+                {uiText('从脚本提取')}
               </Button>
             )}
             <Button
@@ -659,11 +669,11 @@ function EpisodeAssetsSession({
               }}
             >
               <Plus size={16} />
-              添加条目
+              {uiText('添加条目')}
             </Button>
             {!!rows.length && (
               <Button onClick={() => setShowList(!showList)}>
-                {showList ? '收起清单' : `查看清单 · ${rows.length}`}
+                {showList ? uiText('收起清单') : uiText('查看清单 · {0}', rows.length)}
               </Button>
             )}
           </div>
@@ -674,8 +684,8 @@ function EpisodeAssetsSession({
         <section className="ea-library">
           {!visible.length && (
             <Empty
-              title={cards.length ? '没有符合筛选的素材' : '本集还没有素材'}
-              description="确认上方清单，或从共享库选择已有素材及其图片版本。"
+              title={cards.length ? uiText('没有符合筛选的素材') : uiText('本集还没有素材')}
+              description={uiText('确认上方清单，或从共享库选择已有素材及其图片版本。')}
             />
           )}
           {(Object.keys(TYPES) as AssetType[]).map((type) => {
@@ -702,7 +712,7 @@ function EpisodeAssetsSession({
                             className="ea-card-select"
                             disabled={busy}
                             onClick={() => select(a)}
-                            aria-label={`编辑素材 ${name}`}
+                            aria-label={uiText('编辑素材 {0}', name)}
                             aria-pressed={selectedId === a.id}
                             title={assetSummary(a)}
                           >
@@ -712,23 +722,23 @@ function EpisodeAssetsSession({
                               ) : (
                                 <div className="ea-card-empty">
                                   <Icon aria-hidden="true" />
-                                  <span>等待生成参考图</span>
+                                  <span>{uiText('等待生成参考图')}</span>
                                 </div>
                               )}
                             </div>
                             <span className="ea-badge">
                               {job
-                                ? (STATUS[job.status] ?? job.status)
+                                ? (uiText(STATUS[job.status]) ?? job.status)
                                 : adopted(a)
-                                  ? '已采用'
+                                  ? uiText('已采用')
                                   : image
-                                    ? '待采用图片'
-                                    : '未生成'}
+                                    ? uiText('待采用图片')
+                                    : uiText('未生成')}
                             </span>
                             {selectedId === a.id && (
                               <span className="ea-card-check">
                                 <Check size={13} />
-                                已选择
+                                {uiText('已选择')}
                               </span>
                             )}
                             <div className="ea-card-text">
@@ -736,10 +746,10 @@ function EpisodeAssetsSession({
                               <span className="ea-card-type">{TYPES[type]}</span>
                               <span className="sr-only">
                                 {a.videoId
-                                  ? '本集素材'
+                                  ? uiText('本集素材')
                                   : isEpisodeAsset(a, workspace.video.id)
-                                    ? '共享素材 · 本集使用'
-                                    : '共享素材 · 待选择复用'}
+                                    ? uiText('共享素材 · 本集使用')
+                                    : uiText('共享素材 · 待选择复用')}
                               </span>
                             </div>
                           </button>
@@ -748,11 +758,11 @@ function EpisodeAssetsSession({
                               type="button"
                               className="ea-card-delete"
                               disabled={busy || !!job}
-                              aria-label={`删除资产 ${a.name}`}
+                              aria-label={uiText('删除资产 {0}', a.name)}
                               onClick={() => removeAsset(a)}
                             >
                               <Trash2 size={14} />
-                              <span className="sr-only">删除</span>
+                              <span className="sr-only">{uiText('删除')}</span>
                             </button>
                           )}
                         </article>
@@ -802,11 +812,11 @@ function EpisodeAssetsSession({
                         }),
                       );
                       await refresh();
-                      setNotice('已升级为共享素材，版本和本集引用已保留。');
+                      setNotice(uiText('已升级为共享素材，版本和本集引用已保留。'));
                     })
                   }
                 >
-                  升级为共享素材
+                  {uiText('升级为共享素材')}
                 </Button>
               ) : undefined,
             }}
@@ -825,7 +835,7 @@ function EpisodeAssetsSession({
       )}
       {showList && selected && (
         <Modal
-          title="本集素材清单"
+          title={uiText('本集素材清单')}
           wide
           onClose={() => {
             if (!busy) setShowList(false);
@@ -835,8 +845,8 @@ function EpisodeAssetsSession({
         </Modal>
       )}
       {zoom && (
-        <Modal title="参考图预览" wide onClose={() => setZoom(undefined)}>
-          <ImageViewer src={mediaUrl(zoom.fileId)} alt="参考图原图" />
+        <Modal title={uiText('参考图预览')} wide onClose={() => setZoom(undefined)}>
+          <ImageViewer src={mediaUrl(zoom.fileId)} alt={uiText('参考图原图')} />
         </Modal>
       )}
       {confirmation && (
@@ -858,16 +868,18 @@ function EpisodeAssetsSession({
       )}
       {picker && (
         <Modal
-          title="从共享库选择"
+          title={uiText('从共享库选择')}
           wide
           onClose={() => {
             if (!busy) setPicker(false);
           }}
         >
-          <p className="muted">明确选择素材及版本，创建独立的本集副本。同名素材不会自动关联。</p>
+          <p className="muted">
+            {uiText('明确选择素材及版本，创建独立的本集副本。同名素材不会自动关联。')}
+          </p>
           <Input
-            aria-label="搜索共享素材"
-            placeholder="搜索共享素材"
+            aria-label={uiText('搜索共享素材')}
+            placeholder={uiText('搜索共享素材')}
             value={pickerSearch}
             onChange={(e) => setPickerSearch(e.target.value)}
           />
@@ -894,7 +906,7 @@ function EpisodeAssetsSession({
                           loading={pending === `reuse-${v.id}`}
                           onClick={() => action(`reuse-${v.id}`, () => reuse(a, v))}
                         >
-                          采用 v{i + 1}
+                          {uiText('采用 v{0}', i + 1)}
                         </Button>
                       </div>
                     ))}
@@ -905,11 +917,11 @@ function EpisodeAssetsSession({
                     loading={pending === `variant-${a.id}`}
                     onClick={() => action(`variant-${a.id}`, () => reuse(a))}
                   >
-                    仅复制设定为本集变体
+                    {uiText('仅复制设定为本集变体')}
                   </Button>
                 </article>
               ))}
-            {!shared.length && <p className="muted">共享库还没有角色、场景或道具。</p>}
+            {!shared.length && <p className="muted">{uiText('共享库还没有角色、场景或道具。')}</p>}
           </div>
         </Modal>
       )}
@@ -954,19 +966,23 @@ function SharedPickRow({
   onRemove: () => void;
 }) {
   const fromEpisode = !!shared && isEpisodeAsset(shared, videoId);
-  const label = fromEpisode ? `本集${TYPES[row.type]}` : `共享${TYPES[row.type]}`;
+  const label = fromEpisode
+    ? uiText('本集{0}', uiText(TYPES[row.type]))
+    : uiText('共享{0}', uiText(TYPES[row.type]));
   const status = !shared
-    ? '素材已删除，请移除'
+    ? uiText('素材已删除，请移除')
     : fromEpisode
-      ? '沿用，不改名'
+      ? uiText('沿用，不改名')
       : linked
-        ? '已关联本集'
-        : '确认后关联';
+        ? uiText('已关联本集')
+        : uiText('确认后关联');
   const Icon = row.type === 'character' ? UserRound : row.type === 'scene' ? Mountain : Package;
   return (
     <article
       className="ea-suggestion ea-suggestion-shared"
-      aria-label={fromEpisode ? `沿用本集素材 ${row.name}` : `选用共享素材 ${row.name}`}
+      aria-label={
+        fromEpisode ? uiText('沿用本集素材 {0}', row.name) : uiText('选用共享素材 {0}', row.name)
+      }
       title={shared ? assetSummary(shared) : undefined}
     >
       <div className="ea-suggestion-shared-image">
@@ -975,10 +991,15 @@ function SharedPickRow({
       <div className="ea-suggestion-shared-text">
         <strong>{row.name}</strong>
         <span className="muted">
-          {label} · {status}
+          {uiText(label)} · {status}
         </span>
       </div>
-      <Button small disabled={busy} aria-label={`移除条目 ${index + 1}`} onClick={onRemove}>
+      <Button
+        small
+        disabled={busy}
+        aria-label={uiText('移除条目 {0}', index + 1)}
+        onClick={onRemove}
+      >
         <Trash2 size={15} />
       </Button>
     </article>

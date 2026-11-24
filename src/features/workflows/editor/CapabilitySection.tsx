@@ -1,4 +1,5 @@
 /** 生成能力与成品输出：生成方式、提示词写法、时长和尺寸约束，以及取结果的输出节点。 */
+import { uiText } from '../../../renderer/i18n/text';
 import React, { useState } from 'react';
 import { Input } from '../../../components/ui/input';
 import { NativeSelect } from '../../../components/ui/native-select';
@@ -41,14 +42,14 @@ export function CapabilitySection({
   }
 
   return (
-    <section className="workflow-editor-section" aria-label="生成能力">
+    <section className="workflow-editor-section" aria-label={uiText('生成能力')}>
       <div className="workflow-editor-section-heading">
-        <h3>生成能力</h3>
+        <h3>{uiText('生成能力')}</h3>
       </div>
       {isVideo && (
-        <div className="mode-checkboxes" role="group" aria-label="支持的生成方式">
+        <div className="mode-checkboxes" role="group" aria-label={uiText('支持的生成方式')}>
           {GENERATION_MODES.map(([mode, label]) => (
-            <label className="check-row" key={mode} title={label}>
+            <label className="check-row" key={mode} title={uiText(label)}>
               <input
                 type="checkbox"
                 aria-label={mode}
@@ -56,7 +57,7 @@ export function CapabilitySection({
                 onChange={(event) => toggleMode(mode, event.target.checked)}
               />
               {mode}
-              <span className="muted">{label}</span>
+              <span className="muted">{uiText(label)}</span>
             </label>
           ))}
         </div>
@@ -64,16 +65,19 @@ export function CapabilitySection({
       <div className="form-grid three">
         {isVideo && (
           <Field
-            label="提示词写法"
-            hint="编写段落最终提示词时使用的模型写法；自动时按节点类型识别。"
+            label={uiText('提示词写法')}
+            hint={uiText('编写段落最终提示词时使用的模型写法；自动时按节点类型识别。')}
           >
             <NativeSelect
-              aria-label="提示词写法"
+              aria-label={uiText('提示词写法')}
               value={draft.promptAdapterId ?? ''}
               onChange={(event) => onChange({ promptAdapterId: event.target.value || undefined })}
             >
               <option value="">
-                自动（{adapterName(workflowAdapterId({ template: draft.template }))}）
+                {uiText(
+                  '自动（{0}）',
+                  adapterName(workflowAdapterId({ template: draft.template })),
+                )}
               </option>
               {adapterOptions().map((adapter) => (
                 <option key={adapter.id} value={adapter.id}>
@@ -84,7 +88,7 @@ export function CapabilitySection({
           </Field>
         )}
         {isVideo && (
-          <Field label="最长生成时长（秒）">
+          <Field label={uiText('最长生成时长（秒）')}>
             <Input
               type="number"
               min={1}
@@ -94,14 +98,17 @@ export function CapabilitySection({
           </Field>
         )}
         {isVideo && (
-          <Field label="支持的固定时长（可选）" hint="例如 5, 10；留空表示使用时长范围。">
+          <Field
+            label={uiText('支持的固定时长（可选）')}
+            hint={uiText('例如 5, 10；留空表示使用时长范围。')}
+          >
             <Input
               value={durationOptionsText}
               onChange={(event) => onDurationOptionsChange(event.target.value)}
             />
           </Field>
         )}
-        <Field label="最多参考图">
+        <Field label={uiText('最多参考图')}>
           <Input
             type="number"
             min={0}
@@ -109,7 +116,7 @@ export function CapabilitySection({
             onChange={(event) => onChange({ maxReferences: Number(event.target.value) })}
           />
         </Field>
-        <Field label="宽度倍数">
+        <Field label={uiText('宽度倍数')}>
           <Input
             type="number"
             min={1}
@@ -117,7 +124,7 @@ export function CapabilitySection({
             onChange={(event) => onChange({ widthMultiple: Number(event.target.value) })}
           />
         </Field>
-        <Field label="高度倍数">
+        <Field label={uiText('高度倍数')}>
           <Input
             type="number"
             min={1}
@@ -152,20 +159,22 @@ export function OutputNodeSection({
   }
 
   return (
-    <section className="workflow-editor-section" aria-label="成品输出节点">
+    <section className="workflow-editor-section" aria-label={uiText('成品输出节点')}>
       <div className="workflow-editor-section-heading">
-        <h3>成品输出节点</h3>
+        <h3>{uiText('成品输出节点')}</h3>
         <label className="check-row">
           <input
             type="checkbox"
             checked={showAllNodes}
             onChange={(event) => setShowAllNodes(event.target.checked)}
           />
-          显示全部节点
+          {uiText('显示全部节点')}
         </label>
       </div>
       <p className="muted workflow-editor-hint">
-        从这些节点取回生成结果；导入时自动勾选保存类节点，未勾选时保存会按保存类节点识别。
+        {uiText(
+          '从这些节点取回生成结果；导入时自动勾选保存类节点，未勾选时保存会按保存类节点识别。',
+        )}
       </p>
       <div className="output-nodes">
         {nodeIds.map((nodeId) => (
@@ -179,7 +188,7 @@ export function OutputNodeSection({
           </label>
         ))}
         {!showAllNodes && hiddenCount > 0 && (
-          <span className="muted">另有 {hiddenCount} 个节点未列出</span>
+          <span className="muted">{uiText('另有 {0} 个节点未列出', hiddenCount)}</span>
         )}
       </div>
     </section>

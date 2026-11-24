@@ -3,6 +3,7 @@
  * 浮在页面上方、按鼠标位置定位，不改变编辑区布局；点菜单外或按 Esc 关闭，选中一项后关闭。
  * 带 children 的项是二级菜单：鼠标移上或点击时在右侧展开，右侧放不下时在左侧展开。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import './action-menu.css';
@@ -71,7 +72,13 @@ export function ActionMenu({
   }
 
   return createPortal(
-    <div ref={menuRef} className="action-menu" role="menu" aria-label={label} style={position}>
+    <div
+      ref={menuRef}
+      className="action-menu"
+      role="menu"
+      aria-label={uiText(label)}
+      style={position}
+    >
       {actions.map((action) =>
         action.children ? (
           <div
@@ -87,7 +94,7 @@ export function ActionMenu({
               aria-expanded={openLabel === action.label}
               onClick={() => setOpenLabel(action.label)}
             >
-              {action.label}
+              {uiText(action.label)}
               <span className="action-menu-arrow" aria-hidden="true">
                 ›
               </span>
@@ -96,7 +103,7 @@ export function ActionMenu({
               <div
                 className={`action-menu is-submenu${submenuOpensLeft ? ' opens-left' : ''}`}
                 role="menu"
-                aria-label={action.label}
+                aria-label={uiText(action.label)}
               >
                 {action.children.map((child) => (
                   <MenuItem key={child.label} action={child} onSelect={select} />
@@ -133,7 +140,7 @@ function MenuItem({
           {action.checked ? '✓' : ''}
         </span>
       )}
-      {action.label}
+      {uiText(action.label)}
     </button>
   );
 }

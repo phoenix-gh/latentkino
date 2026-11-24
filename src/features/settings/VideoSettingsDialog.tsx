@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { confirmAction } from '../../renderer/dialogs';
@@ -55,7 +56,7 @@ export function VideoSettingsDialog({
 
   async function close() {
     if (busy || editingStyle) return;
-    if (!dirty || (await confirmAction('视频设置有未保存修改，放弃并关闭？'))) onClose();
+    if (!dirty || (await confirmAction(uiText('视频设置有未保存修改，放弃并关闭？')))) onClose();
   }
 
   async function save() {
@@ -94,13 +95,15 @@ export function VideoSettingsDialog({
       <DialogContent className="video-settings-dialog" showCloseButton={false}>
         <header className="vs-heading">
           <div>
-            <DialogTitle>视频设置</DialogTitle>
-            <DialogDescription>设置当前视频的画幅、生成分辨率与视觉风格。</DialogDescription>
+            <DialogTitle>{uiText('视频设置')}</DialogTitle>
+            <DialogDescription>
+              {uiText('设置当前视频的画幅、生成分辨率与视觉风格。')}
+            </DialogDescription>
           </div>
           <Button
             small
             className="vs-close"
-            aria-label="关闭视频设置"
+            aria-label={uiText('关闭视频设置')}
             disabled={busy || editingStyle}
             onClick={close}
           >
@@ -116,9 +119,9 @@ export function VideoSettingsDialog({
               locked={project.ratioLocked}
               onChange={setAspectRatio}
             />
-            <Field label="生成分辨率">
+            <Field label={uiText('生成分辨率')}>
               <NativeSelect
-                aria-label="生成分辨率"
+                aria-label={uiText('生成分辨率')}
                 value={resolution}
                 disabled={busy}
                 onChange={(event) => setResolution(event.target.value as VideoResolution)}
@@ -127,12 +130,12 @@ export function VideoSettingsDialog({
                   (item) => item.generation && item.value === resolution,
                 ) && (
                   <option value={resolution} disabled>
-                    {videoResolutionLabel(resolution)}
+                    {uiText(videoResolutionLabel(resolution))}
                   </option>
                 )}
                 {VIDEO_RESOLUTIONS.filter((item) => item.generation).map((item) => (
                   <option key={item.value} value={item.value}>
-                    {item.label}
+                    {uiText(item.label)}
                   </option>
                 ))}
               </NativeSelect>
@@ -155,12 +158,14 @@ export function VideoSettingsDialog({
                 {error}
               </p>
             ) : (
-              <span className="muted">{dirty ? '有未保存的修改' : '设置已保存'}</span>
+              <span className="muted">
+                {dirty ? uiText('有未保存的修改') : uiText('设置已保存')}
+              </span>
             )}
           </div>
           <div className="vs-footer-actions">
             <Button disabled={busy || editingStyle} onClick={close}>
-              取消
+              {uiText('取消')}
             </Button>
             <Button
               primary
@@ -173,7 +178,7 @@ export function VideoSettingsDialog({
               }
               onClick={save}
             >
-              保存视频设置
+              {uiText('保存视频设置')}
             </Button>
           </div>
         </footer>

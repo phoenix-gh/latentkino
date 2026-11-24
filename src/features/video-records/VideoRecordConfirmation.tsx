@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useRef } from 'react';
 import {
   AlertDialog,
@@ -25,18 +26,20 @@ export function VideoRecordConfirmation({
       }}
     >
       <AlertDialogContent initialFocus={cancelRef} onBackdropClick={() => onChoose('cancel')}>
-        <AlertDialogTitle>保存当前视频制作记录？</AlertDialogTitle>
+        <AlertDialogTitle>{uiText('保存当前视频制作记录？')}</AlertDialogTitle>
         <AlertDialogDescription>
-          当前输入或制作历史尚未保存。选择“不保存”只放弃已保存输入的未保存修改，已有制作记录与生成历史会保留。
+          {uiText(
+            '当前输入或制作历史尚未保存。选择“不保存”只放弃已保存输入的未保存修改，已有制作记录与生成历史会保留。',
+          )}
         </AlertDialogDescription>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelRef} onClick={() => onChoose('cancel')}>
-            取消
+            {uiText('取消')}
           </AlertDialogCancel>
           <AlertDialogAction variant="outline" onClick={() => onChoose('discard')}>
-            不保存
+            {uiText('不保存')}
           </AlertDialogAction>
-          <AlertDialogAction onClick={() => onChoose('save')}>保存</AlertDialogAction>
+          <AlertDialogAction onClick={() => onChoose('save')}>{uiText('保存')}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

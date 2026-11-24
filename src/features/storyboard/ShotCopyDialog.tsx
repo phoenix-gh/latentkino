@@ -2,6 +2,7 @@
  * 复制分镜段：选目标视频（同一项目里按分镜制作的视频，含本视频）和放在哪一段之后。
  * 对话框只负责选择；复制前保存草稿、调用后台和刷新由工作台负责。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Button, Field, Modal, unwrap } from '../../renderer/ui';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -61,19 +62,20 @@ export function ShotCopyDialog({
   }
 
   return (
-    <Modal title={`复制分镜段：${shotTitle}`} onClose={copying ? () => {} : onClose}>
+    <Modal title={uiText('复制分镜段：{0}', shotTitle)} onClose={copying ? () => {} : onClose}>
       <div className="shot-copy-form">
         <p className="muted">
-          复制文字、参考素材和已采用的分镜图、关键帧；生成的视频不复制，到目标视频里重新生成。
-          本集素材按同名素材对应，找不到的显示为缺失素材。
+          {uiText(
+            '复制文字、参考素材和已采用的分镜图、关键帧；生成的视频不复制，到目标视频里重新生成。 本集素材按同名素材对应，找不到的显示为缺失素材。',
+          )}
         </p>
         {error && <p role="alert">{error}</p>}
-        {!targets && !error && <p className="muted">正在读取视频…</p>}
+        {!targets && !error && <p className="muted">{uiText('正在读取视频…')}</p>}
         {targets && (
           <>
-            <Field label="目标视频">
+            <Field label={uiText('目标视频')}>
               <NativeSelect
-                aria-label="目标视频"
+                aria-label={uiText('目标视频')}
                 disabled={copying}
                 value={targetId}
                 onChange={(event) => {
@@ -83,23 +85,27 @@ export function ShotCopyDialog({
               >
                 {targets.map((item) => (
                   <option key={item.videoId} value={item.videoId}>
-                    {item.videoId === videoId ? `${item.title}（本视频）` : item.title}
+                    {item.videoId === videoId ? uiText('{0}（本视频）', item.title) : item.title}
                   </option>
                 ))}
               </NativeSelect>
             </Field>
             {target && (
-              <Field label="放在">
+              <Field label={uiText('放在')}>
                 <NativeSelect
-                  aria-label="插入位置"
+                  aria-label={uiText('插入位置')}
                   disabled={copying}
                   value={String(position)}
                   onChange={(event) => setPosition(Number(event.target.value))}
                 >
-                  <option value="0">最前面</option>
+                  <option value="0">{uiText('最前面')}</option>
                   {target.shots.map((shot, index) => (
                     <option key={shot.id} value={String(index + 1)}>
-                      {`第 ${index + 1} 段「${shot.title || '未命名分镜段'}」之后`}
+                      {uiText(
+                        '第 {0} 段「{1}」之后',
+                        index + 1,
+                        shot.title || uiText('未命名分镜段'),
+                      )}
                     </option>
                   ))}
                 </NativeSelect>
@@ -109,10 +115,10 @@ export function ShotCopyDialog({
         )}
         <div className="modal-actions">
           <Button disabled={copying} onClick={onClose}>
-            取消
+            {uiText('取消')}
           </Button>
           <Button primary disabled={!target || copying} onClick={() => void copy()}>
-            {copying ? '正在复制…' : '复制'}
+            {copying ? uiText('正在复制…') : uiText('复制')}
           </Button>
         </div>
       </div>

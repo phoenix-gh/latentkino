@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useRef } from 'react';
 import { graphicBounds, type EditGraphic, type GraphicCenter } from './graphics';
 
@@ -10,7 +11,7 @@ export function GraphicOutline({
   graphic,
   width,
   height,
-  label = '图文位置',
+  label = uiText('图文位置'),
   onPreview,
   onMove,
 }: {
@@ -50,8 +51,12 @@ export function GraphicOutline({
     <div
       className="edit-graphic-outline"
       role="slider"
-      aria-label={label}
-      aria-valuetext={`水平 ${Math.round(centerX * 100)}%，垂直 ${Math.round(centerY * 100)}%`}
+      aria-label={uiText(label)}
+      aria-valuetext={uiText(
+        '水平 {0}%，垂直 {1}%',
+        Math.round(centerX * 100),
+        Math.round(centerY * 100),
+      )}
       tabIndex={0}
       style={{
         left: `${(bounds.left / width) * 100}%`,

@@ -1,4 +1,5 @@
 /** 宫格与关键帧共用紧凑图片面板；版本来自任务历史，采用关系保存在当前工具草稿。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Download, ImagePlus, Upload, WandSparkles, ZoomIn } from 'lucide-react';
 import { Button, Modal, Status, mediaUrl, unwrap } from '../../renderer/ui';
@@ -61,10 +62,13 @@ export function ToolStoryboardPanel({
   });
   const targetName =
     target.kind === 'grid'
-      ? '宫格故事板'
+      ? uiText('宫格故事板')
       : target.kind === 'last_frame'
-        ? '段尾帧'
-        : `镜头 ${(input.shots?.findIndex((shot) => shot.id === target.shotId) ?? -1) + 1} 关键帧`;
+        ? uiText('段尾帧')
+        : uiText(
+            '镜头 {0} 关键帧',
+            (input.shots?.findIndex((shot) => shot.id === target.shotId) ?? -1) + 1,
+          );
   const availableVersions: ToolBoardVersion[] = [
     ...draft.imports.slice().reverse(),
     ...history.items.flatMap((job) =>
@@ -91,7 +95,7 @@ export function ToolStoryboardPanel({
     grid && !grid.ok
       ? grid.reason
       : target.kind !== 'grid' && !input.shots?.length
-        ? '请先添加镜头。'
+        ? uiText('请先添加镜头。')
         : undefined;
   const adopted = !!version && draft.adopted?.id === version.id;
   const stale = !!version && version.signature !== signature;
@@ -147,14 +151,14 @@ export function ToolStoryboardPanel({
         boardSignature(latest.current, target) !== result.signature ||
         JSON.stringify(storyboardTarget(latest.current, target).prompt) !== promptBefore
       ) {
-        onNotice('内容已变化，未覆盖当前提示词。');
+        onNotice(uiText('内容已变化，未覆盖当前提示词。'));
         return;
       }
       changeDraft({
         prompt: result.prompt,
         promptSignatures: { zh: result.signature, en: result.signature },
       });
-      onNotice('分镜图提示词已编写。');
+      onNotice(uiText('分镜图提示词已编写。'));
     });
   }
   async function generateImage() {
@@ -165,7 +169,7 @@ export function ToolStoryboardPanel({
       if (alive.current) {
         setOffset(0);
         setSubmittedJobId(job.id);
-        onNotice('分镜图任务已加入队列。');
+        onNotice(uiText('分镜图任务已加入队列。'));
       }
     });
   }
@@ -179,7 +183,7 @@ export function ToolStoryboardPanel({
     };
     const imports = storyboardTarget(current, target).imports;
     if (imports.length >= 100) {
-      onNotice('当前分镜图的导入版本已达上限。');
+      onNotice(uiText('当前分镜图的导入版本已达上限。'));
       return;
     }
     changeDraft({ imports: [...imports, version] });
@@ -189,7 +193,7 @@ export function ToolStoryboardPanel({
     await action('import', async () => {
       const selection = await unwrap(
         window.studio.desktop.chooseFiles({
-          title: '导入分镜图片',
+          title: uiText('导入分镜图片'),
           kind: 'open',
           extensions: ['png', 'jpg', 'jpeg', 'webp'],
         }),
@@ -212,10 +216,10 @@ export function ToolStoryboardPanel({
       onChange(adoptBoardVersion(input, target, version, role));
       onNotice(
         role === 'first'
-          ? '已设为首帧。'
+          ? uiText('已设为首帧。')
           : role === 'last'
-            ? '已设为尾帧。'
-            : '已采用分镜图，参考生视频时会一并提交。',
+            ? uiText('已设为尾帧。')
+            : uiText('已采用分镜图，参考生视频时会一并提交。'),
       );
     } catch (error) {
       onNotice(error instanceof Error ? error.message : String(error));
@@ -229,14 +233,14 @@ export function ToolStoryboardPanel({
   }
 
   return (
-    <section className="h3-storyboard-panel" aria-label="分镜图编辑">
-      <div className="h3-board-kind" role="tablist" aria-label="分镜图类型">
+    <section className="h3-storyboard-panel" aria-label={uiText('分镜图编辑')}>
+      <div className="h3-board-kind" role="tablist" aria-label={uiText('分镜图类型')}>
         <button
           role="tab"
           aria-selected={target.kind === 'grid'}
           onClick={() => onTargetChange({ kind: 'grid' })}
         >
-          宫格故事板
+          {uiText('宫格故事板')}
         </button>
         <button
           role="tab"
@@ -244,7 +248,7 @@ export function ToolStoryboardPanel({
           disabled={!input.shots?.length}
           onClick={() => onTargetChange({ kind: 'keyframe', shotId: input.shots![0].id })}
         >
-          关键帧
+          {uiText('关键帧')}
         </button>
         <button
           role="tab"
@@ -252,33 +256,33 @@ export function ToolStoryboardPanel({
           disabled={!input.shots?.length}
           onClick={() => onTargetChange({ kind: 'last_frame' })}
         >
-          尾帧
+          {uiText('尾帧')}
         </button>
       </div>
       {target.kind === 'keyframe' && (
         <NativeSelect
           size="sm"
-          aria-label="关键帧所属镜头"
+          aria-label={uiText('关键帧所属镜头')}
           value={target.shotId}
           onChange={(event) => onTargetChange({ kind: 'keyframe', shotId: event.target.value })}
         >
           {input.shots?.map((shot, index) => (
             <option key={shot.id} value={shot.id}>
-              镜头 {index + 1} · {shot.start}–{shot.end} 秒
+              {uiText('镜头 {0} · {1}–{2} 秒', index + 1, shot.start, shot.end)}
             </option>
           ))}
         </NativeSelect>
       )}
       <div className="h3-board-preview">
         {version ? (
-          <button type="button" onClick={() => setZoom(true)} aria-label="放大分镜图">
+          <button type="button" onClick={() => setZoom(true)} aria-label={uiText('放大分镜图')}>
             <img src={mediaUrl(version.fileId)} alt={targetName} />
             <ZoomIn size={16} />
           </button>
         ) : (
           <div className="h3-board-empty">
             <ImagePlus size={28} />
-            <span>{activeJob ? '分镜图正在生成' : '生成或导入分镜图'}</span>
+            <span>{activeJob ? uiText('分镜图正在生成') : uiText('生成或导入分镜图')}</span>
           </div>
         )}
       </div>
@@ -287,26 +291,26 @@ export function ToolStoryboardPanel({
           <>
             <Status value={activeJob.status} />
             <Button small onClick={cancelJob}>
-              取消任务
+              {uiText('取消任务')}
             </Button>
           </>
         ) : (
           <span title={issue}>
             {stale
-              ? '内容已变化，需要重新生成或导入'
+              ? uiText('内容已变化，需要重新生成或导入')
               : adopted
-                ? '已采用'
+                ? uiText('已采用')
                 : (issue ??
                   (target.kind === 'grid'
-                    ? '只参考镜头设计，不保留格线或素描画风'
-                    : '采用后可作为镜头锚点或首尾帧'))}
+                    ? uiText('只参考镜头设计，不保留格线或素描画风')
+                    : uiText('采用后可作为镜头锚点或首尾帧')))}
           </span>
         )}
       </div>
       <div className="h3-board-actions">
         <Button small primary disabled={!version || stale || !!pending} onClick={() => adopt()}>
           <Check size={13} />
-          采用此版本
+          {uiText('采用此版本')}
         </Button>
         {draft.adopted && (
           <Button
@@ -314,29 +318,29 @@ export function ToolStoryboardPanel({
             disabled={!!pending}
             onClick={() => changeDraft({ adopted: undefined, role: undefined })}
           >
-            取消采用
+            {uiText('取消采用')}
           </Button>
         )}
         {target.kind !== 'grid' && (
           <>
             <Button small disabled={!version || stale || !!pending} onClick={() => adopt('first')}>
-              用作首帧
+              {uiText('用作首帧')}
             </Button>
             <Button small disabled={!version || stale || !!pending} onClick={() => adopt('last')}>
-              用作尾帧
+              {uiText('用作尾帧')}
             </Button>
           </>
         )}
         <Button small disabled={!!pending} onClick={importImage}>
           <Upload size={13} />
-          导入图片
+          {uiText('导入图片')}
         </Button>
         <Button small disabled={!!pending} onClick={() => setFavoritesOpen(true)}>
-          从收藏库选择
+          {uiText('从收藏库选择')}
         </Button>
         {target.kind !== 'grid' && videoFileId && (
           <Button small disabled={!!pending} onClick={() => setCaptureOpen(true)}>
-            截取当前视频
+            {uiText('截取当前视频')}
           </Button>
         )}
         {version && (
@@ -354,20 +358,20 @@ export function ToolStoryboardPanel({
             }
           >
             <Download size={13} />
-            保存
+            {uiText('保存')}
           </Button>
         )}
       </div>
       {!!versions.length && (
-        <div className="h3-board-versions" aria-label="分镜图版本">
+        <div className="h3-board-versions" aria-label={uiText('分镜图版本')}>
           {versions.map((item, index) => (
             <button
               key={item.id}
-              aria-label={`分镜图版本 ${index + 1}`}
+              aria-label={uiText('分镜图版本 {0}', index + 1)}
               aria-pressed={version?.id === item.id}
               onClick={() => setSelectedId(item.id)}
             >
-              <img src={mediaUrl(item.fileId)} alt={`版本 ${index + 1}`} />
+              <img src={mediaUrl(item.fileId)} alt={uiText('版本 {0}', index + 1)} />
               {draft.adopted?.id === item.id && <Check size={12} />}
             </button>
           ))}
@@ -376,20 +380,20 @@ export function ToolStoryboardPanel({
       {history.total > 20 && (
         <div className="h3-history-paging">
           <Button small disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 20))}>
-            上一页
+            {uiText('上一页')}
           </Button>
           <Button
             small
             disabled={offset + 20 >= history.total}
             onClick={() => setOffset(offset + 20)}
           >
-            下一页
+            {uiText('下一页')}
           </Button>
         </div>
       )}
       <div className="h3-board-prompt-heading">
-        <span>{target.kind === 'grid' ? '宫格提示词' : '关键帧提示词'}</span>
-        <div role="tablist" aria-label="分镜图提示词语言">
+        <span>{target.kind === 'grid' ? uiText('宫格提示词') : uiText('关键帧提示词')}</span>
+        <div role="tablist" aria-label={uiText('分镜图提示词语言')}>
           {(['zh', 'en'] as const).map((value) => (
             <button
               key={value}
@@ -397,7 +401,7 @@ export function ToolStoryboardPanel({
               aria-selected={language === value}
               onClick={() => changeDraft({ language: value })}
             >
-              {value === 'zh' ? '中文' : 'English'}
+              {value === 'zh' ? uiText('中文') : 'English'}
             </button>
           ))}
         </div>
@@ -408,12 +412,12 @@ export function ToolStoryboardPanel({
           onClick={writePrompt}
         >
           <WandSparkles size={13} />
-          编写
+          {uiText('编写')}
         </Button>
       </div>
       <PromptTextEditor
         key={language}
-        aria-label={language === 'zh' ? '中文分镜图提示词' : 'English 分镜图提示词'}
+        aria-label={language === 'zh' ? uiText('中文分镜图提示词') : uiText('English 分镜图提示词')}
         value={draft.prompt[language]}
         disabled={!!pending}
         onChange={(value) =>
@@ -423,7 +427,7 @@ export function ToolStoryboardPanel({
             promptSignatures: { ...draft.promptSignatures, [language]: signature },
           })
         }
-        placeholder="根据镜头自动编写，也可直接填写"
+        placeholder={uiText('根据镜头自动编写，也可直接填写')}
       />
       <div className="h3-board-generate">
         <Button
@@ -433,17 +437,17 @@ export function ToolStoryboardPanel({
           loading={pending === 'generate'}
           onClick={generateImage}
         >
-          {target.kind === 'grid' ? '生成宫格故事板' : '生成关键帧'}
+          {target.kind === 'grid' ? uiText('生成宫格故事板') : uiText('生成关键帧')}
         </Button>
         {history.items[0]?.error && (
           <details>
-            <summary>任务详情</summary>
+            <summary>{uiText('任务详情')}</summary>
             <p>{history.items[0].error}</p>
           </details>
         )}
       </div>
       {zoom && version && (
-        <Modal title="分镜图片预览" wide onClose={() => setZoom(false)}>
+        <Modal title={uiText('分镜图片预览')} wide onClose={() => setZoom(false)}>
           <ImageViewer src={mediaUrl(version.fileId)} />
         </Modal>
       )}
@@ -515,7 +519,7 @@ function ToolFrameCapture({
   }
   return (
     <Modal
-      title="截取视频画面"
+      title={uiText('截取视频画面')}
       wide
       onClose={() => {
         if (!pending) onClose();
@@ -525,7 +529,7 @@ function ToolFrameCapture({
         <video className="full-preview" src={source} ref={videoRef} controls preload="metadata" />
       )}
       <Button primary disabled={!source || pending} loading={pending} onClick={capture}>
-        使用当前画面
+        {uiText('使用当前画面')}
       </Button>
     </Modal>
   );

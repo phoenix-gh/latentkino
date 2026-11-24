@@ -1,3 +1,5 @@
+import { isWritingCancelled } from '../authoring/useStreamingGeneration';
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { imageSizeRatio } from '../../shared/image-generation';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -152,7 +154,7 @@ export function AssetImageCreationEditor({
     try {
       await action();
     } catch (reason) {
-      if ((reason instanceof Error ? reason.message : String(reason)) !== '已取消编写。')
+      if (!isWritingCancelled(reason))
         toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
       locked.current = false;
@@ -189,11 +191,11 @@ export function AssetImageCreationEditor({
   async function toggleExpansion() {
     const active = expansionRequest.current;
     if (active) {
-      if (!(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (!(await confirmAction(uiText('确定取消当前提示词编写？')))) return;
       if (expansionRequest.current !== active) return;
       active.cancelled = true;
       await unwrap(window.studio.authoring.cancel({ requestId: active.id }));
-      toast.info('已取消编写。');
+      toast.info(uiText('已取消编写。'));
       return;
     }
     const request = { id: crypto.randomUUID(), cancelled: false };
@@ -206,7 +208,7 @@ export function AssetImageCreationEditor({
   }
 
   async function generateImage() {
-    if (!connection.target) throw Error('请选择图片模型或工作流。');
+    if (!connection.target) throw Error(uiText('请选择图片模型或工作流。'));
     const saved = await flush();
     const source = assetWithDraft(asset, saved);
     const assembled = await unwrap(
@@ -268,11 +270,15 @@ export function AssetImageCreationEditor({
       }),
     );
     await onRefresh();
-    toast.success('已采纳为正式素材。', { duration: 3500 });
+    toast.success(uiText('已采纳为正式素材。'), { duration: 3500 });
   }
 
   async function removeVersion(version: AssetVersion) {
-    if (!(await confirmAction('删除这个历史版本？删除后无法恢复。', { confirmLabel: '删除' })))
+    if (
+      !(await confirmAction(uiText('删除这个历史版本？删除后无法恢复。'), {
+        confirmLabel: uiText('删除'),
+      }))
+    )
       return;
     await unwrap(
       window.studio.assets.removeVersion({
@@ -283,7 +289,7 @@ export function AssetImageCreationEditor({
     if (selectedVersionId === version.id) setSelectedVersionId(undefined);
     if (zoom?.id === version.id) setZoom(undefined);
     await onRefresh();
-    toast.success('已删除历史版本。', { duration: 3500 });
+    toast.success(uiText('已删除历史版本。'), { duration: 3500 });
   }
 
   async function retryDownload() {
@@ -344,16 +350,16 @@ export function AssetImageCreationEditor({
               type={draft.type}
               status={
                 error
-                  ? '保存失败'
+                  ? uiText('保存失败')
                   : !ready
-                    ? '读取草稿…'
+                    ? uiText('读取草稿…')
                     : saving
-                      ? '保存中…'
+                      ? uiText('保存中…')
                       : dirty
-                        ? `${secondsUntilSave ?? 10} 秒后自动保存`
-                        : '已自动保存'
+                        ? uiText('{0} 秒后自动保存', secondsUntilSave ?? 10)
+                        : uiText('已自动保存')
               }
-              statusTitle={error || 'last edit · 最近编辑'}
+              statusTitle={error || uiText('last edit · 最近编辑')}
             />
             {error && (
               <Button
@@ -365,7 +371,7 @@ export function AssetImageCreationEditor({
                   })
                 }
               >
-                重试保存
+                {uiText('重试保存')}
               </Button>
             )}
           </div>
@@ -386,7 +392,7 @@ export function AssetImageCreationEditor({
       >
         <section
           role="complementary"
-          aria-label={videoId ? '素材编辑' : '共享素材编辑'}
+          aria-label={videoId ? uiText('素材编辑') : uiText('共享素材编辑')}
           className="asset-image-creation"
         >
           <ImageCreationLayout controls={controls}>
@@ -394,12 +400,14 @@ export function AssetImageCreationEditor({
               type="button"
               className="image-stage image-asset-preview"
               disabled={!preview}
-              aria-label="放大预览参考图"
+              aria-label={uiText('放大预览参考图')}
               onClick={() => setZoom(preview)}
             >
               {latestJob && (latestJob.status !== 'succeeded' || latestJob.followUpStoppedAt) && (
                 <span className="image-stage-status">
-                  <Status value={latestJob.followUpStoppedAt ? '已停止跟进' : latestJob.status} />
+                  <Status
+                    value={latestJob.followUpStoppedAt ? uiText('已停止跟进') : latestJob.status}
+                  />
                 </span>
               )}
               {preview ? (
@@ -407,23 +415,27 @@ export function AssetImageCreationEditor({
                   <MediaImage fileId={preview.fileId} alt={draft.name} />
                   <span className="image-asset-zoom">
                     <ZoomIn size={15} />
-                    放大预览
+                    {uiText('放大预览')}
                   </span>
                 </>
               ) : (
                 <div className="image-stage-empty">
                   <ImagePlus size={38} />
-                  <h3>{activeJob ? '正在准备你的画面' : '让第一个画面在这里诞生'}</h3>
-                  <p>{latestJob?.error || '填写画面描述，或从简单描述扩写后生成。'}</p>
+                  <h3>
+                    {activeJob ? uiText('正在准备你的画面') : uiText('让第一个画面在这里诞生')}
+                  </h3>
+                  <p>{latestJob?.error || uiText('填写画面描述，或从简单描述扩写后生成。')}</p>
                 </div>
               )}
             </button>
             <div className="image-result-tools image-asset-actions">
-              <span>{preview ? (adopted ? '已采纳' : '待采纳') : '暂无图片'}</span>
+              <span>
+                {preview ? (adopted ? uiText('已采纳') : uiText('待采纳')) : uiText('暂无图片')}
+              </span>
               <div className="row">
                 <Button small onClick={onHistory}>
                   <History size={15} />
-                  生成历史
+                  {uiText('生成历史')}
                 </Button>
                 <Button
                   small
@@ -431,7 +443,7 @@ export function AssetImageCreationEditor({
                   onClick={() => runAction('import', importImage)}
                 >
                   <Upload size={15} />
-                  导入图片
+                  {uiText('导入图片')}
                 </Button>
                 {preview && (
                   <Button
@@ -442,15 +454,15 @@ export function AssetImageCreationEditor({
                     }
                   >
                     <ArrowDownToLine size={15} />
-                    导出
+                    {uiText('导出')}
                   </Button>
                 )}
                 {canDeletePreview && preview && (
                   <Button
                     small
                     disabled={busy}
-                    aria-label="删除当前历史版本"
-                    title="删除当前选中的历史版本"
+                    aria-label={uiText('删除当前历史版本')}
+                    title={uiText('删除当前选中的历史版本')}
                     onClick={() => runAction('remove-version', () => removeVersion(preview))}
                   >
                     <Trash2 size={15} />
@@ -458,7 +470,7 @@ export function AssetImageCreationEditor({
                 )}
                 {recoverableJob ? (
                   <Button small disabled={busy} onClick={() => runAction('retry', retryDownload)}>
-                    重新下载图片
+                    {uiText('重新下载图片')}
                   </Button>
                 ) : (
                   preview &&
@@ -467,11 +479,11 @@ export function AssetImageCreationEditor({
                       primary
                       small
                       disabled={busy || !ready}
-                      title="采纳当前选中的图片及生成时的完整快照，保留之后的最近编辑。"
+                      title={uiText('采纳当前选中的图片及生成时的完整快照，保留之后的最近编辑。')}
                       onClick={() => runAction('adopt', adoptImage)}
                     >
                       <Check size={15} />
-                      采纳
+                      {uiText('采纳')}
                     </Button>
                   )
                 )}
@@ -479,7 +491,7 @@ export function AssetImageCreationEditor({
             </div>
             <div className="image-history-heading">
               <History size={15} />
-              <span>生成记录</span>
+              <span>{uiText('生成记录')}</span>
               <span className="muted">{history.length}</span>
             </div>
             <div className="image-asset-history">
@@ -491,34 +503,39 @@ export function AssetImageCreationEditor({
                     key={version.id}
                     className={isSelected ? 'is-selected' : undefined}
                     aria-pressed={isSelected}
-                    aria-label={`选择历史图片 ${new Date(version.createdAt).toLocaleString()}`}
+                    aria-label={uiText(
+                      '选择历史图片 {0}',
+                      new Date(version.createdAt).toLocaleString(getInterfaceLanguage()),
+                    )}
                     onClick={() => setSelectedVersionId(version.id)}
                   >
                     <MediaImage fileId={version.fileId} alt={draft.name} />
                     <span className="image-asset-history-meta">
                       <time dateTime={version.createdAt}>
-                        {new Date(version.createdAt).toLocaleTimeString()}
+                        {new Date(version.createdAt).toLocaleTimeString(getInterfaceLanguage())}
                       </time>
                       {version.id === asset.adoptedVersionId && (
-                        <Badge variant="secondary">已采纳</Badge>
+                        <Badge variant="secondary">{uiText('已采纳')}</Badge>
                       )}
                     </span>
                   </button>
                 );
               })}
-              {!history.length && <p className="muted">生成或导入的图片会保存在这里。</p>}
+              {!history.length && (
+                <p className="muted">{uiText('生成或导入的图片会保存在这里。')}</p>
+              )}
             </div>
           </ImageCreationLayout>
         </section>
       </ImageCreationEditorFrame>
       {descriptionOpen && (
         <Modal
-          title="简单描述"
+          title={uiText('简单描述')}
           onClose={() => {
             if (!busy) setDescriptionOpen(false);
           }}
         >
-          <Field label="简单描述">
+          <Field label={uiText('简单描述')}>
             <Textarea
               rows={9}
               disabled={busy}
@@ -530,7 +547,7 @@ export function AssetImageCreationEditor({
           </Field>
           <div className="modal-actions">
             <Button disabled={busy} onClick={() => setDescriptionOpen(false)}>
-              关闭
+              {uiText('关闭')}
             </Button>
             <Button
               primary
@@ -541,13 +558,13 @@ export function AssetImageCreationEditor({
               }
               onClick={() => void toggleExpansion()}
             >
-              {pending === 'expand' ? '取消编写' : '扩写画面描述'}
+              {pending === 'expand' ? uiText('取消编写') : uiText('扩写画面描述')}
             </Button>
           </div>
         </Modal>
       )}
       {zoom && (
-        <Modal title="参考图预览" wide onClose={() => setZoom(undefined)}>
+        <Modal title={uiText('参考图预览')} wide onClose={() => setZoom(undefined)}>
           <ImageViewer src={mediaUrl(zoom.fileId)} alt={draft.name} />
         </Modal>
       )}

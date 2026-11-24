@@ -1,3 +1,4 @@
+import { uiText } from './i18n/text';
 import { registerUnsavedChanges } from './dialogs';
 import { readEditingSession, restoredStage, writeEditingSession } from './editing-session';
 import { ComfyPage } from '../features/comfy/ComfyPage';
@@ -14,6 +15,8 @@ import { CoverWorkbench } from '../features/cover/CoverWorkbench';
 import { ProjectVideos } from './ProjectVideos';
 import { Input } from '../components/ui/input';
 import { NativeSelect } from '../components/ui/native-select';
+import { LanguageToggle } from './i18n/LanguageToggle';
+import { useInterfaceLanguage } from './i18n/useInterfaceLanguage';
 import { ThemeToggle } from './theme';
 import { Toaster } from '../components/ui/sonner';
 import { toast as notify } from 'sonner';
@@ -50,6 +53,7 @@ import { SettingsPage } from '../features/settings/SettingsPage';
 import { ProjectSettings } from '../features/projects/ProjectSettings';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
 export default function App() {
+  useInterfaceLanguage();
   const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
   const lastProjectPage = useRef('videos');
   const [comfyInitialTab, setComfyInitialTab] = useState('workflow');
@@ -280,15 +284,15 @@ export default function App() {
         <span className="breadcrumb">
           {navigationScope === 'tools'
             ? page === 'tools'
-              ? '工具箱 / H3 视频生成'
+              ? uiText('工具箱 / H3 视频生成')
               : page === 'image-tool'
-                ? '工具箱 / 图片生成'
+                ? uiText('工具箱 / 图片生成')
                 : page === 'speech-tool'
-                  ? '工具箱 / 语音生成'
+                  ? uiText('工具箱 / 语音生成')
                   : page === 'favorites'
-                    ? '工具箱 / 收藏库'
-                    : '工具箱'
-            : (project?.name ?? '项目')}
+                    ? uiText('工具箱 / 收藏库')
+                    : uiText('工具箱')
+            : (project?.name ?? uiText('项目'))}
           {page === 'workspace' && workspace && (
             <>
               {' '}
@@ -297,19 +301,20 @@ export default function App() {
           )}
         </span>
         <div className="header-right">
+          <LanguageToggle />
           <ThemeToggle />
           <span>
             <CheckCircle2 size={15} />
-            {hasUnsaved ? '有未保存修改' : '已保存'}
+            {hasUnsaved ? uiText('有未保存修改') : uiText('已保存')}
           </span>
           <TaskDrawerButton />
           <button
             className="text-button"
-            aria-label="打开设置"
+            aria-label={uiText('打开设置')}
             onClick={() => navigate(() => setPage('settings'))}
           >
             <Settings2 size={15} />
-            设置
+            {uiText('设置')}
           </button>
         </div>
       </header>
@@ -318,17 +323,17 @@ export default function App() {
           className="sidebar-scope-panel"
           role="tabpanel"
           id={`${navigationScope}-navigation`}
-          aria-label={navigationScope === 'project' ? '项目导航' : '工具箱导航'}
+          aria-label={navigationScope === 'project' ? uiText('项目导航') : uiText('工具箱导航')}
         >
           {navigationScope === 'project' ? (
             <>
               <div className="project-switcher">
                 <NativeSelect
-                  aria-label="切换项目"
+                  aria-label={uiText('切换项目')}
                   value={projectId}
                   onChange={(e) => navigate(() => void run(() => openProject(e.target.value)))}
                 >
-                  {!projectId && <option value="">选择项目</option>}
+                  {!projectId && <option value="">{uiText('选择项目')}</option>}
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -338,10 +343,10 @@ export default function App() {
                 <FolderOpen size={18} aria-hidden="true" />
               </div>
               <div className="nav-label">
-                项目
+                {uiText('项目')}
                 <button
                   className="icon-button"
-                  aria-label="新建项目"
+                  aria-label={uiText('新建项目')}
                   onClick={() => add('project')}
                 >
                   <Plus size={16} />
@@ -353,28 +358,28 @@ export default function App() {
                   onClick={() => navigate(() => setPage('videos'))}
                 >
                   <Film />
-                  视频列表
+                  {uiText('视频列表')}
                 </button>
                 <button
                   className={page === 'assets' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('assets'))}
                 >
                   <Folder />
-                  共享素材
+                  {uiText('共享素材')}
                 </button>
                 <button
                   className={page === 'project-settings' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('project-settings'))}
                 >
                   <Settings2 />
-                  项目设置
+                  {uiText('项目设置')}
                 </button>
               </nav>
               <div className="nav-label video-nav-label">
-                项目视频
+                {uiText('项目视频')}
                 <button
                   className="icon-button"
-                  aria-label="新建视频"
+                  aria-label={uiText('新建视频')}
                   disabled={!project}
                   onClick={() => add('video')}
                 >
@@ -394,15 +399,15 @@ export default function App() {
                     <span>{v.title}</span>
                   </button>
                 ))}
-                {!videos.length && <p className="nav-empty">还没有视频</p>}
+                {!videos.length && <p className="nav-empty">{uiText('还没有视频')}</p>}
               </div>
               <div className="sidebar-rule" />
-              <div className="nav-label">制作步骤</div>
+              <div className="nav-label">{uiText('制作步骤')}</div>
               <nav className="stage-nav">
                 {getProductionFlow(workspace?.video ?? {}).stages.map((s, i) => (
                   <button
                     key={s}
-                    aria-label={getProductionFlow(workspace?.video ?? {}).labels[i]}
+                    aria-label={uiText(getProductionFlow(workspace?.video ?? {}).labels[i])}
                     disabled={!workspace}
                     className={page === 'workspace' && pageStage === s ? 'active' : ''}
                     onClick={() =>
@@ -414,52 +419,52 @@ export default function App() {
                   >
                     <span className="step-number">{i + 1}</span>
                     {/* 步骤可以随意跳转，确认状态不代表进度，这里不显示完成钩子；需要处理的问题在各页提示。 */}
-                    <span>{getProductionFlow(workspace?.video ?? {}).labels[i]}</span>
+                    <span>{uiText(getProductionFlow(workspace?.video ?? {}).labels[i])}</span>
                   </button>
                 ))}
               </nav>
             </>
           ) : (
             <>
-              <div className="nav-label">工具箱</div>
-              <nav className="project-nav" aria-label="工具列表">
+              <div className="nav-label">{uiText('工具箱')}</div>
+              <nav className="project-nav" aria-label={uiText('工具列表')}>
                 <button
                   className={page === 'tools' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('tools'))}
                 >
                   <Film />
-                  视频生成
+                  {uiText('视频生成')}
                 </button>
                 <button
                   className={page === 'image-tool' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('image-tool'))}
                 >
                   <ImagePlus />
-                  图片生成
+                  {uiText('图片生成')}
                 </button>
                 <button
                   className={page === 'speech-tool' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('speech-tool'))}
                 >
                   <AudioLines />
-                  语音生成
+                  {uiText('语音生成')}
                 </button>
                 <button
                   className={page === 'favorites' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('favorites'))}
                 >
                   <Star />
-                  收藏库
+                  {uiText('收藏库')}
                 </button>
               </nav>
             </>
           )}
         </div>
-        <div className="sidebar-scope-tabs" role="tablist" aria-label="导航范围">
+        <div className="sidebar-scope-tabs" role="tablist" aria-label={uiText('导航范围')}>
           {(
             [
-              { scope: 'project', label: '项目', Icon: FolderOpen },
-              { scope: 'tools', label: '工具箱', Icon: Wrench },
+              { scope: 'project', label: uiText('项目'), Icon: FolderOpen },
+              { scope: 'tools', label: uiText('工具箱'), Icon: Wrench },
             ] as const
           ).map(({ scope, label, Icon }) => (
             <button
@@ -483,11 +488,11 @@ export default function App() {
               }}
             >
               <Icon size={16} />
-              {label}
+              {uiText(label)}
             </button>
           ))}
         </div>
-        <nav className="sidebar-utilities" aria-label="全局工具">
+        <nav className="sidebar-utilities" aria-label={uiText('全局工具')}>
           <button
             className={`sidebar-utility${page === 'comfy' ? ' active' : ''}`}
             aria-current={page === 'comfy' ? 'page' : undefined}
@@ -502,7 +507,7 @@ export default function App() {
             onClick={() => navigate(() => setPage('cloud'))}
           >
             <Cloud size={18} />
-            <span>云 GPU</span>
+            <span>{uiText('云 GPU')}</span>
           </button>
           <button
             className={`sidebar-utility${page === 'settings' ? ' active' : ''}`}
@@ -510,7 +515,7 @@ export default function App() {
             onClick={() => navigate(() => setPage('settings'))}
           >
             <Settings2 size={18} />
-            <span>设置</span>
+            <span>{uiText('设置')}</span>
           </button>
         </nav>
       </aside>
@@ -608,9 +613,9 @@ export default function App() {
               {...props}
             />
           ) : (
-            <Empty title="先创建一个项目">
+            <Empty title={uiText('先创建一个项目')}>
               <Button primary onClick={() => add('project')}>
-                新建项目
+                {uiText('新建项目')}
               </Button>
             </Empty>
           ))}
@@ -627,9 +632,9 @@ export default function App() {
               }}
             />
           ) : (
-            <Empty title="先创建一个项目">
+            <Empty title={uiText('先创建一个项目')}>
               <Button primary onClick={() => add('project')}>
-                新建项目
+                {uiText('新建项目')}
               </Button>
             </Empty>
           ))}
@@ -669,12 +674,12 @@ export default function App() {
           <>
             <div className="page-heading">
               <div>
-                <h1>我的项目</h1>
-                <p>每个项目拥有独立的素材库与制作设定。</p>
+                <h1>{uiText('我的项目')}</h1>
+                <p>{uiText('每个项目拥有独立的素材库与制作设定。')}</p>
               </div>
               <Button primary onClick={() => add('project')}>
                 <Plus size={17} />
-                新建项目
+                {uiText('新建项目')}
               </Button>
             </div>
             <div className="project-list">
@@ -683,7 +688,7 @@ export default function App() {
                   <FolderOpen size={26} />
                   <span>
                     <strong>{p.name}</strong>
-                    <small>{p.style || '尚未设置视觉风格'}</small>
+                    <small>{p.style || uiText('尚未设置视觉风格')}</small>
                   </span>
                   <span>{p.defaultSpec.aspectRatio}</span>
                 </button>
@@ -695,35 +700,40 @@ export default function App() {
       {/* 提示浮在顶部栏中间的空白处，不遮挡右下角的生成、采用等操作按钮。 */}
       <Toaster position="top-center" offset={{ top: 8 }} closeButton />
       {modal && (
-        <Modal title={modal === 'project' ? '新建项目' : '新建视频'} onClose={() => setModal(null)}>
+        <Modal
+          title={modal === 'project' ? uiText('新建项目') : uiText('新建视频')}
+          onClose={() => setModal(null)}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
               saveNew();
             }}
           >
-            <Field label={modal === 'project' ? '项目名称' : '视频名称'}>
+            <Field label={modal === 'project' ? uiText('项目名称') : uiText('视频名称')}>
               <Input
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder={modal === 'project' ? '例如：森林奇遇' : '例如：发光的门'}
+                placeholder={
+                  modal === 'project' ? uiText('例如：森林奇遇') : uiText('例如：发光的门')
+                }
               />
             </Field>
             {modal === 'project' && (
-              <Field label="制作方式" hint="创建后不能修改。">
+              <Field label={uiText('制作方式')} hint={uiText('创建后不能修改。')}>
                 <NativeSelect
                   value={productionMode}
                   onChange={(e) => setProductionMode(e.target.value as ProjectProductionMode)}
                 >
-                  <option value="storyboard">{PRODUCTION_MODE_LABELS.storyboard}</option>
-                  <option value="free">{PRODUCTION_MODE_LABELS.free}</option>
+                  <option value="storyboard">{uiText(PRODUCTION_MODE_LABELS.storyboard)}</option>
+                  <option value="free">{uiText(PRODUCTION_MODE_LABELS.free)}</option>
                 </NativeSelect>
               </Field>
             )}
             {modal === 'video' && (
               <>
-                <Field label="创作方案">
+                <Field label={uiText('创作方案')}>
                   <NativeSelect
                     value={creativeSchemeId}
                     onChange={(e) => setCreativeSchemeId(e.target.value)}
@@ -738,9 +748,9 @@ export default function App() {
               </>
             )}
             <div className="modal-actions">
-              <Button onClick={() => setModal(null)}>取消</Button>
+              <Button onClick={() => setModal(null)}>{uiText('取消')}</Button>
               <Button primary type="submit" disabled={busy || !name.trim()}>
-                创建并打开
+                {uiText('创建并打开')}
               </Button>
             </div>
           </form>

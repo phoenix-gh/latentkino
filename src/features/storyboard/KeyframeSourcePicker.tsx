@@ -2,6 +2,7 @@
  * 关键帧的图片来源：从本集已有的截取画面和素材图片中选一张，或从已采用的视频里截一帧。
  * 选中或截取后由调用方把它加入关键帧并采用；图片本身仍留在原素材里，不会被移动。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import type { Workspace } from '../../shared/domain';
 import { MediaImage, Modal } from '../../renderer/ui';
@@ -39,7 +40,7 @@ export function KeyframeSourcePicker({
 
   if (source === 'capture')
     return (
-      <Modal title={`截取视频画面 · Shot ${shotNumber} 关键帧`} wide onClose={onClose}>
+      <Modal title={uiText('截取视频画面 · Shot {0} 关键帧', shotNumber)} wide onClose={onClose}>
         <ShotFrameCapture
           workspace={workspace}
           shots={shots}
@@ -51,10 +52,10 @@ export function KeyframeSourcePicker({
     );
 
   return (
-    <Modal title={`从素材选择 · Shot ${shotNumber} 关键帧`} wide onClose={onClose}>
+    <Modal title={uiText('从素材选择 · Shot {0} 关键帧', shotNumber)} wide onClose={onClose}>
       <Input
-        placeholder="搜索截取画面、角色、场景或道具"
-        aria-label="搜索关键帧图片"
+        placeholder={uiText('搜索截取画面、角色、场景或道具')}
+        aria-label={uiText('搜索关键帧图片')}
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
@@ -63,7 +64,13 @@ export function KeyframeSourcePicker({
           <article key={asset.id}>
             <h3>
               {asset.name}{' '}
-              <small>{asset.type === 'frame' ? '本集画面' : asset.videoId ? '本集' : '共享'}</small>
+              <small>
+                {asset.type === 'frame'
+                  ? uiText('本集画面')
+                  : asset.videoId
+                    ? uiText('本集')
+                    : uiText('共享')}
+              </small>
             </h3>
             <div>
               {workspace.assetVersions
@@ -75,7 +82,7 @@ export function KeyframeSourcePicker({
                   <button
                     type="button"
                     key={version.id}
-                    aria-label={`选择 ${asset.name} v${index + 1} 作为关键帧`}
+                    aria-label={uiText('选择 {0} v{1} 作为关键帧', asset.name, index + 1)}
                     onClick={() => void onPick(version.id)}
                   >
                     <MediaImage fileId={version.fileId} alt={asset.name} />
@@ -85,7 +92,7 @@ export function KeyframeSourcePicker({
             </div>
           </article>
         ))}
-        {!assets.length && <p className="muted">没有可用的图片。</p>}
+        {!assets.length && <p className="muted">{uiText('没有可用的图片。')}</p>}
       </div>
     </Modal>
   );

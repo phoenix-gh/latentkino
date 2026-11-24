@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import * as React from 'react';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import { XIcon } from 'lucide-react';
@@ -70,7 +71,7 @@ function DialogContent({
             render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" />}
           >
             <XIcon />
-            <span className="sr-only">关闭</span>
+            <span className="sr-only">{uiText('关闭')}</span>
           </DialogClose>
         )}
       </DialogPrimitive.Popup>
@@ -103,7 +104,9 @@ function DialogFooter({
       {...props}
     >
       {children}
-      {showCloseButton && <DialogClose render={<Button variant="outline" />}>关闭</DialogClose>}
+      {showCloseButton && (
+        <DialogClose render={<Button variant="outline" />}>{uiText('关闭')}</DialogClose>
+      )}
     </div>
   );
 }

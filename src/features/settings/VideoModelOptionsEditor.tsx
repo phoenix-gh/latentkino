@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import type { Mode, ModelConfig } from '../../shared/domain';
 import { videoModelModes, videoModelTimeoutMs } from '../../shared/video-generation';
@@ -48,18 +49,20 @@ export function VideoModelOptionsEditor({
   return (
     <div className="image-model-options">
       <Field
-        label="视频接口"
-        hint="服务需提供兼容的 /videos 创建、状态查询及成品下载接口。当前支持文生视频与单张首帧图片。"
+        label={uiText('视频接口')}
+        hint={uiText(
+          '服务需提供兼容的 /videos 创建、状态查询及成品下载接口。当前支持文生视频与单张首帧图片。',
+        )}
       >
-        <Input readOnly value="OpenAI 兼容 Videos" />
+        <Input readOnly value={uiText('OpenAI 兼容 Videos')} />
       </Field>
       <fieldset className="field model-capabilities">
-        <legend>支持的生成方式</legend>
+        <legend>{uiText('支持的生成方式')}</legend>
         <div className="model-capability-options">
           {(
             [
-              ['T2VA', '文生视频'],
-              ['I2VA', '首帧图生视频'],
+              ['T2VA', uiText('文生视频')],
+              ['I2VA', uiText('首帧图生视频')],
             ] as const
           ).map(([mode, label]) => (
             <label className="check-row" key={mode}>
@@ -69,13 +72,16 @@ export function VideoModelOptionsEditor({
                 disabled={modes.includes(mode) && modes.length === 1}
                 onChange={(event) => changeMode(mode, event.target.checked)}
               />
-              {label}
+              {uiText(label)}
             </label>
           ))}
         </div>
       </fieldset>
       <div className="form-grid">
-        <Field label="支持的视频尺寸" hint="使用逗号或空格分隔；留空使用 1280x720、720x1280。">
+        <Field
+          label={uiText('支持的视频尺寸')}
+          hint={uiText('使用逗号或空格分隔；留空使用 1280x720、720x1280。')}
+        >
           <Input
             value={sizesText}
             onChange={(event) => changeSizes(event.target.value)}
@@ -83,8 +89,8 @@ export function VideoModelOptionsEditor({
           />
         </Field>
         <Field
-          label="支持的视频时长（秒）"
-          hint="填写服务实际支持的整数时长；留空使用 4、8、12 秒。"
+          label={uiText('支持的视频时长（秒）')}
+          hint={uiText('填写服务实际支持的整数时长；留空使用 4、8、12 秒。')}
         >
           <Input
             value={durationsText}
@@ -93,8 +99,8 @@ export function VideoModelOptionsEditor({
           />
         </Field>
         <Field
-          label="视频接口请求超时（秒）"
-          hint="控制单次提交、查询与下载请求，不限制远端任务的生成总时长。"
+          label={uiText('视频接口请求超时（秒）')}
+          hint={uiText('控制单次提交、查询与下载请求，不限制远端任务的生成总时长。')}
         >
           <Input
             type="number"

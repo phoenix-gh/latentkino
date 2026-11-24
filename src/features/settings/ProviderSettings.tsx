@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { BrainCircuit, Check, Plus } from 'lucide-react';
 import type { ModelConfig, Provider, Settings } from '../../shared/domain';
@@ -16,9 +17,13 @@ type ProviderSettingsProps = ViewProps & {
 function describeDefaultModel(settings: Settings) {
   if (!settings.defaultModelRef) {
     const candidates = availableModelChoices(settings.providers);
-    if (candidates.length !== 1) return '尚未指定，请在下方选择默认模型。';
+    if (candidates.length !== 1) return uiText('尚未指定，请在下方选择默认模型。');
     const candidate = candidates[0];
-    return `${candidate.model.name || candidate.model.model} · ${candidate.provider.name}（自动使用）`;
+    return uiText(
+      '{0} · {1}（自动使用）',
+      candidate.model.name || candidate.model.model,
+      candidate.provider.name,
+    );
   }
   const defaultProvider = settings.providers.find(
     (provider) => provider.id === settings.defaultModelRef?.providerId,
@@ -31,7 +36,7 @@ function describeDefaultModel(settings: Settings) {
     !defaultModel?.model.trim() ||
     !supportsModelCapability(defaultModel, 'text')
   ) {
-    return '已设默认模型不可用，请重新选择。';
+    return uiText('已设默认模型不可用，请重新选择。');
   }
   return `${defaultModel.name || defaultModel.model} · ${defaultProvider.name}`;
 }
@@ -47,7 +52,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
         window.studio.settings.setDefaultModel({ providerId: provider.id, modelId: model.id }),
       );
       await view.refresh();
-      onNotice(`已将 ${model.name || model.model} 设为工作站默认模型。`);
+      onNotice(uiText('已将 {0} 设为工作站默认模型。', model.name || model.model));
     });
   }
 
@@ -56,30 +61,32 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
       await unwrap(
         window.studio.settings.testModel({ providerId: provider.id, modelId: model.id }),
       );
-      onNotice(`${provider.name} / ${model.name || model.model} 连接测试通过。`);
+      onNotice(uiText('{0} / {1} 连接测试通过。', provider.name, model.name || model.model));
     });
   }
 
   return (
     <>
       <SettingsSectionHeading
-        title="LLM 提供商"
-        description="配置模型的文本、图像与视频能力；图片和视频的默认方案在对应生成设置中选择。"
+        title={uiText('LLM 提供商')}
+        description={uiText(
+          '配置模型的文本、图像与视频能力；图片和视频的默认方案在对应生成设置中选择。',
+        )}
       >
         <Button primary onClick={() => setEditingProvider(null)}>
           <Plus size={16} />
-          新增提供商
+          {uiText('新增提供商')}
         </Button>
       </SettingsSectionHeading>
-      <section className="settings-summary" aria-label="工作站默认模型">
+      <section className="settings-summary" aria-label={uiText('工作站默认模型')}>
         <BrainCircuit size={19} />
-        <strong>默认文本模型</strong>
+        <strong>{uiText('默认文本模型')}</strong>
         <span>{defaultDescription}</span>
       </section>
       {!settings.providers.length ? (
         <Empty
-          title="添加第一个 LLM 提供商"
-          description="支持多个 OpenAI 兼容服务，每个提供商可以配置多个模型。"
+          title={uiText('添加第一个 LLM 提供商')}
+          description={uiText('支持多个 OpenAI 兼容服务，每个提供商可以配置多个模型。')}
         />
       ) : (
         <div className="settings-list">
@@ -87,7 +94,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
             <section
               className="settings-provider panel"
               key={provider.id}
-              aria-label={`LLM 提供商：${provider.name}`}
+              aria-label={uiText('LLM 提供商：{0}', provider.name)}
             >
               <div className="section-heading">
                 <h3>
@@ -95,26 +102,28 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                   {provider.name}
                 </h3>
                 <Button small disabled={view.busy} onClick={() => setEditingProvider(provider)}>
-                  编辑
+                  {uiText('编辑')}
                 </Button>
               </div>
               <dl className="settings-provider-details">
                 <div>
-                  <dt>API 基址</dt>
+                  <dt>{uiText('API 基址')}</dt>
                   <dd>{provider.baseUrl}</dd>
                 </div>
                 <div>
-                  <dt>接口类型</dt>
+                  <dt>{uiText('接口类型')}</dt>
                   <dd>{provider.apiType === 'responses' ? 'Responses' : 'Chat Completions'}</dd>
                 </div>
                 <div>
-                  <dt>状态</dt>
+                  <dt>{uiText('状态')}</dt>
                   <dd>
-                    <Badge variant="secondary">{provider.enabled ? '已启用' : '已停用'}</Badge>
+                    <Badge variant="secondary">
+                      {provider.enabled ? uiText('已启用') : uiText('已停用')}
+                    </Badge>
                   </dd>
                 </div>
               </dl>
-              <h4 className="settings-models-heading">模型列表</h4>
+              <h4 className="settings-models-heading">{uiText('模型列表')}</h4>
               {provider.models.map((model) => {
                 const supportsText = supportsModelCapability(model, 'text');
                 const supportsImage = supportsModelCapability(model, 'image');
@@ -129,10 +138,10 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                     <div className="settings-model-name">
                       <strong>
                         {model.name || model.model}{' '}
-                        {supportsText && <Badge variant="secondary">文本模型</Badge>}
-                        {supportsImage && <Badge variant="secondary">图像模型</Badge>}
-                        {supportsVideo && <Badge variant="secondary">视频模型</Badge>}
-                        {supportsSpeech && <Badge variant="secondary">语音识别</Badge>}
+                        {supportsText && <Badge variant="secondary">{uiText('文本模型')}</Badge>}
+                        {supportsImage && <Badge variant="secondary">{uiText('图像模型')}</Badge>}
+                        {supportsVideo && <Badge variant="secondary">{uiText('视频模型')}</Badge>}
+                        {supportsSpeech && <Badge variant="secondary">{uiText('语音识别')}</Badge>}
                       </strong>
                       <small>{model.model}</small>
                     </div>
@@ -141,7 +150,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                         (isDefault ? (
                           <span className="success-text">
                             <Check size={14} />
-                            默认模型
+                            {uiText('默认模型')}
                           </span>
                         ) : (
                           <Button
@@ -149,7 +158,7 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                             disabled={view.busy || !provider.enabled || !model.model.trim()}
                             onClick={() => setDefaultModel(provider, model)}
                           >
-                            设为默认
+                            {uiText('设为默认')}
                           </Button>
                         ))}
                       {supportsText && (
@@ -158,14 +167,16 @@ export function ProviderSettings({ settings, onNotice, ...view }: ProviderSettin
                           disabled={view.busy || !provider.enabled || !model.model.trim()}
                           onClick={() => testModelConnection(provider, model)}
                         >
-                          测试连接
+                          {uiText('测试连接')}
                         </Button>
                       )}
                     </div>
                   </div>
                 );
               })}
-              {!provider.models.length && <p className="muted">编辑提供商以添加模型。</p>}
+              {!provider.models.length && (
+                <p className="muted">{uiText('编辑提供商以添加模型。')}</p>
+              )}
             </section>
           ))}
         </div>

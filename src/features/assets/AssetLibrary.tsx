@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
 import { assetSummary, isDesignAsset, isVoiceAsset } from '../../shared/asset-content';
@@ -79,7 +80,7 @@ export function AssetLibrary({
   );
   async function prepareEditorAction() {
     if (editorState.current.pending) {
-      toast('操作进行中，请稍候。');
+      toast(uiText('操作进行中，请稍候。'));
       return;
     }
     try {
@@ -94,7 +95,7 @@ export function AssetLibrary({
   async function navigateEditor(next: () => void) {
     const state = await prepareEditorAction();
     if (!state) return;
-    if (state.dirty && !(await confirmAction('有未保存修改，放弃修改并离开？'))) return;
+    if (state.dirty && !(await confirmAction(uiText('有未保存修改，放弃修改并离开？')))) return;
     next();
   }
   /** 有未存入素材的新建草稿时先询问；关闭弹窗视为继续，避免误丢未存入的生成结果。 */
@@ -102,8 +103,14 @@ export function AssetLibrary({
     navigateEditor(async () => {
       if (hasCreationContent(readNewCreationDraft(project.id))) {
         const startOver = await confirmAction(
-          '上次的图片创作还没有存入素材。新建会丢弃这份草稿，其中未存入的生成结果将无法再从这里找回。',
-          { title: '未完成的创作', confirmLabel: '新建', cancelLabel: '继续上次的创作' },
+          uiText(
+            '上次的图片创作还没有存入素材。新建会丢弃这份草稿，其中未存入的生成结果将无法再从这里找回。',
+          ),
+          {
+            title: uiText('未完成的创作'),
+            confirmLabel: uiText('新建'),
+            cancelLabel: uiText('继续上次的创作'),
+          },
         );
         if (startOver) discardNewCreationContent(project.id);
       }
@@ -154,33 +161,33 @@ export function AssetLibrary({
       <label className="shared-asset-search">
         <Search size={18} aria-hidden="true" />
         <Input
-          aria-label="搜索共享素材"
-          placeholder="搜索名称或描述"
+          aria-label={uiText('搜索共享素材')}
+          placeholder={uiText('搜索名称或描述')}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
       </label>
       <NativeSelect
         className="asset-upload-types"
-        aria-label="上传素材类型"
+        aria-label={uiText('上传素材类型')}
         value={uploadType}
         onChange={(e) => setUploadType(e.target.value as Asset['type'])}
       >
-        <option value="character">角色</option>
-        <option value="scene">场景</option>
-        <option value="prop">道具</option>
+        <option value="character">{uiText('角色')}</option>
+        <option value="scene">{uiText('场景')}</option>
+        <option value="prop">{uiText('道具')}</option>
       </NativeSelect>
       <Button disabled={view.busy} onClick={upload}>
         <Upload size={16} />
-        上传素材
+        {uiText('上传素材')}
       </Button>
       <Button disabled={view.busy} onClick={() => void createVoice()}>
         <AudioLines size={16} />
-        新建音色
+        {uiText('新建音色')}
       </Button>
       <Button primary onClick={openNewCreation}>
         <Sparkles size={16} />
-        创作图片
+        {uiText('创作图片')}
       </Button>
     </div>
   );
@@ -231,9 +238,9 @@ export function AssetLibrary({
       observedActiveJobs.current.set(job.id, active);
       if (!wasActive || active || job.followUpStoppedAt) continue;
       if (job.status === 'succeeded')
-        toast.success('图片已生成，可预览后采纳为正式素材。', { duration: 3500 });
+        toast.success(uiText('图片已生成，可预览后采纳为正式素材。'), { duration: 3500 });
       else if (job.status === 'failed' || job.status === 'interrupted')
-        toast.error(job.error || '图片任务未完成。');
+        toast.error(job.error || uiText('图片任务未完成。'));
     }
   }, [jobs]);
   async function refreshAssets() {
@@ -245,7 +252,7 @@ export function AssetLibrary({
     await view.run(async () => {
       if (
         !(await confirmAction(
-          `删除「${asset.name}」？将从素材库移除，已有分镜、视频和历史图片引用会保留。`,
+          uiText('删除「{0}」？将从素材库移除，已有分镜、视频和历史图片引用会保留。', asset.name),
         ))
       )
         return;
@@ -276,25 +283,29 @@ export function AssetLibrary({
       {!embedded && (
         <div className="page-heading ea-heading">
           <div>
-            <h1>共享素材</h1>
-            <p>角色、场景、道具和音色在项目内复用，镜头始终引用选定版本。</p>
+            <h1>{uiText('共享素材')}</h1>
+            <p>{uiText('角色、场景、道具和音色在项目内复用，镜头始终引用选定版本。')}</p>
           </div>
           {entries}
         </div>
       )}
       {embedded && (
         <div className="section-heading">
-          <h2>项目素材</h2>
+          <h2>{uiText('项目素材')}</h2>
           {entries}
         </div>
       )}
       <div className={`ea-layout${selectedAsset || creation ? ' ea-layout-editing' : ''}`}>
-        <section className="ea-library" aria-label="共享素材列表">
+        <section className="ea-library" aria-label={uiText('共享素材列表')}>
           {!assets.length ? (
             <section className="asset-welcome">
               <span className="image-eyebrow">YOUR VISUAL LIBRARY</span>
-              <h2>从一个角色、一处场景开始</h2>
-              <p>上传已有图片，或用 AI 创作新的画面。素材在项目内共享，每个版本都能独立引用。</p>
+              <h2>{uiText('从一个角色、一处场景开始')}</h2>
+              <p>
+                {uiText(
+                  '上传已有图片，或用 AI 创作新的画面。素材在项目内共享，每个版本都能独立引用。',
+                )}
+              </p>
             </section>
           ) : (
             <div className="asset-grid">
@@ -388,9 +399,11 @@ export function AssetLibrary({
         )}
       </div>
       {preview && (
-        <Modal title="素材版本预览" wide onClose={() => setPreview(undefined)}>
+        <Modal title={uiText('素材版本预览')} wide onClose={() => setPreview(undefined)}>
           <ImageViewer src={mediaUrl(preview.fileId)} />
-          <p className="muted">{new Date(preview.createdAt).toLocaleString()}</p>
+          <p className="muted">
+            {new Date(preview.createdAt).toLocaleString(getInterfaceLanguage())}
+          </p>
         </Modal>
       )}
       {historyAsset && (
@@ -475,35 +488,39 @@ export function AssetPicker({
       );
       await onCreated?.();
     } catch (error) {
-      setExtractError(error instanceof Error ? error.message : '尾帧提取失败，请检查上一段视频。');
+      setExtractError(
+        error instanceof Error ? error.message : uiText('尾帧提取失败，请检查上一段视频。'),
+      );
     } finally {
       setExtracting(false);
     }
   };
 
   return (
-    <Modal title="选择引用素材" wide onClose={onClose}>
-      <p className="muted">按选中顺序编号；选择确定的素材版本，避免后续更新影响已制作镜头。</p>
+    <Modal title={uiText('选择引用素材')} wide onClose={onClose}>
+      <p className="muted">
+        {uiText('按选中顺序编号；选择确定的素材版本，避免后续更新影响已制作镜头。')}
+      </p>
       {current && (generationMode ?? current.generationMode) === 'I2VA' && (
         <section className="panel">
           <div className="section-heading">
             <div>
-              <h3>上一段尾帧</h3>
+              <h3>{uiText('上一段尾帧')}</h3>
               <p className="muted">
                 {previous
-                  ? `来源：${previous.title}，使用已采用的视频最后一帧。`
-                  : '第一段没有上一段，请选择项目素材。'}
+                  ? uiText('来源：{0}，使用已采用的视频最后一帧。', previous.title)
+                  : uiText('第一段没有上一段，请选择项目素材。')}
               </p>
             </div>
             <Button
               disabled={extracting || !previous?.adoptedResultId}
               onClick={() => void usePreviousTail()}
             >
-              {extracting ? '正在提取尾帧…' : '使用上一段尾帧'}
+              {extracting ? uiText('正在提取尾帧…') : uiText('使用上一段尾帧')}
             </Button>
           </div>
           {previous && !previous.adoptedResultId && (
-            <p className="muted">请先为上一段采用一个已生成的视频结果。</p>
+            <p className="muted">{uiText('请先为上一段采用一个已生成的视频结果。')}</p>
           )}
           {extractError && <p className="inline-error">{extractError}</p>}
         </section>
@@ -545,7 +562,10 @@ export function AssetPicker({
         })}
       </div>
       {!visibleVersions.length && (
-        <Empty title="项目中还没有参考图片" description="先在共享素材中导入或生成图片。" />
+        <Empty
+          title={uiText('项目中还没有参考图片')}
+          description={uiText('先在共享素材中导入或生成图片。')}
+        />
       )}
       <div className="reference-roles">
         {refs.map((ref, i) => {
@@ -553,31 +573,31 @@ export function AssetPicker({
             asset = assets.find((a) => a.id === version?.assetId);
           return (
             <div key={ref.assetVersionId}>
-              <span>
-                参考 {i + 1} · {asset?.name}
-              </span>
+              <span>{uiText('参考 {0} · {1}', i + 1, asset?.name)}</span>
               <NativeSelect
-                aria-label={`参考 ${i + 1} 用途`}
+                aria-label={uiText('参考 {0} 用途', i + 1)}
                 value={ref.role}
                 disabled={extracting}
                 onChange={(e) =>
                   setRefs(refs.map((r, j) => (j === i ? { ...r, role: e.target.value } : r)))
                 }
               >
-                {Object.entries({ ...TYPE_LABELS, first_frame: '首帧', last_frame: '尾帧' }).map(
-                  ([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ),
-                )}
+                {Object.entries({
+                  ...TYPE_LABELS,
+                  first_frame: uiText('首帧'),
+                  last_frame: uiText('尾帧'),
+                }).map(([v, l]) => (
+                  <option key={v} value={v}>
+                    {l}
+                  </option>
+                ))}
               </NativeSelect>
             </div>
           );
         })}
       </div>
       <div className="modal-actions">
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{uiText('取消')}</Button>
         <Button
           primary
           disabled={extracting}
@@ -586,7 +606,7 @@ export function AssetPicker({
             onClose();
           }}
         >
-          使用所选素材 · {refs.length}
+          {uiText('使用所选素材 · {0}', refs.length)}
         </Button>
       </div>
     </Modal>

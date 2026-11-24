@@ -1,4 +1,5 @@
 /** 提示词设置：按创作方案、模型适配与工具浏览固定模板，并管理用户创作方案。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -106,7 +107,7 @@ export function PromptTemplateBrowser({
     .map((group) => ({
       ...group,
       items: group.items.filter((item) =>
-        `${group.title} ${item.label}`
+        `${uiText(group.title)} ${uiText(item.label)}`
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase()),
       ),
@@ -165,7 +166,7 @@ export function PromptTemplateBrowser({
   }
 
   async function canLeave() {
-    return !dirty || (await confirmAction('当前模板有未保存修改，放弃并切换？'));
+    return !dirty || (await confirmAction(uiText('当前模板有未保存修改，放弃并切换？')));
   }
 
   async function select(path: string) {
@@ -241,7 +242,7 @@ export function PromptTemplateBrowser({
       setCatalog(await loadCatalog());
       toast.success(
         next.outputRequirementsInserted
-          ? '已保存，并在任务提示词末尾自动插入输出格式占位符。'
+          ? uiText('已保存，并在任务提示词末尾自动插入输出格式占位符。')
           : message,
         { duration: 3500 },
       );
@@ -263,18 +264,18 @@ export function PromptTemplateBrowser({
             expectedRevision: state.revision,
           }),
         ),
-      '已保存，之后的编写会使用修改后的模板。',
+      uiText('已保存，之后的编写会使用修改后的模板。'),
     );
   }
 
   function reset() {
     if (!state) return;
     return run(async () => {
-      if (!(await confirmAction('恢复默认将删除这份模板的修改，继续？'))) return;
+      if (!(await confirmAction(uiText('恢复默认将删除这份模板的修改，继续？')))) return;
       return unwrap(
         window.studio.promptTemplates.reset({ path: state.path, expectedRevision: state.revision }),
       );
-    }, '已恢复默认模板。');
+    }, uiText('已恢复默认模板。'));
   }
 
   async function openSchemeDialog(mode: SchemeDialog) {
@@ -299,11 +300,11 @@ export function PromptTemplateBrowser({
         setSchemeDialog(undefined);
         const first = catalogGroups(next, 'schemes', created.id, flow)[0]?.items[0]?.path;
         if (first) await open(first);
-        toast.success('创作方案已创建。');
+        toast.success(uiText('创作方案已创建。'));
       } else {
         const option = await unwrap(window.studio.promptTemplates.schemes());
         const current = option.find((item) => item.id === schemeId);
-        if (!current?.revision) throw new Error('方案已不可用，请重新打开。');
+        if (!current?.revision) throw new Error(uiText('方案已不可用，请重新打开。'));
         await unwrap(
           window.studio.promptTemplates.renameScheme({
             schemeId,
@@ -313,7 +314,7 @@ export function PromptTemplateBrowser({
         );
         setCatalog(await loadCatalog());
         setSchemeDialog(undefined);
-        toast.success('方案名称已更新。');
+        toast.success(uiText('方案名称已更新。'));
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
@@ -327,7 +328,7 @@ export function PromptTemplateBrowser({
     if (dirty && state) setDraft(state.current);
     if (
       !(await confirmAction(
-        `删除创作方案「${selectedScheme?.name ?? ''}」及其模板修改？此操作无法撤销。`,
+        uiText('删除创作方案「{0}」及其模板修改？此操作无法撤销。', selectedScheme?.name ?? ''),
       ))
     )
       return;
@@ -335,7 +336,7 @@ export function PromptTemplateBrowser({
     try {
       const option = await unwrap(window.studio.promptTemplates.schemes());
       const current = option.find((item) => item.id === schemeId);
-      if (!current?.revision) throw new Error('方案已不可用，请重新打开。');
+      if (!current?.revision) throw new Error(uiText('方案已不可用，请重新打开。'));
       await unwrap(
         window.studio.promptTemplates.removeScheme({
           schemeId,
@@ -348,7 +349,7 @@ export function PromptTemplateBrowser({
       setSchemeId(firstScheme);
       const first = catalogGroups(next, 'schemes', firstScheme, flow)[0]?.items[0]?.path;
       if (first) await open(first);
-      toast.success('创作方案已删除。');
+      toast.success(uiText('创作方案已删除。'));
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -359,13 +360,13 @@ export function PromptTemplateBrowser({
   return (
     <div className="prompt-library">
       <div className="prompt-library-toolbar">
-        <div className="prompt-library-categories" role="tablist" aria-label="模板类别">
+        <div className="prompt-library-categories" role="tablist" aria-label={uiText('模板类别')}>
           {(
             [
-              ['schemes', '创作方案'],
-              ['adapters', '模型适配'],
-              ['tools', '工具'],
-              ['fragments', '提示词片段'],
+              ['schemes', uiText('创作方案')],
+              ['adapters', uiText('模型适配')],
+              ['tools', uiText('工具')],
+              ['fragments', uiText('提示词片段')],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -376,23 +377,23 @@ export function PromptTemplateBrowser({
               disabled={pending}
               onClick={() => void changeCategory(key)}
             >
-              {label}
+              {uiText(label)}
             </button>
           ))}
         </div>
         {category === 'schemes' && (
           <div className="prompt-scheme-bar">
             <label className="prompt-scheme-select">
-              <span>创作方案</span>
+              <span>{uiText('创作方案')}</span>
               <NativeSelect
-                aria-label="创作方案"
+                aria-label={uiText('创作方案')}
                 value={schemeId}
                 disabled={pending || !catalog}
                 onChange={(event) => void changeScheme(event.target.value)}
               >
                 {catalog?.schemes.map((scheme) => (
                   <option key={scheme.id} value={scheme.id}>
-                    {scheme.name}
+                    {scheme.id.startsWith('custom:scheme:') ? scheme.name : uiText(scheme.name)}
                   </option>
                 ))}
               </NativeSelect>
@@ -401,8 +402,8 @@ export function PromptTemplateBrowser({
               {isCustomScheme && (
                 <Button
                   small
-                  aria-label="重命名方案"
-                  title="重命名方案"
+                  aria-label={uiText('重命名方案')}
+                  title={uiText('重命名方案')}
                   disabled={pending}
                   onClick={() => void openSchemeDialog('rename')}
                 >
@@ -412,8 +413,8 @@ export function PromptTemplateBrowser({
               {isCustomScheme && (
                 <Button
                   small
-                  aria-label="删除方案"
-                  title="删除方案"
+                  aria-label={uiText('删除方案')}
+                  title={uiText('删除方案')}
                   disabled={pending}
                   onClick={() => void deleteScheme()}
                 >
@@ -426,7 +427,7 @@ export function PromptTemplateBrowser({
                 onClick={() => void openSchemeDialog('create')}
               >
                 <Plus size={15} />
-                新建方案
+                {uiText('新建方案')}
               </Button>
             </div>
           </div>
@@ -436,16 +437,16 @@ export function PromptTemplateBrowser({
         <PromptFragmentLibrary onDirtyChange={setFragmentDirty} />
       ) : (
         <div className="prompt-template-browser">
-          <nav className="prompt-template-list" aria-label="提示词模板列表">
+          <nav className="prompt-template-list" aria-label={uiText('提示词模板列表')}>
             {category === 'schemes' && (
-              <div className="prompt-flow-switch" role="group" aria-label="制作流程">
+              <div className="prompt-flow-switch" role="group" aria-label={uiText('制作流程')}>
                 <button
                   type="button"
                   aria-pressed={flow === 'storyboard'}
                   disabled={pending}
                   onClick={() => void changeFlow('storyboard')}
                 >
-                  多分镜制作
+                  {uiText('多分镜制作')}
                 </button>
                 <button
                   type="button"
@@ -453,19 +454,21 @@ export function PromptTemplateBrowser({
                   disabled={pending}
                   onClick={() => void changeFlow('continuous')}
                 >
-                  持续镜头制作
+                  {uiText('持续镜头制作')}
                 </button>
               </div>
             )}
             <Input
-              aria-label="搜索模板"
-              placeholder="搜索模板"
+              aria-label={uiText('搜索模板')}
+              placeholder={uiText('搜索模板')}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
             {filteredGroups.map((group) => (
               <section key={group.title}>
-                <h3 title={group.description}>{group.title}</h3>
+                <h3 title={group.description && uiText(group.description)}>
+                  {uiText(group.title)}
+                </h3>
                 {group.items.map((item) => {
                   const status = catalog?.status[item.path];
                   return (
@@ -477,13 +480,17 @@ export function PromptTemplateBrowser({
                       aria-current={item.path === selectedPath}
                       onClick={() => void select(item.path)}
                     >
-                      <span>{item.label}</span>
+                      <span>{uiText(item.label)}</span>
                       {status && (
                         <span
                           className={`prompt-template-mark${status.builtinChanged ? ' is-warning' : ''}`}
-                          title={status.builtinChanged ? '已修改，默认内容之后有更新' : '已修改'}
+                          title={
+                            status.builtinChanged
+                              ? uiText('已修改，默认内容之后有更新')
+                              : uiText('已修改')
+                          }
                         >
-                          已修改
+                          {uiText('已修改')}
                         </span>
                       )}
                     </button>
@@ -491,22 +498,29 @@ export function PromptTemplateBrowser({
                 })}
               </section>
             ))}
-            {!filteredGroups.length && <p className="prompt-template-empty">没有匹配的模板</p>}
+            {!filteredGroups.length && (
+              <p className="prompt-template-empty">{uiText('没有匹配的模板')}</p>
+            )}
           </nav>
           {state ? (
-            <section className="prompt-template-editor" aria-label={`编辑模板：${state.name}`}>
+            <section
+              className="prompt-template-editor"
+              aria-label={uiText('编辑模板：{0}', uiText(state.name))}
+            >
               <div
                 className="prompt-template-heading"
-                title="保存后，所有使用这份模板的地方都会生效。"
+                title={uiText('保存后，所有使用这份模板的地方都会生效。')}
               >
                 <div className="prompt-template-title">
-                  <h2>{state.name}</h2>
+                  <h2>{uiText(state.name)}</h2>
                   <p className="muted">
                     {category === 'schemes'
-                      ? selectedScheme?.name
+                      ? isCustomScheme
+                        ? selectedScheme?.name
+                        : uiText(selectedScheme?.name ?? '')
                       : category === 'adapters'
-                        ? '模型适配'
-                        : '工具'}
+                        ? uiText('模型适配')
+                        : uiText('工具')}
                   </p>
                 </div>
                 <div className="prompt-template-badges">
@@ -516,16 +530,16 @@ export function PromptTemplateBrowser({
                     />
                   )}
                   <Badge variant="secondary">
-                    {isCustomScheme && category === 'schemes' ? '用户方案' : '内置'}
+                    {isCustomScheme && category === 'schemes' ? uiText('用户方案') : uiText('内置')}
                   </Badge>
                   <Badge variant={state.customized ? 'warning' : 'secondary'}>
-                    {state.customized ? '已修改' : '默认'}
+                    {state.customized ? uiText('已修改') : uiText('默认')}
                   </Badge>
                 </div>
               </div>
               {state.builtinChanged && (
                 <p className="prompt-template-note is-warning">
-                  默认模板已有更新，恢复默认将丢弃当前修改。
+                  {uiText('默认模板已有更新，恢复默认将丢弃当前修改。')}
                 </p>
               )}
               <TemplateFields
@@ -547,22 +561,22 @@ export function PromptTemplateBrowser({
               <div className="modal-actions">
                 {state.customized && (
                   <Button disabled={pending} onClick={() => void reset()}>
-                    恢复默认
+                    {uiText('恢复默认')}
                   </Button>
                 )}
                 <Button primary disabled={pending || !dirty} onClick={() => void save()}>
-                  保存
+                  {uiText('保存')}
                 </Button>
               </div>
             </section>
           ) : (
-            <p className="muted">正在读取模板…</p>
+            <p className="muted">{uiText('正在读取模板…')}</p>
           )}
         </div>
       )}
       {schemeDialog && (
         <Modal
-          title={schemeDialog === 'create' ? '新建创作方案' : '重命名创作方案'}
+          title={schemeDialog === 'create' ? uiText('新建创作方案') : uiText('重命名创作方案')}
           onClose={() => {
             if (!pending) setSchemeDialog(undefined);
           }}
@@ -574,9 +588,9 @@ export function PromptTemplateBrowser({
               void saveScheme();
             }}
           >
-            <Field label="方案名称">
+            <Field label={uiText('方案名称')}>
               <Input
-                aria-label="方案名称"
+                aria-label={uiText('方案名称')}
                 value={schemeName}
                 maxLength={80}
                 disabled={pending}
@@ -584,27 +598,27 @@ export function PromptTemplateBrowser({
               />
             </Field>
             {schemeDialog === 'create' && (
-              <Field label="复制自">
+              <Field label={uiText('复制自')}>
                 <NativeSelect
-                  aria-label="复制自"
+                  aria-label={uiText('复制自')}
                   value={sourceSchemeId}
                   disabled={pending}
                   onChange={(event) => setSourceSchemeId(event.target.value)}
                 >
                   {catalog?.schemes.map((scheme) => (
                     <option key={scheme.id} value={scheme.id}>
-                      {scheme.name}
+                      {scheme.id.startsWith('custom:scheme:') ? scheme.name : uiText(scheme.name)}
                     </option>
                   ))}
                 </NativeSelect>
               </Field>
             )}
             {schemeDialog === 'create' && (
-              <p className="muted">复制来源方案当前生效的模板，创建后可独立修改。</p>
+              <p className="muted">{uiText('复制来源方案当前生效的模板，创建后可独立修改。')}</p>
             )}
             <div className="modal-actions">
               <Button disabled={pending} onClick={() => setSchemeDialog(undefined)}>
-                取消
+                {uiText('取消')}
               </Button>
               <Button
                 primary
@@ -612,7 +626,7 @@ export function PromptTemplateBrowser({
                 loading={pending}
                 onClick={() => void saveScheme()}
               >
-                {schemeDialog === 'create' ? '创建方案' : '保存名称'}
+                {schemeDialog === 'create' ? uiText('创建方案') : uiText('保存名称')}
               </Button>
             </div>
           </form>

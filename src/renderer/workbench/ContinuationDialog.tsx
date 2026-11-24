@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/text';
 import { confirmAction } from '../dialogs';
 import React, { useState, useEffect } from 'react';
 import type { Workspace, Segment } from '../../shared/domain';
@@ -102,14 +103,14 @@ function FrameSelector({
   }, [index, videoId, resultId]);
   return (
     <section className="frame-selector">
-      <h3>{label}</h3>
+      <h3>{uiText(label)}</h3>
       {selected ? (
-        <MediaImage fileId={selected.fileId} alt={label} />
+        <MediaImage fileId={selected.fileId} alt={uiText(label)} />
       ) : (
-        <div className="media-placeholder">正在读取准确帧…</div>
+        <div className="media-placeholder">{uiText('正在读取准确帧…')}</div>
       )}
       <input
-        aria-label={`${label}位置`}
+        aria-label={uiText('{0}位置', uiText(label))}
         type="range"
         disabled={disabled || !total}
         min={minIndex}
@@ -129,11 +130,15 @@ function FrameSelector({
             setIndex((i) => Math.max(minIndex, (i ?? minIndex) - 1));
           }}
         >
-          上一帧
+          {uiText('上一帧')}
         </Button>
         <span>
-          第 {(index ?? 0) + 1} / {total} 帧
-          {selected ? ` · ${(selected.point.ptsUs / 1e6).toFixed(3)} 秒` : ''}
+          {uiText(
+            '第 {0} / {1} 帧{2}',
+            (index ?? 0) + 1,
+            total,
+            selected ? uiText(' · {0} 秒', (selected.point.ptsUs / 1e6).toFixed(3)) : '',
+          )}
         </span>
         <Button
           small
@@ -143,7 +148,7 @@ function FrameSelector({
             setIndex((i) => Math.min(maxIndex, (i ?? minIndex) + 1));
           }}
         >
-          下一帧
+          {uiText('下一帧')}
         </Button>
       </div>
       {error && <p className="inline-error">{error}</p>}
@@ -200,7 +205,7 @@ export function ContinuationDialog({
     }
   };
   const saveCandidate = async () => {
-    if (!inPoint || !outPoint) throw Error('请等待采用区间准确帧读取完成。');
+    if (!inPoint || !outPoint) throw Error(uiText('请等待采用区间准确帧读取完成。'));
     const fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id })),
       current = fresh.segments.find((x) => x.id === s.id)!;
     return unwrap(
@@ -219,16 +224,17 @@ export function ContinuationDialog({
   };
   return (
     <Modal
-      title={candidate ? '核对接缝与采用区间' : '选择接续点'}
+      title={candidate ? uiText('核对接缝与采用区间') : uiText('选择接续点')}
       wide
       onClose={async () => {
-        if (!touched || (await confirmAction('接续点或区间尚未确认，放弃并关闭？'))) onClose();
+        if (!touched || (await confirmAction(uiText('接续点或区间尚未确认，放弃并关闭？'))))
+          onClose();
       }}
     >
       <p className="muted">
         {candidate
-          ? '确认接缝后，才将前段裁切到接续点，并把后段加入完整视频。'
-          : '选择动作与画面适合继续的位置。当前成片保持完整，直到后段生成并确认接缝。'}
+          ? uiText('确认接缝后，才将前段裁切到接续点，并把后段加入完整视频。')
+          : uiText('选择动作与画面适合继续的位置。当前成片保持完整，直到后段生成并确认接缝。')}
       </p>
       {candidate ? (
         <>
@@ -237,16 +243,18 @@ export function ContinuationDialog({
               fileId={
                 w.assetVersions.find((v) => v.id === s.continuationSource!.assetVersionId)?.fileId
               }
-              alt="上段接续帧"
+              alt={uiText('上段接续帧')}
             />
-            <p>上一段接续点：{(s.continuationSource!.point.ptsUs / 1e6).toFixed(3)} 秒</p>
+            <p>
+              {uiText('上一段接续点：{0} 秒', (s.continuationSource!.point.ptsUs / 1e6).toFixed(3))}
+            </p>
           </div>
           <div className="frame-range-grid">
             <FrameSelector
               disabled={working}
               videoId={w.video.id}
               resultId={result}
-              label="后段入点"
+              label={uiText('后段入点')}
               onEdit={() => setTouched(true)}
               initialUs={s.candidateSelection!.inUs}
               onPick={(p) => {
@@ -257,7 +265,7 @@ export function ContinuationDialog({
               disabled={working}
               videoId={w.video.id}
               resultId={result}
-              label="后段出点"
+              label={uiText('后段出点')}
               onEdit={() => setTouched(true)}
               initialUs={s.candidateSelection!.outUs - 1}
               onPick={(p) => {
@@ -273,7 +281,7 @@ export function ContinuationDialog({
               setPoint(undefined);
             }}
           >
-            更换接续点并重新准备后段
+            {uiText('更换接续点并重新准备后段')}
           </Button>
           <div className="row">
             <Button
@@ -289,7 +297,7 @@ export function ContinuationDialog({
                 })
               }
             >
-              生成接缝预览
+              {uiText('生成接缝预览')}
             </Button>
             <Button
               primary
@@ -309,14 +317,14 @@ export function ContinuationDialog({
                 })
               }
             >
-              确认接缝并采用
+              {uiText('确认接缝并采用')}
             </Button>
           </div>
           {preview && (
             <p>
               {preview.status === 'succeeded'
-                ? '接缝预览已就绪'
-                : (preview.error ?? '正在准备接缝预览…')}
+                ? uiText('接缝预览已就绪')
+                : (preview.error ?? uiText('正在准备接缝预览…'))}
             </p>
           )}
           {preview?.fileId && (
@@ -329,13 +337,15 @@ export function ContinuationDialog({
             disabled={working}
             videoId={w.video.id}
             resultId={result}
-            label="接续帧"
+            label={uiText('接续帧')}
             range={parent.adoptedSelection}
             onEdit={() => setTouched(true)}
             onPick={setPoint}
           />
           <p className="muted">
-            {point ? `确认后将从第 ${point.index + 1} 帧续接；前段暂时仍保留原完整长度。` : ''}
+            {point
+              ? uiText('确认后将从第 {0} 帧续接；前段暂时仍保留原完整长度。', point.index + 1)
+              : ''}
           </p>
           <Button
             primary
@@ -357,7 +367,7 @@ export function ContinuationDialog({
               })
             }
           >
-            准备下一段
+            {uiText('准备下一段')}
           </Button>
         </>
       )}

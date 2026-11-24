@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import type { Asset } from '../../shared/domain';
 import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
@@ -8,7 +9,7 @@ import './asset-image-creation.css';
 export function ImageCreationDraftNote() {
   return (
     <p className="image-footnote">
-      编辑内容自动保存为草稿。生成时保留完整快照，确认图片后再保存为正式素材。
+      {uiText('编辑内容自动保存为草稿。生成时保留完整快照，确认图片后再保存为正式素材。')}
     </p>
   );
 }
@@ -27,11 +28,11 @@ export function ImageAssetHeading({
 }) {
   return (
     <div className="image-asset-heading">
-      <h2>{name || '新素材'}</h2>
+      <h2>{name || uiText('新素材')}</h2>
       <span className="image-asset-separator" aria-hidden="true">
         |
       </span>
-      <Badge variant="secondary">{ASSET_TYPE_LABELS[type]}</Badge>
+      <Badge variant="secondary">{uiText(ASSET_TYPE_LABELS[type])}</Badge>
       <span className="image-draft-status muted" title={statusTitle}>
         {status}
       </span>
@@ -55,24 +56,24 @@ export function ImageAssetFields({
   return (
     <fieldset className="image-identity-fields" disabled={disabled}>
       <Input
-        aria-label="素材名称"
+        aria-label={uiText('素材名称')}
         value={name}
         onChange={(event) => onNameChange(event.target.value)}
-        placeholder="输入素材名称"
+        placeholder={uiText('输入素材名称')}
       />
       <span className="image-asset-separator" aria-hidden="true">
         |
       </span>
       <NativeSelect
-        aria-label="类型"
+        aria-label={uiText('类型')}
         value={type}
         onChange={(event) => onTypeChange(event.target.value as Asset['type'])}
       >
-        <option value="character">角色</option>
-        <option value="scene">场景</option>
-        <option value="prop">道具</option>
+        <option value="character">{uiText('角色')}</option>
+        <option value="scene">{uiText('场景')}</option>
+        <option value="prop">{uiText('道具')}</option>
       </NativeSelect>
-      <span className="image-draft-status muted">创作草稿</span>
+      <span className="image-draft-status muted">{uiText('创作草稿')}</span>
     </fieldset>
   );
 }

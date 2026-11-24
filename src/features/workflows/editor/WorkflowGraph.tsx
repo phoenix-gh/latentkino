@@ -1,3 +1,4 @@
+import { uiText } from '../../../renderer/i18n/text';
 import { useMemo, useRef, useState } from 'react';
 import {
   Background,
@@ -125,13 +126,13 @@ export function WorkflowGraph({
             type="button"
             className="nodrag nopan"
             title={node.title}
-            aria-label={'查看节点 #' + node.id + ' ' + node.title}
+            aria-label={uiText('查看节点 #') + node.id + ' ' + node.title}
             onClick={() => setSelection(node.id)}
           >
             <Icon size={17} />
             <span>
               <small>
-                {output ? '成品输出 · ' : ''}#{node.id}
+                {output ? uiText('成品输出 · ') : ''}#{node.id}
               </small>
               <strong>{node.title}</strong>
             </span>
@@ -170,7 +171,7 @@ export function WorkflowGraph({
     };
   });
   return (
-    <section className="workflow-graph" aria-label="工作流节点图">
+    <section className="workflow-graph" aria-label={uiText('工作流节点图')}>
       <div className="graph-toolbar">
         {scope && (
           <Button
@@ -181,15 +182,15 @@ export function WorkflowGraph({
             }}
           >
             <ArrowLeft size={14} />
-            上一级
+            {uiText('上一级')}
           </Button>
         )}
         <NativeSelect
-          aria-label="定位节点"
+          aria-label={uiText('定位节点')}
           value={selected?.id ?? ''}
           onChange={(event) => locate(event.target.value)}
         >
-          <option value="">定位节点…</option>
+          <option value="">{uiText('定位节点…')}</option>
           {graph.nodes.map((node) => (
             <option value={node.id} key={node.id}>
               #{node.id} · {node.title}
@@ -198,7 +199,7 @@ export function WorkflowGraph({
         </NativeSelect>
         {canvas && hasApi && (
           <NativeSelect
-            aria-label="节点图布局"
+            aria-label={uiText('节点图布局')}
             value={original ? 'original' : 'api'}
             onChange={(event) => {
               setOriginal(event.target.value === 'original');
@@ -206,21 +207,29 @@ export function WorkflowGraph({
               setTrail([]);
             }}
           >
-            <option value="original">原始画布</option>
-            <option value="api">执行流程</option>
+            <option value="original">{uiText('原始画布')}</option>
+            <option value="api">{uiText('执行流程')}</option>
           </NativeSelect>
         )}
         <div className="graph-zoom">
-          <Button small aria-label="缩小节点图" onClick={() => void instance.current?.zoomOut()}>
+          <Button
+            small
+            aria-label={uiText('缩小节点图')}
+            onClick={() => void instance.current?.zoomOut()}
+          >
             <Minus size={14} />
           </Button>
-          <Button small aria-label="放大节点图" onClick={() => void instance.current?.zoomIn()}>
+          <Button
+            small
+            aria-label={uiText('放大节点图')}
+            onClick={() => void instance.current?.zoomIn()}
+          >
             <Plus size={14} />
           </Button>
           <Button
             small
-            title="适应画布"
-            aria-label="适应画布"
+            title={uiText('适应画布')}
+            aria-label={uiText('适应画布')}
             onClick={() => void instance.current?.fitView({ padding: 0.1 })}
           >
             <Frame size={14} />
@@ -262,7 +271,7 @@ export function WorkflowGraph({
                   setSelection('');
                 }}
               >
-                展开子图 · {subgraph.name ?? selected.title}
+                {uiText('展开子图 · {0}', subgraph.name ?? selected.title)}
               </Button>
             )}
             <GraphInspector
@@ -285,8 +294,8 @@ export function WorkflowGraph({
         ) : (
           <div className="graph-properties graph-placeholder">
             <WorkflowIcon size={24} />
-            <strong>节点详情</strong>
-            <p>点击节点查看连接、绑定参数或修改常量。</p>
+            <strong>{uiText('节点详情')}</strong>
+            <p>{uiText('点击节点查看连接、绑定参数或修改常量。')}</p>
           </div>
         )}
       </div>

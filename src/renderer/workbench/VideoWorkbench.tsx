@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../i18n/text';
 import { confirmAction } from '../dialogs';
 import { NoticeToast } from '../NoticeToast';
 import { VideoSettingsDialog } from '../../features/settings/VideoSettingsDialog';
@@ -115,7 +116,7 @@ export function VideoWorkbench({
   }, [w.segments.map((s) => s.id).join(',')]);
   const guard = async (next: () => void) => {
     if (templateDirty) {
-      if (await confirmAction('模板有未保存修改，放弃并离开？')) {
+      if (await confirmAction(uiText('模板有未保存修改，放弃并离开？'))) {
         setTemplateKey(undefined);
         setTemplateDirty(false);
         next();
@@ -145,7 +146,7 @@ export function VideoWorkbench({
         try {
           content = text ? JSON.parse(text) : [];
         } catch {
-          throw new Error('请调整内容，或重新生成此步骤。');
+          throw new Error(uiText('请调整内容，或重新生成此步骤。'));
         }
       }
       await unwrap(window.studio.authoring.save({ videoId: w.video.id, stage, content }));
@@ -189,7 +190,7 @@ export function VideoWorkbench({
           )
         : await unwrap(window.studio.authoring.generate({ videoId: w.video.id, stage }));
     if (!r) {
-      setNotice('已取消生成，脚本保持原样。');
+      setNotice(uiText('已取消生成，脚本保持原样。'));
       return;
     }
     setText(textOf(r.content));
@@ -206,7 +207,9 @@ export function VideoWorkbench({
           (s.promptsForMode ?? 'T2VA') !== (s.generationMode ?? 'T2VA'),
       ) &&
       !(await confirmAction(
-        '本次生成的段落中有生成类型变更，请确认对应的中英文提示词已按当前类型核对。继续生成？',
+        uiText(
+          '本次生成的段落中有生成类型变更，请确认对应的中英文提示词已按当前类型核对。继续生成？',
+        ),
       ))
     )
       return;
@@ -263,7 +266,7 @@ export function VideoWorkbench({
         }),
       );
       setHistory(true);
-    } else setNotice('本次方式和生成方案下，全部段落已有有效的采用结果。');
+    } else setNotice(uiText('本次方式和生成方案下，全部段落已有有效的采用结果。'));
     setGenerationRequest(null);
     await view.refresh();
   }
@@ -274,7 +277,7 @@ export function VideoWorkbench({
     }
     if (stage === 'export') {
       const c = await unwrap(window.studio.compositions.render({ videoId: w.video.id }));
-      setNotice('成片正在后台处理，可在下方和生成历史中查看。');
+      setNotice(uiText('成片正在后台处理，可在下方和生成历史中查看。'));
       await view.refresh();
       return;
     }
@@ -318,62 +321,62 @@ export function VideoWorkbench({
           <div className="title-line">
             <h1>{title}</h1>
             <Status value={status} />
-            {dirty && <span className="unsaved-dot" title="有未保存修改" />}
+            {dirty && <span className="unsaved-dot" title={uiText('有未保存修改')} />}
           </div>
           <p>
             {stage === 'plan'
-              ? '编辑素材、镜头描述与最终提示词，确认后开始生成。'
+              ? uiText('编辑素材、镜头描述与最终提示词，确认后开始生成。')
               : stage === 'review'
-                ? '预览每个段落的结果，采用满意的版本后确认。'
+                ? uiText('预览每个段落的结果，采用满意的版本后确认。')
                 : stage === 'export'
-                  ? '按已采用的段落结果生成成片，预览确认后导出。'
+                  ? uiText('按已采用的段落结果生成成片，预览确认后导出。')
                   : stage === 'script'
-                    ? '写下创意并生成故事脚本，确认后进入素材准备。'
-                    : '编辑并确认当前步骤，按你的节奏推进视频制作。'}
+                    ? uiText('写下创意并生成故事脚本，确认后进入素材准备。')
+                    : uiText('编辑并确认当前步骤，按你的节奏推进视频制作。')}
           </p>
         </div>
         <div className="top-actions">
           {stage !== 'review' && stage !== 'export' && (
             <Button small onClick={() => guard(() => setTemplateKey(stage as PromptOperation))}>
-              编辑本环节模板
+              {uiText('编辑本环节模板')}
             </Button>
           )}
           <Button small onClick={() => guard(() => setVideoSettings(true))}>
-            视频设置
+            {uiText('视频设置')}
           </Button>
           <Button disabled={view.busy || stage === 'export'} onClick={() => void view.run(save)}>
             <Save size={17} />
-            保存修改
+            {uiText('保存修改')}
           </Button>
           {/* 创意与脚本页的生成按钮在创意描述框右下角。 */}
           {stage !== 'export' && stage !== 'review' && stage !== 'plan' && stage !== 'script' && (
             <Button disabled={view.busy} onClick={() => view.run(generate)}>
               <Sparkles size={17} />
-              LLM 生成
+              {uiText('LLM 生成')}
             </Button>
           )}
           <Button primary disabled={view.busy} onClick={() => void view.run(confirmStage)}>
             {stage === 'plan'
-              ? '确认并生成'
+              ? uiText('确认并生成')
               : stage === 'export'
-                ? '生成成片'
+                ? uiText('生成成片')
                 : stage === 'assets'
-                  ? '确认素材方案'
-                  : '确认并继续'}
+                  ? uiText('确认素材方案')
+                  : uiText('确认并继续')}
           </Button>
           <Button onClick={() => setHistory(true)}>
             <History size={18} />
-            历史
+            {uiText('历史')}
           </Button>
         </div>
       </div>
       <div className="video-spec-bar">
-        <strong>视频规格</strong>
+        <strong>{uiText('视频规格')}</strong>
         {stage === 'script' ? (
           <span>{videoDraft.spec.aspectRatio}</span>
         ) : (
           <NativeSelect
-            aria-label="视频比例"
+            aria-label={uiText('视频比例')}
             disabled={w.project.ratioLocked || view.busy}
             value={w.video.spec.aspectRatio}
             onChange={(e) => guard(() => setRatio(e.target.value))}
@@ -384,7 +387,7 @@ export function VideoWorkbench({
           </NativeSelect>
         )}
         <span className="ratio-hint">
-          {w.project.ratioLocked ? '项目已锁定' : '项目未锁定，可调整'}
+          {w.project.ratioLocked ? uiText('项目已锁定') : uiText('项目未锁定，可调整')}
         </span>
         <span className="spec-divider" />
         <span>
@@ -395,24 +398,25 @@ export function VideoWorkbench({
         <span>
           <Clock3 size={17} />
           {w.video.spec.targetSeconds === 'auto'
-            ? '目标时长自动'
-            : `目标 ${w.video.spec.targetSeconds} 秒`}
+            ? uiText('目标时长自动')
+            : uiText('目标 {0} 秒', w.video.spec.targetSeconds)}
         </span>
         {/* 预计时长按现有视频段累加；剧本阶段的分段可能来自旧版剧本，不显示以免误导。 */}
         {stage !== 'script' && (
           <span>
             <Clock3 size={17} />
-            预计{' '}
-            {w.segments.reduce(
-              (n, s) => n + (s.id === draft?.id ? draft.plannedSeconds : s.plannedSeconds),
-              0,
-            )}{' '}
-            秒
+            {uiText(
+              '预计 {0} 秒',
+              w.segments.reduce(
+                (n, s) => n + (s.id === draft?.id ? draft.plannedSeconds : s.plannedSeconds),
+                0,
+              ),
+            )}
           </span>
         )}
         <button className="text-button project-settings-link" onClick={onProjectSettings}>
           <Settings2 size={17} />
-          项目设置
+          {uiText('项目设置')}
         </button>
       </div>
       <NoticeToast message={notice} />
@@ -420,8 +424,8 @@ export function VideoWorkbench({
         <div className="context-hint">
           <span>
             {latest
-              ? '方案有修改，请核对生成类型、素材和最终提示词后重新确认。'
-              : '先规划段落，检查镜头描述和素材，再编写当前段落的中英文最终提示词。'}
+              ? uiText('方案有修改，请核对生成类型、素材和最终提示词后重新确认。')
+              : uiText('先规划段落，检查镜头描述和素材，再编写当前段落的中英文最终提示词。')}
           </span>
         </div>
       )}
@@ -439,7 +443,7 @@ export function VideoWorkbench({
             <section className="panel review-panel">
               <div className="section-heading">
                 <h2>{selected.title}</h2>
-                <Button onClick={() => setHistory(true)}>打开历史，选择采用版本</Button>
+                <Button onClick={() => setHistory(true)}>{uiText('打开历史，选择采用版本')}</Button>
               </div>
               {selected.adoptedResultId ? (
                 <>
@@ -453,15 +457,15 @@ export function VideoWorkbench({
                   </div>
                   <p className="success-text">
                     <Check size={17} />
-                    已采用此版本
+                    {uiText('已采用此版本')}
                   </p>
                 </>
               ) : (
                 <Empty
-                  title="为这个段落选择一个结果"
-                  description="在生成历史中预览并采用满意的版本。"
+                  title={uiText('为这个段落选择一个结果')}
+                  description={uiText('在生成历史中预览并采用满意的版本。')}
                 >
-                  <Button onClick={() => setHistory(true)}>查看生成历史</Button>
+                  <Button onClick={() => setHistory(true)}>{uiText('查看生成历史')}</Button>
                 </Empty>
               )}
             </section>
@@ -492,11 +496,13 @@ export function VideoWorkbench({
       {stage === 'export' && (
         <div className="stage-content">
           <section className="panel">
-            <h2>成片准备</h2>
+            <h2>{uiText('成片准备')}</h2>
             <p>
-              {w.segments.length} 个段落，已采用{' '}
-              {w.segments.filter((s) => s.adoptedResultId).length}{' '}
-              个结果。按当前顺序拼接，保留视频模型生成的声音。
+              {uiText(
+                '{0} 个段落，已采用 {1} 个结果。按当前顺序拼接，保留视频模型生成的声音。',
+                w.segments.length,
+                w.segments.filter((s) => s.adoptedResultId).length,
+              )}
             </p>
             <div className="composition-list">
               {w.compositions
@@ -505,12 +511,22 @@ export function VideoWorkbench({
                 .map((c) => (
                   <article className="composition-item" key={c.id}>
                     <div className="section-heading">
-                      <strong>成片 · {new Date(c.createdAt).toLocaleString()}</strong>
+                      <strong>
+                        {uiText(
+                          '成片 · {0}',
+                          new Date(c.createdAt).toLocaleString(getInterfaceLanguage()),
+                        )}
+                      </strong>
                       <Status value={c.status} />
                     </div>
                     {c.info && (
                       <p className="muted">
-                        {c.info.width} × {c.info.height} · {c.info.durationSeconds.toFixed(1)} 秒
+                        {uiText(
+                          '{0} × {1} · {2} 秒',
+                          c.info.width,
+                          c.info.height,
+                          c.info.durationSeconds.toFixed(1),
+                        )}
                       </p>
                     )}
                     {c.error && <p className="inline-error">{c.error}</p>}
@@ -518,7 +534,7 @@ export function VideoWorkbench({
                       <div className="row">
                         <Button onClick={() => setPreview({ fileId: c.fileId })}>
                           <Play size={16} />
-                          预览成片
+                          {uiText('预览成片')}
                         </Button>
                         <Button
                           primary
@@ -532,7 +548,7 @@ export function VideoWorkbench({
                             })
                           }
                         >
-                          确认并导出
+                          {uiText('确认并导出')}
                         </Button>
                       </div>
                     )}
@@ -584,10 +600,10 @@ export function VideoWorkbench({
         <PreviewModal {...preview} run={view.run} onClose={() => setPreview(undefined)} />
       )}
       {pending && (
-        <Modal title="保存当前修改？" onClose={() => setPending(null)}>
-          <p>当前内容尚未保存。你可以先保存，再切换到其他内容。</p>
+        <Modal title={uiText('保存当前修改？')} onClose={() => setPending(null)}>
+          <p>{uiText('当前内容尚未保存。你可以先保存，再切换到其他内容。')}</p>
           <div className="modal-actions">
-            <Button onClick={() => setPending(null)}>取消</Button>
+            <Button onClick={() => setPending(null)}>{uiText('取消')}</Button>
             <Button
               onClick={() => {
                 const next = pending;
@@ -595,7 +611,7 @@ export function VideoWorkbench({
                 next();
               }}
             >
-              放弃修改并继续
+              {uiText('放弃修改并继续')}
             </Button>
             <Button
               primary
@@ -609,7 +625,7 @@ export function VideoWorkbench({
                 })
               }
             >
-              保存并继续
+              {uiText('保存并继续')}
             </Button>
           </div>
         </Modal>

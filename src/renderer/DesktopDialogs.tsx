@@ -1,3 +1,4 @@
+import { uiText } from './i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import type { DesktopDialogRequest } from '../shared/desktop-dialogs';
 import { confirmAction, hasUnsavedChanges } from './dialogs';
@@ -9,12 +10,12 @@ export function DesktopFailure({ title, message }: { title: string; message: str
   return (
     <main className="empty">
       <Modal title={title} onClose={() => window.close()}>
-        <p>项目和设置仍保留，可重新加载界面。</p>
+        <p>{uiText('项目和设置仍保留，可重新加载界面。')}</p>
         <pre className="desktop-failure-details">{message}</pre>
         <div className="actions">
-          <Button onClick={() => window.close()}>关闭应用</Button>
+          <Button onClick={() => window.close()}>{uiText('关闭应用')}</Button>
           <Button primary onClick={() => window.studio.desktop.recover()}>
-            重新加载
+            {uiText('重新加载')}
           </Button>
         </div>
       </Modal>
@@ -53,10 +54,10 @@ export function DesktopDialogs() {
       if (!current || current.type !== 'leave') return;
       if (
         hasUnsavedChanges() &&
-        !(await confirmAction('当前内容尚未保存。放弃修改并离开？', {
-          title: '尚有未保存修改',
-          confirmLabel: '放弃修改并离开',
-          cancelLabel: '继续编辑',
+        !(await confirmAction(uiText('当前内容尚未保存。放弃修改并离开？'), {
+          title: uiText('尚有未保存修改'),
+          confirmLabel: uiText('放弃修改并离开'),
+          cancelLabel: uiText('继续编辑'),
         }))
       ) {
         await finish(current, false);
@@ -66,9 +67,17 @@ export function DesktopDialogs() {
         (current.cloudPending || current.cloudUnknown) &&
         !(await confirmAction(
           current.cloudUnknown
-            ? '暂时无法确认云实例状态。退出后会停止跟进及重试，已经运行的 GPU 可能继续计费。'
-            : '还有高级开机重试、待完成的云实例关机或待确认命令。退出应用后将停止跟进及重试，已经运行的 GPU 可能继续计费。',
-          { title: '云实例仍需处理', confirmLabel: '仍然退出', cancelLabel: '保持应用运行' },
+            ? uiText(
+                '暂时无法确认云实例状态。退出后会停止跟进及重试，已经运行的 GPU 可能继续计费。',
+              )
+            : uiText(
+                '还有高级开机重试、待完成的云实例关机或待确认命令。退出应用后将停止跟进及重试，已经运行的 GPU 可能继续计费。',
+              ),
+          {
+            title: uiText('云实例仍需处理'),
+            confirmLabel: uiText('仍然退出'),
+            cancelLabel: uiText('保持应用运行'),
+          },
         ))
       ) {
         await finish(current, false);
@@ -80,7 +89,7 @@ export function DesktopDialogs() {
     }
     void checkLeave().catch((error) => {
       allowUnload.current = false;
-      console.error('未能完成退出确认', error);
+      console.error(uiText('未能完成退出确认'), error);
       void finish(current, false).catch(console.error);
     });
   }, [current]);

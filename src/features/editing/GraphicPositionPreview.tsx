@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { ProgramGraphics } from './ProgramGraphics';
 import { GraphicOutline } from './GraphicOutline';
@@ -62,7 +63,7 @@ export function GraphicPositionPreview({
         width: `min(100%, ${Math.round((MAX_STAGE_HEIGHT * frame.width) / frame.height)}px)`,
       }}
       role="radiogroup"
-      aria-label="图文位置"
+      aria-label={uiText('图文位置')}
     >
       <div className="graphic-stage-canvas">
         <ProgramGraphics
@@ -77,7 +78,7 @@ export function GraphicPositionPreview({
           graphic={preview}
           width={frame.width}
           height={frame.height}
-          label="拖动图文位置"
+          label={uiText('拖动图文位置')}
           onPreview={setDragCenter}
           onMove={onMove}
         />
@@ -91,7 +92,7 @@ export function GraphicPositionPreview({
             className="graphic-stage-spot"
             style={{ gridRow: spot.row, gridColumn: spot.column }}
             aria-checked={current === position}
-            aria-label={`放在${GRAPHIC_POSITIONS[position as GraphicPosition]}`}
+            aria-label={uiText('放在{0}', GRAPHIC_POSITIONS[position as GraphicPosition])}
             title={GRAPHIC_POSITIONS[position as GraphicPosition]}
             disabled={disabled}
             onClick={() => onPosition(position as GraphicPosition)}

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Button, Modal, unwrap } from '../../renderer/ui';
@@ -51,7 +52,10 @@ export function PromptInsertBrowser({
   const fragment = fragments.find((item) => item.id === fragmentId);
   const query = search.trim().toLocaleLowerCase();
   const visibleDescriptors = descriptors.filter((item) =>
-    [item.label, item.key, item.description].join(' ').toLocaleLowerCase().includes(query),
+    [uiText(item.label), item.key, uiText(item.description)]
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(query),
   );
   const visibleFragments = fragments.filter((item) =>
     [item.name, item.description, item.content, ...item.tags]
@@ -88,7 +92,9 @@ export function PromptInsertBrowser({
       if (previewProvider) return previewProvider({ mode, template });
       const values = mode === 'example' ? context.exampleValues : context.currentValues;
       if (!values)
-        return { unavailableReason: context.unavailableReason ?? '此入口没有真实当前上下文。' };
+        return {
+          unavailableReason: context.unavailableReason ?? uiText('此入口没有真实当前上下文。'),
+        };
       return {
         text: renderTemplateTexts([template], values, {
           allowedVariables: context.allowedVariables,
@@ -111,9 +117,9 @@ export function PromptInsertBrowser({
   }, [context, template, mode, previewProvider]);
 
   return (
-    <Modal title="插入占位符或提示词片段" wide onClose={onClose}>
+    <Modal title={uiText('插入占位符或提示词片段')} wide onClose={onClose}>
       <div className="prompt-insert-browser">
-        <div className="prompt-browser-tabs" role="tablist" aria-label="插入内容类型">
+        <div className="prompt-browser-tabs" role="tablist" aria-label={uiText('插入内容类型')}>
           <Button
             role="tab"
             aria-selected={tab === 'placeholders'}
@@ -123,7 +129,7 @@ export function PromptInsertBrowser({
               setSearch('');
             }}
           >
-            占位符
+            {uiText('占位符')}
           </Button>
           <Button
             role="tab"
@@ -134,15 +140,15 @@ export function PromptInsertBrowser({
               setSearch('');
             }}
           >
-            提示词片段
+            {uiText('提示词片段')}
           </Button>
         </div>
         <div className="prompt-browser-grid">
           <div className="prompt-browser-list">
             <input
               className="prompt-browser-search"
-              aria-label="搜索插入内容"
-              placeholder="搜索名称、标记或说明"
+              aria-label={uiText('搜索插入内容')}
+              placeholder={uiText('搜索名称、标记或说明')}
               value={search}
               onChange={(event) => setSearch(event.target.value)}
             />
@@ -159,7 +165,7 @@ export function PromptInsertBrowser({
                       key={item.key}
                       onClick={() => setSelectedKey(item.key)}
                     >
-                      <strong>{item.label}</strong>
+                      <strong>{uiText(item.label)}</strong>
                       <code>{`{{${item.key}}}`}</code>
                     </button>
                   ))
@@ -184,64 +190,82 @@ export function PromptInsertBrowser({
             {tab === 'placeholders' && selected ? (
               <>
                 <h3>
-                  {selected.label} <code>{`{{${selected.key}}}`}</code>
+                  {uiText(selected.label)} <code>{`{{${selected.key}}}`}</code>
                 </h3>
-                <p>{selected.description}</p>
+                <p>{uiText(selected.description)}</p>
                 <dl className="prompt-descriptor">
-                  <dt>来源</dt>
-                  <dd>{selected.source}</dd>
-                  <dt>格式</dt>
-                  <dd>{selected.format}</dd>
-                  <dt>适用范围</dt>
+                  <dt>{uiText('来源')}</dt>
+                  <dd>{uiText(selected.source)}</dd>
+                  <dt>{uiText('格式')}</dt>
+                  <dd>{uiText(selected.format)}</dd>
+                  <dt>{uiText('适用范围')}</dt>
                   <dd>
-                    {selected.variants?.join(' · ') ?? promptOperationLabel(context.operation)}
+                    {selected.variants
+                      ?.map((variant) => {
+                        const [field, value] = variant.split('：');
+                        return value
+                          ? uiText('{0}：{1}', uiText(field), uiText(value))
+                          : uiText(field);
+                      })
+                      .join(' · ') ?? uiText(promptOperationLabel(context.operation))}
                   </dd>
-                  <dt>缺失行为</dt>
-                  <dd>{selected.missingBehavior}</dd>
+                  <dt>{uiText('缺失行为')}</dt>
+                  <dd>{uiText(selected.missingBehavior)}</dd>
                 </dl>
-                <h4>示例值（示例）</h4>
+                <h4>{uiText('示例值（示例）')}</h4>
                 <pre className="prompt-value-preview">
-                  {selected.exampleUnavailableReason ?? (selected.exampleValue || '（空文字）')}
+                  {(selected.exampleUnavailableReason &&
+                    uiText(selected.exampleUnavailableReason)) ??
+                    (selected.exampleValue || uiText('（空文字）'))}
                 </pre>
                 <h4>
-                  {selected.availability === 'available' ? '当前值（真实上下文）' : '当前值不可用'}
+                  {selected.availability === 'available'
+                    ? uiText('当前值（真实上下文）')
+                    : uiText('当前值不可用')}
                 </h4>
                 <pre className="prompt-value-preview">
                   {selected.availability === 'available'
-                    ? selected.currentValue || '（空文字）'
-                    : (selected.reason ?? context.unavailableReason)}
+                    ? selected.currentValue || uiText('（空文字）')
+                    : uiText(selected.reason ?? context.unavailableReason ?? '')}
                 </pre>
               </>
             ) : fragment ? (
               <>
                 <h3>
-                  {fragment.name} {fragment.builtin ? <span className="badge">内置</span> : null}
+                  {fragment.name}{' '}
+                  {fragment.builtin ? <span className="badge">{uiText('内置')}</span> : null}
                 </h3>
-                <p>{fragment.description || '插入文字副本；后续修改片段不会改变已插入的正文。'}</p>
+                <p>
+                  {fragment.description ||
+                    uiText('插入文字副本；后续修改片段不会改变已插入的正文。')}
+                </p>
                 <pre className="prompt-value-preview">{fragment.content}</pre>
                 <p className={unknownVariables.length ? 'prompt-compatibility-error' : 'muted'}>
                   {unknownVariables.length
-                    ? `当前环节不支持：${[...new Set(unknownVariables)].map((key) => `{{${key}}}`).join('、')}。插入后需要调整，执行前会校验。`
-                    : '此片段的占位符与当前环节兼容。'}
+                    ? uiText(
+                        '当前环节不支持：{0}。插入后需要调整，执行前会校验。',
+                        [...new Set(unknownVariables)].map((key) => `{{${key}}}`).join('、'),
+                      )
+                    : uiText('此片段的占位符与当前环节兼容。')}
                 </p>
               </>
             ) : (
-              <p className="muted">选择左侧内容查看详情。</p>
+              <p className="muted">{uiText('选择左侧内容查看详情。')}</p>
             )}
             <details className="prompt-full-preview">
-              <summary>完整模板预览</summary>
+              <summary>{uiText('完整模板预览')}</summary>
               <NativeSelect
-                aria-label="完整模板预览内容"
+                aria-label={uiText('完整模板预览内容')}
                 value={mode}
                 onChange={(event) => setMode(event.target.value as typeof mode)}
               >
-                <option value="example">示例值（示例）</option>
-                <option value="current">当前值（真实上下文）</option>
+                <option value="example">{uiText('示例值（示例）')}</option>
+                <option value="current">{uiText('当前值（真实上下文）')}</option>
               </NativeSelect>
               <pre className="prompt-value-preview">
                 {pending
-                  ? '正在展开…'
-                  : (preview?.unavailableReason ??
+                  ? uiText('正在展开…')
+                  : ((preview?.unavailableReason && uiText(preview.unavailableReason)) ??
                     (preview?.errors?.length
                       ? preview.errors.join('\n')
                       : previewValue(
@@ -256,7 +280,7 @@ export function PromptInsertBrowser({
         </div>
         {error ? <p role="alert">{error}</p> : null}
         <div className="modal-actions">
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{uiText('取消')}</Button>
           <Button
             primary
             disabled={insertion === undefined}
@@ -264,7 +288,7 @@ export function PromptInsertBrowser({
               if (insertion !== undefined) onInsert(insertion);
             }}
           >
-            插入所选内容
+            {uiText('插入所选内容')}
           </Button>
         </div>
       </div>

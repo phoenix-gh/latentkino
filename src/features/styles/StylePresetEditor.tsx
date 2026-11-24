@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useEffect, useState } from 'react';
 import type { StylePreset } from '../../shared/visual-style';
@@ -29,7 +30,8 @@ export function StylePresetEditor({
     return () => onDirtyChange?.(false);
   }, [dirty, busy, onDirtyChange]);
   const close = async () => {
-    if (!busy && (!dirty || (await confirmAction('风格有未保存修改，放弃并关闭？')))) onClose();
+    if (!busy && (!dirty || (await confirmAction(uiText('风格有未保存修改，放弃并关闭？')))))
+      onClose();
   };
   const save = async () => {
     setBusy(true);
@@ -51,29 +53,33 @@ export function StylePresetEditor({
     }
   };
   return (
-    <Modal title={preset ? '编辑风格预设' : '新增风格预设'} onClose={close}>
-      <p className="muted">描述画面的材质、色彩、光线和表现方式，供不同视频重复使用。</p>
-      <Field label="风格名称">
+    <Modal title={preset ? uiText('编辑风格预设') : uiText('新增风格预设')} onClose={close}>
+      <p className="muted">
+        {uiText('描述画面的材质、色彩、光线和表现方式，供不同视频重复使用。')}
+      </p>
+      <Field label={uiText('风格名称')}>
         <Input
           autoFocus
           maxLength={100}
           value={name}
           disabled={busy}
           onChange={(e) => setName(e.target.value)}
-          placeholder="例如：温暖毛毡动画"
+          placeholder={uiText('例如：温暖毛毡动画')}
         />
       </Field>
-      <Field label="风格描述">
+      <Field label={uiText('风格描述')}>
         <Textarea
           rows={8}
           maxLength={12000}
           value={prompt}
           disabled={busy}
           onChange={(e) => setPrompt(e.target.value)}
-          placeholder="例如：手工羊毛毡质感，清晰可见的纤维，圆润造型，暖色柔光，低饱和配色。"
+          placeholder={uiText(
+            '例如：手工羊毛毡质感，清晰可见的纤维，圆润造型，暖色柔光，低饱和配色。',
+          )}
         />
       </Field>
-      <p className="muted">修改预设不会改变视频中已应用的风格。</p>
+      <p className="muted">{uiText('修改预设不会改变视频中已应用的风格。')}</p>
       {error && (
         <p className="inline-error" role="alert">
           {error}
@@ -81,14 +87,14 @@ export function StylePresetEditor({
       )}
       <div className="modal-actions">
         <Button disabled={busy} onClick={close}>
-          取消
+          {uiText('取消')}
         </Button>
         <Button
           primary
           disabled={busy || !name.trim() || !prompt.trim() || (!!preset && !dirty)}
           onClick={save}
         >
-          保存风格预设
+          {uiText('保存风格预设')}
         </Button>
       </div>
     </Modal>

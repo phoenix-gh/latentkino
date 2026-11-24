@@ -4,6 +4,7 @@
  * 修改只写入段落的 voiceOverrides。警示（模式不支持、音色已删除、超出上限、工作流不接收音频）
  * 归到受影响角色的喇叭上：图标变为警示色，原因写在悬浮说明里，不改变卡片布局。
  */
+import { uiText } from '../i18n/text';
 import { useRef } from 'react';
 import { Volume2, VolumeX } from 'lucide-react';
 import type {
@@ -59,7 +60,7 @@ export interface SegmentVoiceStates {
 }
 
 function assetName(assets: Asset[], assetId: string) {
-  return assets.find((asset) => asset.id === assetId)?.name ?? '角色';
+  return assets.find((asset) => asset.id === assetId)?.name ?? uiText('角色');
 }
 
 /** 把推导警示转成界面文字；acceptsAudio 为 false 且有音色时追加工作流警示。 */
@@ -70,13 +71,13 @@ export function segmentVoiceWarningTexts(
 ): string[] {
   const texts = warnings.map((warning) => {
     if (warning.kind === 'mode-unsupported')
-      return '当前生成方式不支持参考音频，角色音色不会生效。';
+      return uiText('当前生成方式不支持参考音频，角色音色不会生效。');
     if (warning.kind === 'voice-deleted')
-      return `${assetName(assets, warning.speakerAssetId)} 的默认音色已删除。`;
+      return uiText('{0} 的默认音色已删除。', assetName(assets, warning.speakerAssetId));
     if (warning.kind === 'voice-not-adopted')
-      return `${assetName(assets, warning.speakerAssetId)} 的音色还没有采用版本。`;
+      return uiText('{0} 的音色还没有采用版本。', assetName(assets, warning.speakerAssetId));
     const names = warning.droppedSpeakerAssetIds.map((id) => assetName(assets, id)).join('、');
-    return `参考音频超过上限，${names} 的音色不会提交。`;
+    return uiText('参考音频超过上限，{0} 的音色不会提交。', names);
   });
   if (options.hasVoices && !options.acceptsAudio) texts.push(NO_AUDIO_TARGET_TEXT);
   return texts;
@@ -116,12 +117,12 @@ export function segmentVoiceStates(input: {
     const voice = voices.find((item) => item.speakerAssetId === character.id);
     const label =
       override === 'none'
-        ? '本段不带音色'
+        ? uiText('本段不带音色')
         : voice?.source === 'segment-override'
-          ? '本段指定'
+          ? uiText('本段指定')
           : voice
-            ? '角色默认'
-            : '未生效';
+            ? uiText('角色默认')
+            : uiText('未生效');
     const characterWarnings = segmentVoiceWarningTexts(
       warnings.filter((warning) => warningConcerns(warning, character.id)),
       workspace.assets,
@@ -182,7 +183,7 @@ export function CharacterVoiceBadge({
   ]
     .filter(Boolean)
     .join(' · ');
-  const title = [`音色：${summary}`, ...warnings].join('\n');
+  const title = [uiText('音色：{0}', summary), ...warnings].join('\n');
 
   function preview(fileId: string) {
     player.current?.pause();
@@ -206,7 +207,7 @@ export function CharacterVoiceBadge({
             ]
               .filter(Boolean)
               .join(' ')}
-            aria-label={`音色 ${character.name}：${summary}`}
+            aria-label={uiText('音色 {0}：{1}', character.name, summary)}
             title={title}
             // 卡片本身可拖动、可右键；点喇叭只打开音色菜单。
             draggable={false}
@@ -219,26 +220,32 @@ export function CharacterVoiceBadge({
       <DropdownMenuContent align="start">
         <DropdownMenuGroup>
           <DropdownMenuLabel>
-            {character.name} 的音色{summary ? ` · ${summary}` : ''}
+            {uiText('{0} 的音色{1}', character.name, summary ? ` · ${summary}` : '')}
           </DropdownMenuLabel>
           {voiceVersion && (
-            <DropdownMenuItem onSelect={() => preview(voiceVersion.fileId)}>试听</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => preview(voiceVersion.fileId)}>
+              {uiText('试听')}
+            </DropdownMenuItem>
           )}
           {voiceAssets
             .filter((asset) => asset.id !== voice?.voiceAssetId)
             .map((asset) => (
               <DropdownMenuItem key={asset.id} onSelect={() => onChange(asset.id)}>
-                改用 {asset.name}
+                {uiText('改用 {0}', asset.name)}
               </DropdownMenuItem>
             ))}
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           {override !== 'none' && (
-            <DropdownMenuItem onSelect={() => onChange('none')}>本段不带音色</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChange('none')}>
+              {uiText('本段不带音色')}
+            </DropdownMenuItem>
           )}
           {override !== undefined && (
-            <DropdownMenuItem onSelect={() => onChange(undefined)}>恢复角色默认</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChange(undefined)}>
+              {uiText('恢复角色默认')}
+            </DropdownMenuItem>
           )}
         </DropdownMenuGroup>
         {warnings.length > 0 && (

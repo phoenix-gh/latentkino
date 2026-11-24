@@ -1,4 +1,5 @@
 /** H3 独立工具单页：制作记录管理输入与历史，任务服务负责执行，不读取当前项目。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { VideoRecordPicker } from '../video-records/VideoRecordPicker';
 import { FavoritePicker } from '../favorites/FavoritePicker';
@@ -140,7 +141,7 @@ export function H3ToolPage({
   useEffect(() => {
     setGuard?.((next) => {
       if (!record.canLeave()) {
-        showNotice('正在处理当前视频制作记录，请完成后再切换页面。');
+        showNotice(uiText('正在处理当前视频制作记录，请完成后再切换页面。'));
         return;
       }
       next();
@@ -189,7 +190,7 @@ export function H3ToolPage({
       };
     });
     setInvalidField('');
-    showNotice('已填入外部 agent 提供的提示词，请检查后生成。');
+    showNotice(uiText('已填入外部 agent 提供的提示词，请检查后生成。'));
   }
 
   function updateInput(patch: Partial<H3ToolInput>) {
@@ -224,11 +225,11 @@ export function H3ToolPage({
     try {
       const prompt = toolPrompt(latestInput.current).trim();
       if (!prompt) {
-        showNotice('请先填写提示词或镜头内容。');
+        showNotice(uiText('请先填写提示词或镜头内容。'));
         return;
       }
       await copyText(prompt);
-      showNotice('已复制通用提示词');
+      showNotice(uiText('已复制通用提示词'));
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
     }
@@ -250,7 +251,7 @@ export function H3ToolPage({
       const currentMedia = activeToolMedia({ ...input, mode: 'Reference' });
       validateToolMediaCounts([...currentMedia.map((item) => item.kind), ...kinds]);
     } else {
-      if (kinds.some((kind) => kind !== 'image')) throw new Error('首帧和尾帧只接受图片。');
+      if (kinds.some((kind) => kind !== 'image')) throw new Error(uiText('首帧和尾帧只接受图片。'));
       if (favoriteDestination === 'first' || favoriteDestination === 'last')
         frames.push(favoriteDestination);
       else if (input.mode === 'FL2VA') {
@@ -260,8 +261,8 @@ export function H3ToolPage({
       if (files.length > frames.length)
         throw new Error(
           frames.length
-            ? `当前可粘贴 ${frames.length} 张帧图片。`
-            : '首尾帧已齐，请先移除要替换的帧。',
+            ? uiText('当前可粘贴 {0} 张帧图片。', frames.length)
+            : uiText('首尾帧已齐，请先移除要替换的帧。'),
         );
     }
     setImporting(true);
@@ -279,7 +280,9 @@ export function H3ToolPage({
       setInvalidField('');
       setFavoriteDestination(undefined);
       showNotice(
-        input.mode === 'T2VA' ? '已切换到参考模式并添加素材。' : `已粘贴 ${media.length} 份素材。`,
+        input.mode === 'T2VA'
+          ? uiText('已切换到参考模式并添加素材。')
+          : uiText('已粘贴 {0} 份素材。', media.length),
       );
     } finally {
       setImporting(false);
@@ -291,7 +294,7 @@ export function H3ToolPage({
     try {
       const selection = await unwrap(
         window.studio.desktop.chooseFiles({
-          title: '选择生成素材',
+          title: uiText('选择生成素材'),
           kind: 'open',
           extensions: MEDIA_EXTENSIONS[kind],
           multiple: destination === 'reference',
@@ -340,7 +343,7 @@ export function H3ToolPage({
       storyboard: restored.storyboard ?? emptyStoryboard(crypto.randomUUID()),
     });
     setInvalidField('');
-    showNotice('已恢复本次输入，可调整后重新生成。');
+    showNotice(uiText('已恢复本次输入，可调整后重新生成。'));
   }
   function focusInputError(message: string) {
     const field = message.includes('提示词')
@@ -381,7 +384,7 @@ export function H3ToolPage({
       setOffset(0);
       setSelectedId(job.id);
       setOutputTab('video');
-      if (cancelIntent.current !== requestId) showNotice('视频任务已加入队列。');
+      if (cancelIntent.current !== requestId) showNotice(uiText('视频任务已加入队列。'));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       focusInputError(message);
@@ -410,7 +413,7 @@ export function H3ToolPage({
     if (!imageDestination) return;
     addMedia([media], imageDestination);
     setImageDestination(undefined);
-    showNotice('图片已加入素材。');
+    showNotice(uiText('图片已加入素材。'));
   }
 
   async function rewriteShots() {
@@ -421,11 +424,11 @@ export function H3ToolPage({
     try {
       const result = await unwrap(window.studio.h3Tool.rewriteShots(source));
       if (JSON.stringify(latestInput.current) !== JSON.stringify(source)) {
-        showNotice('输入已变化，未覆盖当前镜头。');
+        showNotice(uiText('输入已变化，未覆盖当前镜头。'));
         return;
       }
       updateInput({ shots: result.shots });
-      showNotice('已按简述重写镜头。');
+      showNotice(uiText('已按简述重写镜头。'));
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -448,36 +451,37 @@ export function H3ToolPage({
     <div className="h3-tool-page" ref={rootRef}>
       <header className="page-heading video-record-heading">
         <div>
-          <h1>H3 视频生成</h1>
-          <span className="video-record-status" aria-label="视频制作记录状态">
-            {record.name} · {record.dirty || !record.saved ? '未保存' : '已保存'}
+          <h1>{uiText('H3 视频生成')}</h1>
+          <span className="video-record-status" aria-label={uiText('视频制作记录状态')}>
+            {record.name ?? uiText('未命名制作记录')} ·{' '}
+            {record.dirty || !record.saved ? uiText('未保存') : uiText('已保存')}
           </span>
         </div>
         <div className="video-record-actions">
           <Button small disabled={recordControlsBusy} onClick={record.newRecord}>
             <FilePlus2 size={14} />
-            新建
+            {uiText('新建')}
           </Button>
           <Button small disabled={recordControlsBusy} onClick={() => record.openRecord()}>
             <FolderOpen size={14} />
-            打开
+            {uiText('打开')}
           </Button>
           <Button small disabled={recordControlsBusy} onClick={record.save}>
             <Save size={14} />
-            保存
+            {uiText('保存')}
           </Button>
         </div>
       </header>
       <div className="h3-tool-layout" inert={record.busy || !record.ready}>
-        <section className="h3-tool-controls" aria-label="视频生成输入">
-          <div className="h3-mode-cards" role="radiogroup" aria-label="生成模式">
+        <section className="h3-tool-controls" aria-label={uiText('视频生成输入')}>
+          <div className="h3-mode-cards" role="radiogroup" aria-label={uiText('生成模式')}>
             {H3_TOOL_MODES.map((option, index) => (
               <button
                 key={option.mode}
                 type="button"
                 role="radio"
-                aria-label={option.label}
-                title={option.description}
+                aria-label={uiText(option.label)}
+                title={uiText(option.description)}
                 aria-checked={input.mode === option.mode}
                 disabled={controlsBusy || importing}
                 tabIndex={input.mode === option.mode ? 0 : -1}
@@ -496,7 +500,7 @@ export function H3ToolPage({
                   (event.currentTarget.parentElement?.children[nextIndex] as HTMLElement)?.focus();
                 }}
               >
-                <strong>{option.label}</strong>
+                <strong>{uiText(option.label)}</strong>
               </button>
             ))}
           </div>
@@ -521,7 +525,7 @@ export function H3ToolPage({
             />
             <section
               className={`h3-tool-content${input.shots?.length ? '' : ' is-empty'}`}
-              aria-label="视频内容编辑"
+              aria-label={uiText('视频内容编辑')}
             >
               <div
                 className="h3-brief-editor"
@@ -530,7 +534,8 @@ export function H3ToolPage({
               >
                 <div className="h3-brief-heading">
                   <span>
-                    <span className="h3-editor-step">2</span>本段简述
+                    <span className="h3-editor-step">2</span>
+                    {uiText('本段简述')}
                   </span>
                   <Button
                     small
@@ -540,18 +545,18 @@ export function H3ToolPage({
                     onClick={rewriteShots}
                   >
                     <WandSparkles size={14} />
-                    按简述重写镜头
+                    {uiText('按简述重写镜头')}
                   </Button>
                 </div>
                 <ToolVideoPromptInput
-                  label="视频提示词"
+                  label={uiText('视频提示词')}
                   value={input.prompt}
                   onChange={(prompt) => updateInput({ prompt })}
                   choices={mentionChoices}
                   disabled={controlsBusy}
-                  placeholder="描述希望保留、替换或发生的内容，也可输入 @ 引用素材"
-                  menuLabel="选择引用素材"
-                  emptyHint="先选择参考素材，再输入 @ 引用"
+                  placeholder={uiText('描述希望保留、替换或发生的内容，也可输入 @ 引用素材')}
+                  menuLabel={uiText('选择引用素材')}
+                  emptyHint={uiText('先选择参考素材，再输入 @ 引用')}
                 />
               </div>
               <ToolShotEditor
@@ -574,14 +579,14 @@ export function H3ToolPage({
             <section
               className="h3-tool-parameters"
               tabIndex={-1}
-              aria-label="生成参数"
+              aria-label={uiText('生成参数')}
               aria-invalid={invalidField === 'parameters' || undefined}
             >
               <div className="h3-parameter-grid">
                 <label className="h3-inline-setting">
-                  <span>分辨率</span>
+                  <span>{uiText('分辨率')}</span>
                   <NativeSelect
-                    aria-label="分辨率"
+                    aria-label={uiText('分辨率')}
                     size="sm"
                     value={input.resolution}
                     disabled={controlsBusy}
@@ -590,7 +595,9 @@ export function H3ToolPage({
                     }
                   >
                     {!resolutions.includes(input.resolution as '480p' | '720p') && (
-                      <option value={input.resolution}>{input.resolution}（当前模式不支持）</option>
+                      <option value={input.resolution}>
+                        {uiText('{0}（当前模式不支持）', input.resolution)}
+                      </option>
                     )}
                     {resolutions.map((resolution) => (
                       <option key={resolution} value={resolution}>
@@ -600,32 +607,34 @@ export function H3ToolPage({
                   </NativeSelect>
                 </label>
                 <label className="h3-inline-setting">
-                  <span>时长</span>
+                  <span>{uiText('时长')}</span>
                   {durationOptions.length ? (
                     <NativeSelect
-                      aria-label="时长（秒）"
+                      aria-label={uiText('时长（秒）')}
                       size="sm"
                       value={generationSeconds}
                       disabled={controlsBusy || hasShots}
                       title={
-                        hasShots ? '按启用镜头的时长合计；请在对应镜头中修改持续时间' : undefined
+                        hasShots
+                          ? uiText('按启用镜头的时长合计；请在对应镜头中修改持续时间')
+                          : undefined
                       }
                       onChange={(event) => updateInput({ seconds: Number(event.target.value) })}
                     >
                       {!durationOptions.includes(generationSeconds) && (
                         <option value={generationSeconds}>
-                          {generationSeconds}（当前模式不支持）
+                          {uiText('{0}（当前模式不支持）', generationSeconds)}
                         </option>
                       )}
                       {durationOptions.map((seconds) => (
                         <option key={seconds} value={seconds}>
-                          {seconds} 秒
+                          {uiText('{0} 秒', seconds)}
                         </option>
                       ))}
                     </NativeSelect>
                   ) : (
                     <Input
-                      aria-label="时长（秒）"
+                      aria-label={uiText('时长（秒）')}
                       className="h-7 text-xs"
                       type="number"
                       min={Math.max(1, workflow?.minSeconds ?? 1)}
@@ -635,17 +644,19 @@ export function H3ToolPage({
                       disabled={controlsBusy}
                       readOnly={hasShots}
                       title={
-                        hasShots ? '按启用镜头的时长合计；请在对应镜头中修改持续时间' : undefined
+                        hasShots
+                          ? uiText('按启用镜头的时长合计；请在对应镜头中修改持续时间')
+                          : undefined
                       }
                       onChange={(event) => updateInput({ seconds: Number(event.target.value) })}
                     />
                   )}
-                  <span>秒</span>
+                  <span>{uiText('秒')}</span>
                 </label>
                 <label className="h3-inline-setting">
-                  <span>比例</span>
+                  <span>{uiText('比例')}</span>
                   <NativeSelect
-                    aria-label="画面比例"
+                    aria-label={uiText('画面比例')}
                     size="sm"
                     value={input.aspectRatio}
                     disabled={controlsBusy}
@@ -677,16 +688,16 @@ export function H3ToolPage({
               />
               <label
                 className="h3-rewrite-option"
-                title="使用默认文字模型整理为 H3 格式；关闭时原样提交。"
+                title={uiText('使用默认文字模型整理为 H3 格式；关闭时原样提交。')}
               >
                 <input
                   type="checkbox"
-                  aria-label="自动整理为 H3 格式后生成"
+                  aria-label={uiText('自动整理为 H3 格式后生成')}
                   checked={input.autoRewrite}
                   disabled={controlsBusy}
                   onChange={(event) => updateInput({ autoRewrite: event.target.checked })}
                 />
-                <span>自动 H3</span>
+                <span>{uiText('自动 H3')}</span>
               </label>
               <div className="h3-generate-button-group">
                 <Button
@@ -696,19 +707,27 @@ export function H3ToolPage({
                   title={
                     pending
                       ? input.autoRewrite
-                        ? '正在整理提示词，点击取消本次提交'
-                        : '正在提交视频任务，点击取消'
+                        ? uiText('正在整理提示词，点击取消本次提交')
+                        : uiText('正在提交视频任务，点击取消')
                       : undefined
                   }
                   onClick={() => (pending ? void cancelSubmission() : void generate())}
                 >
                   {pending ? <Square size={15} /> : <Sparkles size={17} />}
-                  {cancelling ? '正在取消…' : pending ? '取消提交' : '生成视频'}
+                  {cancelling
+                    ? uiText('正在取消…')
+                    : pending
+                      ? uiText('取消提交')
+                      : uiText('生成视频')}
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     render={
-                      <Button primary className="h3-generate-menu" aria-label="更多视频生成操作" />
+                      <Button
+                        primary
+                        className="h3-generate-menu"
+                        aria-label={uiText('更多视频生成操作')}
+                      />
                     }
                   >
                     <ChevronDown size={14} />
@@ -716,7 +735,7 @@ export function H3ToolPage({
                   <DropdownMenuContent align="end" side="top">
                     <DropdownMenuItem onSelect={() => void copyGeneralPrompt()}>
                       <Copy size={15} />
-                      复制通用提示词
+                      {uiText('复制通用提示词')}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -725,14 +744,14 @@ export function H3ToolPage({
           </footer>
         </section>
         <section className="h3-tool-production">
-          <div className="h3-production-tabs" role="tablist" aria-label="生成结果视图">
+          <div className="h3-production-tabs" role="tablist" aria-label={uiText('生成结果视图')}>
             <button
               role="tab"
               disabled={boardBusy}
               aria-selected={outputTab === 'video'}
               onClick={() => setOutputTab('video')}
             >
-              视频
+              {uiText('视频')}
             </button>
             <button
               role="tab"
@@ -740,7 +759,7 @@ export function H3ToolPage({
               aria-selected={outputTab === 'storyboard'}
               onClick={() => setOutputTab('storyboard')}
             >
-              分镜图
+              {uiText('分镜图')}
             </button>
           </div>
           <div className="h3-production-body">
@@ -784,7 +803,7 @@ export function H3ToolPage({
           recordId={record.recordId}
           onPick={(media) => {
             addMedia(media, favoriteDestination);
-            showNotice('已从收藏库加入素材。');
+            showNotice(uiText('已从收藏库加入素材。'));
           }}
           onClose={() => setFavoriteDestination(undefined)}
         />
@@ -809,7 +828,7 @@ export function H3ToolPage({
       )}
       {record.naming && (
         <VideoRecordNameDialog
-          name={record.name === '未命名制作记录' ? '未命名视频' : record.name}
+          name={record.name ?? uiText('未命名视频')}
           onChoose={record.resolveName}
         />
       )}

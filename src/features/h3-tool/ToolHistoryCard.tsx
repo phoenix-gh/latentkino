@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Film, Trash2 } from 'lucide-react';
 import { mediaUrl, unwrap } from '../../renderer/ui';
@@ -50,29 +51,39 @@ export function ToolHistoryCard({
         aria-pressed={highlighted}
         disabled={comparison?.disabled}
         title={
-          comparison ? '点击选择或取消对比' : failed ? '首帧暂不可用，点击预览视频' : '点击预览视频'
+          comparison
+            ? uiText('点击选择或取消对比')
+            : failed
+              ? uiText('首帧暂不可用，点击预览视频')
+              : uiText('点击预览视频')
         }
-        aria-label={`${comparison ? '选择对比视频' : '预览历史视频'} ${item.id}`}
+        aria-label={`${comparison ? uiText('选择对比视频') : uiText('预览历史视频')} ${item.id}`}
         onClick={comparison ? comparison.onToggle : onSelect}
       >
         <div className="h3-history-cover">
           {thumbnailId && !failed ? (
             <img
               src={mediaUrl(thumbnailId)}
-              alt="生成视频首帧"
+              alt={uiText('生成视频首帧')}
               loading="lazy"
               onError={() => setFailedSource(sourceId)}
             />
           ) : (
             <span className="h3-history-placeholder">
               <Film size={24} />
-              <span>{sourceId ? (failed ? '首帧暂不可用' : '正在读取首帧') : '暂无视频'}</span>
+              <span>
+                {sourceId
+                  ? failed
+                    ? uiText('首帧暂不可用')
+                    : uiText('正在读取首帧')
+                  : uiText('暂无视频')}
+              </span>
             </span>
           )}
           <span
             className="h3-history-mode"
             role="img"
-            aria-label={`生成方式：${mode}`}
+            aria-label={uiText('生成方式：{0}', mode)}
             title={mode}
           >
             <ToolModeIcon mode={item.snapshot.mode} />
@@ -81,27 +92,31 @@ export function ToolHistoryCard({
         </div>
         <div className="h3-history-caption">
           <small>{item.snapshot.videoSpec.resolution}</small>
-          <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
+          <small>{new Date(item.createdAt).toLocaleString(getInterfaceLanguage())}</small>
         </div>
       </button>
       {comparison && (
         <label className="h3-history-compare-select">
           <input
             type="checkbox"
-            aria-label={`选择对比视频 ${item.id}`}
+            aria-label={uiText('选择对比视频 {0}', item.id)}
             checked={comparison.selected}
             disabled={comparison.disabled}
             onChange={comparison.onToggle}
           />
-          对比
+          {uiText('对比')}
         </label>
       )}
       {!comparison && (
         <button
           type="button"
           className="h3-history-delete"
-          aria-label="删除历史记录"
-          title={isJobFollowUpActive(item) ? '任务结束后可删除' : '删除历史记录和生成文件'}
+          aria-label={uiText('删除历史记录')}
+          title={
+            isJobFollowUpActive(item)
+              ? uiText('任务结束后可删除')
+              : uiText('删除历史记录和生成文件')
+          }
           disabled={isJobFollowUpActive(item)}
           onClick={onDelete}
         >

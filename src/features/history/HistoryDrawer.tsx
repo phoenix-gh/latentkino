@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
 import { canRetryImageDownload } from '../settings/ImageGenerationHint';
@@ -28,7 +29,7 @@ export function PreviewModal({
       .catch((e) => setError(e.message));
   }, [fileId, resultId]);
   return (
-    <Modal title="结果预览" wide onClose={onClose}>
+    <Modal title={uiText('结果预览')} wide onClose={onClose}>
       {error ? (
         <p className="inline-error">{error}</p>
       ) : source ? (
@@ -42,7 +43,7 @@ export function PreviewModal({
             autoPlay
             onError={() => {
               if (proxyTried) {
-                setError('当前结果无法预览，请下载文件检查。');
+                setError(uiText('当前结果无法预览，请下载文件检查。'));
                 return;
               }
               setProxyTried(true);
@@ -55,7 +56,7 @@ export function PreviewModal({
           />
         )
       ) : (
-        <p className="muted">正在准备预览…</p>
+        <p className="muted">{uiText('正在准备预览…')}</p>
       )}
     </Modal>
   );
@@ -109,8 +110,10 @@ export function HistoryDrawer({
   async function deleteResult(result: GenerationResult) {
     if (
       !(await confirmAction(
-        '彻底删除这个版本？视频文件会从磁盘删除，无法恢复。成片剪辑素材栏里的这个版本也会一起移除。',
-        { title: '删除版本', confirmLabel: '删除' },
+        uiText(
+          '彻底删除这个版本？视频文件会从磁盘删除，无法恢复。成片剪辑素材栏里的这个版本也会一起移除。',
+        ),
+        { title: uiText('删除版本'), confirmLabel: uiText('删除') },
       ))
     )
       return;
@@ -120,8 +123,11 @@ export function HistoryDrawer({
       );
       setNotice(
         removed.failedFiles.length
-          ? `已删除版本，但有 ${removed.failedFiles.length} 个文件正被占用没能删除，关闭预览后可在磁盘上手动删除。`
-          : '已删除版本。',
+          ? uiText(
+              '已删除版本，但有 {0} 个文件正被占用没能删除，关闭预览后可在磁盘上手动删除。',
+              removed.failedFiles.length,
+            )
+          : uiText('已删除版本。'),
       );
       await load();
       await view.refresh();
@@ -130,20 +136,22 @@ export function HistoryDrawer({
   return (
     <>
       <NoticeToast message={notice} />
-      <Modal title="生成历史" drawer onClose={onClose}>
+      <Modal title={uiText('生成历史')} drawer onClose={onClose}>
         <div className="drawer-tools">
           <NativeSelect
-            aria-label="历史范围"
+            aria-label={uiText('历史范围')}
             value={scope}
             onChange={(e) => {
               setScope(e.target.value as typeof scope);
               setOffset(0);
             }}
           >
-            {workspace.segments.length > 1 && <option value="segment">当前段落</option>}
-            <option value="video">全部段落</option>
-            <option value="composition">成片</option>
-            {workspace.segments.length === 1 && <option value="segment">当前视频</option>}
+            {workspace.segments.length > 1 && <option value="segment">{uiText('当前段落')}</option>}
+            <option value="video">{uiText('全部段落')}</option>
+            <option value="composition">{uiText('成片')}</option>
+            {workspace.segments.length === 1 && (
+              <option value="segment">{uiText('当前视频')}</option>
+            )}
           </NativeSelect>
           <button
             className="text-button"
@@ -155,7 +163,7 @@ export function HistoryDrawer({
             }
           >
             <RefreshCw size={15} />
-            刷新状态
+            {uiText('刷新状态')}
           </button>
         </div>
         {scope !== 'composition' ? (
@@ -163,12 +171,12 @@ export function HistoryDrawer({
             items.map((job, i) => (
               <article className="history-item" key={job.id}>
                 <div className="section-heading">
-                  <strong>版本 {Math.max(1, total - offset - i)}</strong>
-                  <Status value={job.followUpStoppedAt ? '已停止跟进' : job.status} />
+                  <strong>{uiText('版本 {0}', Math.max(1, total - offset - i))}</strong>
+                  <Status value={job.followUpStoppedAt ? uiText('已停止跟进') : job.status} />
                 </div>
                 <div className="history-date">
                   <Clock3 size={13} />
-                  {new Date(job.createdAt).toLocaleString()}
+                  {new Date(job.createdAt).toLocaleString(getInterfaceLanguage())}
                 </div>
                 {job.results.map((r) => (
                   <div className="history-output" key={r.id}>
@@ -188,7 +196,7 @@ export function HistoryDrawer({
                     <div className="history-actions">
                       <Button small onClick={() => setPreview({ resultId: r.id })}>
                         <Play size={14} />
-                        预览
+                        {uiText('预览')}
                       </Button>
                       <Button
                         small
@@ -199,7 +207,7 @@ export function HistoryDrawer({
                         }
                       >
                         <Download size={14} />
-                        下载
+                        {uiText('下载')}
                       </Button>
                       {r.segmentId && (
                         <Button
@@ -225,8 +233,8 @@ export function HistoryDrawer({
                           <Check size={14} />
                           {workspace.segments.find((s) => s.id === r.segmentId)?.adoptedResultId ===
                           r.id
-                            ? '当前采用'
-                            : '采用此版本'}
+                            ? uiText('当前采用')
+                            : uiText('采用此版本')}
                         </Button>
                       )}
                       {r.segmentId && (
@@ -236,7 +244,9 @@ export function HistoryDrawer({
                             void view.run(async () => {
                               if (
                                 !(await confirmAction(
-                                  '恢复这次生成时的描述、提示词和素材引用？当前未保存内容将被替换，不会自动开始生成。',
+                                  uiText(
+                                    '恢复这次生成时的描述、提示词和素材引用？当前未保存内容将被替换，不会自动开始生成。',
+                                  ),
                                 ))
                               )
                                 return;
@@ -253,7 +263,7 @@ export function HistoryDrawer({
                           }
                         >
                           <RotateCcw size={14} />
-                          恢复参数
+                          {uiText('恢复参数')}
                         </Button>
                       )}
                       {r.segmentId && (
@@ -278,49 +288,68 @@ export function HistoryDrawer({
                       })
                     }
                   >
-                    {job.snapshot.videoApi ? '重新下载视频' : '重新下载图片'}
+                    {job.snapshot.videoApi ? uiText('重新下载视频') : uiText('重新下载图片')}
                   </Button>
                 )}
                 <details className="history-details">
-                  <summary>查看生成参数</summary>
+                  <summary>{uiText('查看生成参数')}</summary>
                   <p>
-                    {job.snapshot.imageApi ? 'API 图片' : (job.snapshot.mode ?? '旧记录未记录方式')}{' '}
+                    {job.snapshot.imageApi
+                      ? uiText('API 图片')
+                      : (job.snapshot.mode ?? uiText('旧记录未记录方式'))}{' '}
                     ·{' '}
                     {job.snapshot.workflow?.name ??
                       job.snapshot.videoApi?.modelName ??
                       job.snapshot.imageApi?.modelName ??
-                      '生成任务'}{' '}
+                      uiText('生成任务')}{' '}
                     ·{' '}
                     {job.snapshot.videoApi?.size ??
                       `${job.snapshot.videoSpec.width} × ${job.snapshot.videoSpec.height}`}
                   </p>
                   <p>
-                    {job.snapshot.plannedSeconds} 秒 · 种子 {job.snapshot.seed} ·{' '}
-                    {job.snapshot.prompts.submitLanguage === 'zh' ? '中文' : '英文'}
+                    {uiText(
+                      '{0} 秒 · 种子 {1} · {2}',
+                      job.snapshot.plannedSeconds,
+                      job.snapshot.seed,
+                      job.snapshot.prompts.submitLanguage === 'zh'
+                        ? uiText('中文')
+                        : uiText('英文'),
+                    )}
                   </p>
                   <pre>{job.snapshot.prompt}</pre>
-                  {job.remotePromptId && <small>任务 {job.remotePromptId}</small>}
+                  {job.remotePromptId && <small>{uiText('任务 {0}', job.remotePromptId)}</small>}
                 </details>
               </article>
             ))
           ) : (
-            <Empty title="暂无生成记录" description="确认生成方案后，每次任务都会保留在这里。" />
+            <Empty
+              title={uiText('暂无生成记录')}
+              description={uiText('确认生成方案后，每次任务都会保留在这里。')}
+            />
           )
         ) : compositions.length ? (
           compositions.map((c) => (
             <article className="history-item" key={c.id}>
               <div className="section-heading">
-                <strong>成片 · {new Date(c.createdAt).toLocaleTimeString()}</strong>
+                <strong>
+                  {uiText(
+                    '成片 · {0}',
+                    new Date(c.createdAt).toLocaleTimeString(getInterfaceLanguage()),
+                  )}
+                </strong>
                 <Status value={c.status} />
               </div>
               <p className="muted">
-                采用 {c.resultIds.length} 个段落结果
-                {c.info ? ` · ${c.info.durationSeconds.toFixed(1)} 秒` : ''}
+                {uiText(
+                  '采用 {0} 个段落结果{1}',
+                  c.resultIds.length,
+                  c.info ? uiText(' · {0} 秒', c.info.durationSeconds.toFixed(1)) : '',
+                )}
               </p>
               {c.fileId && (
                 <div className="row">
                   <Button small onClick={() => setPreview({ fileId: c.fileId })}>
-                    预览
+                    {uiText('预览')}
                   </Button>
                   <Button
                     small
@@ -328,7 +357,7 @@ export function HistoryDrawer({
                       void view.run(() => unwrap(window.studio.media.saveAs({ fileId: c.fileId! })))
                     }
                   >
-                    下载
+                    {uiText('下载')}
                   </Button>
                 </div>
               )}
@@ -336,18 +365,18 @@ export function HistoryDrawer({
             </article>
           ))
         ) : (
-          <Empty title="还没有成片" />
+          <Empty title={uiText('还没有成片')} />
         )}
         {scope !== 'composition' && total > 30 && (
           <div className="pagination">
             <Button small disabled={!offset} onClick={() => setOffset(Math.max(0, offset - 30))}>
-              上一页
+              {uiText('上一页')}
             </Button>
             <span>
               {offset + 1}–{Math.min(total, offset + 30)} / {total}
             </span>
             <Button small disabled={offset + 30 >= total} onClick={() => setOffset(offset + 30)}>
-              下一页
+              {uiText('下一页')}
             </Button>
           </div>
         )}
@@ -373,11 +402,15 @@ function DeleteResultButton({
   return (
     <span
       className="history-delete"
-      title={adopted ? '已采用的版本不能删除，先采用其他版本' : '彻底删除这个版本和它的视频文件'}
+      title={
+        adopted
+          ? uiText('已采用的版本不能删除，先采用其他版本')
+          : uiText('彻底删除这个版本和它的视频文件')
+      }
     >
       <Button small disabled={disabled || adopted} onClick={onDelete}>
         <Trash2 size={14} />
-        删除
+        {uiText('删除')}
       </Button>
     </span>
   );

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { unwrap, type ViewProps } from '../../renderer/ui';
 import type { Settings } from '../../shared/domain';
 import {
@@ -26,7 +27,9 @@ export function H3PromptSettings({
     return view.run(async () => {
       await unwrap(window.studio.settings.setH3UseLlm({ enabled }));
       await view.refresh();
-      onNotice(enabled ? 'H3 提示词改为由 LLM 编写。' : 'H3 提示词改为按分镜固定转换。');
+      onNotice(
+        enabled ? uiText('H3 提示词改为由 LLM 编写。') : uiText('H3 提示词改为按分镜固定转换。'),
+      );
     });
   }
 
@@ -34,15 +37,15 @@ export function H3PromptSettings({
     return view.run(async () => {
       await unwrap(window.studio.settings.setPromptLanguage({ language }));
       await view.refresh();
-      onNotice(`H3 提示词改为${PROMPT_LANGUAGE_LABELS[language]}编写。`);
+      onNotice(uiText('H3 提示词改为{0}编写。', uiText(PROMPT_LANGUAGE_LABELS[language])));
     });
   }
 
   return (
     <>
       <SettingsSectionHeading
-        title="H3 提示词"
-        description="工作流使用 MiniMax H3 写法时，最终提示词的编写方式。"
+        title={uiText('H3 提示词')}
+        description={uiText('工作流使用 MiniMax H3 写法时，最终提示词的编写方式。')}
       />
       <section className="panel settings-h3-prompt">
         <label className="check-row">
@@ -52,15 +55,16 @@ export function H3PromptSettings({
             disabled={view.busy}
             onChange={(event) => void changeUseLlm(event.target.checked)}
           />
-          使用 LLM 编写 H3 提示词
+          {uiText('使用 LLM 编写 H3 提示词')}
         </label>
         <p className="muted">
-          关闭后不调用 LLM：画面描述成为第一个镜头，镜头时间线每行成为一个镜头，音效行汇总为环境声，
-          写什么就提交什么。结果为中文，需要英文时用翻译按钮转换。
+          {uiText(
+            '关闭后不调用 LLM：画面描述成为第一个镜头，镜头时间线每行成为一个镜头，音效行汇总为环境声， 写什么就提交什么。结果为中文，需要英文时用翻译按钮转换。',
+          )}
         </p>
         <div className="settings-h3-language">
-          <span>提示词语言</span>
-          <div role="radiogroup" aria-label="H3 提示词语言">
+          <span>{uiText('提示词语言')}</span>
+          <div role="radiogroup" aria-label={uiText('H3 提示词语言')}>
             {PROMPT_LANGUAGES.map((language) => (
               <label key={language} className="check-row">
                 <input
@@ -71,15 +75,15 @@ export function H3PromptSettings({
                   disabled={view.busy || !settings.h3UseLlm}
                   onChange={() => void changeLanguage(language)}
                 />
-                {PROMPT_LANGUAGE_LABELS[language]}
+                {uiText(PROMPT_LANGUAGE_LABELS[language])}
               </label>
             ))}
           </div>
         </div>
         <p className="muted">
           {settings.h3UseLlm
-            ? LANGUAGE_HINTS[settings.promptLanguage]
-            : '使用 LLM 编写时才能选择语言。'}
+            ? uiText(LANGUAGE_HINTS[settings.promptLanguage])
+            : uiText('使用 LLM 编写时才能选择语言。')}
         </p>
       </section>
     </>

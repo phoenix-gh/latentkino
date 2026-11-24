@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useCallback, useState } from 'react';
 import {
   ChevronDown,
@@ -97,10 +98,10 @@ export function GraphicLibrary({
       <button
         className="edit-graphic-action"
         disabled={busy}
-        aria-label={`图文操作：${name}`}
+        aria-label={uiText('图文操作：{0}', name)}
         aria-haspopup="menu"
         aria-expanded={assetMenu?.id === id}
-        title="更多操作"
+        title={uiText('更多操作')}
         onClick={(event) => {
           const bounds = event.currentTarget.getBoundingClientRect();
           setCreateMenu(undefined);
@@ -115,7 +116,7 @@ export function GraphicLibrary({
   function renderCard(asset: GraphicAsset) {
     const label = GRAPHIC_TEMPLATES[asset.template].label;
     const text = asset.lines.map((line) => line.text).join(' / ');
-    const name = asset.template === 'image' ? (asset.image?.name ?? '图片') : text;
+    const name = asset.template === 'image' ? (asset.image?.name ?? uiText('图片')) : text;
     return (
       <div
         key={asset.id}
@@ -131,21 +132,24 @@ export function GraphicLibrary({
           }}
           onClick={() => onSelect(asset)}
           onDoubleClick={() => onInsert(asset)}
-          aria-label={`图文素材：${label} ${name}`}
+          aria-label={uiText('图文素材：{0} {1}', uiText(label), name)}
           aria-pressed={selectedId === asset.id}
-          title={`${asset.hint ? asset.hint + '\n' : ''}${name}
-单击修改，拖到图文轨放到落点，双击放到播放头处`}
+          title={uiText(
+            '{0}{1}\n单击修改，拖到图文轨放到落点，双击放到播放头处',
+            asset.hint ? asset.hint + '\n' : '',
+            name,
+          )}
         >
           <GraphicThumbnail asset={asset} />
           <span className="edit-graphic-asset-name">
-            <strong>{label}</strong>
+            <strong>{uiText(label)}</strong>
             {asset.hint ?? name}
           </span>
         </button>
         <div className="edit-graphic-actions" data-open={assetMenu?.id === asset.id}>
           {renderMenuButton(asset.id, name, [
-            { label: '存入项目共享', onSelect: () => onShare(asset) },
-            { label: '删除图文素材', onSelect: () => onRemove(asset) },
+            { label: uiText('存入项目共享'), onSelect: () => onShare(asset) },
+            { label: uiText('删除图文素材'), onSelect: () => onRemove(asset) },
           ])}
         </div>
       </div>
@@ -157,7 +161,7 @@ export function GraphicLibrary({
     const label = GRAPHIC_TEMPLATES[asset.template].label;
     const name =
       asset.template === 'image'
-        ? (asset.image?.name ?? '图片')
+        ? (asset.image?.name ?? uiText('图片'))
         : asset.lines.map((line) => line.text).join(' / ');
     return (
       <div
@@ -166,8 +170,8 @@ export function GraphicLibrary({
       >
         <button
           className="edit-graphic-asset-preview"
-          title={`选择图文：${name}`}
-          aria-label={`选择共享图文：${name}`}
+          title={uiText('选择图文：{0}', name)}
+          aria-label={uiText('选择共享图文：{0}', name)}
           aria-pressed={checkedIds.includes(shared.id)}
           disabled={busy}
           onClick={() => toggleSharedAsset(shared.id)}
@@ -177,7 +181,7 @@ export function GraphicLibrary({
             {checkedIds.includes(shared.id) && <Check size={12} />}
           </span>
           <span className="edit-graphic-asset-name">
-            <strong>{label}</strong>
+            <strong>{uiText(label)}</strong>
             {name}
           </span>
         </button>
@@ -185,8 +189,8 @@ export function GraphicLibrary({
           <button
             className="edit-graphic-action"
             disabled={busy}
-            aria-label={`删除共享图文：${name}`}
-            title="删除共享图文"
+            aria-label={uiText('删除共享图文：{0}', name)}
+            title={uiText('删除共享图文')}
             onClick={() => onRemoveShared(shared)}
           >
             <Trash2 size={13} />
@@ -203,15 +207,15 @@ export function GraphicLibrary({
           className="edit-library-tool"
           disabled={busy}
           onClick={onExtract}
-          title="读出剧本里的【图文：…】标记，生成图文素材"
+          title={uiText('读出剧本里的【图文：…】标记，生成图文素材')}
         >
           <FileText size={13} />
-          从剧本提取
+          {uiText('从剧本提取')}
         </button>
         <button
           className="edit-library-tool"
           disabled={busy}
-          aria-label="新建图文"
+          aria-label={uiText('新建图文')}
           aria-haspopup="menu"
           onClick={(event) => {
             const rect = event.currentTarget.getBoundingClientRect();
@@ -220,17 +224,17 @@ export function GraphicLibrary({
           }}
         >
           <Plus size={13} />
-          新建
+          {uiText('新建')}
           <ChevronDown size={12} />
         </button>
         <button
           className="edit-library-tool"
           disabled={busy}
           onClick={onImportImage}
-          title="导入 logo、徽章等图片"
+          title={uiText('导入 logo、徽章等图片')}
         >
           <ImagePlus size={13} />
-          图片
+          {uiText('图片')}
         </button>
         <Dialog
           open={sharedOpen}
@@ -242,41 +246,45 @@ export function GraphicLibrary({
         >
           <DialogTrigger
             render={<button className="edit-library-tool" disabled={busy} />}
-            aria-label="从项目共享导入"
-            title="从项目共享复制图文到本集"
+            aria-label={uiText('从项目共享导入')}
+            title={uiText('从项目共享复制图文到本集')}
             onClick={() => {
               setCreateMenu(undefined);
               setAssetMenu(undefined);
             }}
           >
             <Library size={13} />
-            共享导入
+            {uiText('共享导入')}
           </DialogTrigger>
           <DialogContent className="edit-shared-graphic-dialog flex max-h-[80vh] w-[min(680px,calc(100vw-32px))] max-w-none flex-col sm:max-w-none">
             <DialogHeader>
-              <DialogTitle>从项目共享导入</DialogTitle>
+              <DialogTitle>{uiText('从项目共享导入')}</DialogTitle>
               <DialogDescription>
-                可多选图文，确定后复制到本集，后续修改互不影响。
+                {uiText('可多选图文，确定后复制到本集，后续修改互不影响。')}
               </DialogDescription>
             </DialogHeader>
             <div className="min-h-0 overflow-y-auto">
               {sharedAssets.length ? (
                 <div className="edit-graphic-grid">{sharedAssets.map(renderSharedCard)}</div>
               ) : (
-                <p className="muted">暂无共享图文。在本集卡片的「⋯」菜单中选择「存入项目共享」。</p>
+                <p className="muted">
+                  {uiText('暂无共享图文。在本集卡片的「⋯」菜单中选择「存入项目共享」。')}
+                </p>
               )}
             </div>
             <DialogFooter>
-              <span className="muted mr-auto self-center">已选 {checkedAssets.length} 个</span>
+              <span className="muted mr-auto self-center">
+                {uiText('已选 {0} 个', checkedAssets.length)}
+              </span>
               <Button disabled={busy} onClick={() => setSharedOpen(false)}>
-                取消
+                {uiText('取消')}
               </Button>
               <Button
                 primary
                 disabled={busy || !checkedAssets.length}
                 onClick={() => void importSharedAssets()}
               >
-                {busy ? '正在导入…' : '确定导入'}
+                {busy ? uiText('正在导入…') : uiText('确定导入')}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -285,18 +293,24 @@ export function GraphicLibrary({
       <div className="edit-source-list">
         {!assets.length && (
           <p className="muted">
-            在剧本里写【图文：文字卡｜第一行｜第二行】后点“从剧本提取”，或新建文字、导入图片。
+            {uiText(
+              '在剧本里写【图文：文字卡｜第一行｜第二行】后点“从剧本提取”，或新建文字、导入图片。',
+            )}
           </p>
         )}
         {!!fromScript.length && (
           <>
-            <span className="edit-source-list-title">剧本提取（{fromScript.length}）</span>
+            <span className="edit-source-list-title">
+              {uiText('剧本提取（{0}）', fromScript.length)}
+            </span>
             <div className="edit-graphic-grid">{fromScript.map(renderCard)}</div>
           </>
         )}
         {!!manual.length && (
           <>
-            <span className="edit-source-list-title">我的图文（{manual.length}）</span>
+            <span className="edit-source-list-title">
+              {uiText('我的图文（{0}）', manual.length)}
+            </span>
             <div className="edit-graphic-grid">{manual.map(renderCard)}</div>
           </>
         )}
@@ -305,9 +319,9 @@ export function GraphicLibrary({
         <ActionMenu
           left={createMenu.left}
           top={createMenu.top}
-          label="新建图文"
+          label={uiText('新建图文')}
           actions={(['card', 'corner', 'title'] as const).map((template) => ({
-            label: `新建${GRAPHIC_TEMPLATES[template].label}`,
+            label: uiText('新建{0}', uiText(GRAPHIC_TEMPLATES[template].label)),
             onSelect: () => onCreate(template),
           }))}
           onClose={closeCreateMenu}
@@ -317,7 +331,7 @@ export function GraphicLibrary({
         <ActionMenu
           left={assetMenu.left}
           top={assetMenu.top}
-          label="图文操作"
+          label={uiText('图文操作')}
           actions={assetMenu.actions}
           onClose={closeAssetMenu}
         />

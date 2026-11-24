@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { ListStart, Sparkles } from 'lucide-react';
 import type { Segment } from '../../shared/domain';
@@ -48,18 +49,24 @@ export function EditNotesPanel({
   function renderSuggestion(note: EditNote, suggestion: Suggestion, index: number) {
     const segment = segments.find((item) => item.id === suggestion.segmentId);
     const source = adoptedSource(suggestion.segmentId);
-    const range = `${(suggestion.inUs / 1e6).toFixed(2)}–${(suggestion.outUs / 1e6).toFixed(2)} 秒`;
-    const label = `${segment?.title ?? '已移除的段落'} · ${range}`;
+    const range = uiText(
+      '{0}–{1} 秒',
+      (suggestion.inUs / 1e6).toFixed(2),
+      (suggestion.outUs / 1e6).toFixed(2),
+    );
+    const label = `${segment?.title ?? uiText('已移除的段落')} · ${range}`;
     return (
       <button
         key={index}
         className="edit-note-suggestion"
         disabled={busy || !source}
-        title={source ? '在素材监视器打开这一段，入出点已设好' : '这一段还没有采用的视频'}
+        title={
+          source ? uiText('在素材监视器打开这一段，入出点已设好') : uiText('这一段还没有采用的视频')
+        }
         onClick={() => source && onOpenSuggestion(note, suggestion, source)}
       >
-        {label}
-        {!source && <em>未生成</em>}
+        {uiText(label)}
+        {!source && <em>{uiText('未生成')}</em>}
       </button>
     );
   }
@@ -73,8 +80,8 @@ export function EditNotesPanel({
           disabled={busy}
           draggable={!busy}
           aria-expanded={expanded}
-          aria-label={`剪辑占位：${note.kind} ${note.title}`}
-          title={`${note.hint}\n单击查看推荐素材，拖到 V1 创建占位块`}
+          aria-label={uiText('剪辑占位：{0} {1}', note.kind, note.title)}
+          title={uiText('{0}\n单击查看推荐素材，拖到 V1 创建占位块', note.hint)}
           onDragStart={(event) => {
             event.dataTransfer.setData(NOTE_DRAG_TYPE, note.id);
             event.dataTransfer.effectAllowed = 'copy';
@@ -85,7 +92,7 @@ export function EditNotesPanel({
             <strong>
               {note.kind} {index + 1}
             </strong>
-            <span>约 {(note.durationUs / 1e6).toFixed(1)} 秒</span>
+            <span>{uiText('约 {0} 秒', (note.durationUs / 1e6).toFixed(1))}</span>
           </span>
           <span className="edit-note-title">{note.title}</span>
           <span className="edit-note-hint">{note.hint}</span>
@@ -95,7 +102,7 @@ export function EditNotesPanel({
             {note.suggestions.length ? (
               note.suggestions.map((suggestion, at) => renderSuggestion(note, suggestion, at))
             ) : (
-              <span className="muted">没有推荐素材，可以在视频页里自己挑一段</span>
+              <span className="muted">{uiText('没有推荐素材，可以在视频页里自己挑一段')}</span>
             )}
           </div>
         )}
@@ -110,25 +117,31 @@ export function EditNotesPanel({
           className="edit-library-tool"
           disabled={busy && !analyzing}
           onClick={onAnalyze}
-          title={analyzing ? '取消正在进行的分析' : '让模型读剧本，列出冷开场等需要剪辑处理的环节'}
+          title={
+            analyzing
+              ? uiText('取消正在进行的分析')
+              : uiText('让模型读剧本，列出冷开场等需要剪辑处理的环节')
+          }
         >
           <Sparkles size={13} />
-          {analyzing ? '分析中… 点击取消' : '分析剧本'}
+          {analyzing ? uiText('分析中… 点击取消') : uiText('分析剧本')}
         </button>
         <button
           className="edit-library-tool"
           disabled={busy || !placeable}
           onClick={onPlace}
-          title="把建议放片头、片尾的占位按顺序排到 V1 上（可撤销）"
+          title={uiText('把建议放片头、片尾的占位按顺序排到 V1 上（可撤销）')}
         >
           <ListStart size={13} />
-          按建议创建占位
+          {uiText('按建议创建占位')}
         </button>
       </div>
       <div className="edit-source-list">
         {!notes.length && (
           <p className="muted">
-            点“分析剧本”，列出剧本里设计的冷开场等剪辑环节。占位只是提醒，用不用、用哪段素材由你决定。
+            {uiText(
+              '点“分析剧本”，列出剧本里设计的冷开场等剪辑环节。占位只是提醒，用不用、用哪段素材由你决定。',
+            )}
           </p>
         )}
         {groups.map((group) => (

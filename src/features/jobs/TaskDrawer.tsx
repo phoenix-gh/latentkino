@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { AudioLines, Film, Image as ImageIcon, ListTodo, RefreshCw } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
@@ -21,9 +22,9 @@ export function TaskDrawerButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="text-button" aria-label="任务" onClick={() => setOpen(true)}>
+      <button className="text-button" aria-label={uiText('任务')} onClick={() => setOpen(true)}>
         <ListTodo size={15} />
-        任务
+        {uiText('任务')}
       </button>
       {open && <TaskDrawer onClose={() => setOpen(false)} />}
     </>
@@ -40,10 +41,10 @@ function groupByDay(tasks: TaskItem[], now = new Date()): TaskDay[] {
     const day = new Date(created.getFullYear(), created.getMonth(), created.getDate()).getTime();
     const label =
       day === today
-        ? '今天'
+        ? uiText('今天')
         : day === today - dayLength
-          ? '昨天'
-          : created.toLocaleDateString('zh-CN', {
+          ? uiText('昨天')
+          : created.toLocaleDateString(getInterfaceLanguage(), {
               ...(created.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
               month: 'long',
               day: 'numeric',
@@ -119,7 +120,7 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
       setConfirmation(undefined);
       setRefreshVersion((current) => current + 1);
       setNotice((current) => ({
-        message: '已停止本地跟进，记录和已有结果已保留。可在全部任务中查看。',
+        message: uiText('已停止本地跟进，记录和已有结果已保留。可在全部任务中查看。'),
         sequence: current.sequence + 1,
       }));
     } catch (error) {
@@ -136,8 +137,8 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
     if (
       !(await confirmAction(
         task
-          ? `取消“${task.targetName}”？`
-          : '取消当前所有未完成任务（包括其他项目和分页中的任务）？',
+          ? uiText('取消“{0}”？', task.targetName)
+          : uiText('取消当前所有未完成任务（包括其他项目和分页中的任务）？'),
       ))
     )
       return;
@@ -147,7 +148,7 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
       else await unwrap(window.studio.jobs.cancelAll());
       setRefreshVersion((current) => current + 1);
       setNotice((current) => ({
-        message: '已取消本地任务，远端执行情况可查看任务详情。',
+        message: uiText('已取消本地任务，远端执行情况可查看任务详情。'),
         sequence: current.sequence + 1,
       }));
     } catch (error) {
@@ -162,23 +163,23 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <Modal title="任务" drawer onClose={onClose}>
+      <Modal title={uiText('任务')} drawer onClose={onClose}>
         <div className="task-drawer-tools">
           <Tabs value={scope} onValueChange={(value) => changeScope(value as TaskScope)}>
-            <TabsList aria-label="任务范围">
-              <TabsTrigger value="all">全部</TabsTrigger>
-              <TabsTrigger value="active">进行中</TabsTrigger>
+            <TabsList aria-label={uiText('任务范围')}>
+              <TabsTrigger value="all">{uiText('全部')}</TabsTrigger>
+              <TabsTrigger value="active">{uiText('进行中')}</TabsTrigger>
             </TabsList>
           </Tabs>
-          {tasks && <span className="task-drawer-count">共 {tasks.total} 个</span>}
+          {tasks && <span className="task-drawer-count">{uiText('共 {0} 个', tasks.total)}</span>}
           <Button small disabled={stopping || !tasks?.total} onClick={() => void cancelTask()}>
-            取消全部当前任务
+            {uiText('取消全部当前任务')}
           </Button>
           <Button
             small
             disabled={loading}
-            aria-label="刷新任务"
-            title="刷新任务"
+            aria-label={uiText('刷新任务')}
+            title={uiText('刷新任务')}
             onClick={() => setRefreshVersion((current) => current + 1)}
           >
             <RefreshCw size={15} />
@@ -186,23 +187,23 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
         </div>
         {!tasks ? (
           <Empty
-            title={loading ? '正在读取任务' : '暂时无法读取任务'}
-            description="任务状态会在这里更新。"
+            title={loading ? uiText('正在读取任务') : uiText('暂时无法读取任务')}
+            description={uiText('任务状态会在这里更新。')}
           />
         ) : !tasks.items.length ? (
           <Empty
-            title={scope === 'active' ? '暂无进行中的任务' : '暂无任务记录'}
+            title={scope === 'active' ? uiText('暂无进行中的任务') : uiText('暂无任务记录')}
             description={
               scope === 'active'
-                ? '已完成或停止跟进的任务可在全部任务中查看。'
-                : '图片和视频生成任务会统一保留在这里。'
+                ? uiText('已完成或停止跟进的任务可在全部任务中查看。')
+                : uiText('图片和视频生成任务会统一保留在这里。')
             }
           />
         ) : (
           <div className="task-drawer-list">
             {days.map((day) => (
-              <section key={day.label} className="task-drawer-day" aria-label={day.label}>
-                <h3 className="task-drawer-day-label">{day.label}</h3>
+              <section key={day.label} className="task-drawer-day" aria-label={uiText(day.label)}>
+                <h3 className="task-drawer-day-label">{uiText(day.label)}</h3>
                 {day.tasks.map((task) => (
                   <TaskCard
                     key={task.id}
@@ -223,7 +224,7 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
               disabled={loading || offset === 0}
               onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
             >
-              上一页
+              {uiText('上一页')}
             </Button>
             <span>
               {Math.floor(offset / PAGE_SIZE) + 1} / {Math.ceil(tasks.total / PAGE_SIZE)}
@@ -233,28 +234,30 @@ export function TaskDrawer({ onClose }: { onClose: () => void }) {
               disabled={loading || offset + PAGE_SIZE >= tasks.total}
               onClick={() => setOffset(offset + PAGE_SIZE)}
             >
-              下一页
+              {uiText('下一页')}
             </Button>
           </div>
         )}
       </Modal>
       {confirmation && (
         <Modal
-          title="停止任务跟进"
+          title={uiText('停止任务跟进')}
           onClose={() => {
             if (!stopping) setConfirmation(undefined);
           }}
         >
-          <p>停止跟进“{confirmation.targetName}”？</p>
+          <p>{uiText('停止跟进“{0}”？', confirmation.targetName)}</p>
           <p className="muted">
-            应用将不再自动查询此任务，保留记录和已有结果，并解除本地再次生成的限制。此操作不会取消远端任务，服务端可能仍在执行或已经完成。
+            {uiText(
+              '应用将不再自动查询此任务，保留记录和已有结果，并解除本地再次生成的限制。此操作不会取消远端任务，服务端可能仍在执行或已经完成。',
+            )}
           </p>
           <div className="modal-actions">
             <Button disabled={stopping} onClick={() => setConfirmation(undefined)}>
-              取消
+              {uiText('取消')}
             </Button>
             <Button primary loading={stopping} disabled={stopping} onClick={stopFollowUp}>
-              停止跟进
+              {uiText('停止跟进')}
             </Button>
           </div>
         </Modal>
@@ -282,22 +285,25 @@ function TaskCard({
   const cancelled = task.status === 'interrupted' && !!task.error?.includes('取消');
   const stopped = !!task.followUpStoppedAt && !cancelled;
   const created = new Date(task.createdAt);
-  const time = created.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  const time = created.toLocaleTimeString(getInterfaceLanguage(), {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
   const location = task.videoName ? `${task.projectName} / ${task.videoName}` : task.projectName;
   const MediaIcon =
     task.mediaType === 'audio' ? AudioLines : task.mediaType === 'video' ? Film : ImageIcon;
   const canStop = task.status === 'unknown' && !stopped;
 
   return (
-    <section className="task-drawer-card" aria-label={`任务：${task.targetName}`}>
+    <section className="task-drawer-card" aria-label={uiText('任务：{0}', task.targetName)}>
       <span
         className="task-drawer-card-icon"
         title={
           task.mediaType === 'audio'
-            ? '语音任务'
+            ? uiText('语音任务')
             : task.mediaType === 'video'
-              ? '视频任务'
-              : '图片任务'
+              ? uiText('视频任务')
+              : uiText('图片任务')
         }
       >
         <MediaIcon size={16} />
@@ -306,9 +312,9 @@ function TaskCard({
         <div className="task-drawer-card-heading">
           <h4 title={task.targetName}>{task.targetName}</h4>
           {cancelled ? (
-            <Badge variant="secondary">已取消</Badge>
+            <Badge variant="secondary">{uiText('已取消')}</Badge>
           ) : stopped ? (
-            <Badge variant="secondary">已停止跟进</Badge>
+            <Badge variant="secondary">{uiText('已停止跟进')}</Badge>
           ) : (
             <Status value={task.status} />
           )}
@@ -318,7 +324,7 @@ function TaskCard({
             ? task.preparationDetail
             : location}
         </p>
-        <p className="task-drawer-card-meta" title={created.toLocaleString()}>
+        <p className="task-drawer-card-meta" title={created.toLocaleString(getInterfaceLanguage())}>
           {task.modelName} · {task.serviceName} · {time}
         </p>
         {task.error && (
@@ -328,29 +334,29 @@ function TaskCard({
         )}
         <div className="task-drawer-card-actions">
           <details>
-            <summary>详情</summary>
+            <summary>{uiText('详情')}</summary>
             <dl>
-              <dt>创建时间</dt>
-              <dd>{created.toLocaleString()}</dd>
-              <dt>本地任务</dt>
+              <dt>{uiText('创建时间')}</dt>
+              <dd>{created.toLocaleString(getInterfaceLanguage())}</dd>
+              <dt>{uiText('本地任务')}</dt>
               <dd>{task.id}</dd>
               {task.remotePromptId && (
                 <>
-                  <dt>远端任务</dt>
+                  <dt>{uiText('远端任务')}</dt>
                   <dd>{task.remotePromptId}</dd>
                 </>
               )}
             </dl>
-            {stopped && <p>已停止本地跟进；远端结果仍未确认。</p>}
+            {stopped && <p>{uiText('已停止本地跟进；远端结果仍未确认。')}</p>}
           </details>
           {canStop && (
             <Button small onClick={onStop}>
-              停止跟进
+              {uiText('停止跟进')}
             </Button>
           )}
           {isJobFollowUpActive(task) && (
             <Button small disabled={cancelling} onClick={onCancel}>
-              取消任务
+              {uiText('取消任务')}
             </Button>
           )}
         </div>

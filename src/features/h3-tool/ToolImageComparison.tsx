@@ -1,4 +1,5 @@
 /** 图片保持相同画布和缩放，以裁切叠层实现滑动对比；分隔线移动不会改变图片尺寸。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useState, type PointerEvent } from 'react';
 import { ArrowLeftRight, ChevronsLeftRight } from 'lucide-react';
 import { Button, Modal, mediaUrl } from '../../renderer/ui';
@@ -47,58 +48,58 @@ export function ToolImageComparison({
   }
 
   return (
-    <Modal title="图片滑动对比" wide onClose={onClose}>
+    <Modal title={uiText('图片滑动对比')} wide onClose={onClose}>
       <div className="tool-image-comparison">
         <div className="tool-image-comparison-toolbar">
           <label>
-            左图
+            {uiText('左图')}
             <NativeSelect
-              aria-label="对比左图"
+              aria-label={uiText('对比左图')}
               value={leftId}
               onChange={(event) => selectLeft(event.target.value)}
             >
               {images.map((image) => (
                 <option key={image.id} value={image.id}>
-                  {image.label}
+                  {uiText(image.label)}
                 </option>
               ))}
             </NativeSelect>
           </label>
           <Button
             small
-            aria-label="交换左右图片"
+            aria-label={uiText('交换左右图片')}
             onClick={() => {
               setLeftId(rightId);
               setRightId(leftId);
             }}
           >
             <ArrowLeftRight size={16} />
-            交换
+            {uiText('交换')}
           </Button>
           <label>
-            右图
+            {uiText('右图')}
             <NativeSelect
-              aria-label="对比右图"
+              aria-label={uiText('对比右图')}
               value={rightId}
               onChange={(event) => selectRight(event.target.value)}
             >
               {images.map((image) => (
                 <option key={image.id} value={image.id}>
-                  {image.label}
+                  {uiText(image.label)}
                 </option>
               ))}
             </NativeSelect>
           </label>
           <Button small onClick={() => setSplit(50)}>
-            居中
+            {uiText('居中')}
           </Button>
         </div>
-        <div className="tool-image-comparison-stage" aria-label="图片叠加对比画布">
+        <div className="tool-image-comparison-stage" aria-label={uiText('图片叠加对比画布')}>
           <img
             key={`right-${right.fileId}`}
             className="tool-image-comparison-layer"
             src={mediaUrl(right.fileId)}
-            alt="对比右图"
+            alt={uiText('对比右图')}
             onLoad={() => markLoaded(right.fileId)}
             onError={() => markFailed(right.fileId)}
             draggable={false}
@@ -111,14 +112,14 @@ export function ToolImageComparison({
               key={`left-${left.fileId}`}
               className="tool-image-comparison-layer"
               src={mediaUrl(left.fileId)}
-              alt="对比左图"
+              alt={uiText('对比左图')}
               onLoad={() => markLoaded(left.fileId)}
               onError={() => markFailed(left.fileId)}
               draggable={false}
             />
           </div>
-          <span className="tool-image-comparison-side is-left">左图</span>
-          <span className="tool-image-comparison-side is-right">右图</span>
+          <span className="tool-image-comparison-side is-left">{uiText('左图')}</span>
+          <span className="tool-image-comparison-side is-right">{uiText('右图')}</span>
           <div
             className="tool-image-comparison-divider"
             style={{ left: `${split}%` }}
@@ -134,8 +135,12 @@ export function ToolImageComparison({
             min={0}
             max={100}
             step={1}
-            aria-label="对比图片分隔位置"
-            aria-valuetext={`左图 ${Math.round(split)}%，右图 ${100 - Math.round(split)}%`}
+            aria-label={uiText('对比图片分隔位置')}
+            aria-valuetext={uiText(
+              '左图 {0}%，右图 {1}%',
+              Math.round(split),
+              100 - Math.round(split),
+            )}
             value={split}
             disabled={loading || error}
             onChange={(event) => setSplit(Number(event.target.value))}
@@ -156,12 +161,14 @@ export function ToolImageComparison({
           />
           {(loading || error) && (
             <div className="tool-image-comparison-message" role="status">
-              {error ? '图片无法读取，请切换图片或检查原文件。' : '正在读取图片…'}
+              {error ? uiText('图片无法读取，请切换图片或检查原文件。') : uiText('正在读取图片…')}
             </div>
           )}
         </div>
         <p className="muted">
-          拖动分隔线查看左右图片；方向键微调，Home / End 查看整张图片。不同尺寸的图片等比居中显示。
+          {uiText(
+            '拖动分隔线查看左右图片；方向键微调，Home / End 查看整张图片。不同尺寸的图片等比居中显示。',
+          )}
         </p>
       </div>
     </Modal>

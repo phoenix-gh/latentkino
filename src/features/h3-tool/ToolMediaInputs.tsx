@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { FileAudio, ImagePlus, Plus, X } from 'lucide-react';
 import { Button, Modal, mediaUrl } from '../../renderer/ui';
@@ -91,24 +92,24 @@ export function ToolMediaInputs({
   }
 
   return (
-    <section className="h3-tool-materials" aria-label="生成素材" tabIndex={-1}>
+    <section className="h3-tool-materials" aria-label={uiText('生成素材')} tabIndex={-1}>
       <div className="h3-editor-section-heading">
         <span className="h3-editor-step">1</span>
         <h2>
           {input.mode === 'Reference'
-            ? '参考素材'
+            ? uiText('参考素材')
             : input.mode === 'T2VA'
-              ? '生成素材'
-              : '首尾帧素材'}
+              ? uiText('生成素材')
+              : uiText('首尾帧素材')}
         </h2>
         <p>
           {input.mode === 'T2VA'
-            ? '按 Ctrl+V 粘贴素材可切换到参考模式'
-            : '可按 Ctrl+V 粘贴素材，排列顺序即提交顺序'}
+            ? uiText('按 Ctrl+V 粘贴素材可切换到参考模式')
+            : uiText('可按 Ctrl+V 粘贴素材，排列顺序即提交顺序')}
         </p>
         <Button small disabled={disabled || !canSelectMedia} onClick={() => setPickerOpen(true)}>
           <Plus size={16} />
-          选择素材
+          {uiText('选择素材')}
         </Button>
       </div>
       <div className="h3-reference-list">
@@ -120,8 +121,8 @@ export function ToolMediaInputs({
               input.mode === 'Reference'
                 ? reference.badge
                 : input.mode === 'L2VA' || (input.mode === 'FL2VA' && (index > 0 || !firstFrame))
-                  ? '尾帧'
-                  : '首帧'
+                  ? uiText('尾帧')
+                  : uiText('首帧')
             }
             tag={reference.tag}
             onRetentionChange={
@@ -135,13 +136,17 @@ export function ToolMediaInputs({
         ))}
         {firstEnabled && !firstFrame && (
           <FramePlaceholder
-            label="首帧"
+            label={uiText('首帧')}
             disabled={disabled}
             onPick={() => pick('image', 'first')}
           />
         )}
         {lastEnabled && !lastFrame && (
-          <FramePlaceholder label="尾帧" disabled={disabled} onPick={() => pick('image', 'last')} />
+          <FramePlaceholder
+            label={uiText('尾帧')}
+            disabled={disabled}
+            onPick={() => pick('image', 'last')}
+          />
         )}
         {!references.length && input.mode === 'Reference' && (
           <button
@@ -151,41 +156,43 @@ export function ToolMediaInputs({
             onClick={() => setPickerOpen(true)}
           >
             <Plus size={23} />
-            <span>添加参考素材</span>
+            <span>{uiText('添加参考素材')}</span>
           </button>
         )}
       </div>
       {pickerOpen && canSelectMedia && (
-        <Modal title="选择素材" onClose={() => setPickerOpen(false)}>
+        <Modal title={uiText('选择素材')} onClose={() => setPickerOpen(false)}>
           <div className="h3-material-source-actions">
             <Button onClick={() => pickFavorite(defaultDestination)}>
-              {input.mode === 'FL2VA' ? '从收藏库选择首帧' : '从收藏库选择'}
+              {input.mode === 'FL2VA' ? uiText('从收藏库选择首帧') : uiText('从收藏库选择')}
             </Button>
             {input.mode === 'FL2VA' && (
-              <Button onClick={() => pickFavorite('last')}>从收藏库选择尾帧</Button>
+              <Button onClick={() => pickFavorite('last')}>{uiText('从收藏库选择尾帧')}</Button>
             )}
             {input.mode === 'Reference' ? (
               <>
-                <Button onClick={() => pick('image', 'reference')}>添加参考图片</Button>
-                <Button onClick={() => pick('video', 'reference')}>添加参考视频</Button>
-                <Button onClick={() => pick('audio', 'reference')}>添加参考音频</Button>
+                <Button onClick={() => pick('image', 'reference')}>{uiText('添加参考图片')}</Button>
+                <Button onClick={() => pick('video', 'reference')}>{uiText('添加参考视频')}</Button>
+                <Button onClick={() => pick('audio', 'reference')}>{uiText('添加参考音频')}</Button>
               </>
             ) : (
               <>
                 {firstEnabled && (
-                  <Button onClick={() => pick('image', 'first')}>选择首帧图片</Button>
+                  <Button onClick={() => pick('image', 'first')}>{uiText('选择首帧图片')}</Button>
                 )}
-                {lastEnabled && <Button onClick={() => pick('image', 'last')}>选择尾帧图片</Button>}
+                {lastEnabled && (
+                  <Button onClick={() => pick('image', 'last')}>{uiText('选择尾帧图片')}</Button>
+                )}
               </>
             )}
             <Button onClick={() => generate(defaultDestination)}>
               <ImagePlus size={16} />
-              生成图片素材
+              {uiText('生成图片素材')}
             </Button>
             {input.mode === 'FL2VA' && (
               <Button onClick={() => generate('last')}>
                 <ImagePlus size={16} />
-                生成尾帧图片
+                {uiText('生成尾帧图片')}
               </Button>
             )}
           </div>
@@ -207,7 +214,11 @@ function FramePlaceholder({
   return (
     <button type="button" className="h3-material-placeholder" disabled={disabled} onClick={onPick}>
       <ImagePlus size={23} />
-      <span>选择{label}图片</span>
+      <span>
+        {uiText('选择')}
+        {uiText(label)}
+        {uiText('图片')}
+      </span>
     </button>
   );
 }
@@ -248,7 +259,7 @@ function MediaCard({
             src={mediaUrl(item.fileId)}
             controls
             preload="metadata"
-            aria-label={`参考视频 ${item.name}`}
+            aria-label={uiText('参考视频 {0}', item.name)}
           />
         ) : (
           <div className="h3-audio-thumbnail">
@@ -257,23 +268,23 @@ function MediaCard({
           </div>
         )}
         <span className="h3-media-number" title={tag}>
-          {label}
+          {uiText(label)}
         </span>
         {onRetentionChange && (
           <button
             type="button"
             className="tool-retention-button"
             disabled={disabled}
-            aria-label={`参考方式 ${item.name}`}
+            aria-label={uiText('参考方式 {0}', item.name)}
             onClick={() => setEditingRetention(true)}
           >
-            {RETENTION_LABELS[item.retention?.level ?? 'fully_preserved']}
+            {uiText(RETENTION_LABELS[item.retention?.level ?? 'fully_preserved'])}
           </button>
         )}
         <button
           type="button"
           className="h3-media-remove"
-          aria-label={`移除${tag}`}
+          aria-label={uiText('移除{0}', tag)}
           disabled={disabled}
           onClick={onRemove}
         >
@@ -295,11 +306,11 @@ function MediaCard({
       {menu && onRetentionChange && (
         <ActionMenu
           {...menu}
-          label="参考图片操作"
+          label={uiText('参考图片操作')}
           onClose={() => setMenu(undefined)}
           actions={[
             {
-              label: '复制图片',
+              label: uiText('复制图片'),
               onSelect: () => {
                 void unwrap(window.studio.desktop.copyImageAt({ x: menu.left, y: menu.top })).catch(
                   (error: Error) => toast.error(error.message),
@@ -307,7 +318,7 @@ function MediaCard({
               },
             },
             {
-              label: '参考方式',
+              label: uiText('参考方式'),
               onSelect: () => {},
               children: [
                 ...RETENTION_LEVELS.map((option) => ({
@@ -320,7 +331,7 @@ function MediaCard({
                       );
                   },
                 })),
-                { label: '编辑保留说明…', onSelect: () => setEditingRetention(true) },
+                { label: uiText('编辑保留说明…'), onSelect: () => setEditingRetention(true) },
               ],
             },
           ]}

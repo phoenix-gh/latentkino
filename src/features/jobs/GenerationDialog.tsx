@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { WorkflowWarning } from '../workflows/WorkflowWarning';
 import { resolveSelectableVideoGenerationTarget } from '../../shared/video-settings';
@@ -67,7 +68,7 @@ export function GenerationDialog({
         (target.durationOptions.length > 0 &&
           !target.durationOptions.includes(segment.plannedSeconds)))
     )
-      return [`${segment.title}：时长或图片数量不符合所选生成方案要求。`];
+      return [uiText('{0}：时长或图片数量不符合所选生成方案要求。', segment.title)];
     return [];
   });
 
@@ -91,42 +92,50 @@ export function GenerationDialog({
   }
 
   return (
-    <Modal title="本次视频生成" onClose={onClose}>
+    <Modal title={uiText('本次视频生成')} onClose={onClose}>
       <p className="muted">
-        {scope === 'current' ? '生成当前段落' : '生成全部需要更新的段落'}
-        。使用各段落已保存的生成类型，切换类型请返回段落编辑区。
+        {scope === 'current' ? uiText('生成当前段落') : uiText('生成全部需要更新的段落')}
+        {uiText('。使用各段落已保存的生成类型，切换类型请返回段落编辑区。')}
       </p>
       {note && <p className="muted">{note}</p>}
       {modes.map((mode) => {
         const selected = selectedTarget(mode);
         return (
           <React.Fragment key={mode}>
-            <Field label={modes.length === 1 ? '本次生成方式' : `${mode} 生成类型`}>
+            <Field
+              label={modes.length === 1 ? uiText('本次生成方式') : uiText('{0} 生成类型', mode)}
+            >
               <NativeSelect value={mode} disabled>
                 {GENERATION_MODES.map(([key, label]) => (
                   <option key={key} value={key}>
-                    {key} · {label}
+                    {key} · {uiText(label)}
                   </option>
                 ))}
               </NativeSelect>
             </Field>
             {settings && (
-              <Field label={modes.length === 1 ? '本次视频方案' : `${mode} 视频方案`}>
+              <Field
+                label={modes.length === 1 ? uiText('本次视频方案') : uiText('{0} 视频方案', mode)}
+              >
                 <VideoGenerationPicker
                   settings={settings}
                   value={selected?.target ?? choices[mode]}
                   mode={mode}
                   disabled={busy}
-                  ariaLabel={modes.length === 1 ? '本次视频方案' : `${mode} 视频方案`}
+                  ariaLabel={
+                    modes.length === 1 ? uiText('本次视频方案') : uiText('{0} 视频方案', mode)
+                  }
                   onChange={(target) => setChoices({ ...choices, [mode]: target })}
                 />
               </Field>
             )}
-            {!selected && <p className="inline-error">请选择支持 {mode} 的视频模型或工作流。</p>}
+            {!selected && (
+              <p className="inline-error">{uiText('请选择支持 {0} 的视频模型或工作流。', mode)}</p>
+            )}
             {modes.length > 1 && selected && (
               <div className="muted">
-                执行服务：
-                <span aria-label={`${mode} 执行服务`}>
+                {uiText('执行服务：')}
+                <span aria-label={uiText('{0} 执行服务', mode)}>
                   {selected.provider?.name ??
                     settings?.services.find(
                       (service) =>
@@ -136,7 +145,7 @@ export function GenerationDialog({
                           selected.workflow?.serviceId,
                         ),
                     )?.name ??
-                    '尚未配置可用服务'}
+                    uiText('尚未配置可用服务')}
                 </span>
               </div>
             )}
@@ -150,7 +159,7 @@ export function GenerationDialog({
       ))}
       <div className="modal-actions">
         <Button disabled={busy} onClick={onClose}>
-          取消
+          {uiText('取消')}
         </Button>
         {modes.map((mode) => (
           <WorkflowWarning
@@ -169,7 +178,7 @@ export function GenerationDialog({
           }
           onClick={submitGeneration}
         >
-          确认生成
+          {uiText('确认生成')}
         </Button>
       </div>
     </Modal>

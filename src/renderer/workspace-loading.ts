@@ -1,3 +1,4 @@
+import { uiText } from './i18n/text';
 export type WorkspaceLoadingFailure = {
   title: string;
   message: string;
@@ -61,15 +62,15 @@ function showLoadingFailure({ title, message }: WorkspaceLoadingFailure) {
   surface.style.cssText =
     'box-sizing:border-box;min-height:100vh;padding:48px;background:#0d151d;color:#dce8f2;font:15px/1.7 system-ui,sans-serif';
   const heading = document.createElement('h1');
-  heading.textContent = title;
+  heading.textContent = uiText(title);
   const description = document.createElement('p');
-  description.textContent = '界面资源未能完成加载。项目和设置仍保留，可重新加载工作台。';
+  description.textContent = uiText('界面资源未能完成加载。项目和设置仍保留，可重新加载工作台。');
   const details = document.createElement('pre');
-  details.textContent = message;
+  details.textContent = uiText(message);
   details.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere;max-width:840px';
   const retry = document.createElement('button');
   retry.type = 'button';
-  retry.textContent = '重新加载工作台';
+  retry.textContent = uiText('重新加载工作台');
   retry.style.cssText =
     'border:1px solid #476071;border-radius:7px;padding:9px 18px;background:#1b3446;color:inherit;font:inherit;cursor:pointer';
   retry.addEventListener('click', async () => {

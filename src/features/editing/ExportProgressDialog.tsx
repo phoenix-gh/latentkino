@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { Button, Modal } from '../../renderer/ui';
 
 /**
@@ -18,12 +19,12 @@ export function ExportProgressDialog({
 }) {
   const percent = Math.round((progress ?? 0) * 100);
   return (
-    <Modal title="正在导出成片" onClose={onHide}>
+    <Modal title={uiText('正在导出成片')} onClose={onHide}>
       <div className="export-progress">
         <div
           className="export-progress-bar"
           role="progressbar"
-          aria-label="导出进度"
+          aria-label={uiText('导出进度')}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
@@ -34,18 +35,18 @@ export function ExportProgressDialog({
           <strong>{percent}%</strong>
           <span className="muted">
             {cancelling
-              ? '正在取消…'
+              ? uiText('正在取消…')
               : progress
-                ? '正在合成画面、字幕和声音'
-                : '正在准备素材、遮罩和转场'}
+                ? uiText('正在合成画面、字幕和声音')
+                : uiText('正在准备素材、遮罩和转场')}
           </span>
         </p>
         <div className="modal-actions">
           <Button disabled={cancelling} onClick={onHide}>
-            在后台继续
+            {uiText('在后台继续')}
           </Button>
           <Button disabled={cancelling} onClick={onCancel}>
-            取消导出
+            {uiText('取消导出')}
           </Button>
         </div>
       </div>

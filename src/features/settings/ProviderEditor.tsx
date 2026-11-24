@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import React, { useState, useRef } from 'react';
@@ -26,7 +27,7 @@ export function HeaderEditor({
   return (
     <div className="headers-editor">
       <div className="section-heading">
-        <h3>自定义 Headers</h3>
+        <h3>{uiText('自定义 Headers')}</h3>
         <Button
           small
           onClick={() =>
@@ -34,21 +35,21 @@ export function HeaderEditor({
           }
         >
           <Plus size={14} />
-          新增
+          {uiText('新增')}
         </Button>
       </div>
       {headers.map((h, i) => (
         <div className="header-row" key={i}>
           <Input
-            aria-label={`请求头 ${i + 1} 名称`}
-            placeholder="Header 名称"
+            aria-label={uiText('请求头 {0} 名称', i + 1)}
+            placeholder={uiText('Header 名称')}
             value={h.name}
             onChange={(e) => patch(i, { name: e.target.value })}
           />
           <Input
-            aria-label={`请求头 ${i + 1} 值`}
+            aria-label={uiText('请求头 {0} 值', i + 1)}
             type={h.sensitive ? 'password' : 'text'}
-            placeholder="值"
+            placeholder={uiText('值')}
             value={h.value}
             onChange={(e) => patch(i, { value: e.target.value })}
           />
@@ -58,7 +59,7 @@ export function HeaderEditor({
               checked={h.enabled}
               onChange={(e) => patch(i, { enabled: e.target.checked })}
             />
-            启用
+            {uiText('启用')}
           </label>
           <label>
             <input
@@ -66,18 +67,20 @@ export function HeaderEditor({
               checked={h.sensitive ?? false}
               onChange={(e) => patch(i, { sensitive: e.target.checked })}
             />
-            隐藏
+            {uiText('隐藏')}
           </label>
           <button
             className="icon-button"
-            aria-label={`删除请求头 ${i + 1}`}
+            aria-label={uiText('删除请求头 {0}', i + 1)}
             onClick={() => onChange(headers.filter((_, j) => i !== j))}
           >
             <Trash2 size={15} />
           </button>
         </div>
       ))}
-      <small className="muted">同名时覆盖默认请求头，不区分大小写。密钥类值请勾选隐藏。</small>
+      <small className="muted">
+        {uiText('同名时覆盖默认请求头，不区分大小写。密钥类值请勾选隐藏。')}
+      </small>
     </div>
   );
 }
@@ -120,27 +123,34 @@ export function ProviderEditor({
         }),
       );
       if (before !== latestSignature.current) {
-        setDiscoveryNotice('连接设置已改变，请重新获取模型列表。');
+        setDiscoveryNotice(uiText('连接设置已改变，请重新获取模型列表。'));
         return;
       }
       setAvailable(models);
       setDiscoveryNotice(
         models.length
-          ? `已获取 ${models.length} 个模型，选择后添加，保存提供商后生效。`
-          : '服务返回的模型列表为空，可继续手动添加。',
+          ? uiText('已获取 {0} 个模型，选择后添加，保存提供商后生效。', models.length)
+          : uiText('服务返回的模型列表为空，可继续手动添加。'),
       );
     });
   const patch = (p: Partial<typeof draft>) => setDraft({ ...draft, ...p });
   const modelPatch = (i: number, p: Partial<ModelConfig>) =>
     patch({ models: draft.models!.map((m, j) => (i === j ? { ...m, ...p } : m)) });
   return (
-    <Modal title={provider ? '编辑 LLM 提供商' : '新增 LLM 提供商'} wide onClose={onClose}>
+    <Modal
+      title={provider ? uiText('编辑 LLM 提供商') : uiText('新增 LLM 提供商')}
+      wide
+      onClose={onClose}
+    >
       <NoticeToast message={discoveryNotice} />
       <div className="form-grid">
-        <Field label="提供商名称">
+        <Field label={uiText('提供商名称')}>
           <Input value={draft.name} onChange={(e) => patch({ name: e.target.value })} />
         </Field>
-        <Field label="API 基址" hint="包含服务要求的版本路径，例如 https://服务地址/v1">
+        <Field
+          label={uiText('API 基址')}
+          hint={uiText('包含服务要求的版本路径，例如 https://服务地址/v1')}
+        >
           <Input
             value={draft.baseUrl}
             onChange={(e) => patch({ baseUrl: e.target.value })}
@@ -149,8 +159,10 @@ export function ProviderEditor({
         </Field>
       </div>
       <Field
-        label="接口类型"
-        hint="用于文字模型；图片和视频分别使用对应的兼容接口，服务地址无需填写接口末尾路径。"
+        label={uiText('接口类型')}
+        hint={uiText(
+          '用于文字模型；图片和视频分别使用对应的兼容接口，服务地址无需填写接口末尾路径。',
+        )}
       >
         <NativeSelect
           value={draft.apiType ?? 'chat-completions'}
@@ -162,7 +174,9 @@ export function ProviderEditor({
       </Field>
       <Field
         label="API Key"
-        hint={provider?.apiKey ? '已有密钥，留空保留原值。' : '密钥由本机加密保存。'}
+        hint={
+          provider?.apiKey ? uiText('已有密钥，留空保留原值。') : uiText('密钥由本机加密保存。')
+        }
       >
         <Input
           type="password"
@@ -178,7 +192,7 @@ export function ProviderEditor({
             checked={draft.enabled}
             onChange={(e) => patch({ enabled: e.target.checked })}
           />
-          启用提供商
+          {uiText('启用提供商')}
         </label>
         {provider && (
           <label className="check-row">
@@ -187,16 +201,16 @@ export function ProviderEditor({
               checked={draft.clearKey ?? false}
               onChange={(e) => patch({ clearKey: e.target.checked })}
             />
-            清除已保存密钥
+            {uiText('清除已保存密钥')}
           </label>
         )}
       </div>
       <HeaderEditor headers={draft.headers ?? []} onChange={(headers) => patch({ headers })} />
       <div className="section-heading">
-        <h3>模型列表</h3>
+        <h3>{uiText('模型列表')}</h3>
         <div className="row">
           <Button small disabled={view.busy || !draft.baseUrl?.trim()} onClick={discover}>
-            获取模型列表
+            {uiText('获取模型列表')}
           </Button>
           <Button
             small
@@ -210,14 +224,16 @@ export function ProviderEditor({
             }
           >
             <Plus size={15} />
-            添加模型
+            {uiText('添加模型')}
           </Button>
         </div>
       </div>
-      <p className="muted">模型用途可多选，请按服务商支持的能力勾选；至少保留一种用途。</p>
+      <p className="muted">
+        {uiText('模型用途可多选，请按服务商支持的能力勾选；至少保留一种用途。')}
+      </p>
       {available.length > 0 && (
         <section className="panel">
-          <Field label="筛选可用模型">
+          <Field label={uiText('筛选可用模型')}>
             <Input value={query} onChange={(e) => setQuery(e.target.value)} />
           </Field>
           <div style={{ maxHeight: 240, overflowY: 'auto' }}>
@@ -238,7 +254,7 @@ export function ProviderEditor({
                       }
                     />
                     {id}
-                    {exists ? '（已添加）' : ''}
+                    {exists ? uiText('（已添加）') : ''}
                   </label>
                 );
               })}
@@ -264,7 +280,7 @@ export function ProviderEditor({
               setChosen([]);
             }}
           >
-            添加所选模型
+            {uiText('添加所选模型')}
           </Button>
         </section>
       )}
@@ -282,7 +298,7 @@ export function ProviderEditor({
         />
       ))}
       <div className="modal-actions">
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{uiText('取消')}</Button>
         <Button
           primary
           disabled={view.busy}
@@ -294,7 +310,7 @@ export function ProviderEditor({
             })
           }
         >
-          保存提供商
+          {uiText('保存提供商')}
         </Button>
       </div>
     </Modal>
@@ -342,19 +358,22 @@ function ProviderModelEditor({
   }
 
   return (
-    <section className="model-row" aria-label={`模型：${model.name || model.model || '新模型'}`}>
+    <section
+      className="model-row"
+      aria-label={uiText('模型：{0}', model.name || model.model || uiText('新模型'))}
+    >
       <div className="form-grid">
-        <Field label="显示名称">
+        <Field label={uiText('显示名称')}>
           <Input value={model.name} onChange={(event) => onChange({ name: event.target.value })} />
         </Field>
-        <Field label="实际模型名称">
+        <Field label={uiText('实际模型名称')}>
           <Input
             value={model.model}
             onChange={(event) => onChange({ model: event.target.value })}
           />
         </Field>
         <fieldset className="field model-capabilities">
-          <legend>模型用途（可多选）</legend>
+          <legend>{uiText('模型用途（可多选）')}</legend>
           <div className="model-capability-options">
             <label className="check-row">
               <input
@@ -363,7 +382,7 @@ function ProviderModelEditor({
                 disabled={supportsText && capabilities.length === 1}
                 onChange={(event) => changeCapability('text', event.target.checked)}
               />
-              <span>文本模型</span>
+              <span>{uiText('文本模型')}</span>
             </label>
             <label className="check-row">
               <input
@@ -372,7 +391,7 @@ function ProviderModelEditor({
                 disabled={supportsImage && capabilities.length === 1}
                 onChange={(event) => changeCapability('image', event.target.checked)}
               />
-              <span>图像模型</span>
+              <span>{uiText('图像模型')}</span>
             </label>
             <label className="check-row">
               <input
@@ -381,11 +400,11 @@ function ProviderModelEditor({
                 disabled={supportsVideo && capabilities.length === 1}
                 onChange={(event) => changeCapability('video', event.target.checked)}
               />
-              <span>视频模型</span>
+              <span>{uiText('视频模型')}</span>
             </label>
             <label
               className="check-row"
-              title="OpenAI 兼容的 /audio/transcriptions 接口，用于成片剪辑自动生成字幕"
+              title={uiText('OpenAI 兼容的 /audio/transcriptions 接口，用于成片剪辑自动生成字幕')}
             >
               <input
                 type="checkbox"
@@ -393,7 +412,7 @@ function ProviderModelEditor({
                 disabled={supportsSpeech && capabilities.length === 1}
                 onChange={(event) => changeCapability('speech', event.target.checked)}
               />
-              <span>语音识别模型</span>
+              <span>{uiText('语音识别模型')}</span>
             </label>
           </div>
         </fieldset>
@@ -402,9 +421,9 @@ function ProviderModelEditor({
       {supportsVideo && <VideoModelOptionsEditor model={model} onChange={onChange} />}
       {supportsSpeech && !supportsText && (
         <details>
-          <summary>调用参数</summary>
+          <summary>{uiText('调用参数')}</summary>
           <div className="form-grid three">
-            <Field label="识别超时（秒）">
+            <Field label={uiText('识别超时（秒）')}>
               <Input
                 type="number"
                 min={1}
@@ -418,9 +437,9 @@ function ProviderModelEditor({
       )}
       {supportsText && (
         <details>
-          <summary>调用参数</summary>
+          <summary>{uiText('调用参数')}</summary>
           <div className="form-grid three">
-            <Field label="温度（可选）">
+            <Field label={uiText('温度（可选）')}>
               <Input
                 type="number"
                 step="0.1"
@@ -434,7 +453,7 @@ function ProviderModelEditor({
                 }
               />
             </Field>
-            <Field label="最大输出 token（可选）">
+            <Field label={uiText('最大输出 token（可选）')}>
               <Input
                 type="number"
                 min={1}
@@ -446,7 +465,7 @@ function ProviderModelEditor({
                 }
               />
             </Field>
-            <Field label="超时（秒）">
+            <Field label={uiText('超时（秒）')}>
               <Input
                 type="number"
                 min={1}
@@ -455,7 +474,7 @@ function ProviderModelEditor({
                 onChange={(event) => onChange({ timeoutMs: Number(event.target.value) * 1000 })}
               />
             </Field>
-            <Field label="输出长度字段">
+            <Field label={uiText('输出长度字段')}>
               {apiType === 'responses' ? (
                 <Input readOnly value="max_output_tokens" />
               ) : (
@@ -476,7 +495,7 @@ function ProviderModelEditor({
         </details>
       )}
       <button className="text-button danger" onClick={onRemove}>
-        移除此模型
+        {uiText('移除此模型')}
       </button>
     </section>
   );
@@ -512,8 +531,11 @@ function ImageModelOptionsEditor({
   return (
     <div className="image-model-options">
       <Field
-        label="支持的图片尺寸"
-        hint={`使用逗号或空格分隔，例如 1024x1024。留空使用 ${imageModelSizes({ ...model, imageOptions: undefined }).join('、')}。`}
+        label={uiText('支持的图片尺寸')}
+        hint={uiText(
+          '使用逗号或空格分隔，例如 1024x1024。留空使用 {0}。',
+          imageModelSizes({ ...model, imageOptions: undefined }).join('、'),
+        )}
       >
         <Input
           value={sizesText}
@@ -522,7 +544,10 @@ function ImageModelOptionsEditor({
         />
       </Field>
       <div className="form-grid">
-        <Field label="图片请求超时（秒）" hint="按服务生成耗时设置，最多等待 1200 秒。">
+        <Field
+          label={uiText('图片请求超时（秒）')}
+          hint={uiText('按服务生成耗时设置，最多等待 1200 秒。')}
+        >
           <Input
             type="number"
             min={1}
@@ -536,7 +561,7 @@ function ImageModelOptionsEditor({
           />
         </Field>
         {options.supportsReferences && (
-          <Field label="最多参考图">
+          <Field label={uiText('最多参考图')}>
             <Input
               type="number"
               min={1}
@@ -553,14 +578,14 @@ function ImageModelOptionsEditor({
       </div>
       <label
         className="check-row"
-        title="仅在服务支持 OpenAI 兼容图片编辑接口时启用；不支持时不会忽略已有参考图。"
+        title={uiText('仅在服务支持 OpenAI 兼容图片编辑接口时启用；不支持时不会忽略已有参考图。')}
       >
         <input
           type="checkbox"
           checked={options.supportsReferences ?? false}
           onChange={(event) => changeReferenceSupport(event.target.checked)}
         />
-        支持参考图
+        {uiText('支持参考图')}
       </label>
     </div>
   );
@@ -575,11 +600,15 @@ export function ComfyServiceEditor({
     service ?? { name: '', baseUrl: 'http://127.0.0.1:8188', headers: [], enabled: true },
   );
   return (
-    <Modal title={service ? '编辑 ComfyUI 服务' : '新增 ComfyUI 服务'} wide onClose={onClose}>
-      <Field label="服务名称">
+    <Modal
+      title={service ? uiText('编辑 ComfyUI 服务') : uiText('新增 ComfyUI 服务')}
+      wide
+      onClose={onClose}
+    >
+      <Field label={uiText('服务名称')}>
         <Input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       </Field>
-      <Field label="服务地址">
+      <Field label={uiText('服务地址')}>
         <Input
           value={draft.baseUrl}
           onChange={(e) => setDraft({ ...draft, baseUrl: e.target.value })}
@@ -595,10 +624,10 @@ export function ComfyServiceEditor({
           checked={draft.enabled}
           onChange={(e) => setDraft({ ...draft, enabled: e.target.checked })}
         />
-        启用服务
+        {uiText('启用服务')}
       </label>
       <div className="modal-actions">
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{uiText('取消')}</Button>
         <Button
           primary
           disabled={view.busy}
@@ -610,7 +639,7 @@ export function ComfyServiceEditor({
             })
           }
         >
-          保存服务
+          {uiText('保存服务')}
         </Button>
       </div>
     </Modal>

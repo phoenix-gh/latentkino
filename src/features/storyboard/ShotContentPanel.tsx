@@ -4,6 +4,7 @@
  * 依次为参考素材、画面与动作文字、视频生成方式。文字可 @ 引用本段的参考素材，
  * 参考素材的顺序即参考生视频提交的图片顺序。
  */
+import { uiText, uiError } from '../../renderer/i18n/text';
 import { useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
@@ -132,22 +133,25 @@ export function ShotContentPanel({
   function openMention(versionId: string) {
     const reference = references.find((item) => item.versionId === versionId);
     const fileId = reference?.version?.fileId;
-    if (fileId) onZoomReference(fileId, reference.asset?.name ?? '素材');
+    if (fileId) onZoomReference(fileId, reference.asset?.name ?? uiText('素材'));
   }
   const missing = missingReferenceNames(workspace, shot);
 
   return (
-    <section className="board-content" aria-label="分镜段内容编辑">
+    <section className="board-content" aria-label={uiText('分镜段内容编辑')}>
       <header className="board-content-heading">
         <span className="board-content-index">{String(index + 1).padStart(2, '0')}</span>
         <Input
-          aria-label="分镜段名称"
+          aria-label={uiText('分镜段名称')}
           className="board-title-input"
           disabled={busy}
           value={shot.title}
           onChange={(event) => onChange({ title: event.target.value })}
         />
-        <label className={`board-seconds${durationHint ? ' is-warning' : ''}`} title={durationHint}>
+        <label
+          className={`board-seconds${durationHint ? ' is-warning' : ''}`}
+          title={durationHint && uiError(durationHint)}
+        >
           <DurationInput
             seconds={shot.seconds}
             disabled={busy}
@@ -156,14 +160,15 @@ export function ShotContentPanel({
               onChange({ shots, seconds: beatsSeconds(shots) });
             }}
           />
-          秒{durationHint && <TriangleAlert size={15} aria-label={durationHint} />}
+          {uiText('秒')}
+          {durationHint && <TriangleAlert size={15} aria-label={uiError(durationHint)} />}
         </label>
         <RollSwitch roll={shot.roll} disabled={busy} onChange={(roll) => onChange({ roll })} />
         <div className="board-tools">
           <Button
             small
             disabled={busy || structuralBusy || index === 0}
-            aria-label="分镜段前移"
+            aria-label={uiText('分镜段前移')}
             onClick={() => onMove(index - 1)}
           >
             <ArrowUp size={15} />
@@ -171,7 +176,7 @@ export function ShotContentPanel({
           <Button
             small
             disabled={busy || structuralBusy || index === count - 1}
-            aria-label="分镜段后移"
+            aria-label={uiText('分镜段后移')}
             onClick={() => onMove(index + 1)}
           >
             <ArrowDown size={15} />
@@ -179,8 +184,8 @@ export function ShotContentPanel({
           <Button
             small
             disabled={busy || structuralBusy}
-            aria-label="复制分镜段"
-            title="复制到本视频或同一项目的其他视频"
+            aria-label={uiText('复制分镜段')}
+            title={uiText('复制到本视频或同一项目的其他视频')}
             onClick={onCopy}
           >
             <Copy size={15} />
@@ -188,7 +193,7 @@ export function ShotContentPanel({
           <Button
             small
             disabled={busy || structuralBusy}
-            aria-label="移除当前分镜段"
+            aria-label={uiText('移除当前分镜段')}
             onClick={onRemove}
           >
             <Trash2 size={15} />
@@ -198,12 +203,14 @@ export function ShotContentPanel({
 
       {shot.roll === 'b-roll' && (
         <label className="board-insert-point">
-          <span title="剪辑时“按标注插入”会把这一段插在这句台词说完的地方">插入点（原句）</span>
+          <span title={uiText('剪辑时“按标注插入”会把这一段插在这句台词说完的地方')}>
+            {uiText('插入点（原句）')}
+          </span>
           <Input
-            aria-label="插入点（原句）"
+            aria-label={uiText('插入点（原句）')}
             disabled={busy}
             value={shot.sourceLine ?? ''}
-            placeholder="主线里的一句台词，剪辑时插在它说完处；空着表示手动放"
+            placeholder={uiText('主线里的一句台词，剪辑时插在它说完处；空着表示手动放')}
             onChange={(event) => onChange({ sourceLine: event.target.value })}
           />
         </label>
@@ -211,12 +218,12 @@ export function ShotContentPanel({
 
       <BoardBlock
         step={1}
-        title="参考素材"
-        purpose="保持角色、场景和产品外观一致；顺序即提交给视频模型的图1、图2…"
+        title={uiText('参考素材')}
+        purpose={uiText('保持角色、场景和产品外观一致；顺序即提交给视频模型的图1、图2…')}
         action={
           <Button small disabled={busy} onClick={onPickReferences}>
             <Plus size={15} />
-            选择素材
+            {uiText('选择素材')}
           </Button>
         }
       >
@@ -232,16 +239,16 @@ export function ShotContentPanel({
           onVoiceOverridesChange={onVoiceOverridesChange}
         />
         {missing.length > 0 && (
-          <div className="board-missing" aria-label="待补充素材">
-            <span>规划中提到但还没有图片：</span>
+          <div className="board-missing" aria-label={uiText('待补充素材')}>
+            <span>{uiText('规划中提到但还没有图片：')}</span>
             {missing.map((name) => (
               <span className="board-missing-name" key={name}>
                 {name}
                 <button
                   type="button"
                   disabled={busy}
-                  aria-label={`移除缺失引用 ${name}`}
-                  title="不再需要这个素材"
+                  aria-label={uiText('移除缺失引用 {0}', name)}
+                  title={uiText('不再需要这个素材')}
                   onClick={() =>
                     onChange({
                       assetNames: shot.assetNames?.filter((item) => item !== name),
@@ -254,7 +261,7 @@ export function ShotContentPanel({
               </span>
             ))}
             <Button small disabled={busy} onClick={onSupplement}>
-              补充素材
+              {uiText('补充素材')}
             </Button>
           </div>
         )}
@@ -262,31 +269,35 @@ export function ShotContentPanel({
 
       <BoardBlock
         step={2}
-        title="分镜段内容"
-        purpose="生成本段视频提示词的依据：先写本段故事，再逐个镜头写表演；输入 @ 引用参考素材"
+        title={uiText('分镜段内容')}
+        purpose={uiText(
+          '生成本段视频提示词的依据：先写本段故事，再逐个镜头写表演；输入 @ 引用参考素材',
+        )}
       >
         <div className="board-text-field">
           <div className="board-text-editor is-description">
             <div className="board-text-editor-header">
-              <span className="board-text-label">本段简述</span>
+              <span className="board-text-label">{uiText('本段简述')}</span>
               <button
                 type="button"
                 className="board-text-inline-action"
                 title={
-                  rewriting ? '取消按简述重写镜头' : '按本段简述重新生成下面的镜头，本段时长不变'
+                  rewriting
+                    ? uiText('取消按简述重写镜头')
+                    : uiText('按本段简述重新生成下面的镜头，本段时长不变')
                 }
                 disabled={(busy && !rewriting) || !shot.description.trim()}
                 onClick={onRewriteShots}
               >
                 {rewriting ? <X size={12} /> : <WandSparkles size={12} />}
-                {rewriting ? '取消重写' : '按简述重写镜头'}
+                {rewriting ? uiText('取消重写') : uiText('按简述重写镜头')}
               </button>
             </div>
             <ReferenceDescriptionEditor
-              label="本段简述"
-              placeholder="一两句话讲清本段故事：从什么状态开始、发生了什么、结果是什么"
-              emptyHint="先选择参考素材，再输入 @ 引用"
-              menuLabel="选择引用素材"
+              label={uiText('本段简述')}
+              placeholder={uiText('一两句话讲清本段故事：从什么状态开始、发生了什么、结果是什么')}
+              emptyHint={uiText('先选择参考素材，再输入 @ 引用')}
+              menuLabel={uiText('选择引用素材')}
               value={shot.description}
               onChange={(description) => onChange({ description })}
               choices={mentionChoices}
@@ -297,7 +308,7 @@ export function ShotContentPanel({
         </div>
         <div className="board-text-field">
           <div className="board-text-label-row">
-            <span className="board-text-label">镜头</span>
+            <span className="board-text-label">{uiText('镜头')}</span>
             <PanelBadge shot={shot} />
           </div>
           <ShotTimelineEditor
@@ -330,7 +341,11 @@ export function ShotContentPanel({
         </div>
       </BoardBlock>
 
-      <BoardBlock step={3} title="视频生成方式" purpose="决定下一步生成视频时提交哪些图片">
+      <BoardBlock
+        step={3}
+        title={uiText('视频生成方式')}
+        purpose={uiText('决定下一步生成视频时提交哪些图片')}
+      >
         <ShotModePicker
           shot={shot}
           busy={busy}
@@ -364,19 +379,19 @@ function RollSwitch({
 }) {
   const current = roll ?? 'a-roll';
   return (
-    <div className="board-roll-switch" role="group" aria-label="剪辑用途">
+    <div className="board-roll-switch" role="group" aria-label={uiText('剪辑用途')}>
       {ROLL_OPTIONS.map((option) => (
         <button
           key={option.value}
           type="button"
           disabled={disabled}
-          title={option.hint}
+          title={uiText(option.hint)}
           aria-pressed={current === option.value}
           onClick={() => {
             if (current !== option.value) onChange(option.value);
           }}
         >
-          {option.label}
+          {uiText(option.label)}
         </button>
       ))}
     </div>
@@ -491,7 +506,7 @@ function ReferenceStrip({
   ): ShotAction[] {
     const actions: ShotAction[] = [];
     if (image && reference.version?.fileId)
-      actions.push({ label: '复制图片', onSelect: () => void copyImage(image) });
+      actions.push({ label: uiText('复制图片'), onSelect: () => void copyImage(image) });
     if (busy || !reference.asset) return actions;
     const current = resolveReferenceRetention(
       shot.referenceRetention?.[reference.versionId],
@@ -506,11 +521,14 @@ function ReferenceStrip({
       },
     }));
     actions.push({
-      label: '参考方式',
+      label: uiText('参考方式'),
       onSelect: () => {},
       children: [
         ...levels,
-        { label: '编辑保留说明…', onSelect: () => setRetentionVersionId(reference.versionId) },
+        {
+          label: uiText('编辑保留说明…'),
+          onSelect: () => setRetentionVersionId(reference.versionId),
+        },
       ],
     });
     return actions;
@@ -519,9 +537,11 @@ function ReferenceStrip({
   async function copyImage(image: { x: number; y: number }) {
     try {
       await unwrap(window.studio.desktop.copyImageAt(image));
-      toast.success('已复制图片。');
+      toast.success(uiText('已复制图片。'));
     } catch (reason) {
-      toast.error(`复制图片失败：${reason instanceof Error ? reason.message : String(reason)}`);
+      toast.error(
+        uiText('复制图片失败：{0}', reason instanceof Error ? reason.message : String(reason)),
+      );
     }
   }
 
@@ -534,15 +554,15 @@ function ReferenceStrip({
   if (!references.length)
     return (
       <button type="button" className="board-reference-empty" disabled={busy} onClick={onPick}>
-        还没有参考素材。纯文字生成可以留空；需要固定角色、场景或产品外观时请选择素材。
+        {uiText('还没有参考素材。纯文字生成可以留空；需要固定角色、场景或产品外观时请选择素材。')}
       </button>
     );
 
   return (
     <>
-      <ol className="board-reference-strip" aria-label="参考素材顺序">
+      <ol className="board-reference-strip" aria-label={uiText('参考素材顺序')}>
         {references.map((reference, index) => {
-          const name = reference.asset?.name ?? '素材已不可用';
+          const name = reference.asset?.name ?? uiText('素材已不可用');
           const fileId = reference.version?.fileId;
           const retention = resolveReferenceRetention(
             shot.referenceRetention?.[reference.versionId],
@@ -564,7 +584,7 @@ function ReferenceStrip({
                 event.preventDefault();
                 moveReference(draggingId.current, index);
               }}
-              title="拖动调整顺序，右键复制图片或设置参考方式"
+              title={uiText('拖动调整顺序，右键复制图片或设置参考方式')}
               onContextMenu={(event) => {
                 event.preventDefault();
                 const preview = event.currentTarget
@@ -585,14 +605,14 @@ function ReferenceStrip({
               <button
                 type="button"
                 className="board-reference-preview"
-                aria-label={`查看大图 ${name}`}
-                title="点击查看大图，拖动调整顺序"
+                aria-label={uiText('查看大图 {0}', name)}
+                title={uiText('点击查看大图，拖动调整顺序')}
                 disabled={!fileId}
                 onClick={() => fileId && onZoom(fileId, name)}
               >
                 <MediaImage fileId={fileId} alt={name} />
               </button>
-              <span className="board-reference-order">图{index + 1}</span>
+              <span className="board-reference-order">{uiText('图{0}', index + 1)}</span>
               <span className="board-reference-name">
                 {name}
                 {reference.versionNumber > 0 && <small> v{reference.versionNumber}</small>}
@@ -600,17 +620,21 @@ function ReferenceStrip({
               {retention.level !== 'fully_preserved' && (
                 <span
                   className="board-reference-retention"
-                  aria-label={`参考方式 ${name}：${RETENTION_LABELS[retention.level]}`}
-                  title={`参考生视频时：${retention.note}`}
+                  aria-label={uiText(
+                    '参考方式 {0}：{1}',
+                    name,
+                    uiText(RETENTION_LABELS[retention.level]),
+                  )}
+                  title={uiText('参考生视频时：{0}', retention.note)}
                 >
-                  {RETENTION_LABELS[retention.level]}
+                  {uiText(RETENTION_LABELS[retention.level])}
                 </span>
               )}
               <button
                 type="button"
                 className="board-reference-remove"
                 disabled={busy}
-                aria-label={`移除参考素材 ${name}`}
+                aria-label={uiText('移除参考素材 {0}', name)}
                 onClick={() => removeReference(reference.versionId)}
               >
                 <X size={13} />
@@ -641,7 +665,7 @@ function ReferenceStrip({
         <ActionMenu
           left={cardMenu.left}
           top={cardMenu.top}
-          label={`参考素材：${menuReference.asset?.name ?? '素材已不可用'}`}
+          label={uiText('参考素材：{0}', menuReference.asset?.name ?? uiText('素材已不可用'))}
           actions={cardActions(menuReference, cardMenu.image)}
           onClose={() => setCardMenu(undefined)}
         />
@@ -663,11 +687,11 @@ function ReferenceStrip({
 function PanelBadge({ shot }: { shot: BoardShot }) {
   const parsed = panelsFromBeats(shot.shots, shot.seconds);
   const text = parsed.ok
-    ? `${parsed.panels.length} 格 · ${parsed.rows}×${parsed.cols}`
-    : '无法排成宫格';
+    ? uiText('{0} 格 · {1}×{2}', parsed.panels.length, parsed.rows, parsed.cols)
+    : uiText('无法排成宫格');
   const title = parsed.ok
-    ? '宫格故事板一个镜头一格'
-    : `${parsed.reason}宫格故事板要求每个镜头至少 2 秒。`;
+    ? uiText('宫格故事板一个镜头一格')
+    : uiText('{0}宫格故事板要求每个镜头至少 2 秒。', parsed.reason);
   return (
     <span
       className={`board-panel-badge${parsed.ok ? '' : ' is-warning'}`}
@@ -704,35 +728,40 @@ function LastFrameSlot({
   if (!shot.lastFrame || !lastBeat)
     return (
       <div className="board-last-frame">
-        <span>尾帧</span>
+        <span>{uiText('尾帧')}</span>
         <Button small disabled={busy || !lastBeat} onClick={() => onAction('add')}>
           <Plus size={14} />
-          添加尾帧
+          {uiText('添加尾帧')}
         </Button>
       </div>
     );
   const image = thumbnail({ ...lastBeat, id: LAST_FRAME_ID, keyframe: shot.lastFrame });
   return (
     <div className="board-last-frame">
-      <span>尾帧</span>
+      <span>{uiText('尾帧')}</span>
       <button
         type="button"
         className="shot-timeline-keyframe"
         style={{ aspectRatio: aspectRatio.replace(':', '/') }}
-        aria-label="编辑尾帧"
+        aria-label={uiText('编辑尾帧')}
         aria-pressed={selected}
-        title="在右侧分镜图栏编辑段尾帧"
+        title={uiText('在右侧分镜图栏编辑段尾帧')}
         disabled={busy}
         onClick={onSelect}
       >
-        <MediaImage fileId={image?.fileId} alt="尾帧" />
+        <MediaImage fileId={image?.fileId} alt={uiText('尾帧')} />
         {image && (
           <span className="shot-timeline-keyframe-badges">
-            <span>{image.status}</span>
+            <span>{uiText(image.status)}</span>
           </span>
         )}
       </button>
-      <Button small disabled={busy} aria-label="移除尾帧" onClick={() => onAction('remove')}>
+      <Button
+        small
+        disabled={busy}
+        aria-label={uiText('移除尾帧')}
+        onClick={() => onAction('remove')}
+      >
         <X size={14} />
       </Button>
     </div>
@@ -740,17 +769,21 @@ function LastFrameSlot({
 }
 
 const MODE_EXPLANATIONS: Record<ShotMode, (shot: BoardShot) => string> = {
-  T2VA: () => '只根据文字生成视频，不提交图片。',
-  I2VA: () => '以 Shot 1 的首帧作为视频开头的画面；参考素材保留在段落中，之后可切换使用。',
-  FL2VA: () => '以 Shot 1 的首帧开头、段尾帧收尾，生成两帧之间的过程；参考素材不提交。',
+  T2VA: () => uiText('只根据文字生成视频，不提交图片。'),
+  I2VA: () => uiText('以 Shot 1 的首帧作为视频开头的画面；参考素材保留在段落中，之后可切换使用。'),
+  FL2VA: () => uiText('以 Shot 1 的首帧开头、段尾帧收尾，生成两帧之间的过程；参考素材不提交。'),
   Reference: (shot) => {
     const keyframes = adoptedKeyframes(shot).length;
     const parts = [
       shot.referenceVersionIds.length
-        ? `按顺序提交 ${shot.referenceVersionIds.length} 张参考素材（图1…图${shot.referenceVersionIds.length}），保持外观一致`
+        ? uiText(
+            '按顺序提交 {0} 张参考素材（图1…图{1}），保持外观一致',
+            shot.referenceVersionIds.length,
+            shot.referenceVersionIds.length,
+          )
         : '',
-      keyframes ? `${keyframes} 张关键帧各自锚定所属镜头` : '',
-      adoptsGrid(shot) ? '宫格故事板仅参考镜头设计' : '',
+      keyframes ? uiText('{0} 张关键帧各自锚定所属镜头', keyframes) : '',
+      adoptsGrid(shot) ? uiText('宫格故事板仅参考镜头设计') : '',
     ].filter(Boolean);
     return `${parts.join('；')}。`;
   },
@@ -777,26 +810,28 @@ function ShotModePicker({
   const grid = adoptsGrid(shot);
   const unavailable: Partial<Record<ShotMode, string>> = {
     I2VA: grid
-      ? '宫格故事板不能作为首帧'
+      ? uiText('宫格故事板不能作为首帧')
       : adoptedKeyframes(shot)[0]?.isFirstFrame
         ? undefined
-        : '需要在 Shot 1 采用关键帧并设为首帧',
+        : uiText('需要在 Shot 1 采用关键帧并设为首帧'),
     Reference:
       shot.referenceVersionIds.length || grid || adoptedKeyframes(shot).length
         ? undefined
-        : '需要先选择参考素材或添加关键帧',
+        : uiText('需要先选择参考素材或添加关键帧'),
   };
   const referenceIgnored =
     !shot.generationMode && autoMode === 'T2VA' && shot.referenceVersionIds.length > 0;
   const explanation = issue
-    ? issue
+    ? uiText(issue)
     : referenceIgnored
-      ? '当前视频工作流不支持参考生视频，参考素材不会提交；可在视频设置中更换工作流，或手动指定。'
+      ? uiText(
+          '当前视频工作流不支持参考生视频，参考素材不会提交；可在视频设置中更换工作流，或手动指定。',
+        )
       : MODE_EXPLANATIONS[mode](shot);
 
   return (
     <div className="board-mode">
-      <div className="board-mode-options" role="radiogroup" aria-label="视频生成方式">
+      <div className="board-mode-options" role="radiogroup" aria-label={uiText('视频生成方式')}>
         <label className={!shot.generationMode ? 'is-checked' : ''}>
           <input
             type="radio"
@@ -805,7 +840,7 @@ function ShotModePicker({
             checked={!shot.generationMode}
             onChange={() => onChange(undefined)}
           />
-          自动（{SHOT_MODE_LABELS[autoMode]}）
+          {uiText('自动（{0}）', uiText(SHOT_MODE_LABELS[autoMode]))}
         </label>
         {modes.map((option) => (
           <label
@@ -820,7 +855,7 @@ function ShotModePicker({
               checked={shot.generationMode === option}
               onChange={() => onChange(option)}
             />
-            {SHOT_MODE_LABELS[option]}
+            {uiText(SHOT_MODE_LABELS[option])}
           </label>
         ))}
       </div>
@@ -855,11 +890,11 @@ function DurationInput({
 
   return (
     <Input
-      aria-label="时长（秒）"
+      aria-label={uiText('时长（秒）')}
       type="number"
       min={1}
       max={600}
-      title="改总时长会移动最后一个镜头的结束时间"
+      title={uiText('改总时长会移动最后一个镜头的结束时间')}
       disabled={disabled}
       value={draft ?? seconds}
       onChange={(event) => setDraft(event.target.value)}

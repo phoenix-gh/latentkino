@@ -23,6 +23,8 @@ export type DesktopDialogRequest = {
 };
 
 export interface DesktopApi {
+  systemLanguages: readonly string[];
+  setInterfaceLanguage(language: import('./i18n/language').InterfaceLanguage): void;
   filePath(file: File): string;
   subscribe(listener: (request: DesktopDialogRequest) => void): () => void;
   ready(): Promise<void>;

@@ -1,4 +1,5 @@
 /** 工具镜头只编辑时间与描述，不创建分镜、关键帧或项目记录。时间重排复用分镜的统一规则。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { GripVertical, ImagePlus, Play, Plus, Trash2 } from 'lucide-react';
 import { Input } from '../../components/ui/input';
@@ -49,25 +50,25 @@ export function ToolShotEditor({
     finishDrag();
   }
   return (
-    <section className="h3-shot-editor" aria-label="镜头编辑" tabIndex={-1}>
+    <section className="h3-shot-editor" aria-label={uiText('镜头编辑')} tabIndex={-1}>
       <div className="h3-shot-heading">
         <div className="h3-shot-title">
-          <h3>镜头</h3>
+          <h3>{uiText('镜头')}</h3>
           <button
             type="button"
             className="h3-shot-add"
-            aria-label="添加镜头"
-            title="新增镜头"
+            aria-label={uiText('添加镜头')}
+            title={uiText('新增镜头')}
             disabled={disabled || shots.length >= 20}
             onClick={addShot}
           >
             <Plus size={14} />
           </button>
         </div>
-        <span title="本次只计算启用镜头，重排起止位置，保留每个镜头自身的持续时间">
+        <span title={uiText('本次只计算启用镜头，重排起止位置，保留每个镜头自身的持续时间')}>
           {shots.length
-            ? `${enabledCount}/${shots.length} 启用 · 本次 ${generationSeconds} 秒`
-            : '未添加镜头'}
+            ? uiText('{0}/{1} 启用 · 本次 {2} 秒', enabledCount, shots.length, generationSeconds)
+            : uiText('未添加镜头')}
         </span>
       </div>
       <div className="h3-shot-list">
@@ -76,7 +77,7 @@ export function ToolShotEditor({
             className={`h3-shot-row${shot.enabled === false ? ' is-disabled' : ''}${draggedShotId === shot.id ? ' is-dragging' : ''}${dropShotId === shot.id && draggedShotId !== shot.id ? ' is-drop-target' : ''}`}
             key={shot.id}
             role="group"
-            aria-label={`镜头 ${index + 1}`}
+            aria-label={uiText('镜头 {0}', index + 1)}
             onDragOverCapture={(event) => {
               if (!draggedShotId) return;
               event.preventDefault();
@@ -98,7 +99,7 @@ export function ToolShotEditor({
             <div className="h3-shot-times">
               <label className="h3-shot-duration">
                 <ShotDuration
-                  label={`镜头 ${index + 1} 持续时间（秒）`}
+                  label={uiText('镜头 {0} 持续时间（秒）', index + 1)}
                   value={Math.round((shot.end - shot.start) * 100) / 100}
                   disabled={disabled}
                   onCommit={(duration) => apply(setToolShotDuration(shots, shot.id, duration))}
@@ -108,16 +109,16 @@ export function ToolShotEditor({
               <button
                 type="button"
                 className="h3-shot-play"
-                aria-label={`播放镜头 ${index + 1}`}
+                aria-label={uiText('播放镜头 {0}', index + 1)}
                 disabled={!canPlay || shot.enabled === false}
                 onClick={() => onPlay(shot)}
-                title="在右侧视频预览中播放本镜头"
+                title={uiText('在右侧视频预览中播放本镜头')}
               >
                 <Play size={13} fill="currentColor" />
               </button>
             </div>
             <ToolVideoPromptInput
-              label={`镜头 ${index + 1} 描述`}
+              label={uiText('镜头 {0} 描述', index + 1)}
               value={shot.text}
               onChange={(text) =>
                 onChange(
@@ -127,21 +128,21 @@ export function ToolShotEditor({
               }
               choices={choices}
               disabled={disabled}
-              placeholder="景别、运镜、人物动作与表演，声音写在动作里；输入 @ 引用素材"
-              menuLabel="选择引用素材"
-              emptyHint="先选择参考素材，再输入 @ 引用"
+              placeholder={uiText('景别、运镜、人物动作与表演，声音写在动作里；输入 @ 引用素材')}
+              menuLabel={uiText('选择引用素材')}
+              emptyHint={uiText('先选择参考素材，再输入 @ 引用')}
             />
             <div className="h3-shot-actions">
               <button
                 type="button"
                 role="switch"
                 className="h3-shot-toggle"
-                aria-label={`镜头 ${index + 1} 启用`}
+                aria-label={uiText('镜头 {0} 启用', index + 1)}
                 aria-checked={shot.enabled !== false}
                 title={
                   shot.enabled === false
-                    ? '已停用：生成时跳过，点击启用'
-                    : '已启用：点击停用，本次生成将跳过此镜头'
+                    ? uiText('已停用：生成时跳过，点击启用')
+                    : uiText('已启用：点击停用，本次生成将跳过此镜头')
                 }
                 disabled={disabled}
                 onClick={() =>
@@ -157,7 +158,7 @@ export function ToolShotEditor({
               </button>
               <button
                 type="button"
-                aria-label={`编辑镜头 ${index + 1} 分镜图`}
+                aria-label={uiText('编辑镜头 {0} 分镜图', index + 1)}
                 disabled={disabled}
                 onClick={() => onOpenStoryboard(shot)}
               >
@@ -166,8 +167,8 @@ export function ToolShotEditor({
               <button
                 type="button"
                 className="h3-shot-drag"
-                aria-label={`拖动调整镜头 ${index + 1} 顺序`}
-                title="按住拖动排序，也可聚焦后使用上下方向键"
+                aria-label={uiText('拖动调整镜头 {0} 顺序', index + 1)}
+                title={uiText('按住拖动排序，也可聚焦后使用上下方向键')}
                 draggable={!disabled && shots.length > 1}
                 disabled={disabled || shots.length < 2}
                 onDragStart={(event) => {
@@ -192,7 +193,7 @@ export function ToolShotEditor({
               </button>
               <button
                 type="button"
-                aria-label={`删除镜头 ${index + 1}`}
+                aria-label={uiText('删除镜头 {0}', index + 1)}
                 disabled={disabled}
                 onClick={() => apply(normalizeBeats(shots.filter((item) => item.id !== shot.id)))}
               >
@@ -263,8 +264,8 @@ function ShotDuration({
     <Input
       ref={inputRef}
       className="h-6 px-1 text-xs"
-      aria-label={label}
-      title="悬停滚轮每格调整 0.1 秒；其他镜头保持各自时长，起止位置自动顺延"
+      aria-label={uiText(label)}
+      title={uiText('悬停滚轮每格调整 0.1 秒；其他镜头保持各自时长，起止位置自动顺延')}
       type="number"
       min={0.5}
       step={0.1}

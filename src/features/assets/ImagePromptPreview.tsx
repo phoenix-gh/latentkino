@@ -1,11 +1,12 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useState } from 'react';
 import { Button, Modal } from '../../renderer/ui';
 import './image-prompt-preview.css';
 
 export function ImagePromptPreview({
   prompt,
-  label = '预览最终提示词',
-  title = '最终图片提示词',
+  label = uiText('预览最终提示词'),
+  title = uiText('最终图片提示词'),
   disabled = false,
 }: {
   prompt: string;
@@ -17,7 +18,7 @@ export function ImagePromptPreview({
   return (
     <>
       <Button small disabled={disabled || !prompt.trim()} onClick={() => setOpen(true)}>
-        {label}
+        {uiText(label)}
       </Button>
       {open && (
         <Modal title={title} wide onClose={() => setOpen(false)}>

@@ -2,6 +2,7 @@
  * 角色默认音色：从共享音色中选择，或直接新建一个并关联。
  * Reference 段落引用该角色时会自动带入这段音色；不影响出图，选择后直接保存，不走草稿。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
@@ -69,7 +70,9 @@ export function CharacterVoiceField({
       );
       const linked = await link(voice.id);
       if (linked)
-        toast.success('已新建并关联音色，请在「共享素材」中导入参考音频。', { duration: 3500 });
+        toast.success(uiText('已新建并关联音色，请在「共享素材」中导入参考音频。'), {
+          duration: 3500,
+        });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error), { duration: 3500 });
     } finally {
@@ -80,16 +83,18 @@ export function CharacterVoiceField({
   const linkedMissing =
     asset.defaultVoiceAssetId && !voices.some((voice) => voice.id === asset.defaultVoiceAssetId);
   return (
-    <Field label={saving ? '默认音色（保存中…）' : '默认音色'}>
+    <Field label={saving ? uiText('默认音色（保存中…）') : uiText('默认音色')}>
       <div className="character-voice-field" title={VOICE_HINT}>
         <NativeSelect
-          aria-label="默认音色"
+          aria-label={uiText('默认音色')}
           disabled={disabled || saving}
           value={asset.defaultVoiceAssetId ?? ''}
           onChange={(event) => void link(event.target.value || undefined)}
         >
-          <option value="">不使用音色</option>
-          {linkedMissing && <option value={asset.defaultVoiceAssetId}>（音色已删除）</option>}
+          <option value="">{uiText('不使用音色')}</option>
+          {linkedMissing && (
+            <option value={asset.defaultVoiceAssetId}>{uiText('（音色已删除）')}</option>
+          )}
           {voices.map((voice) => (
             <option key={voice.id} value={voice.id}>
               {voice.name}
@@ -98,7 +103,7 @@ export function CharacterVoiceField({
         </NativeSelect>
         <Button disabled={disabled || saving} onClick={() => void createAndLink()}>
           <Plus size={16} />
-          新建音色
+          {uiText('新建音色')}
         </Button>
       </div>
     </Field>

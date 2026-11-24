@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Button, Field, Modal, Status, mediaUrl, unwrap } from '../../renderer/ui';
 import { ToolImagePromptInput } from './ToolPromptInputs';
@@ -27,7 +28,7 @@ export function ToolImageDialog({
     setPending(true);
     try {
       await unwrap(window.studio.h3Tool.generateImage({ prompt, recordId }));
-      onNotice('图片任务已加入队列。');
+      onNotice(uiText('图片任务已加入队列。'));
     } catch (error) {
       onNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -35,21 +36,21 @@ export function ToolImageDialog({
     }
   }
   return (
-    <Modal title="生成图片素材" wide onClose={onClose}>
+    <Modal title={uiText('生成图片素材')} wide onClose={onClose}>
       <div className="h3-image-dialog">
         <div>
-          <Field label="图片提示词">
+          <Field label={uiText('图片提示词')}>
             <ToolImagePromptInput
               rows={7}
               value={prompt}
               onValueChange={setPrompt}
-              placeholder="描述想生成的角色、场景或画面"
+              placeholder={uiText('描述想生成的角色、场景或画面')}
             />
           </Field>
           <Button primary disabled={pending} loading={pending} onClick={generate}>
-            生成图片
+            {uiText('生成图片')}
           </Button>
-          <p className="muted">使用设置中的默认图片生成配置。</p>
+          <p className="muted">{uiText('使用设置中的默认图片生成配置。')}</p>
         </div>
         <div className="h3-image-results">
           {history.items.map((item) => (
@@ -58,26 +59,30 @@ export function ToolImageDialog({
               <p>{item.snapshot.prompt}</p>
               {item.error && (
                 <details>
-                  <summary>查看详情</summary>
+                  <summary>{uiText('查看详情')}</summary>
                   <p>{item.error}</p>
                 </details>
               )}
               {item.results.map((result, index) => (
                 <div key={result.id}>
-                  <img src={mediaUrl(result.fileId)} alt={`生成图片 ${index + 1}`} />
+                  <img src={mediaUrl(result.fileId)} alt={uiText('生成图片 {0}', index + 1)} />
                   <Button
                     small
                     onClick={() =>
-                      onUse({ fileId: result.fileId, name: `生成图片 ${index + 1}`, kind: 'image' })
+                      onUse({
+                        fileId: result.fileId,
+                        name: uiText('生成图片 {0}', index + 1),
+                        kind: 'image',
+                      })
                     }
                   >
-                    使用这张图片
+                    {uiText('使用这张图片')}
                   </Button>
                 </div>
               ))}
             </div>
           ))}
-          {!history.items.length && <p className="muted">生成的图片会显示在这里。</p>}
+          {!history.items.length && <p className="muted">{uiText('生成的图片会显示在这里。')}</p>}
         </div>
       </div>
     </Modal>

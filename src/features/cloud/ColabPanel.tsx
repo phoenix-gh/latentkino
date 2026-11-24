@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState, useRef } from 'react';
 import { ColabLibraryPanel } from './ColabLibraryPanel';
 import { ColabTunnelSettings } from './ColabTunnelSettings';
@@ -200,9 +201,11 @@ export function ColabPanel({
         await pendingPoll.current;
         const result = await unwrap(api.colabLibrary(change));
         if (mounted.current && !result.cancelled) {
-          if (change.kind === 'downloadModel') setNotice('模型已就绪 · ' + change.name);
+          if (change.kind === 'downloadModel') setNotice(uiText('模型已就绪 · ') + change.name);
           if (change.kind === 'plugin')
-            setNotice(result.applied ? '插件目录已更新' : '清单已保存，下次启动时应用');
+            setNotice(
+              result.applied ? uiText('插件目录已更新') : uiText('清单已保存，下次启动时应用'),
+            );
         }
         return !result.cancelled;
       } catch (error) {
@@ -222,7 +225,7 @@ export function ColabPanel({
     await act(async () => {
       await unwrap(api.colabLibrary(change));
       saved = true;
-      setNotice('模型列表已保存');
+      setNotice(uiText('模型列表已保存'));
     });
     return saved;
   }
@@ -255,7 +258,7 @@ export function ColabPanel({
       setWorkLabel(label);
       try {
         await unwrap(api.colabWorkflow({ action }));
-        setNotice(label + '完成');
+        setNotice(label + uiText('完成'));
       } catch (error) {
         if (action === 'build')
           setBuildError(error instanceof Error ? error.message : String(error));
@@ -269,7 +272,7 @@ export function ColabPanel({
     try {
       if (action === 'copy') {
         await copyText(authorizationUrl);
-        setNotice('授权链接已复制');
+        setNotice(uiText('授权链接已复制'));
       } else {
         await unwrap(api.colabConnect({ action, url: authorizationUrl }));
       }
@@ -279,7 +282,9 @@ export function ColabPanel({
   }
   async function shutdown() {
     if (
-      !(await confirmAction('释放这台 Colab 运行时？正在运行的程序会终止，机器本地文件会被删除。'))
+      !(await confirmAction(
+        uiText('释放这台 Colab 运行时？正在运行的程序会终止，机器本地文件会被删除。'),
+      ))
     )
       return;
     await act(async () => {
@@ -288,22 +293,27 @@ export function ColabPanel({
   }
   const selected = state?.spec;
   const connectionRequirement = !state?.driveGranted
-    ? '请先授权 Drive'
+    ? uiText('请先授权 Drive')
     : !state.workspace
-      ? '请先选择工作目录'
+      ? uiText('请先选择工作目录')
       : phase !== 'running'
-        ? '请先开机'
+        ? uiText('请先开机')
         : '';
   const scriptsDisabled = busy || !!state?.task || !!connectionRequirement;
   const scriptHints = {
-    capture: '将当前部署的源码、插件和 Python 环境打包到 Drive，保留手动修改。',
-    build: buildError || '首次构建使用 CPU 运行时，完成后保存快照到 Drive。',
-    upgrade: state?.snapshot ? '恢复已有快照，更新 ComfyUI 后保存新版本。' : '请先构建快照',
+    capture: uiText('将当前部署的源码、插件和 Python 环境打包到 Drive，保留手动修改。'),
+    build: buildError || uiText('首次构建使用 CPU 运行时，完成后保存快照到 Drive。'),
+    upgrade: state?.snapshot
+      ? uiText('恢复已有快照，更新 ComfyUI 后保存新版本。')
+      : uiText('请先构建快照'),
     start: !state?.snapshot
-      ? '请先构建快照'
+      ? uiText('请先构建快照')
       : !selected
-        ? '缺少机型信息'
-        : `以 ${selected.variant === 'VARIANT_CPU' ? 'CPU' : '显卡'} 模式启动 ComfyUI，并连接本地隧道。`,
+        ? uiText('缺少机型信息')
+        : uiText(
+            '以 {0} 模式启动 ComfyUI，并连接本地隧道。',
+            selected.variant === 'VARIANT_CPU' ? 'CPU' : '显卡',
+          ),
   };
   const options =
     selected && !specs.some((spec) => JSON.stringify(spec) === JSON.stringify(selected))
@@ -321,17 +331,17 @@ export function ColabPanel({
           })
         }
       >
-        开机
+        {uiText('开机')}
       </Button>
     ) : (
       <Button small disabled={busy || phase !== 'running'} onClick={() => void shutdown()}>
-        关机并释放
+        {uiText('关机并释放')}
       </Button>
     );
   const machineControls = (
     <>
       <NativeSelect
-        aria-label="Colab 机器型号"
+        aria-label={uiText('Colab 机器型号')}
         disabled={busy || phase !== 'off'}
         value={selected ? JSON.stringify(selected) : ''}
         onChange={(event) => {
@@ -342,11 +352,11 @@ export function ColabPanel({
         }}
       >
         <option value="" disabled>
-          选择机型
+          {uiText('选择机型')}
         </option>
         {options.map((spec) => (
           <option key={JSON.stringify(spec)} value={JSON.stringify(spec)}>
-            {colabSpecLabel(spec)}
+            {uiText(colabSpecLabel(spec))}
           </option>
         ))}
       </NativeSelect>
@@ -360,7 +370,7 @@ export function ColabPanel({
           })
         }
       >
-        刷新状态
+        {uiText('刷新状态')}
       </Button>
     </>
   );
@@ -370,16 +380,16 @@ export function ColabPanel({
       {settingsOpen && !authorizationUrl && (
         <Modal
           wide
-          title="Colab 设置"
+          title={uiText('Colab 设置')}
           onClose={onClose}
           headerActions={
             <span className="colab-phase" data-running={phase === 'running'}>
-              {phase ? phases[phase] : '读取状态中'}
+              {phase ? uiText(phases[phase]) : uiText('读取状态中')}
             </span>
           }
         >
           <div className="colab-settings">
-            <nav className="colab-nav" aria-label="Colab 设置导航">
+            <nav className="colab-nav" aria-label={uiText('Colab 设置导航')}>
               {pageKeys.map((key) => {
                 const { label, icon: Icon } = settingsPages[key];
                 return (
@@ -390,23 +400,23 @@ export function ColabPanel({
                     onClick={() => setView(key)}
                   >
                     <Icon size={16} aria-hidden="true" />
-                    {label}
+                    {uiText(label)}
                   </button>
                 );
               })}
             </nav>
-            <section className="colab-page" aria-label={settingsPages[view].label}>
+            <section className="colab-page" aria-label={uiText(settingsPages[view].label)}>
               <header className="colab-page-heading">
-                <h3>{settingsPages[view].label}</h3>
+                <h3>{uiText(settingsPages[view].label)}</h3>
                 {(view === 'plugins' || view === 'models') && state?.workspace && (
-                  <span title="当前 Drive 工作目录">
+                  <span title={uiText('当前 Drive 工作目录')}>
                     <FolderOpen size={14} />
                     {state.workspace.name}
                   </span>
                 )}
                 {(view === 'plugins' || view === 'models') && (
                   <Button small onClick={() => onSources(view)}>
-                    {view === 'plugins' ? '管理插件源' : '管理模型源'}
+                    {view === 'plugins' ? uiText('管理插件源') : uiText('管理模型源')}
                   </Button>
                 )}
               </header>
@@ -415,8 +425,8 @@ export function ColabPanel({
                   <section>
                     <UserRound />
                     <div>
-                      <h4>Google 账号</h4>
-                      <p>{state?.email ?? '尚未连接 Google 账号'}</p>
+                      <h4>{uiText('Google 账号')}</h4>
+                      <p>{state?.email ?? uiText('尚未连接 Google 账号')}</p>
                     </div>
                     <Button
                       small
@@ -424,24 +434,24 @@ export function ColabPanel({
                       disabled={busy || !state}
                       onClick={() => connect()}
                     >
-                      {state?.email ? '重新授权' : '连接 Google 账号'}
+                      {state?.email ? uiText('重新授权') : uiText('连接 Google 账号')}
                     </Button>
                   </section>
                   <section>
                     <FolderOpen />
                     <div>
-                      <h4>Drive 工作目录</h4>
+                      <h4>{uiText('Drive 工作目录')}</h4>
                       <p>
                         {state?.workspace?.name ??
                           (state?.email
-                            ? '选择用于保存快照、插件和模型清单的目录'
-                            : '连接 Google 账号后可选择目录')}
+                            ? uiText('选择用于保存快照、插件和模型清单的目录')
+                            : uiText('连接 Google 账号后可选择目录'))}
                       </p>
                       {state?.workspace && (
                         <p>
                           {state.snapshot
-                            ? '已初始化 · ' + state.snapshot.name
-                            : '待初始化 · 未找到可用快照'}
+                            ? uiText('已初始化 · ') + state.snapshot.name
+                            : uiText('待初始化 · 未找到可用快照')}
                         </p>
                       )}
                     </div>
@@ -452,22 +462,22 @@ export function ColabPanel({
                       onClick={() => connect(!!state?.driveGranted)}
                     >
                       {!state?.driveGranted
-                        ? '授权 Drive'
+                        ? uiText('授权 Drive')
                         : state.workspace
-                          ? '更换工作目录'
-                          : '选择工作目录'}
+                          ? uiText('更换工作目录')
+                          : uiText('选择工作目录')}
                     </Button>
                   </section>
                   <section>
                     <Cpu />
                     <div>
-                      <h4>运行时机型</h4>
+                      <h4>{uiText('运行时机型')}</h4>
                       <p>
                         {!state?.email
-                          ? '连接账号后可选择机型'
+                          ? uiText('连接账号后可选择机型')
                           : phase === 'off'
-                            ? '选择机型后即可开机'
-                            : '释放运行时后可更改机型'}
+                            ? uiText('选择机型后即可开机')
+                            : uiText('释放运行时后可更改机型')}
                       </p>
                       {state?.email && <div className="row colab-machine">{machineControls}</div>}
                     </div>
@@ -483,10 +493,14 @@ export function ColabPanel({
                     onSave={(port) =>
                       act(async () => {
                         await unwrap(api.colabWorkflow({ action: 'setTunnelPort', port }));
-                        setNotice(port === null ? '隧道端口已设为自动分配' : '隧道端口已保存');
+                        setNotice(
+                          port === null
+                            ? uiText('隧道端口已设为自动分配')
+                            : uiText('隧道端口已保存'),
+                        );
                       })
                     }
-                    onConnect={() => runWorkflow('tunnel', '连接本地隧道')}
+                    onConnect={() => runWorkflow('tunnel', uiText('连接本地隧道'))}
                     onOpen={() =>
                       act(async () => {
                         await unwrap(api.colabOpenLocal());
@@ -499,10 +513,10 @@ export function ColabPanel({
                   {!state?.workspace && (
                     <div className="colab-prerequisite">
                       {view === 'plugins'
-                        ? '选择 Drive 工作目录后可安装插件。'
-                        : '选择 Drive 工作目录后可下载模型或加入开机清单。'}
+                        ? uiText('选择 Drive 工作目录后可安装插件。')
+                        : uiText('选择 Drive 工作目录后可下载模型或加入开机清单。')}
                       <Button small onClick={() => setView('connection')}>
-                        前往连接配置
+                        {uiText('前往连接配置')}
                       </Button>
                     </div>
                   )}
@@ -535,7 +549,11 @@ export function ColabPanel({
                 </>
               ) : (
                 <>
-                  <div role="group" aria-label="运行环境脚本" className="colab-script-actions">
+                  <div
+                    role="group"
+                    aria-label={uiText('运行环境脚本')}
+                    className="colab-script-actions"
+                  >
                     {colabScriptActions.map((script) => (
                       <Button
                         key={script}
@@ -549,7 +567,9 @@ export function ColabPanel({
                         onClick={() => runWorkflow(script, scriptLabels[script])}
                       >
                         {script === 'start' && <Play size={14} />}
-                        {script === 'build' && buildError ? '重试构建快照' : scriptLabels[script]}
+                        {script === 'build' && buildError
+                          ? uiText('重试构建快照')
+                          : uiText(scriptLabels[script])}
                       </Button>
                     ))}
                   </div>
@@ -557,20 +577,20 @@ export function ColabPanel({
                     <div className="colab-prerequisite">
                       {connectionRequirement}
                       <Button small onClick={() => setView('connection')}>
-                        前往连接配置
+                        {uiText('前往连接配置')}
                       </Button>
                     </div>
                   ) : !state?.snapshot ? (
-                    <p className="muted">首次使用请先构建快照，再启动 ComfyUI。</p>
+                    <p className="muted">{uiText('首次使用请先构建快照，再启动 ComfyUI。')}</p>
                   ) : !selected ? (
-                    <p className="muted">启动 ComfyUI 需要运行时机型信息。</p>
+                    <p className="muted">{uiText('启动 ComfyUI 需要运行时机型信息。')}</p>
                   ) : null}
                   <div className="colab-log-heading">
-                    <h4>执行日志</h4>
+                    <h4>{uiText('执行日志')}</h4>
                     <span role="status">{state?.task ?? workLabel}</span>
                   </div>
-                  <pre ref={logView} aria-label="环境脚本执行日志" className="colab-log">
-                    {logText || '暂无执行记录'}
+                  <pre ref={logView} aria-label={uiText('环境脚本执行日志')} className="colab-log">
+                    {logText || uiText('暂无执行记录')}
                   </pre>
                 </>
               )}
@@ -579,24 +599,27 @@ export function ColabPanel({
         </Modal>
       )}
       {authorizationUrl && (
-        <Modal title="Google 账号授权" onClose={() => void useAuthorizationLink('cancel')}>
-          <p>请在这台电脑的浏览器中完成登录。</p>
+        <Modal
+          title={uiText('Google 账号授权')}
+          onClose={() => void useAuthorizationLink('cancel')}
+        >
+          <p>{uiText('请在这台电脑的浏览器中完成登录。')}</p>
           <Input
-            aria-label="Google 授权链接"
+            aria-label={uiText('Google 授权链接')}
             readOnly
             value={authorizationUrl}
             onFocus={(event) => event.target.select()}
           />
           <div className="modal-actions">
-            <Button onClick={() => void useAuthorizationLink('copy')}>复制链接</Button>
+            <Button onClick={() => void useAuthorizationLink('copy')}>{uiText('复制链接')}</Button>
             <Button primary onClick={() => void useAuthorizationLink('open')}>
-              在浏览器打开
+              {uiText('在浏览器打开')}
             </Button>
           </div>
         </Modal>
       )}
       {configured && (
-        <section className="panel cloud-card" aria-label="Google Colab 平台">
+        <section className="panel cloud-card" aria-label={uiText('Google Colab 平台')}>
           <div className="section-heading">
             <div>
               <h2>
@@ -607,27 +630,27 @@ export function ColabPanel({
             </div>
             <Button small onClick={onEdit}>
               <Settings2 size={15} />
-              设置
+              {uiText('设置')}
             </Button>
           </div>
           <dl className="cloud-facts">
             <div>
-              <dt>运行状态</dt>
-              <dd>{phases[state.phase]}</dd>
+              <dt>{uiText('运行状态')}</dt>
+              <dd>{uiText(phases[state.phase])}</dd>
             </div>
             <div>
-              <dt>机型</dt>
-              <dd>{selected ? colabSpecLabel(selected) : '待选择'}</dd>
+              <dt>{uiText('机型')}</dt>
+              <dd>{selected ? uiText(colabSpecLabel(selected)) : uiText('待选择')}</dd>
             </div>
             {state.workspace && (
               <div>
-                <dt>Drive 工作目录</dt>
+                <dt>{uiText('Drive 工作目录')}</dt>
                 <dd>{state.workspace.name}</dd>
               </div>
             )}
             {state.runtimeId && (
               <div>
-                <dt>运行时 ID</dt>
+                <dt>{uiText('运行时 ID')}</dt>
                 <dd>{state.runtimeId}</dd>
               </div>
             )}
@@ -636,7 +659,7 @@ export function ColabPanel({
             {powerControl}
             {(workLabel || state.task) && (
               <span role="status" title={state.progress}>
-                {workLabel || state.task}中
+                {uiText('{0}中', workLabel || state.task)}
               </span>
             )}
           </footer>

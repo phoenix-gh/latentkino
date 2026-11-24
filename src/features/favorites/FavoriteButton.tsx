@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Star } from 'lucide-react';
 import { Button, unwrap } from '../../renderer/ui';
@@ -31,7 +32,7 @@ export function FavoriteButton({
     try {
       await unwrap(window.studio.favorites.add({ resultId }));
       setSavedId(resultId);
-      onNotice('已加入收藏库。');
+      onNotice(uiText('已加入收藏库。'));
     } catch (error) {
       onNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -44,11 +45,11 @@ export function FavoriteButton({
       disabled={pending || saved}
       loading={pending}
       onClick={collect}
-      title={saved ? '已加入收藏库' : '收藏到收藏库'}
-      aria-label={saved ? '已收藏' : '收藏'}
+      title={saved ? uiText('已加入收藏库') : uiText('收藏到收藏库')}
+      aria-label={saved ? uiText('已收藏') : uiText('收藏')}
     >
       <Star size={14} fill={saved ? 'currentColor' : 'none'} />
-      {saved ? '已收藏' : '收藏'}
+      {saved ? uiText('已收藏') : uiText('收藏')}
     </Button>
   );
 }

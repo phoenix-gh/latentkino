@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Film, History, RotateCcw, Download, FileText } from 'lucide-react';
 import { Button, Modal, Status, unwrap } from '../../renderer/ui';
@@ -102,7 +103,7 @@ export function ToolHistory({
     if (!current) return;
     try {
       await unwrap(window.studio.jobs.cancel({ jobId: current.id }));
-      onNotice('已请求取消任务。');
+      onNotice(uiText('已请求取消任务。'));
     } catch (error) {
       onNotice(error instanceof Error ? error.message : String(error));
     }
@@ -125,8 +126,11 @@ export function ToolHistory({
       setDeleting(undefined);
       onNotice(
         removed.failedFiles.length
-          ? `历史记录已删除，${removed.failedFiles.length} 个文件未能删除，请检查文件占用。`
-          : '历史记录和生成文件已删除。',
+          ? uiText(
+              '历史记录已删除，{0} 个文件未能删除，请检查文件占用。',
+              removed.failedFiles.length,
+            )
+          : uiText('历史记录和生成文件已删除。'),
       );
     } catch (error) {
       setDeleteError(error instanceof Error ? error.message : String(error));
@@ -158,10 +162,10 @@ export function ToolHistory({
   }
 
   return (
-    <aside className="h3-tool-output" aria-label="视频预览与生成历史">
+    <aside className="h3-tool-output" aria-label={uiText('视频预览与生成历史')}>
       <section className="h3-preview-panel">
         <div className="h3-section-heading">
-          <h2>视频预览</h2>
+          <h2>{uiText('视频预览')}</h2>
         </div>
         <div className="h3-video-preview">
           {preview ? (
@@ -171,7 +175,7 @@ export function ToolHistory({
               src={preview}
               controls
               preload="metadata"
-              aria-label="生成视频预览"
+              aria-label={uiText('生成视频预览')}
               onTimeUpdate={(event) => {
                 if (
                   activeRange.current &&
@@ -190,9 +194,15 @@ export function ToolHistory({
             <div className="h3-preview-empty">
               <Film size={34} />
               <strong>
-                {active ? '视频正在生成' : fileId ? '正在准备预览' : '在这里查看生成的视频'}
+                {active
+                  ? uiText('视频正在生成')
+                  : fileId
+                    ? uiText('正在准备预览')
+                    : uiText('在这里查看生成的视频')}
               </strong>
-              <span>{active ? '切换页面后任务仍会继续' : '选择一条历史记录即可预览'}</span>
+              <span>
+                {active ? uiText('切换页面后任务仍会继续') : uiText('选择一条历史记录即可预览')}
+              </span>
             </div>
           )}
         </div>
@@ -212,7 +222,7 @@ export function ToolHistory({
                 )}
                 {current.results.length > 1 && (
                   <select
-                    aria-label="选择生成结果"
+                    aria-label={uiText('选择生成结果')}
                     value={resultIndex}
                     onChange={(event) =>
                       setSelectedResult({ jobId: current.id, index: Number(event.target.value) })
@@ -220,7 +230,7 @@ export function ToolHistory({
                   >
                     {current.results.map((item, index) => (
                       <option key={item.id} value={index}>
-                        结果 {index + 1}
+                        {uiText('结果 {0}', index + 1)}
                       </option>
                     ))}
                   </select>
@@ -228,60 +238,62 @@ export function ToolHistory({
                 <Button
                   small
                   className="text-button"
-                  aria-label="恢复本次输入"
-                  title="恢复本次输入"
+                  aria-label={uiText('恢复本次输入')}
+                  title={uiText('恢复本次输入')}
                   onClick={() => onRestore(structuredClone(current.snapshot.tool!.input))}
                 >
                   <RotateCcw size={14} />
-                  <span className="h3-preview-action-label">恢复输入</span>
+                  <span className="h3-preview-action-label">{uiText('恢复输入')}</span>
                 </Button>
                 <Button
                   small
                   className="text-button"
-                  aria-label="查看提示词"
-                  title="查看原始与 H3 提示词"
+                  aria-label={uiText('查看提示词')}
+                  title={uiText('查看原始与 H3 提示词')}
                   onClick={() => setPromptItem(current)}
                 >
                   <FileText size={14} />
-                  <span className="h3-preview-action-label">提示词</span>
+                  <span className="h3-preview-action-label">{uiText('提示词')}</span>
                 </Button>
                 {fileId && (
                   <Button
                     small
                     className="text-button"
-                    aria-label="保存视频"
-                    title="保存视频"
+                    aria-label={uiText('保存视频')}
+                    title={uiText('保存视频')}
                     onClick={save}
                   >
                     <Download size={14} />
-                    <span className="h3-preview-action-label">保存</span>
+                    <span className="h3-preview-action-label">{uiText('保存')}</span>
                   </Button>
                 )}
                 {active && (
                   <Button small onClick={cancel}>
-                    取消任务
+                    {uiText('取消任务')}
                   </Button>
                 )}
               </div>
             </>
           ) : (
-            <span className="muted">尚无生成记录</span>
+            <span className="muted">{uiText('尚无生成记录')}</span>
           )}
         </div>
       </section>
-      <section className="h3-history-panel" aria-label="生成历史">
+      <section className="h3-history-panel" aria-label={uiText('生成历史')}>
         <div className="h3-section-heading">
           <h2>
             <History size={17} />
-            生成历史
+            {uiText('生成历史')}
           </h2>
           <div className="h3-history-comparison-actions">
             <small className="muted">
-              {comparing ? `已选 ${comparisonItems.length}/2` : `${total} 次生成`}
+              {comparing
+                ? uiText('已选 {0}/2', comparisonItems.length)
+                : uiText('{0} 次生成', total)}
             </small>
             {comparing && (
               <Button small disabled={comparisonItems.length !== 2} onClick={openComparison}>
-                同步对比
+                {uiText('同步对比')}
               </Button>
             )}
             <Button
@@ -292,7 +304,7 @@ export function ToolHistory({
                 setComparisonItems([]);
               }}
             >
-              {comparing ? '取消对比' : '对比视频'}
+              {comparing ? uiText('取消对比') : uiText('对比视频')}
             </Button>
           </div>
         </div>
@@ -321,7 +333,7 @@ export function ToolHistory({
               }}
             />
           ))}
-          {!items.length && <p className="muted">生成记录会保存在这里。</p>}
+          {!items.length && <p className="muted">{uiText('生成记录会保存在这里。')}</p>}
         </div>
         {total > 20 && (
           <div className="h3-history-paging">
@@ -330,13 +342,13 @@ export function ToolHistory({
               disabled={offset === 0}
               onClick={() => onOffset(Math.max(0, offset - 20))}
             >
-              上一页
+              {uiText('上一页')}
             </Button>
             <span>
               {Math.floor(offset / 20) + 1} / {Math.ceil(total / 20)}
             </span>
             <Button small disabled={offset + 20 >= total} onClick={() => onOffset(offset + 20)}>
-              下一页
+              {uiText('下一页')}
             </Button>
           </div>
         )}
@@ -353,15 +365,17 @@ export function ToolHistory({
       )}
       {deleting && (
         <Modal
-          title="删除历史记录"
+          title={uiText('删除历史记录')}
           onClose={() => {
             if (!removing) setDeleting(undefined);
           }}
         >
           <p>
-            确定删除这条生成历史吗？本次生成的视频、首帧等派生文件和历史数据会一起删除，无法恢复。
+            {uiText(
+              '确定删除这条生成历史吗？本次生成的视频、首帧等派生文件和历史数据会一起删除，无法恢复。',
+            )}
           </p>
-          <p className="muted">选择的参考素材和另存到其他位置的文件会保留。</p>
+          <p className="muted">{uiText('选择的参考素材和另存到其他位置的文件会保留。')}</p>
           {deleteError && (
             <p role="alert" className="inline-error">
               {deleteError}
@@ -369,7 +383,7 @@ export function ToolHistory({
           )}
           <div className="modal-actions">
             <Button disabled={removing} onClick={() => setDeleting(undefined)}>
-              取消
+              {uiText('取消')}
             </Button>
             <Button
               className="danger"
@@ -377,7 +391,7 @@ export function ToolHistory({
               disabled={removing}
               onClick={deleteHistory}
             >
-              确认删除
+              {uiText('确认删除')}
             </Button>
           </div>
         </Modal>

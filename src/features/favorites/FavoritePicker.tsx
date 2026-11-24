@@ -1,4 +1,5 @@
 /** 收藏选择器只复制所选媒体到当前制作，不改变收藏及其来源记录。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Upload } from 'lucide-react';
 import { Button, Modal, unwrap } from '../../renderer/ui';
@@ -92,14 +93,14 @@ export function FavoritePicker({
 
   return (
     <Modal
-      title="从收藏库选择"
+      title={uiText('从收藏库选择')}
       headerActions={
         <>
           <Input
             className="h-7 w-[clamp(5rem,18vw,9rem)] px-2 text-xs md:text-xs"
             type="search"
-            aria-label="搜索收藏"
-            placeholder="搜索收藏"
+            aria-label={uiText('搜索收藏')}
+            placeholder={uiText('搜索收藏')}
             value={search}
             disabled={busy}
             onChange={(event) => setSearch(event.target.value)}
@@ -107,7 +108,7 @@ export function FavoritePicker({
           {onLocalUpload && (
             <Button small disabled={busy} onClick={onLocalUpload}>
               <Upload size={14} />
-              {uploading ? '正在导入…' : '本地上传'}
+              {uploading ? uiText('正在导入…') : uiText('本地上传')}
             </Button>
           )}
         </>
@@ -116,13 +117,13 @@ export function FavoritePicker({
         if (!busy) onClose();
       }}
     >
-      <div className="favorites-grid favorite-picker-grid" aria-label="可选收藏">
+      <div className="favorites-grid favorite-picker-grid" aria-label={uiText('可选收藏')}>
         {visible.map((item) => (
           <article className="favorites-card" key={item.id}>
             <button
               type="button"
               className="favorites-cover"
-              aria-label={`选择收藏 ${item.name}`}
+              aria-label={uiText('选择收藏 {0}', item.name)}
               aria-pressed={selectedIds.includes(item.id)}
               disabled={
                 busy || (multiple && selectedIds.length >= 9 && !selectedIds.includes(item.id))
@@ -135,8 +136,10 @@ export function FavoritePicker({
               <span>{item.name}</span>
               <span>
                 {selectedIds.includes(item.id)
-                  ? '已选择'
-                  : { image: '图片', video: '视频', audio: '音频' }[item.kind]}
+                  ? uiText('已选择')
+                  : { image: uiText('图片'), video: uiText('视频'), audio: uiText('音频') }[
+                      item.kind
+                    ]}
               </span>
             </div>
           </article>
@@ -144,18 +147,18 @@ export function FavoritePicker({
         {!visible.length && (
           <p className="muted favorite-picker-empty">
             {loading
-              ? '正在加载收藏…'
+              ? uiText('正在加载收藏…')
               : search
-                ? '没有匹配的收藏。'
+                ? uiText('没有匹配的收藏。')
                 : imagesOnly
-                  ? '暂无可选的收藏图片。'
-                  : '暂无可选的收藏。'}
+                  ? uiText('暂无可选的收藏图片。')
+                  : uiText('暂无可选的收藏。')}
           </p>
         )}
       </div>
       <div className="favorite-picker-actions">
         <Button small disabled={busy} onClick={onClose}>
-          取消
+          {uiText('取消')}
         </Button>
         <Button
           small
@@ -163,7 +166,7 @@ export function FavoritePicker({
           disabled={busy || !selectedIds.length}
           onClick={() => void confirmSelection()}
         >
-          {saving ? '正在加入…' : `加入所选（${selectedIds.length}）`}
+          {saving ? uiText('正在加入…') : uiText('加入所选（{0}）', selectedIds.length)}
         </Button>
       </div>
       <NoticeToast key={notice.sequence} message={notice.message} />

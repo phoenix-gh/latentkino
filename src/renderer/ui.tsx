@@ -1,3 +1,4 @@
+import { uiError, uiText } from './i18n/text';
 import { Button as UiButton } from '../components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogClose } from '../components/ui/dialog';
 import { Sheet, SheetContent, SheetTitle, SheetClose } from '../components/ui/sheet';
@@ -14,10 +15,10 @@ import { Badge } from '../components/ui/badge';
 import { cn } from '../lib/utils';
 import React, { useRef, useState, useId } from 'react';
 import { X, Image as ImageIcon, LoaderCircle, Copy, Film } from 'lucide-react';
-import type { Result } from '../shared/domain';
+import { StudioError, type Result } from '../shared/domain';
 export async function unwrap<T>(value: Promise<Result<T>>): Promise<T> {
   const result = await value;
-  if (!result.ok) throw new Error(result.error.message);
+  if (!result.ok) throw new StudioError(result.error.code, uiError(result.error.message));
   return result.value;
 }
 export const mediaUrl = (id: string) => `studio-media://media/${id}`;
@@ -91,7 +92,7 @@ export function Field({
   const id = useId();
   return (
     <UiField className="field">
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <FieldLabel htmlFor={id}>{uiText(label)}</FieldLabel>
       {React.Children.map(children, (child) =>
         React.isValidElement(child)
           ? React.cloneElement(child as React.ReactElement<any>, {
@@ -100,7 +101,7 @@ export function Field({
             })
           : child,
       )}
-      {hint && <FieldDescription id={id + '-hint'}>{hint}</FieldDescription>}
+      {hint && <FieldDescription id={id + '-hint'}>{uiText(hint)}</FieldDescription>}
     </UiField>
   );
 }
@@ -119,7 +120,7 @@ export function Modal({
   headerActions?: React.ReactNode;
 }>) {
   const previous = useRef(document.activeElement as HTMLElement | null);
-  const closeLabel = title === '生成历史' ? '关闭历史' : `关闭${title}`;
+  const closeLabel = title === uiText('生成历史') ? uiText('关闭历史') : uiText('关闭{0}', title);
   const Root = drawer ? Sheet : Dialog;
   const Content = drawer ? SheetContent : DialogContent;
   const Title = drawer ? SheetTitle : DialogTitle;
@@ -192,7 +193,7 @@ export function Empty({
 export function MediaImage({
   fileId,
   className = '',
-  alt = '参考素材',
+  alt = uiText('参考素材'),
 }: {
   fileId?: string;
   className?: string;
@@ -210,7 +211,7 @@ export function Busy() {
   return (
     <span className="busy">
       <LoaderCircle size={16} className="spin" />
-      处理中
+      {uiText('处理中')}
     </span>
   );
 }
@@ -245,7 +246,7 @@ export function Status({ value }: { value: string }) {
               : 'secondary'
       }
     >
-      {STATUS[value] ?? value}
+      {uiText(STATUS[value]) ?? value}
     </Badge>
   );
 }
@@ -256,7 +257,7 @@ export function CopyButton({ text }: { text: string }) {
   return (
     <button className="text-button" onClick={() => void copyText(text)}>
       <Copy size={16} />
-      复制
+      {uiText('复制')}
     </button>
   );
 }

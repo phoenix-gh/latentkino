@@ -1,3 +1,4 @@
+import { uiError, uiText } from './i18n/text';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import {
   AlertDialog,
@@ -42,16 +43,16 @@ function ConfirmationDialog({ request }: { request: ConfirmationRequest }) {
         finalFocus={restoreFocus}
         onBackdropClick={cancel}
       >
-        <AlertDialogTitle>{request.title}</AlertDialogTitle>
+        <AlertDialogTitle>{uiText(request.title)}</AlertDialogTitle>
         <AlertDialogDescription className="max-h-[55dvh] overflow-y-auto whitespace-pre-line">
-          {request.message}
+          {uiError(request.message)}
         </AlertDialogDescription>
         <AlertDialogFooter>
           <AlertDialogCancel ref={cancelButton} onClick={cancel}>
-            {request.cancelLabel}
+            {uiText(request.cancelLabel)}
           </AlertDialogCancel>
           <AlertDialogAction onClick={() => resolveConfirmation(request.id, true)}>
-            {request.confirmLabel}
+            {uiText(request.confirmLabel)}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

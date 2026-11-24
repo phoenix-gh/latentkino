@@ -170,7 +170,7 @@ function widgetInputs(node: CanvasNode, schema: Widget[]) {
             : field.kind === 'COMBO'
               ? ['string', 'number', 'boolean'].includes(typeof value)
               : typeof value === 'string';
-    if (!valid) throw Error('无法确定控件 ' + field.name + ' 的值');
+    if (!valid) throw Error(`无法确定控件 ${field.name} 的值`);
     inputs[field.name] = value;
     if (field.control && ['fixed', 'increment', 'decrement', 'randomize'].includes(values[index]))
       index++;

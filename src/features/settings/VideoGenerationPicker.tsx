@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import type { Mode, Settings, VideoGenerationTarget } from '../../shared/domain';
 import { Badge } from '../../components/ui/badge';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -29,7 +30,7 @@ export function VideoGenerationPicker({
   onChange,
   mode,
   inheritLabel,
-  ariaLabel = '视频生成方案',
+  ariaLabel = uiText('视频生成方案'),
   disabled,
   id,
   'aria-describedby': describedBy,
@@ -43,12 +44,12 @@ export function VideoGenerationPicker({
   const unavailable = !!value && !selected;
   const incompatible = !!mode && !!selected && !selected.modes.includes(mode);
   const selectionName = unavailable
-    ? '方案已不可用'
-    : (selected?.name ?? inheritLabel ?? '选择视频模型或工作流');
+    ? uiText('方案已不可用')
+    : (selected?.name ?? inheritLabel ?? uiText('选择视频模型或工作流'));
   const selectionDescription = unavailable
-    ? '原方案已不可用，请重新选择。'
+    ? uiText('原方案已不可用，请重新选择。')
     : selected
-      ? `${selected.name} · ${selected.provider?.name ?? 'ComfyUI 工作流'}`
+      ? `${selected.name} · ${selected.provider?.name ?? uiText('ComfyUI 工作流')}`
       : inheritLabel;
 
   return (
@@ -74,12 +75,14 @@ export function VideoGenerationPicker({
         }
         onChange={(event) => onChange(videoTargetFromKey(event.target.value))}
       >
-        <option value="">{inheritLabel ?? '选择视频模型或工作流'}</option>
-        {unavailable && <option value={selectionKey}>原方案已不可用，请重新选择</option>}
-        <optgroup label="LLM 提供商 · 视频模型">
+        <option value="">{inheritLabel ?? uiText('选择视频模型或工作流')}</option>
+        {unavailable && (
+          <option value={selectionKey}>{uiText('原方案已不可用，请重新选择')}</option>
+        )}
+        <optgroup label={uiText('LLM 提供商 · 视频模型')}>
           {!models.length && (
             <option value="unavailable-models" disabled>
-              请在 LLM 提供商中配置视频模型
+              {uiText('请在 LLM 提供商中配置视频模型')}
             </option>
           )}
           {models.map(({ provider, model }) => {
@@ -98,17 +101,17 @@ export function VideoGenerationPicker({
                   <span>{model.name || model.model}</span>
                   <span className="video-target-option-detail">
                     {' '}
-                    {supported ? provider.name : `${provider.name} · 不支持此生成方式`}
+                    {supported ? provider.name : uiText('{0} · 不支持此生成方式', provider.name)}
                   </span>
                 </span>
               </option>
             );
           })}
         </optgroup>
-        <optgroup label="ComfyUI · 工作流">
+        <optgroup label={uiText('ComfyUI · 工作流')}>
           {!workflows.length && (
             <option value="unavailable-workflows" disabled>
-              请在 ComfyUI 中配置视频工作流
+              {uiText('请在 ComfyUI 中配置视频工作流')}
             </option>
           )}
           {workflows.map((workflow) => {
@@ -120,7 +123,7 @@ export function VideoGenerationPicker({
                   <span>{workflow.name}</span>
                   <span className="video-target-option-detail">
                     {' '}
-                    {supported ? 'ComfyUI 工作流' : '不支持此生成方式'}
+                    {supported ? uiText('ComfyUI 工作流') : uiText('不支持此生成方式')}
                   </span>
                 </span>
               </option>

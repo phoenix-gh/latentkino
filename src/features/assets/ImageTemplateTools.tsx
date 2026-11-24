@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { isDesignAssetType } from '../../shared/asset-content';
 import { useEffect, useState } from 'react';
 import { Settings2 } from 'lucide-react';
@@ -68,14 +69,14 @@ export function ImageTemplateTools({
     const choices = options[stage] ?? [];
     const selectedId = selections?.[stage] ?? '';
     return (
-      <Field label={`${ASSET_TEMPLATE_STAGE_LABELS[stage]}模板`} key={stage}>
+      <Field label={uiText('{0}模板', uiText(ASSET_TEMPLATE_STAGE_LABELS[stage]))} key={stage}>
         <NativeSelect
           value={choices.some((choice) => choice.templateId === selectedId) ? selectedId : ''}
           onChange={(event) =>
             onChange({ ...selections, [stage]: event.target.value || undefined })
           }
         >
-          <option value="">默认（跟随创作方案）</option>
+          <option value="">{uiText('默认（跟随创作方案）')}</option>
           {choices
             .filter((choice) => !choice.base)
             .map((choice) => (
@@ -100,16 +101,23 @@ export function ImageTemplateTools({
           disabled={disabled}
         />
       )}
-      <Button small disabled={disabled} aria-label="模板工具" onClick={() => setOpen(true)}>
+      <Button
+        small
+        disabled={disabled}
+        aria-label={uiText('模板工具')}
+        onClick={() => setOpen(true)}
+      >
         <Settings2 size={16} />
-        模板
+        {uiText('模板')}
       </Button>
       {open && (
-        <Modal title="图片创作模板" onClose={() => setOpen(false)}>
+        <Modal title={uiText('图片创作模板')} onClose={() => setOpen(false)}>
           {SELECTABLE_STAGES.map(renderSelection)}
-          <p className="muted">模板文字可在“设置 → 提示词模板”中修改，修改后对所有素材生效。</p>
+          <p className="muted">
+            {uiText('模板文字可在“设置 → 提示词模板”中修改，修改后对所有素材生效。')}
+          </p>
           <div className="modal-actions">
-            <Button onClick={() => setOpen(false)}>完成</Button>
+            <Button onClick={() => setOpen(false)}>{uiText('完成')}</Button>
           </div>
         </Modal>
       )}

@@ -2,6 +2,7 @@
  * 版式示意图：16:9 小画面里画出人物位置（留白之外）和文字块位置，
  * 位置与 legacy-layout 的版式规则大致对应，只用于直观挑选，不按真实文字测量。
  */
+import { uiText } from '../../renderer/i18n/text';
 import type { CoverLayoutId } from '../../shared/cover';
 
 const WIDTH = 160;
@@ -98,7 +99,7 @@ export function LayoutPreview({ layout, label }: { layout: CoverLayoutId; label:
       className="cover-layout-preview"
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       role="img"
-      aria-label={`${label}示意图`}
+      aria-label={uiText('{0}示意图', uiText(label))}
     >
       <rect width={WIDTH} height={HEIGHT} rx={4} fill="#334155" />
       {sketch.figures.map((figure, index) => (

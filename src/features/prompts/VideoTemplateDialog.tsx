@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
 import { Textarea } from '../../components/ui/textarea';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
@@ -50,7 +51,7 @@ export function VideoTemplateDialog({
   const [error, setError] = useState('');
   const [preview, setPreview] = useState('');
   const [currentValues, setCurrentValues] = useState<PromptValues>();
-  const [unavailableReason, setUnavailableReason] = useState('正在读取当前任务上下文…');
+  const [unavailableReason, setUnavailableReason] = useState(uiText('正在读取当前任务上下文…'));
   const previewGeneration = useRef(0);
   const dirty = !!state && JSON.stringify(state.current) !== JSON.stringify(pair);
   const editorContext = useMemo(
@@ -97,14 +98,14 @@ export function VideoTemplateDialog({
   useEffect(() => {
     let live = true;
     setCurrentValues(undefined);
-    setUnavailableReason('正在读取当前任务上下文…');
+    setUnavailableReason(uiText('正在读取当前任务上下文…'));
     setPreview('');
     previewGeneration.current += 1;
     void unwrap(window.studio.videoPrompts.context(requestInput))
       .then((result) => {
         if (!live) return;
         setCurrentValues(result.currentValues);
-        setUnavailableReason('当前操作缺少必要输入，暂时无法提供此变量。');
+        setUnavailableReason(uiText('当前操作缺少必要输入，暂时无法提供此变量。'));
       })
       .catch((failure: Error) => {
         if (live) setUnavailableReason(failure.message);
@@ -135,7 +136,7 @@ export function VideoTemplateDialog({
     };
   }, [dirty]);
   const close = async () => {
-    if (!dirty || (await confirmAction('模板有未保存修改，放弃并关闭？'))) onClose();
+    if (!dirty || (await confirmAction(uiText('模板有未保存修改，放弃并关闭？')))) onClose();
   };
   const perform = async (fn: () => Promise<void>) => {
     try {
@@ -148,16 +149,21 @@ export function VideoTemplateDialog({
   const label = getOperation(operation)?.label ?? operation;
   const variables = operationVariableKeys(operation);
   return (
-    <Modal title={`编辑模板 · ${label}`} wide onClose={close}>
+    <Modal title={uiText('编辑模板 · {0}', uiText(label))} wide onClose={close}>
       {state ? (
         <>
           <p className="muted">
-            修改会用于所有使用「{state.schemeName}」方案的视频；已生成的内容不受影响。
-            {state.customized ? '当前为自定义内容，重置可恢复默认。' : '当前为默认内容。'}
+            {uiText(
+              '修改会用于所有使用「{0}」方案的视频；已生成的内容不受影响。{1}',
+              state.schemeName,
+              state.customized
+                ? uiText('当前为自定义内容，重置可恢复默认。')
+                : uiText('当前为默认内容。'),
+            )}
           </p>
           {state.builtinChanged && (
             <p className="context-hint">
-              内置提示词在你修改之后有更新，可重置为最新的默认内容（会丢弃你的修改）。
+              {uiText('内置提示词在你修改之后有更新，可重置为最新的默认内容（会丢弃你的修改）。')}
             </p>
           )}
           {requiresStructuredOutput(operation) && (
@@ -179,7 +185,9 @@ export function VideoTemplateDialog({
               <Button
                 onClick={() =>
                   perform(async () => {
-                    if (!(await confirmAction('重置将删除你的修改，恢复为默认提示词。继续？')))
+                    if (
+                      !(await confirmAction(uiText('重置将删除你的修改，恢复为默认提示词。继续？')))
+                    )
                       return;
                     const reset = await unwrap(
                       window.studio.videoPrompts.reset({
@@ -194,7 +202,7 @@ export function VideoTemplateDialog({
                   })
                 }
               >
-                重置
+                {uiText('重置')}
               </Button>
             )}
             <Button
@@ -212,16 +220,16 @@ export function VideoTemplateDialog({
                 })
               }
             >
-              预览请求
+              {uiText('预览请求')}
             </Button>
           </div>
           {preview && (
-            <Field label="展开后的完整请求（当前视频）">
+            <Field label={uiText('展开后的完整请求（当前视频）')}>
               <Textarea className="code-input" rows={9} readOnly value={preview} />
             </Field>
           )}
           <div className="modal-actions">
-            <Button onClick={close}>取消</Button>
+            <Button onClick={close}>{uiText('取消')}</Button>
             <Button
               primary
               onClick={() =>
@@ -235,19 +243,19 @@ export function VideoTemplateDialog({
                     }),
                   );
                   if (saved.outputRequirementsInserted)
-                    toast.success('已保存，并在任务提示词末尾自动插入输出格式占位符。');
+                    toast.success(uiText('已保存，并在任务提示词末尾自动插入输出格式占位符。'));
                   onDirtyChange?.(false);
                   onSaved?.();
                   onClose();
                 })
               }
             >
-              保存
+              {uiText('保存')}
             </Button>
           </div>
         </>
       ) : (
-        <p>正在读取模板…</p>
+        <p>{uiText('正在读取模板…')}</p>
       )}
       <NoticeToast message={error} />
     </Modal>

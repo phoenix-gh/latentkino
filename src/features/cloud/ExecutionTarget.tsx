@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import type { Settings } from '../../shared/domain';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -31,26 +32,26 @@ export function ExecutionTarget({
   return (
     <div className="execution-target">
       <label>
-        <span>{compact ? '执行' : '执行位置'}</span>
+        <span>{compact ? uiText('执行') : uiText('执行位置')}</span>
         <NativeSelect
           selectedLabel={
             compact
               ? serviceId
-                ? (service?.name ?? '不可用')
-                : (inheritedService?.name ?? '默认')
+                ? (service?.name ?? uiText('不可用'))
+                : (inheritedService?.name ?? uiText('默认'))
               : undefined
           }
-          aria-label="本次执行位置"
+          aria-label={uiText('本次执行位置')}
           value={serviceId ?? ''}
           onChange={(event) => onServiceChange(event.target.value || undefined)}
         >
           <option value="">
             {inheritLabel ??
-              `${workflow?.serviceId ? '使用工作流指定服务' : '使用系统默认服务'} · ${inheritedService?.name ?? '尚未配置可用服务'}`}
+              `${workflow?.serviceId ? uiText('使用工作流指定服务') : uiText('使用系统默认服务')} · ${inheritedService?.name ?? uiText('尚未配置可用服务')}`}
           </option>
           {serviceId &&
             !settings.services.some((item) => item.id === serviceId && item.enabled) && (
-              <option value={serviceId}>本次指定服务不可用</option>
+              <option value={serviceId}>{uiText('本次指定服务不可用')}</option>
             )}
           {settings.services
             .filter((item) => item.enabled)
@@ -62,8 +63,10 @@ export function ExecutionTarget({
             ))}
         </NativeSelect>
       </label>
-      {service?.cloud && <small>提交时按需开机，等待 ComfyUI 就绪后生成</small>}
-      {service?.runningHub && <small>提交到 RunningHub 排队执行，按任务计费，无需开机</small>}
+      {service?.cloud && <small>{uiText('提交时按需开机，等待 ComfyUI 就绪后生成')}</small>}
+      {service?.runningHub && (
+        <small>{uiText('提交到 RunningHub 排队执行，按任务计费，无需开机')}</small>
+      )}
     </div>
   );
 }

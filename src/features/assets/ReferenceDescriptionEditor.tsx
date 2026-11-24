@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -35,10 +36,10 @@ export function ReferenceDescriptionEditor({
   onChange,
   choices,
   disabled,
-  label = '画面描述',
-  placeholder = '描述主体外貌、环境布局或道具细节，也可从简单描述扩写…',
-  emptyHint = '上传参考图后输入 @ 引用',
-  menuLabel = '选择参考图',
+  label = uiText('画面描述'),
+  placeholder = uiText('描述主体外貌、环境布局或道具细节，也可从简单描述扩写…'),
+  emptyHint = uiText('上传参考图后输入 @ 引用'),
+  menuLabel = uiText('选择参考图'),
   onContextMenu,
   onMentionOpen,
 }: {
@@ -219,7 +220,7 @@ export function ReferenceDescriptionEditor({
           <div
             className="reference-mention-menu"
             role="listbox"
-            aria-label={menuLabel}
+            aria-label={uiText(menuLabel)}
             style={{ left: menu.left, top: menu.top }}
           >
             {menu.items.length ? (
@@ -236,7 +237,7 @@ export function ReferenceDescriptionEditor({
                 </button>
               ))
             ) : (
-              <span>{choices.length ? '没有匹配的引用' : emptyHint}</span>
+              <span>{choices.length ? uiText('没有匹配的引用') : uiText(emptyHint)}</span>
             )}
           </div>,
           document.body,

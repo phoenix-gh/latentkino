@@ -1,6 +1,7 @@
 /**
  * 工作流编辑弹窗：四个分页共享一份草稿，导入、模型识别和参数绑定的结果随工作流一起保存。
  */
+import { uiText } from '../../renderer/i18n/text';
 import React, { useMemo, useRef, useState } from 'react';
 import {
   Boxes,
@@ -210,7 +211,7 @@ export function WorkflowEditor({
     return view.run(async () => {
       const selected = await unwrap(
         window.studio.desktop.chooseFiles({
-          title: '选择工作流 JSON',
+          title: uiText('选择工作流 JSON'),
           kind: 'open',
           extensions: ['json'],
         }),
@@ -224,7 +225,7 @@ export function WorkflowEditor({
           !sourceCanvas ||
           !pairedTemplateMatches(sourceCanvas, file.template))
       )
-        throw new Error('请选择同一张画布的 API 导出文件，节点编号和类型需要对应。');
+        throw new Error(uiText('请选择同一张画布的 API 导出文件，节点编号和类型需要对应。'));
       if (file.kind === 'api') {
         if (!companion) setSourceCanvas(undefined);
         setConversionProblems([]);
@@ -312,7 +313,7 @@ export function WorkflowEditor({
       setAnalysis(null);
       if (!nodeCount) {
         setSection('workflow');
-        throw new Error('请先导入有效的 API 格式工作流。');
+        throw new Error(uiText('请先导入有效的 API 格式工作流。'));
       }
       const before = fingerprint.current;
       const [providerId, modelId] = analysisModel.split('/');
@@ -324,7 +325,7 @@ export function WorkflowEditor({
         }),
       );
       if (before !== fingerprint.current) {
-        throw new Error('分析期间工作流内容已改变，未应用旧建议，请重新分析。');
+        throw new Error(uiText('分析期间工作流内容已改变，未应用旧建议，请重新分析。'));
       }
       const suggestions = withoutListTargets(template, result.mappings, listBindings);
       setDraft((current) => ({
@@ -339,20 +340,20 @@ export function WorkflowEditor({
     return view.run(async () => {
       if (!draft.name.trim()) {
         setSection('general');
-        throw new Error('请填写工作流名称。');
+        throw new Error(uiText('请填写工作流名称。'));
       }
       const parsed = parseApiWorkflow(json);
       if (conversionProblems.length || !parsed || !Object.keys(parsed).length) {
         setSection('workflow');
         throw new Error(
           conversionProblems.length
-            ? '画布可预览。请同步节点定义或补充同一工作流的 API 文件后保存。'
-            : '请导入或粘贴有效的 API 格式工作流 JSON。',
+            ? uiText('画布可预览。请同步节点定义或补充同一工作流的 API 文件后保存。')
+            : uiText('请导入或粘贴有效的 API 格式工作流 JSON。'),
         );
       }
       if (draft.mappings.some((mapping) => !!mapping.nodeId !== !!mapping.input)) {
         setSection('parameters');
-        throw new Error('请为已选择的节点填写对应输入，或移除该目标。');
+        throw new Error(uiText('请为已选择的节点填写对应输入，或移除该目标。'));
       }
       const mappings = draft.mappings.filter((mapping) => mapping.nodeId && mapping.input);
       const durationOptions = durationOptionsText
@@ -380,12 +381,12 @@ export function WorkflowEditor({
   const autoBindToolbar = (
     <div className="row">
       <NativeSelect
-        aria-label="AI 绑定分析模型"
+        aria-label={uiText('AI 绑定分析模型')}
         value={analysisModel}
         onChange={(event) => setAnalysisModel(event.target.value)}
         disabled={view.busy}
       >
-        <option value="">工作站默认模型</option>
+        <option value="">{uiText('工作站默认模型')}</option>
         {models.map((model) => (
           <option key={model.value} value={model.value}>
             {model.label}
@@ -395,60 +396,64 @@ export function WorkflowEditor({
       <Button
         small
         disabled={view.busy || !nodeCount || !models.length}
-        title={models.length ? undefined : '请先在 LLM 提供商中添加模型'}
+        title={models.length ? undefined : uiText('请先在 LLM 提供商中添加模型')}
         onClick={autoBind}
       >
         <Sparkles size={15} />
-        AI 自动绑定
+        {uiText('AI 自动绑定')}
       </Button>
     </div>
   );
 
   return (
-    <Modal title={workflow ? '编辑工作流' : '新增 ComfyUI 工作流'} wide onClose={onClose}>
+    <Modal
+      title={workflow ? uiText('编辑工作流') : uiText('新增 ComfyUI 工作流')}
+      wide
+      onClose={onClose}
+    >
       <Tabs
         className="workflow-editor"
         orientation="vertical"
         value={section}
         onValueChange={setSection}
       >
-        <TabsList className="workflow-editor-nav" aria-label="工作流编辑分类">
+        <TabsList className="workflow-editor-nav" aria-label={uiText('工作流编辑分类')}>
           {editorSections.map(({ id, label, icon: Icon }) => (
             <TabsTrigger key={id} value={id}>
               <Icon aria-hidden="true" />
-              {label}
+              {uiText(label)}
             </TabsTrigger>
           ))}
         </TabsList>
         <TabsContent className="workflow-editor-page" value="general">
-          <section className="workflow-editor-section" aria-label="基本信息">
+          <section className="workflow-editor-section" aria-label={uiText('基本信息')}>
             <div className="workflow-editor-section-heading">
-              <h3>基本信息</h3>
+              <h3>{uiText('基本信息')}</h3>
             </div>
             <div className="form-grid">
-              <Field label="工作流名称">
+              <Field label={uiText('工作流名称')}>
                 <Input
                   value={draft.name}
                   onChange={(event) => patch({ name: event.target.value })}
                 />
               </Field>
-              <Field label="ComfyUI 服务">
+              <Field label={uiText('ComfyUI 服务')}>
                 <ServiceSelect
                   settings={settings}
                   serviceId={draft.serviceId}
                   onChange={(serviceId) => patch({ serviceId })}
                 />
               </Field>
-              <Field label="输出类型">
+              <Field label={uiText('输出类型')}>
                 <NativeSelect
                   value={draft.outputType}
                   onChange={(event) =>
                     patch({ outputType: event.target.value as Workflow['outputType'] })
                   }
                 >
-                  <option value="video">视频</option>
-                  <option value="image">图片</option>
-                  <option value="audio">语音 / 音频</option>
+                  <option value="video">{uiText('视频')}</option>
+                  <option value="image">{uiText('图片')}</option>
+                  <option value="audio">{uiText('语音 / 音频')}</option>
                 </NativeSelect>
               </Field>
             </div>
@@ -461,29 +466,29 @@ export function WorkflowEditor({
           />
         </TabsContent>
         <TabsContent className="workflow-editor-page" value="workflow" keepMounted>
-          <section className="workflow-editor-section" aria-label="工作流文件">
+          <section className="workflow-editor-section" aria-label={uiText('工作流文件')}>
             <div className="workflow-editor-section-heading">
-              <h3>工作流文件</h3>
+              <h3>{uiText('工作流文件')}</h3>
               <span className="muted">
                 {nodeCount
-                  ? `${nodeCount} 个执行节点`
+                  ? uiText('{0} 个执行节点', nodeCount)
                   : sourceCanvas
-                    ? `${sourceCanvas.nodes.length} 个画布节点`
-                    : '尚未导入'}
+                    ? uiText('{0} 个画布节点', sourceCanvas.nodes.length)
+                    : uiText('尚未导入')}
               </span>
               {!usesRunningHub && (
                 <Button small onClick={() => importJson()}>
                   <Upload size={14} />
-                  选择 JSON 文件
+                  {uiText('选择 JSON 文件')}
                 </Button>
               )}
             </div>
             {usesRunningHub && (
               <div className="row">
                 <Input
-                  aria-label="RunningHub 工作流 ID"
+                  aria-label={uiText('RunningHub 工作流 ID')}
                   inputMode="numeric"
-                  placeholder="RunningHub 工作流 ID（工作流页面地址末尾的数字）"
+                  placeholder={uiText('RunningHub 工作流 ID（工作流页面地址末尾的数字）')}
                   value={runningHubId}
                   onChange={(event) => setRunningHubId(event.target.value)}
                 />
@@ -493,20 +498,22 @@ export function WorkflowEditor({
                   onClick={fetchRunningHubWorkflow}
                 >
                   <Download size={14} />
-                  {draft.runningHubWorkflowId ? '重新获取' : '获取工作流'}
+                  {draft.runningHubWorkflowId ? uiText('重新获取') : uiText('获取工作流')}
                 </Button>
               </div>
             )}
             {usesRunningHub && draft.runningHubWorkflowId && (
               <p className="muted">
-                已获取 RunningHub 工作流 {draft.runningHubWorkflowId}
-                ，任务会提交到这个工作流；该工作流需在 RunningHub 上保存并手动运行过一次。
+                {uiText(
+                  '已获取 RunningHub 工作流 {0}，任务会提交到这个工作流；该工作流需在 RunningHub 上保存并手动运行过一次。',
+                  draft.runningHubWorkflowId,
+                )}
               </p>
             )}
             {conversionProblems.length > 0 && (
               <div className="graph-source-status">
                 <details>
-                  <summary>待转换 · 查看 {conversionProblems.length} 项原因</summary>
+                  <summary>{uiText('待转换 · 查看 {0} 项原因', conversionProblems.length)}</summary>
                   <ul>
                     {conversionProblems.map((message) => (
                       <li key={message}>{message}</li>
@@ -517,13 +524,13 @@ export function WorkflowEditor({
                   <Button
                     small
                     disabled={!effectiveServiceId || usesRunningHub || view.busy}
-                    title="从已连接的 ComfyUI 获取节点定义"
+                    title={uiText('从已连接的 ComfyUI 获取节点定义')}
                     onClick={syncDefinitions}
                   >
-                    同步节点定义
+                    {uiText('同步节点定义')}
                   </Button>
                   <Button small disabled={view.busy} onClick={() => importJson(true)}>
-                    补充 API 文件
+                    {uiText('补充 API 文件')}
                   </Button>
                 </div>
               </div>
@@ -553,7 +560,7 @@ export function WorkflowEditor({
                 <summary>API JSON</summary>
                 <Textarea
                   className="code-input"
-                  aria-label="工作流 API JSON"
+                  aria-label={uiText('工作流 API JSON')}
                   rows={5}
                   value={json}
                   onChange={(event) => {
@@ -565,8 +572,8 @@ export function WorkflowEditor({
                   }}
                   placeholder={
                     usesRunningHub
-                      ? '填写 RunningHub 工作流 ID 后点“获取工作流”'
-                      : '粘贴 ComfyUI 导出的 API 格式工作流 JSON'
+                      ? uiText('填写 RunningHub 工作流 ID 后点“获取工作流”')
+                      : uiText('粘贴 ComfyUI 导出的 API 格式工作流 JSON')
                   }
                 />
               </details>
@@ -621,11 +628,13 @@ export function WorkflowEditor({
           className={gaps.length ? 'workflow-editor-gaps is-warning' : 'workflow-editor-gaps muted'}
           title={gaps.join('\n')}
         >
-          {gaps.length ? `${gaps.length} 项绑定待补充（悬停查看）` : '当前生成方式所需参数均已绑定'}
+          {gaps.length
+            ? uiText('{0} 项绑定待补充（悬停查看）', gaps.length)
+            : uiText('当前生成方式所需参数均已绑定')}
         </span>
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{uiText('取消')}</Button>
         <Button primary disabled={view.busy} onClick={save}>
-          {workflow ? '保存修改' : '保存工作流'}
+          {workflow ? uiText('保存修改') : uiText('保存工作流')}
         </Button>
       </div>
     </Modal>
@@ -661,8 +670,8 @@ function ServiceSelect({
       value={serviceId ?? ''}
       onChange={(event) => onChange(event.target.value || undefined)}
     >
-      <option value="">使用系统默认服务</option>
-      {unavailable && <option value={serviceId}>指定服务不可用，请重新选择</option>}
+      <option value="">{uiText('使用系统默认服务')}</option>
+      {unavailable && <option value={serviceId}>{uiText('指定服务不可用，请重新选择')}</option>}
       {enabledServices.map((service) => (
         <option key={service.id} value={service.id}>
           {service.name}
@@ -677,11 +686,14 @@ function BindingAnalysisDetails({ analysis }: { analysis: BindingAnalysis }) {
   return (
     <div className="binding-analysis">
       <p className="success-text">
-        已用 {analysis.modelName} 补充可识别的绑定，已有目标保持不变。请检查后再保存。
+        {uiText(
+          '已用 {0} 补充可识别的绑定，已有目标保持不变。请检查后再保存。',
+          analysis.modelName,
+        )}
       </p>
       {hasDetails && (
         <details>
-          <summary>查看分析依据与需核对项</summary>
+          <summary>{uiText('查看分析依据与需核对项')}</summary>
           {analysis.warnings.map((message, index) => (
             <p key={'warning' + index}>{message}</p>
           ))}

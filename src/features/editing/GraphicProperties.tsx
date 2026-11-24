@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import { Heading, MessageSquareText, Plus, Tag, Trash2, X } from 'lucide-react';
 import { SecondsField } from './PropertyFields';
@@ -114,8 +115,8 @@ export function GraphicProperties<T extends EditableGraphic>({
       {image ? (
         <div className="graphic-editor-row graphic-image-controls">
           <SliderField
-            label="大小"
-            ariaLabel="图片大小"
+            label={uiText('大小')}
+            ariaLabel={uiText('图片大小')}
             value={graphic.scale ?? DEFAULT_IMAGE_SCALE}
             min={0.05}
             max={0.6}
@@ -124,8 +125,8 @@ export function GraphicProperties<T extends EditableGraphic>({
             onChange={(scale) => onChange({ ...graphic, scale })}
           />
           <SliderField
-            label="不透明度"
-            ariaLabel="图片不透明度"
+            label={uiText('不透明度')}
+            ariaLabel={uiText('图片不透明度')}
             value={graphic.opacity ?? 1}
             min={0.1}
             max={1}
@@ -136,7 +137,7 @@ export function GraphicProperties<T extends EditableGraphic>({
         </div>
       ) : (
         <div className="graphic-editor-row">
-          <div className="graphic-segments" role="radiogroup" aria-label="图文模板">
+          <div className="graphic-segments" role="radiogroup" aria-label={uiText('图文模板')}>
             {TEXT_TEMPLATES.map(({ value, icon: Icon }) => (
               <button
                 key={value}
@@ -147,7 +148,7 @@ export function GraphicProperties<T extends EditableGraphic>({
                 onClick={() => changeTemplate(value)}
               >
                 <Icon size={13} aria-hidden="true" />
-                {GRAPHIC_TEMPLATES[value].label}
+                {uiText(GRAPHIC_TEMPLATES[value].label)}
               </button>
             ))}
           </div>
@@ -165,16 +166,16 @@ export function GraphicProperties<T extends EditableGraphic>({
       {graphic.template === 'card' && (
         <div className="graphic-background">
           <div className="graphic-background-row">
-            <span className="graphic-background-label">底色</span>
-            <div className="graphic-swatches" role="radiogroup" aria-label="文字卡底色">
+            <span className="graphic-background-label">{uiText('底色')}</span>
+            <div className="graphic-swatches" role="radiogroup" aria-label={uiText('文字卡底色')}>
               {Object.entries(GRAPHIC_COLORS).map(([value, color]) => (
                 <button
                   key={value}
                   type="button"
                   role="radio"
                   aria-checked={(graphic.color ?? 'yellow') === value}
-                  aria-label={color.label}
-                  title={color.label}
+                  aria-label={uiText(color.label)}
+                  title={uiText(color.label)}
                   disabled={busy}
                   style={{ background: color.background }}
                   onClick={() => onChange({ ...graphic, color: value as GraphicColor })}
@@ -184,7 +185,7 @@ export function GraphicProperties<T extends EditableGraphic>({
                 className={`graphic-swatch-custom ${graphic.color === 'custom' ? 'picked' : ''}`}
                 role="radio"
                 checked={graphic.color === 'custom'}
-                label="自定义底色"
+                label={uiText('自定义底色')}
                 value={colors.background}
                 disabled={busy}
                 style={graphic.color === 'custom' ? { background: colors.background } : undefined}
@@ -193,10 +194,10 @@ export function GraphicProperties<T extends EditableGraphic>({
             </div>
           </div>
           <div className="graphic-background-row">
-            <span className="graphic-background-label">文字</span>
+            <span className="graphic-background-label">{uiText('文字')}</span>
             <ColorPicker
               className="graphic-text-swatch"
-              label="文字颜色"
+              label={uiText('文字颜色')}
               value={colors.text}
               disabled={busy}
               style={{ background: colors.background, color: colors.text }}
@@ -211,23 +212,23 @@ export function GraphicProperties<T extends EditableGraphic>({
                 disabled={busy}
                 onClick={() => onChange({ ...graphic, textColor: undefined })}
               >
-                改回自动
+                {uiText('改回自动')}
               </button>
             ) : (
-              <span className="graphic-background-hint">按底色自动选黑或白</span>
+              <span className="graphic-background-hint">{uiText('按底色自动选黑或白')}</span>
             )}
           </div>
           <SliderField
-            label="背景不透明度"
-            ariaLabel="背景不透明度"
+            label={uiText('背景不透明度')}
+            ariaLabel={uiText('背景不透明度')}
             value={colors.opacity}
             min={0}
             max={1}
             disabled={busy}
             format={(value) =>
               value === 0
-                ? '无背景'
-                : `${Math.round(value * 100)}%${value < 0.5 ? ' · 文字加描边' : ''}`
+                ? uiText('无背景')
+                : `${Math.round(value * 100)}%${value < 0.5 ? uiText(' · 文字加描边') : ''}`
             }
             onChange={(backgroundOpacity) => onChange({ ...graphic, backgroundOpacity })}
           />
@@ -235,16 +236,16 @@ export function GraphicProperties<T extends EditableGraphic>({
       )}
 
       {!image && (
-        <div className="graphic-lines" aria-label="文字行">
+        <div className="graphic-lines" aria-label={uiText('文字行')}>
           {graphic.lines.map((line, index) => (
             <div className="graphic-line" key={line.id}>
               <SecondsField
                 className="graphic-line-cue"
                 label=""
                 prefix="+"
-                suffix="秒"
+                suffix={uiText('秒')}
                 digits={1}
-                ariaLabel={`第 ${index + 1} 行出现时刻（秒）`}
+                ariaLabel={uiText('第 {0} 行出现时刻（秒）', index + 1)}
                 valueUs={line.atUs}
                 disabled={busy}
                 onCommit={(atUs) => {
@@ -265,8 +266,8 @@ export function GraphicProperties<T extends EditableGraphic>({
                   type="button"
                   className="graphic-line-remove"
                   disabled={busy}
-                  aria-label={`删除第 ${index + 1} 行`}
-                  title="删除这一行"
+                  aria-label={uiText('删除第 {0} 行', index + 1)}
+                  title={uiText('删除这一行')}
                   onClick={() =>
                     onChange({
                       ...graphic,
@@ -286,7 +287,7 @@ export function GraphicProperties<T extends EditableGraphic>({
             onClick={addLine}
           >
             <Plus size={13} aria-hidden="true" />
-            添加一行
+            {uiText('添加一行')}
           </button>
         </div>
       )}
@@ -297,8 +298,8 @@ export function GraphicProperties<T extends EditableGraphic>({
           endUs={graphic.endUs!}
           playheadUs={playheadUs}
           disabled={busy}
-          labelPrefix="图文"
-          hint="也可以在时间轴上拖动图文块，或拉伸两端调整时间"
+          labelPrefix={uiText('图文')}
+          hint={uiText('也可以在时间轴上拖动图文块，或拉伸两端调整时间')}
           canUse={(range) => fitsLines(range.endUs - range.startUs)}
           onChange={(range) => onChange({ ...graphic, ...range })}
         />
@@ -335,7 +336,7 @@ export function SliderField({
   return (
     <label className="graphic-slider">
       <span>
-        {label}
+        {uiText(label)}
         <strong>{format(value)}</strong>
       </span>
       <input
@@ -380,7 +381,7 @@ function LineText({
       ref={field}
       className={`graphic-line-text ${template}`}
       style={look}
-      aria-label={`第 ${index + 1} 行文字`}
+      aria-label={uiText('第 {0} 行文字', index + 1)}
       rows={1}
       disabled={busy}
       value={draft}
@@ -447,8 +448,8 @@ export function ColorPicker({
         type="button"
         role={role}
         aria-checked={role ? checked : undefined}
-        aria-label={label}
-        title={label}
+        aria-label={uiText(label)}
+        title={uiText(label)}
         className={className}
         disabled={disabled}
         style={style}
@@ -484,18 +485,18 @@ function GraphicFontField({
   );
   return (
     <label className="edit-property-field graphic-font-field">
-      <span>字体</span>
+      <span>{uiText('字体')}</span>
       <NativeSelect
-        aria-label="图文字体"
+        aria-label={uiText('图文字体')}
         disabled={busy}
         value={font ?? ''}
         onChange={(event) => onChange((event.target.value || undefined) as GraphicFont | undefined)}
       >
-        <option value="">默认（Arial / 微软雅黑）</option>
+        <option value="">{uiText('默认（Arial / 微软雅黑）')}</option>
         {options.map((item) => (
           <option key={item.family} value={item.family}>
             {/* 下拉项和选中后的显示都用这个字体写出名字，方便挑选。 */}
-            <span style={{ fontFamily: graphicFontStack(item.family) }}>{item.label}</span>
+            <span style={{ fontFamily: graphicFontStack(item.family) }}>{uiText(item.label)}</span>
           </option>
         ))}
       </NativeSelect>

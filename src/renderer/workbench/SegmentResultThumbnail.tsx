@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Play, Image as ImageIcon } from 'lucide-react';
 import type { GenerationResult, Segment, Workspace } from '../../shared/domain';
@@ -52,15 +53,15 @@ export function SegmentResultThumbnail({
       type="button"
       className={cover ? 'segment-result-thumbnail segment-cover' : 'segment-result-thumbnail'}
       disabled={disabled}
-      aria-label={`预览段落：${title}`}
-      title={failed ? '缩略图暂不可用，点击预览视频' : '点击预览生成结果'}
+      aria-label={uiText('预览段落：{0}', title)}
+      title={failed ? uiText('缩略图暂不可用，点击预览视频') : uiText('点击预览生成结果')}
       onClick={() => onPreview(result.id)}
     >
       {fileId && !failed ? (
         <img
           className="media-image"
           src={mediaUrl(fileId)}
-          alt={`${title}生成结果`}
+          alt={uiText('{0}生成结果', title)}
           onError={() => setFailed(true)}
         />
       ) : (

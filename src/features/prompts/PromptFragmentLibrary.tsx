@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useEffect, useState } from 'react';
 import { Button, unwrap } from '../../renderer/ui';
@@ -49,7 +50,7 @@ export function PromptFragmentLibrary({
   }, [dirty, onDirtyChange]);
 
   async function choose(fragment?: PromptFragment, copy = false) {
-    if (dirty && !(await confirmAction('片段有未保存修改，放弃并切换？'))) return;
+    if (dirty && !(await confirmAction(uiText('片段有未保存修改，放弃并切换？')))) return;
     setSelectedId(copy ? '' : (fragment?.id ?? ''));
     setDraft(
       fragment
@@ -86,7 +87,7 @@ export function PromptFragmentLibrary({
         tags: saved.tags.join(', '),
         description: saved.description,
       });
-      setNotice('提示词片段已保存。');
+      setNotice(uiText('提示词片段已保存。'));
       setError('');
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
@@ -96,7 +97,7 @@ export function PromptFragmentLibrary({
   async function remove() {
     if (
       !selected ||
-      !(await confirmAction(`删除片段「${selected.name}」？已经插入的文字保持原样。`))
+      !(await confirmAction(uiText('删除片段「{0}」？已经插入的文字保持原样。', selected.name)))
     )
       return;
     setNotice('');
@@ -111,19 +112,22 @@ export function PromptFragmentLibrary({
       setFragments(await unwrap(window.studio.promptFragments.list()));
       setSelectedId('');
       setDraft(EMPTY_DRAFT);
-      setNotice('片段已删除。');
+      setNotice(uiText('片段已删除。'));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure));
     }
   }
 
   return (
-    <section className="prompt-fragment-library prompt-template-browser" aria-label="提示词片段">
-      <nav className="prompt-template-list prompt-fragment-list" aria-label="片段列表">
-        <Button onClick={() => choose()}>＋ 新建片段</Button>
+    <section
+      className="prompt-fragment-library prompt-template-browser"
+      aria-label={uiText('提示词片段')}
+    >
+      <nav className="prompt-template-list prompt-fragment-list" aria-label={uiText('片段列表')}>
+        <Button onClick={() => choose()}>{uiText('＋ 新建片段')}</Button>
         <Input
-          aria-label="搜索提示词片段"
-          placeholder="搜索名称或正文"
+          aria-label={uiText('搜索提示词片段')}
+          placeholder={uiText('搜索名称或正文')}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
@@ -138,7 +142,7 @@ export function PromptFragmentLibrary({
             onClick={() => choose(fragment)}
           >
             <strong>{fragment.name}</strong>
-            {fragment.builtin && <span>内置</span>}
+            {fragment.builtin && <span>{uiText('内置')}</span>}
           </button>
         ))}
       </nav>
@@ -149,16 +153,16 @@ export function PromptFragmentLibrary({
           ) : (
             <Input
               className="prompt-fragment-name"
-              aria-label="片段名称"
-              placeholder="为新片段命名"
+              aria-label={uiText('片段名称')}
+              placeholder={uiText('为新片段命名')}
               value={draft.name}
               onChange={(event) => setDraft({ ...draft, name: event.target.value })}
             />
           )}
-          {selected?.builtin && <span className="prompt-fragment-badge">内置</span>}
+          {selected?.builtin && <span className="prompt-fragment-badge">{uiText('内置')}</span>}
         </div>
         <TemplateTextEditor
-          aria-label="片段正文"
+          aria-label={uiText('片段正文')}
           rows={18}
           spellCheck={false}
           value={draft.content}
@@ -172,10 +176,14 @@ export function PromptFragmentLibrary({
             disabled={!!selected?.builtin || !draft.name.trim() || !draft.content.trim()}
             onClick={save}
           >
-            保存片段
+            {uiText('保存片段')}
           </Button>
-          {selected ? <Button onClick={() => choose(selected, true)}>复制片段</Button> : null}
-          {selected && !selected.builtin ? <Button onClick={remove}>删除片段</Button> : null}
+          {selected ? (
+            <Button onClick={() => choose(selected, true)}>{uiText('复制片段')}</Button>
+          ) : null}
+          {selected && !selected.builtin ? (
+            <Button onClick={remove}>{uiText('删除片段')}</Button>
+          ) : null}
         </div>
       </div>
       <NoticeToast message={notice} />

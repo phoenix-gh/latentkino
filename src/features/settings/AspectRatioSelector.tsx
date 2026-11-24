@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useId } from 'react';
 import { Button } from '../../components/ui/button';
 import './aspect-ratio-selector.css';
@@ -6,7 +7,7 @@ const STANDARD_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'];
 
 /** 保留视频已有的非标准比例；项目锁定时只展示选择，不允许覆盖。 */
 export function AspectRatioSelector({
-  label = '画幅比例',
+  label = uiText('画幅比例'),
   value,
   originalRatio,
   disabled,
@@ -27,8 +28,8 @@ export function AspectRatioSelector({
   return (
     <section className="vs-ratio-section" aria-labelledby={labelId}>
       <div className="vs-field-heading">
-        <span id={labelId}>{label}</span>
-        {locked && <span id={hintId}>项目集已锁定</span>}
+        <span id={labelId}>{uiText(label)}</span>
+        {locked && <span id={hintId}>{uiText('项目集已锁定')}</span>}
       </div>
       <div
         className="vs-ratios"

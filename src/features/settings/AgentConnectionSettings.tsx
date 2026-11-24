@@ -2,6 +2,7 @@
  * 设置 → 外部 Agent：查看 MCP 服务状态，复制或重置访问令牌，并给出各 agent 的接入步骤。
  * 配置片段直接填入本机的地址和令牌；令牌隐藏时片段中也显示为掩码，复制时始终是完整内容。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Copy, Eye, EyeOff, RotateCcw } from 'lucide-react';
 import { Badge } from '../../components/ui/badge';
@@ -97,9 +98,9 @@ function cursorSnippet(url: string, token: string) {
 
 function genericSnippet(url: string, token: string) {
   return [
-    '传输方式：Streamable HTTP',
-    `服务地址：${url}`,
-    `请求头：Authorization: Bearer ${token}`,
+    uiText('传输方式：Streamable HTTP'),
+    uiText('服务地址：{0}', url),
+    uiText('请求头：Authorization: Bearer {0}', token),
   ].join('\n');
 }
 
@@ -186,100 +187,106 @@ export function AgentConnectionSettings({
   async function copyValue(text: string, label: string) {
     try {
       await copyText(text);
-      onNotice(`已复制${label}。`);
+      onNotice(uiText('已复制{0}。', uiText(label)));
     } catch {
-      onNotice(`未能复制${label}，请手动选择文字复制。`);
+      onNotice(uiText('未能复制{0}，请手动选择文字复制。', uiText(label)));
     }
   }
 
   function resetToken() {
     return view.run(async () => {
       const confirmed = await confirmAction(
-        '重置后旧令牌立即失效，已接入的 agent 需要换成新令牌才能继续连接。',
-        { title: '重置访问令牌', confirmLabel: '重置' },
+        uiText('重置后旧令牌立即失效，已接入的 agent 需要换成新令牌才能继续连接。'),
+        { title: uiText('重置访问令牌'), confirmLabel: uiText('重置') },
       );
       if (!confirmed) return;
       setConnection(await unwrap(window.studio.agentConnection.resetToken()));
-      onNotice('访问令牌已重置，请更新 agent 中的配置。');
+      onNotice(uiText('访问令牌已重置，请更新 agent 中的配置。'));
     });
   }
 
   if (!connection) {
     return (
       <SettingsSectionHeading
-        title="外部 Agent"
-        description="通过 MCP 让外部 agent 读取工具箱参数、提示词规则和生成历史。"
+        title={uiText('外部 Agent')}
+        description={uiText('通过 MCP 让外部 agent 读取工具箱参数、提示词规则和生成历史。')}
       />
     );
   }
 
   const activeGuide = AGENT_GUIDES.find((guide) => guide.key === selectedGuide) ?? AGENT_GUIDES[0];
-  const snippetName = `${activeGuide.label}${activeGuide.snippetLabel}`;
+  const snippetName = uiText(
+    '{0}的{1}',
+    uiText(activeGuide.label),
+    uiText(activeGuide.snippetLabel),
+  );
 
   return (
     <>
       <SettingsSectionHeading
-        title="外部 Agent"
-        description="通过 MCP 让外部 agent 读取工具箱参数、提示词规则和生成历史，帮你优化提示词。"
+        title={uiText('外部 Agent')}
+        description={uiText(
+          '通过 MCP 让外部 agent 读取工具箱参数、提示词规则和生成历史，帮你优化提示词。',
+        )}
       />
-      <section className="panel settings-agent" aria-label="MCP 连接">
+      <section className="panel settings-agent" aria-label={uiText('MCP 连接')}>
         <header className="settings-agent-header">
-          <h3>连接信息</h3>
+          <h3>{uiText('连接信息')}</h3>
           <Badge variant={STATE_VARIANTS[connection.state]} title={connection.reason}>
-            {STATE_LABELS[connection.state]}
+            {uiText(STATE_LABELS[connection.state])}
           </Badge>
         </header>
         <div className="settings-agent-rows">
-          <span>地址</span>
-          <Input className="h-8" value={connection.url} readOnly aria-label="服务地址" />
+          <span>{uiText('地址')}</span>
+          <Input className="h-8" value={connection.url} readOnly aria-label={uiText('服务地址')} />
           <div className="settings-agent-actions">
             <Button
               small
-              aria-label="复制服务地址"
-              title="复制"
-              onClick={() => copyValue(connection.url, '服务地址')}
+              aria-label={uiText('复制服务地址')}
+              title={uiText('复制')}
+              onClick={() => copyValue(connection.url, uiText('服务地址'))}
             >
               <Copy size={14} />
             </Button>
           </div>
-          <span>令牌</span>
-          <Input className="h-8" value={displayToken} readOnly aria-label="访问令牌" />
+          <span>{uiText('令牌')}</span>
+          <Input className="h-8" value={displayToken} readOnly aria-label={uiText('访问令牌')} />
           <div className="settings-agent-actions">
             <Button
               small
-              aria-label={tokenVisible ? '隐藏令牌' : '显示令牌'}
-              title={tokenVisible ? '隐藏' : '显示'}
+              aria-label={tokenVisible ? uiText('隐藏令牌') : uiText('显示令牌')}
+              title={tokenVisible ? uiText('隐藏') : uiText('显示')}
               onClick={() => setTokenVisible((visible) => !visible)}
             >
               {tokenVisible ? <EyeOff size={14} /> : <Eye size={14} />}
             </Button>
             <Button
               small
-              aria-label="复制访问令牌"
-              title="复制"
-              onClick={() => copyValue(connection.token, '访问令牌')}
+              aria-label={uiText('复制访问令牌')}
+              title={uiText('复制')}
+              onClick={() => copyValue(connection.token, uiText('访问令牌'))}
             >
               <Copy size={14} />
             </Button>
             <Button
               small
-              aria-label="重置令牌"
-              title="生成新令牌，旧令牌立即失效"
+              aria-label={uiText('重置令牌')}
+              title={uiText('生成新令牌，旧令牌立即失效')}
               disabled={view.busy}
               onClick={resetToken}
             >
               <RotateCcw size={14} />
-              重置
+              {uiText('重置')}
             </Button>
           </div>
         </div>
-        <p className="settings-agent-note">令牌只保存在本机，泄露后请立即重置。</p>
+        <p className="settings-agent-note">{uiText('令牌只保存在本机，泄露后请立即重置。')}</p>
       </section>
 
-      <section className="panel settings-agent" aria-label="接入说明">
+      <section className="panel settings-agent" aria-label={uiText('接入说明')}>
         <header className="settings-agent-header">
-          <h3>接入方式</h3>
-          <div className="settings-agent-switch" role="tablist" aria-label="选择 agent">
+          <h3>{uiText('接入方式')}</h3>
+          <div className="settings-agent-switch" role="tablist" aria-label={uiText('选择 agent')}>
             {AGENT_GUIDES.map((guide) => (
               <button
                 key={guide.key}
@@ -288,28 +295,28 @@ export function AgentConnectionSettings({
                 aria-selected={guide.key === activeGuide.key}
                 onClick={() => setSelectedGuide(guide.key)}
               >
-                {guide.label}
+                {uiText(guide.label)}
               </button>
             ))}
           </div>
         </header>
         <ol className="settings-agent-steps">
           {activeGuide.steps.map((step) => (
-            <li key={step}>{step}</li>
+            <li key={step}>{uiText(step)}</li>
           ))}
         </ol>
         <div className="settings-agent-code">
           <pre aria-label={snippetName}>{activeGuide.snippet(connection.url, displayToken)}</pre>
           <Button
             small
-            aria-label={`复制${activeGuide.snippetLabel}`}
-            title={`复制${activeGuide.snippetLabel}`}
+            aria-label={uiText('复制{0}', uiText(activeGuide.snippetLabel))}
+            title={uiText('复制{0}', uiText(activeGuide.snippetLabel))}
             onClick={() =>
               copyValue(activeGuide.snippet(connection.url, connection.token), snippetName)
             }
           >
             <Copy size={14} />
-            复制
+            {uiText('复制')}
           </Button>
         </div>
       </section>

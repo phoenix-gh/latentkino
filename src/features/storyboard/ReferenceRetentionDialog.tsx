@@ -2,6 +2,7 @@
  * 参考素材的参考方式：完整保留、部分保留或弱参考，加一句保留说明（H3 retention_analysis）。
  * 说明为空或和默认说明一样时不单独记录，以后默认说明调整也会跟着变；完整保留且用默认说明时删除记录。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { Button, Field, Modal } from '../../renderer/ui';
 import { Textarea } from '../../components/ui/textarea';
@@ -54,9 +55,9 @@ export function ReferenceRetentionDialog({
   }
 
   return (
-    <Modal title={`参考方式：${name}`} onClose={onClose}>
+    <Modal title={uiText('参考方式：{0}', name)} onClose={onClose}>
       <div className="reference-retention-form">
-        <div className="board-mode-options" role="radiogroup" aria-label="参考方式">
+        <div className="board-mode-options" role="radiogroup" aria-label={uiText('参考方式')}>
           {RETENTION_LEVELS.map((option) => (
             <label key={option} className={level === option ? 'is-checked' : ''}>
               <input
@@ -65,14 +66,17 @@ export function ReferenceRetentionDialog({
                 checked={level === option}
                 onChange={() => changeLevel(option)}
               />
-              {RETENTION_LABELS[option]}
+              {uiText(RETENTION_LABELS[option])}
             </label>
           ))}
         </div>
-        <p className="muted">{LEVEL_HINTS[level]}</p>
-        <Field label="保留说明" hint="写进 H3 提示词的 retention_analysis，只用于参考生视频。">
+        <p className="muted">{uiText(LEVEL_HINTS[level])}</p>
+        <Field
+          label={uiText('保留说明')}
+          hint={uiText('写进 H3 提示词的 retention_analysis，只用于参考生视频。')}
+        >
           <Textarea
-            aria-label="保留说明"
+            aria-label={uiText('保留说明')}
             value={note}
             maxLength={500}
             rows={3}
@@ -81,9 +85,9 @@ export function ReferenceRetentionDialog({
           />
         </Field>
         <div className="modal-actions">
-          <Button onClick={onClose}>取消</Button>
+          <Button onClick={onClose}>{uiText('取消')}</Button>
           <Button primary onClick={save}>
-            保存
+            {uiText('保存')}
           </Button>
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Textarea } from '../../components/ui/textarea';
@@ -37,12 +38,12 @@ export function TemplateTextEditor({
   const textarea = useRef<HTMLTextAreaElement | null>(null);
   const bookmark = useRef<Bookmark>({ start: 0, end: 0, value: String(props.value ?? '') });
   const context =
-    editorContext ?? buildTemplateEditorContext('未指定环节', { allowedVariables: [] });
-  const label = String(props['aria-label'] ?? '模板正文');
+    editorContext ?? buildTemplateEditorContext(uiText('未指定环节'), { allowedVariables: [] });
+  const label = String(props['aria-label'] ?? uiText('模板正文'));
   const toolbarLabel = label
-    .replace(/模板/g, '正文')
-    .replace(/规范/g, '指南')
-    .replace(/片段正文/g, '片段内容');
+    .replace(/模板/g, uiText('正文'))
+    .replace(/规范/g, uiText('指南'))
+    .replace(/片段正文/g, uiText('片段内容'));
   const editable = !props.readOnly && !props.disabled;
 
   useEffect(() => {
@@ -145,25 +146,25 @@ export function TemplateTextEditor({
         <div className="template-editor-toolbar">
           <Button
             small
-            aria-label={`插入到${toolbarLabel}`}
+            aria-label={uiText('插入到{0}', toolbarLabel)}
             onMouseDown={(event) => {
               event.preventDefault();
               rememberSelection();
             }}
             onClick={() => openBrowser('placeholders')}
           >
-            插入 · 占位符 / 片段
+            {uiText('插入 · 占位符 / 片段')}
           </Button>
           <Button
             small
-            aria-label={`将${toolbarLabel}选中文字另存为片段`}
+            aria-label={uiText('将{0}选中文字另存为片段', toolbarLabel)}
             onMouseDown={(event) => {
               event.preventDefault();
               rememberSelection();
             }}
             onClick={saveSelection}
           >
-            选中文字另存为片段
+            {uiText('选中文字另存为片段')}
           </Button>
         </div>
       ) : null}
@@ -205,36 +206,36 @@ export function TemplateTextEditor({
         ? createPortal(
             <div
               role="menu"
-              aria-label="模板编辑菜单"
+              aria-label={uiText('模板编辑菜单')}
               className="template-context-menu"
               style={{ left: menu.x, top: menu.y, pointerEvents: 'auto' }}
               onPointerDown={(event) => event.stopPropagation()}
             >
               <button role="menuitem" onClick={() => openBrowser('placeholders')}>
-                查看光标处占位符说明
+                {uiText('查看光标处占位符说明')}
               </button>
               <button role="menuitem" onClick={() => openBrowser('placeholders')}>
-                插入占位符
+                {uiText('插入占位符')}
               </button>
               <button role="menuitem" onClick={() => openBrowser('fragments')}>
-                插入提示词片段
+                {uiText('插入提示词片段')}
               </button>
               <button
                 role="menuitem"
                 disabled={bookmark.current.start === bookmark.current.end}
                 onClick={saveSelection}
               >
-                选中文字另存为片段
+                {uiText('选中文字另存为片段')}
               </button>
               <hr />
               <button role="menuitem" onClick={() => void clipboardAction('copy')}>
-                复制
+                {uiText('复制')}
               </button>
               <button role="menuitem" onClick={() => void clipboardAction('cut')}>
-                剪切
+                {uiText('剪切')}
               </button>
               <button role="menuitem" onClick={() => void clipboardAction('paste')}>
-                粘贴
+                {uiText('粘贴')}
               </button>
               <button
                 role="menuitem"
@@ -245,7 +246,7 @@ export function TemplateTextEditor({
                   rememberSelection();
                 }}
               >
-                全选
+                {uiText('全选')}
               </button>
             </div>,
             document.body,
@@ -266,11 +267,11 @@ export function TemplateTextEditor({
         />
       ) : null}
       {fragmentDraft !== undefined ? (
-        <Modal title="选中文字另存为片段" onClose={() => setFragmentDraft(undefined)}>
-          <Field label="片段名称">
+        <Modal title={uiText('选中文字另存为片段')} onClose={() => setFragmentDraft(undefined)}>
+          <Field label={uiText('片段名称')}>
             <input value={fragmentName} onChange={(event) => setFragmentName(event.target.value)} />
           </Field>
-          <Field label="片段正文">
+          <Field label={uiText('片段正文')}>
             <Textarea
               rows={5}
               value={fragmentDraft}
@@ -279,7 +280,7 @@ export function TemplateTextEditor({
           </Field>
           {error ? <p role="alert">{error}</p> : null}
           <div className="modal-actions">
-            <Button onClick={() => setFragmentDraft(undefined)}>取消</Button>
+            <Button onClick={() => setFragmentDraft(undefined)}>{uiText('取消')}</Button>
             <Button
               primary
               disabled={!fragmentName.trim() || !fragmentDraft.trim()}
@@ -294,13 +295,13 @@ export function TemplateTextEditor({
                     }),
                   );
                   setFragmentDraft(undefined);
-                  setNotice('已保存为提示词片段。');
+                  setNotice(uiText('已保存为提示词片段。'));
                 } catch (failure) {
                   setError(failure instanceof Error ? failure.message : String(failure));
                 }
               }}
             >
-              保存片段
+              {uiText('保存片段')}
             </Button>
           </div>
         </Modal>

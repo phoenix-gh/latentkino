@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import {
   assetSummary,
   assetSummaryFields,
@@ -73,9 +74,9 @@ export function StageEditor({
     return (
       // 创意与脚本同页编辑：宽屏左右并排，窄屏上下排列。
       <div className="creative-script">
-        <section className="panel stage-editor creative-brief" aria-label="创意">
-          <h2>创意</h2>
-          <Field label="视频名称">
+        <section className="panel stage-editor creative-brief" aria-label={uiText('创意')}>
+          <h2>{uiText('创意')}</h2>
+          <Field label={uiText('视频名称')}>
             <Input
               value={video.title}
               onChange={(e) => onVideoChange({ ...video, title: e.target.value })}
@@ -84,36 +85,38 @@ export function StageEditor({
           {/* 创意描述与时长、比例、帧率、生成脚本放在同一个输入区，与其他提示词输入框一致。 */}
           <fieldset className="creative-composer">
             <label className="creative-composer-label" htmlFor={briefId}>
-              创意描述
+              {uiText('创意描述')}
             </label>
             <Textarea
               id={briefId}
               className="creative-input"
               value={video.brief}
               onChange={(e) => onVideoChange({ ...video, brief: e.target.value })}
-              placeholder="描述想讲述的故事、情绪或画面，例如：一个女孩推开木门，发现门后是一片发光的森林。"
+              placeholder={uiText(
+                '描述想讲述的故事、情绪或画面，例如：一个女孩推开木门，发现门后是一片发光的森林。',
+              )}
             />
             <div className="creative-composer-toolbar">
               <div className="creative-spec-fields">
-                <Field label="时长">
+                <Field label={uiText('时长')}>
                   <Input
-                    aria-label="时长（秒）"
-                    title="留空为自动：不固定时长，由 AI 按剧情需要决定"
+                    aria-label={uiText('时长（秒）')}
+                    title={uiText('留空为自动：不固定时长，由 AI 按剧情需要决定')}
                     type="number"
                     min={1}
                     max={3600}
-                    placeholder="自动"
+                    placeholder={uiText('自动')}
                     value={video.spec.targetSeconds === 'auto' ? '' : video.spec.targetSeconds}
                     onChange={(e) => changeTargetSeconds(e.target.value)}
                   />
                 </Field>
-                <Field label="比例">
+                <Field label={uiText('比例')}>
                   <NativeSelect
-                    aria-label="视频比例"
+                    aria-label={uiText('视频比例')}
                     value={video.spec.aspectRatio}
                     selectedLabel={video.spec.aspectRatio}
                     disabled={ratioLocked}
-                    title={ratioLocked ? '项目已锁定画面比例。' : undefined}
+                    title={ratioLocked ? uiText('项目已锁定画面比例。') : undefined}
                     onChange={(event) =>
                       onVideoChange({
                         ...video,
@@ -126,21 +129,23 @@ export function StageEditor({
                         <option key={ratio} value={ratio}>
                           {ratio}
                           {ratio === '16:9'
-                            ? ' 横屏'
+                            ? uiText(' 横屏')
                             : ratio === '9:16'
-                              ? ' 竖屏'
+                              ? uiText(' 竖屏')
                               : ratio === '1:1'
-                                ? ' 方形'
+                                ? uiText(' 方形')
                                 : ''}
                         </option>
                       ),
                     )}
                   </NativeSelect>
                 </Field>
-                <Field label="分辨率">
+                <Field label={uiText('分辨率')}>
                   <NativeSelect
-                    aria-label="生成分辨率"
-                    title="生成视频时提交给工作流的分辨率档位；1080p 及以上需要从生成的视频放大得到"
+                    aria-label={uiText('生成分辨率')}
+                    title={uiText(
+                      '生成视频时提交给工作流的分辨率档位；1080p 及以上需要从生成的视频放大得到',
+                    )}
                     value={videoResolution(video.spec)}
                     onChange={(event) =>
                       onVideoChange({
@@ -156,7 +161,7 @@ export function StageEditor({
                     ))}
                   </NativeSelect>
                 </Field>
-                <Field label="帧率">
+                <Field label={uiText('帧率')}>
                   <Input
                     type="number"
                     min={1}
@@ -179,11 +184,15 @@ export function StageEditor({
                   loading={streaming}
                   cancelable={streaming}
                   disabled={!streaming && generateDisabled}
-                  title={streaming ? '停止生成，脚本保持生成前的内容' : '根据创意描述生成故事脚本'}
+                  title={
+                    streaming
+                      ? uiText('停止生成，脚本保持生成前的内容')
+                      : uiText('根据创意描述生成故事脚本')
+                  }
                   onClick={streaming ? onCancelGenerate : onGenerate}
                 >
                   {!streaming && <Sparkles size={15} />}
-                  {streaming ? '取消生成' : 'LLM 生成'}
+                  {streaming ? uiText('取消生成') : uiText('LLM 生成')}
                 </Button>
               )}
             </div>
@@ -191,12 +200,12 @@ export function StageEditor({
         </section>
         <section className="panel stage-editor creative-story flex flex-col">
           <div className="creative-story-heading">
-            <h2>故事脚本</h2>
+            <h2>{uiText('故事脚本')}</h2>
             <p
               className="muted"
-              title="编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。"
+              title={uiText('编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。')}
             >
-              编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。
+              {uiText('编辑故事内容、节奏和需要由模型生成的声音描述，确认后进入素材准备。')}
             </p>
           </div>
           {/* 生成期间换成只读输出框，新文字直接追加到末尾，不由 React 整段赋值；
@@ -205,21 +214,21 @@ export function StageEditor({
             <Textarea
               key="streaming"
               ref={streamingRef}
-              aria-label="故事脚本"
+              aria-label={uiText('故事脚本')}
               className="script-input flex-1 text-base leading-loose md:text-base"
               defaultValue=""
               readOnly
               aria-busy
-              placeholder="正在生成脚本…"
+              placeholder={uiText('正在生成脚本…')}
             />
           ) : (
             <Textarea
               key="script"
-              aria-label="故事脚本"
+              aria-label={uiText('故事脚本')}
               className="script-input flex-1 text-base leading-loose md:text-base"
               value={text}
               onChange={(e) => onChange(e.target.value)}
-              placeholder="可以直接编写脚本，也可以点击左侧创意描述框里的「LLM 生成」。"
+              placeholder={uiText('可以直接编写脚本，也可以点击左侧创意描述框里的「LLM 生成」。')}
             />
           )}
         </section>
@@ -229,13 +238,16 @@ export function StageEditor({
     return (
       <section className="panel stage-editor">
         <div className="section-heading">
-          <h2>分镜设计</h2>
+          <h2>{uiText('分镜设计')}</h2>
           <Button
             small
             onClick={() =>
               onChange(
                 JSON.stringify(
-                  [...data, { title: `镜头 ${data.length + 1}`, description: '', seconds: 5 }],
+                  [
+                    ...data,
+                    { title: uiText('镜头 {0}', data.length + 1), description: '', seconds: 5 },
+                  ],
                   null,
                   2,
                 ),
@@ -243,33 +255,35 @@ export function StageEditor({
             }
           >
             <Plus size={15} />
-            添加镜头
+            {uiText('添加镜头')}
           </Button>
         </div>
-        {!data.length && <p className="muted">点击「LLM 生成」规划分镜，或手动添加镜头。</p>}
+        {!data.length && (
+          <p className="muted">{uiText('点击「LLM 生成」规划分镜，或手动添加镜头。')}</p>
+        )}
         {data.map((shot, i) => (
           <article className="shot-editor" key={i}>
             <div className="shot-editor-heading">
               <span className="step-number">{i + 1}</span>
               <Input
-                aria-label={`镜头 ${i + 1} 名称`}
+                aria-label={uiText('镜头 {0} 名称', i + 1)}
                 value={shot.title ?? ''}
                 onChange={(e) => change(i, { title: e.target.value })}
               />
               <label>
-                时长{' '}
+                {uiText('时长')}{' '}
                 <Input
-                  aria-label={`镜头 ${i + 1} 时长`}
+                  aria-label={uiText('镜头 {0} 时长', i + 1)}
                   type="number"
                   min={1}
                   value={shot.seconds ?? 5}
                   onChange={(e) => change(i, { seconds: Number(e.target.value) })}
                 />{' '}
-                秒
+                {uiText('秒')}
               </label>
               <button
                 className="icon-button"
-                aria-label={`移除镜头 ${i + 1}`}
+                aria-label={uiText('移除镜头 {0}', i + 1)}
                 onClick={() =>
                   onChange(
                     JSON.stringify(
@@ -284,7 +298,7 @@ export function StageEditor({
               </button>
             </div>
             <Textarea
-              aria-label={`镜头 ${i + 1} 描述`}
+              aria-label={uiText('镜头 {0} 描述', i + 1)}
               rows={3}
               value={shot.description ?? ''}
               onChange={(e) => change(i, { description: e.target.value })}
@@ -292,15 +306,17 @@ export function StageEditor({
           </article>
         ))}
         <p className="muted">
-          预计 {data.reduce((sum, row) => sum + Number(row.seconds ?? 0), 0)}{' '}
-          秒。超过工作流单次上限的镜头会在生成方案中拆分。
+          {uiText(
+            '预计 {0} 秒。超过工作流单次上限的镜头会在生成方案中拆分。',
+            data.reduce((sum, row) => sum + Number(row.seconds ?? 0), 0),
+          )}
         </p>
       </section>
     );
   return (
     <section className="panel stage-editor">
       <div className="section-heading">
-        <h2>素材方案</h2>
+        <h2>{uiText('素材方案')}</h2>
         <Button
           small
           onClick={() =>
@@ -314,40 +330,42 @@ export function StageEditor({
           }
         >
           <Plus size={15} />
-          添加素材
+          {uiText('添加素材')}
         </Button>
       </div>
       {!data.length && (
-        <p className="muted">可根据分镜生成素材方案，也可以直接使用下方已有项目素材。</p>
+        <p className="muted">
+          {uiText('可根据分镜生成素材方案，也可以直接使用下方已有项目素材。')}
+        </p>
       )}
       {data.map((asset, i) => (
         <article className="shot-editor" key={i}>
           <div className="form-grid">
-            <Field label="素材名称">
+            <Field label={uiText('素材名称')}>
               <Input
                 value={asset.name ?? ''}
                 onChange={(e) => change(i, { name: e.target.value })}
               />
             </Field>
-            <Field label="素材类型">
+            <Field label={uiText('素材类型')}>
               <NativeSelect
                 value={asset.type ?? 'character'}
                 onChange={(e) => change(i, changeAssetType(asset, e.target.value))}
               >
-                <option value="character">角色</option>
-                <option value="scene">场景</option>
-                <option value="prop">道具</option>
+                <option value="character">{uiText('角色')}</option>
+                <option value="scene">{uiText('场景')}</option>
+                <option value="prop">{uiText('道具')}</option>
               </NativeSelect>
             </Field>
           </div>
-          <Field label="视觉描述">
+          <Field label={uiText('视觉描述')}>
             <Textarea
               rows={2}
               value={assetSummary(asset)}
               onChange={(e) => change(i, assetSummaryFields(asset.type, e.target.value))}
             />
           </Field>
-          <Field label="参考图提示词">
+          <Field label={uiText('参考图提示词')}>
             <Textarea
               rows={3}
               value={asset.prompt ?? ''}
@@ -366,7 +384,7 @@ export function StageEditor({
               )
             }
           >
-            移除此项
+            {uiText('移除此项')}
           </button>
         </article>
       ))}

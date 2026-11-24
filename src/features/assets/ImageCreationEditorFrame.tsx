@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import type { ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Button } from '../../renderer/ui';
@@ -16,12 +17,17 @@ export function ImageCreationEditorFrame({
   onClose: () => void;
 }) {
   return (
-    <section className="image-creation-editor" aria-label="图片创作">
+    <section className="image-creation-editor" aria-label={uiText('图片创作')}>
       <header className="image-creation-editor-heading">
         {identity}
         <div className="image-creation-editor-actions">
           {headerActions}
-          <Button small aria-label="收起图片创作" title="收起编辑器" onClick={onClose}>
+          <Button
+            small
+            aria-label={uiText('收起图片创作')}
+            title={uiText('收起编辑器')}
+            onClick={onClose}
+          >
             <X size={16} />
           </Button>
         </div>

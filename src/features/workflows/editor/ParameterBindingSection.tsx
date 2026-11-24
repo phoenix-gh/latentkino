@@ -2,6 +2,7 @@
  * 参数绑定区：概览只展示系统参数与状态，具体设置在独立弹窗中编辑，避免列表跳动。
  * 弹窗直接编辑工作流草稿，关闭后保留修改，最终随工作流一起保存或取消。
  */
+import { uiText } from '../../../renderer/i18n/text';
 import React from 'react';
 import { Settings2, Plus, Trash2 } from 'lucide-react';
 import { Input } from '../../../components/ui/input';
@@ -68,17 +69,17 @@ export function ParameterBindingSection({
   }
 
   return (
-    <section className="workflow-editor-section" aria-label="参数绑定">
+    <section className="workflow-editor-section" aria-label={uiText('参数绑定')}>
       <div className="workflow-editor-section-heading">
-        <h3>参数绑定</h3>
+        <h3>{uiText('参数绑定')}</h3>
         {toolbar}
       </div>
       <p className="muted workflow-editor-hint">
-        以下是系统可提供的参数，点击参数设置绑定；同一参数可写入多个节点输入。
+        {uiText('以下是系统可提供的参数，点击参数设置绑定；同一参数可写入多个节点输入。')}
       </p>
       {GROUPS.map((group) => (
-        <div className="binding-group" key={group.key} aria-label={group.title}>
-          <h4>{group.title}</h4>
+        <div className="binding-group" key={group.key} aria-label={uiText(group.title)}>
+          <h4>{uiText(group.title)}</h4>
           <div className="binding-group-items">
             {BINDING_SOURCE_INFO.filter(
               (info) =>
@@ -168,25 +169,25 @@ function ParameterBlock({
     <div className="binding-parameter-dialog">
       <div className="binding-parameter-toolbar">
         <p className="muted workflow-editor-hint">
-          {info.hint}
-          {info.source === 'aspectRatio' && '；节点要求其他写法时选择“比例值映射”。'}
+          {uiText(info.hint)}
+          {info.source === 'aspectRatio' && uiText('；节点要求其他写法时选择“比例值映射”。')}
         </p>
         <Button small disabled={!bindableNodes.length} onClick={onAdd}>
           <Plus size={14} />
-          添加目标
+          {uiText('添加目标')}
         </Button>
       </div>
       {!targets.length && (
         <p className="muted workflow-editor-hint">
           {bindableNodes.length
-            ? '点击“添加目标”选择接收此参数的节点和输入。'
-            : '请先导入含可绑定输入的 API 格式工作流。'}
+            ? uiText('点击“添加目标”选择接收此参数的节点和输入。')
+            : uiText('请先导入含可绑定输入的 API 格式工作流。')}
         </p>
       )}
       {targets.map(({ mapping, index }, order) => (
         <MappingTargetRow
           key={index}
-          label={`${info.label} 目标 ${order + 1}`}
+          label={uiText('{0} 目标 {1}', uiText(info.label), order + 1)}
           mapping={mapping}
           template={template}
           bindableNodes={bindableNodes}
@@ -199,32 +200,32 @@ function ParameterBlock({
   if (embedded) return targetEditor;
 
   return (
-    <div className="binding-parameter" aria-label={`参数：${info.label}`}>
+    <div className="binding-parameter" aria-label={uiText('参数：{0}', uiText(info.label))}>
       <button
         type="button"
         className="binding-parameter-heading"
-        aria-label={`设置${info.label}绑定`}
+        aria-label={uiText('设置{0}绑定', uiText(info.label))}
         aria-describedby={statusId}
         aria-haspopup="dialog"
         onClick={onOpen}
       >
-        <strong title={info.hint}>{info.label}</strong>
+        <strong title={uiText(info.hint)}>{uiText(info.label)}</strong>
         <span className="binding-parameter-status" id={statusId}>
           {bindingStatus}
         </span>
         <span className="binding-parameter-action">
-          设置
+          {uiText('设置')}
           <Settings2 size={14} aria-hidden="true" />
         </span>
       </button>
       {open && (
-        <Modal title={`${info.label}绑定设置`} wide onClose={onClose}>
+        <Modal title={uiText('{0}绑定设置', uiText(info.label))} wide onClose={onClose}>
           {targetEditor}
           <div className="modal-actions binding-parameter-dialog-actions">
             {bindingStatus}
-            <span className="muted">更改将随工作流一并保存</span>
+            <span className="muted">{uiText('更改将随工作流一并保存')}</span>
             <Button primary onClick={onClose}>
-              完成
+              {uiText('完成')}
             </Button>
           </div>
         </Modal>
@@ -245,16 +246,19 @@ function BindingStatus({
   requiredBy: string[];
 }) {
   if (targetCount > completeCount)
-    return <Badge variant="warning">待完善 · {targetCount - completeCount} 项</Badge>;
-  if (coveredByList) return <Badge variant="success">由参考素材列表提供</Badge>;
-  if (completeCount) return <Badge variant="success">已绑定 {completeCount} 项</Badge>;
+    return (
+      <Badge variant="warning">{uiText('待完善 · {0} 项', targetCount - completeCount)}</Badge>
+    );
+  if (coveredByList) return <Badge variant="success">{uiText('由参考素材列表提供')}</Badge>;
+  if (completeCount)
+    return <Badge variant="success">{uiText('已绑定 {0} 项', completeCount)}</Badge>;
   if (requiredBy.length)
     return (
-      <Badge variant="warning" title={`${requiredBy.join('、')} 需要此参数`}>
-        未绑定 · 必需
+      <Badge variant="warning" title={uiText('{0} 需要此参数', requiredBy.join('、'))}>
+        {uiText('未绑定 · 必需')}
       </Badge>
     );
-  return <Badge variant="outline">未绑定</Badge>;
+  return <Badge variant="outline">{uiText('未绑定')}</Badge>;
 }
 
 function isNodeLink(value: unknown): value is [string, number] {
@@ -263,7 +267,7 @@ function isNodeLink(value: unknown): value is [string, number] {
 
 /** 输入下拉同时显示当前值，方便区分标量输入与节点连线。 */
 function describeInput(value: unknown) {
-  if (isNodeLink(value)) return `← 节点 ${value[0]}`;
+  if (isNodeLink(value)) return uiText('← 节点 {0}', value[0]);
   const text = typeof value === 'string' ? value : JSON.stringify(value);
   return `= ${text.length > 24 ? text.slice(0, 24) + '…' : text}`;
 }
@@ -314,11 +318,11 @@ function MappingTargetRow({
     <div className="binding-target">
       <div className="binding-target-fields">
         <NativeSelect
-          aria-label={`${label} 节点`}
+          aria-label={uiText('{0} 节点', uiText(label))}
           value={mapping.nodeId}
           onChange={(event) => selectNode(event.target.value)}
         >
-          <option value="">选择节点</option>
+          <option value="">{uiText('选择节点')}</option>
           {nodeMissing && (
             <option value={mapping.nodeId}>{nodeDisplayName(template, mapping.nodeId)}</option>
           )}
@@ -329,12 +333,12 @@ function MappingTargetRow({
           ))}
         </NativeSelect>
         <NativeSelect
-          aria-label={`${label} 输入`}
+          aria-label={uiText('{0} 输入', uiText(label))}
           disabled={!mapping.nodeId || nodeMissing}
           value={mapping.input}
           onChange={(event) => onChange({ input: event.target.value })}
         >
-          <option value="">选择输入</option>
+          <option value="">{uiText('选择输入')}</option>
           {Object.entries(nodeInputs).map(([input, value]) => (
             <option
               key={input}
@@ -347,21 +351,21 @@ function MappingTargetRow({
         </NativeSelect>
         {(supportsAspectMap || supportsFrames || supportsResolutionMap) && (
           <NativeSelect
-            aria-label={`${label} 转换`}
+            aria-label={uiText('{0} 转换', uiText(label))}
             value={mapping.transform ?? 'identity'}
             onChange={(event) => changeTransform(event.target.value as Mapping['transform'])}
           >
-            <option value="identity">直接写入</option>
-            {supportsAspectMap && <option value="aspectRatioMap">比例值映射</option>}
-            {supportsFrames && <option value="secondsToFrames">秒 → 帧数</option>}
-            {supportsResolutionMap && <option value="resolutionMap">分辨率映射</option>}
+            <option value="identity">{uiText('直接写入')}</option>
+            {supportsAspectMap && <option value="aspectRatioMap">{uiText('比例值映射')}</option>}
+            {supportsFrames && <option value="secondsToFrames">{uiText('秒 → 帧数')}</option>}
+            {supportsResolutionMap && <option value="resolutionMap">{uiText('分辨率映射')}</option>}
           </NativeSelect>
         )}
         {mapping.source === 'referenceImages' && (
           <label className="binding-inline-field">
-            第
+            {uiText('第')}
             <Input
-              aria-label={`${label} 参考图序号`}
+              aria-label={uiText('{0} 参考图序号', uiText(label))}
               type="number"
               min={1}
               value={(mapping.referenceIndex ?? 0) + 1}
@@ -369,7 +373,7 @@ function MappingTargetRow({
                 onChange({ referenceIndex: Math.max(0, Number(event.target.value) - 1) })
               }
             />
-            张
+            {uiText('张')}
           </label>
         )}
         <label className="check-row binding-required">
@@ -378,18 +382,22 @@ function MappingTargetRow({
             checked={mapping.required ?? false}
             onChange={(event) => onChange({ required: event.target.checked })}
           />
-          必填
+          {uiText('必填')}
         </label>
-        <button className="icon-button" aria-label={`移除${label}`} onClick={onRemove}>
+        <button
+          className="icon-button"
+          aria-label={uiText('移除{0}', uiText(label))}
+          onClick={onRemove}
+        >
           <Trash2 size={15} />
         </button>
       </div>
       {mapping.transform === 'secondsToFrames' && (
-        <FrameOptions label={label} mapping={mapping} onChange={onChange} />
+        <FrameOptions label={uiText(label)} mapping={mapping} onChange={onChange} />
       )}
       {mapping.transform === 'aspectRatioMap' && (
         <AspectRatioValues
-          label={label}
+          label={uiText(label)}
           mapping={mapping}
           numericInput={numericInput}
           supportsDefaults={supportsDefaultAspectValues}
@@ -398,7 +406,7 @@ function MappingTargetRow({
       )}
       {mapping.transform === 'resolutionMap' && (
         <ResolutionValues
-          label={label}
+          label={uiText(label)}
           mapping={mapping}
           numericInput={numericInput}
           onChange={onChange}
@@ -446,12 +454,12 @@ function ResolutionValues({
 
   return (
     <div className="binding-transform binding-resolution-values">
-      <p className="muted">只填写工作流支持的档位及对应值，留空表示不支持。</p>
+      <p className="muted">{uiText('只填写工作流支持的档位及对应值，留空表示不支持。')}</p>
       {VIDEO_RESOLUTIONS.map((item) => (
         <label className="binding-inline-field" key={item.value}>
-          <span className="binding-resolution-label">{item.label}</span>
+          <span className="binding-resolution-label">{uiText(item.label)}</span>
           <Input
-            aria-label={`${label} ${item.label} 工作流值`}
+            aria-label={uiText('{0} {1} 工作流值', uiText(label), uiText(item.label))}
             type={numericInput ? 'number' : 'text'}
             step="any"
             value={valueText(item.value)}
@@ -475,9 +483,9 @@ function FrameOptions({
   return (
     <div className="binding-transform">
       <label className="binding-inline-field">
-        帧数倍数
+        {uiText('帧数倍数')}
         <Input
-          aria-label={`${label} 帧数倍数`}
+          aria-label={uiText('{0} 帧数倍数', uiText(label))}
           type="number"
           min={1}
           value={mapping.multiplier ?? 1}
@@ -485,9 +493,9 @@ function FrameOptions({
         />
       </label>
       <label className="binding-inline-field">
-        偏移
+        {uiText('偏移')}
         <Input
-          aria-label={`${label} 偏移`}
+          aria-label={uiText('{0} 偏移', uiText(label))}
           type="number"
           value={mapping.offset ?? 0}
           onChange={(event) => onChange({ offset: Number(event.target.value) })}
@@ -530,18 +538,22 @@ function AspectRatioValues({
   return (
     <div className="binding-transform binding-aspect-values">
       <div className="binding-aspect-toolbar">
-        <p className="muted">每行一个比例，直接修改对应值即可。未配置的比例会阻止提交。</p>
+        <p className="muted">
+          {uiText('每行一个比例，直接修改对应值即可。未配置的比例会阻止提交。')}
+        </p>
         <Button
           small
           disabled={!supportsDefaults}
           title={
             supportsDefaults
-              ? '使用 MiniMax H3 Base 8steps lora 的 8 项默认表，只补充缺失比例，不覆盖已有值'
-              : '默认表用于文本输入，请先选择接收文本的节点输入'
+              ? uiText(
+                  '使用 MiniMax H3 Base 8steps lora 的 8 项默认表，只补充缺失比例，不覆盖已有值',
+                )
+              : uiText('默认表用于文本输入，请先选择接收文本的节点输入')
           }
           onClick={() => onChange({ aspectRatioValues: withDefaultAspectRatioValues(rows) })}
         >
-          补全默认比例
+          {uiText('补全默认比例')}
         </Button>
       </div>
       <datalist id={ratioSuggestionsId}>
@@ -550,14 +562,17 @@ function AspectRatioValues({
         ))}
       </datalist>
       <div className="binding-aspect-table-scroll">
-        <table className="binding-aspect-table" aria-label={`${label} 比例映射表`}>
+        <table
+          className="binding-aspect-table"
+          aria-label={uiText('{0} 比例映射表', uiText(label))}
+        >
           <thead>
             <tr>
-              <th scope="col">系统比例</th>
-              <th scope="col">工作流接收值</th>
-              <th scope="col">值类型</th>
+              <th scope="col">{uiText('系统比例')}</th>
+              <th scope="col">{uiText('工作流接收值')}</th>
+              <th scope="col">{uiText('值类型')}</th>
               <th scope="col">
-                <span className="sr-only">操作</span>
+                <span className="sr-only">{uiText('操作')}</span>
               </th>
             </tr>
           </thead>
@@ -566,7 +581,7 @@ function AspectRatioValues({
               <tr className="binding-aspect-row" key={rowIndex}>
                 <td>
                   <Input
-                    aria-label={`${label} 比例 ${rowIndex + 1}`}
+                    aria-label={uiText('{0} 比例 {1}', uiText(label), rowIndex + 1)}
                     list={ratioSuggestionsId}
                     placeholder="16:9"
                     value={row.ratio}
@@ -575,8 +590,8 @@ function AspectRatioValues({
                 </td>
                 <td>
                   <Input
-                    aria-label={`${label} 工作流值 ${rowIndex + 1}`}
-                    placeholder="工作流实际接收值"
+                    aria-label={uiText('{0} 工作流值 {1}', uiText(label), rowIndex + 1)}
+                    placeholder={uiText('工作流实际接收值')}
                     type={typeof row.value === 'number' ? 'number' : 'text'}
                     value={
                       typeof row.value === 'number' && !Number.isFinite(row.value) ? '' : row.value
@@ -588,7 +603,7 @@ function AspectRatioValues({
                 </td>
                 <td>
                   <NativeSelect
-                    aria-label={`${label} 值类型 ${rowIndex + 1}`}
+                    aria-label={uiText('{0} 值类型 {1}', uiText(label), rowIndex + 1)}
                     value={typeof row.value}
                     onChange={(event) =>
                       updateRow(rowIndex, {
@@ -596,16 +611,16 @@ function AspectRatioValues({
                       })
                     }
                   >
-                    <option value="string">文本</option>
-                    <option value="number">数字</option>
+                    <option value="string">{uiText('文本')}</option>
+                    <option value="number">{uiText('数字')}</option>
                   </NativeSelect>
                 </td>
                 <td>
                   <button
                     type="button"
                     className="icon-button"
-                    aria-label={`移除${label} 比例 ${rowIndex + 1}`}
-                    title="移除此比例"
+                    aria-label={uiText('移除{0} 比例 {1}', uiText(label), rowIndex + 1)}
+                    title={uiText('移除此比例')}
                     onClick={() =>
                       onChange({
                         aspectRatioValues: rows.filter((_, current) => current !== rowIndex),
@@ -627,7 +642,7 @@ function AspectRatioValues({
         }
       >
         <Plus size={14} />
-        添加比例映射
+        {uiText('添加比例映射')}
       </Button>
     </div>
   );

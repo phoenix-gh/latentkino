@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { ImageGenerationTarget, Project, Settings } from '../../shared/domain';
@@ -31,7 +32,7 @@ const RATIO_LABELS: Record<string, string> = {
 };
 
 function imageSizeLabel(size: string) {
-  if (size === 'auto') return '由模型决定';
+  if (size === 'auto') return uiText('由模型决定');
   const ratio = imageSizeRatio(size);
   const label = RATIO_LABELS[ratio];
   return `${ratio}${label ? ` ${label}` : ''} · ${size.replace('x', ' × ')}`;
@@ -194,11 +195,11 @@ export function useImageCreationOptions(
   const modelControl = (
     <>
       <NativeSelect
-        aria-label="图片模型"
+        aria-label={uiText('图片模型')}
         selectedLabel={
           selectedValue
             ? connection.manualApi
-              ? '手动填写服务与模型'
+              ? uiText('手动填写服务与模型')
               : selectedModel?.model.name || selectedModel?.model.model || selectedWorkflow?.name
             : undefined
         }
@@ -207,10 +208,12 @@ export function useImageCreationOptions(
         onChange={(event) => selectConnection(event.target.value)}
       >
         {!selectedValue && (
-          <option value="">{ready ? '当前选择不可用，请重新选择' : '正在读取图片模型…'}</option>
+          <option value="">
+            {ready ? uiText('当前选择不可用，请重新选择') : uiText('正在读取图片模型…')}
+          </option>
         )}
         {choices.length > 0 && (
-          <optgroup label="线上 API">
+          <optgroup label={uiText('线上 API')}>
             {choices.map((choice) => (
               <option
                 key={apiChoiceValue(choice.provider.id, choice.model.id)}
@@ -230,14 +233,14 @@ export function useImageCreationOptions(
             ))}
           </optgroup>
         )}
-        {allowManual && <option value="manual">手动填写服务与模型</option>}
+        {allowManual && <option value="manual">{uiText('手动填写服务与模型')}</option>}
       </NativeSelect>
     </>
   );
   const sizeControl = (
     <>
       <NativeSelect
-        aria-label="图片尺寸"
+        aria-label={uiText('图片尺寸')}
         selectedLabel={
           availableSizes.includes(connection.size) ? imageSizeRatio(connection.size) : undefined
         }
@@ -248,11 +251,11 @@ export function useImageCreationOptions(
         }
       >
         {!availableSizes.includes(connection.size) && (
-          <option value={connection.size}>原尺寸不可用，请重新选择</option>
+          <option value={connection.size}>{uiText('原尺寸不可用，请重新选择')}</option>
         )}
         {availableSizes.map((size) => (
           <option key={size} value={size}>
-            {imageSizeLabel(size)}
+            {uiText(imageSizeLabel(size))}
           </option>
         ))}
       </NativeSelect>
@@ -261,14 +264,14 @@ export function useImageCreationOptions(
   const manualControls =
     connection.source === 'openai' && connection.manualApi && allowManual ? (
       <div className="image-manual-controls">
-        <Field label="API 服务">
+        <Field label={uiText('API 服务')}>
           <NativeSelect
             value={manualProvider ? connection.providerId : ''}
             onChange={(event) =>
               setConnection((previous) => ({ ...previous, providerId: event.target.value }))
             }
           >
-            {!manualProvider && <option value="">选择服务</option>}
+            {!manualProvider && <option value="">{uiText('选择服务')}</option>}
             {settings?.providers
               .filter((provider) => provider.enabled)
               .map((provider) => (
@@ -278,10 +281,10 @@ export function useImageCreationOptions(
               ))}
           </NativeSelect>
         </Field>
-        <Field label="自定义图片模型">
+        <Field label={uiText('自定义图片模型')}>
           <Input
             value={connection.model}
-            placeholder="例如 gpt-image-1.5"
+            placeholder={uiText('例如 gpt-image-1.5')}
             onChange={(event) =>
               setConnection((previous) => ({ ...previous, model: event.target.value }))
             }

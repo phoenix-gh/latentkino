@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import type { ImageGenerationTarget, Settings } from '../../shared/domain';
 import { Button, unwrap, type ViewProps } from '../../renderer/ui';
@@ -36,25 +37,27 @@ export function ImageGenerationSettings({
     return view.run(async () => {
       await unwrap(window.studio.settings.setImageGenerationDefaults(draft));
       await view.refresh();
-      onNotice('图片生成默认已保存。');
+      onNotice(uiText('图片生成默认已保存。'));
     });
   }
 
   return (
     <>
       <SettingsSectionHeading
-        title="图片生成"
-        description="选择工作站默认生图方式，项目可单独覆盖。"
+        title={uiText('图片生成')}
+        description={uiText('选择工作站默认生图方式，项目可单独覆盖。')}
       />
-      <section className="panel" aria-label="工作站图片生成设置">
+      <section className="panel" aria-label={uiText('工作站图片生成设置')}>
         <fieldset className="settings-default-fields" disabled={view.busy}>
           <ImageGenerationFields value={draft} settings={settings} onChange={setDraft} />
         </fieldset>
         <p className="muted">
-          未单独指定的项目使用这里的配置。已有项目的图片工作流继续有效，生成历史保持原样。
+          {uiText(
+            '未单独指定的项目使用这里的配置。已有项目的图片工作流继续有效，生成历史保持原样。',
+          )}
         </p>
         <Button disabled={view.busy} onClick={saveDefaults}>
-          保存图片生成默认
+          {uiText('保存图片生成默认')}
         </Button>
       </section>
     </>

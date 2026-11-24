@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Clapperboard, FolderPen, Info, LockKeyhole, Palette, Save, Trash2 } from 'lucide-react';
 import {
@@ -92,7 +93,7 @@ export function ProjectSettings({
       dirty || view.busy
         ? async (next) => {
             if (view.busy) return;
-            if (await confirmAction('项目设置有未保存修改，放弃并离开？')) next();
+            if (await confirmAction(uiText('项目设置有未保存修改，放弃并离开？'))) next();
           }
         : null,
     );
@@ -150,13 +151,17 @@ export function ProjectSettings({
       if (
         synchronizesExistingVideos &&
         !(await confirmAction(
-          `这会将本项目 ${videos.length} 个视频统一为 ${draft.defaultSpec.aspectRatio}，并标记受影响的制作内容需要更新。旧结果会保留。继续吗？`,
+          uiText(
+            '这会将本项目 {0} 个视频统一为 {1}，并标记受影响的制作内容需要更新。旧结果会保留。继续吗？',
+            videos.length,
+            draft.defaultSpec.aspectRatio,
+          ),
         ))
       )
         return;
       await unwrap(window.studio.projects.save(draft));
       await view.refresh();
-      setNotice('项目设置已保存。');
+      setNotice(uiText('项目设置已保存。'));
     });
   }
 
@@ -164,8 +169,12 @@ export function ProjectSettings({
   function removeProject() {
     return view.run(async () => {
       const confirmed = await confirmAction(
-        `删除「${project.name}」及其中 ${videos.length} 个视频、全部素材和生成文件？删除后不能恢复。`,
-        { title: '删除项目', confirmLabel: '删除' },
+        uiText(
+          '删除「{0}」及其中 {1} 个视频、全部素材和生成文件？删除后不能恢复。',
+          project.name,
+          videos.length,
+        ),
+        { title: uiText('删除项目'), confirmLabel: uiText('删除') },
       );
       if (!confirmed) return;
       const result = await unwrap(
@@ -176,18 +185,18 @@ export function ProjectSettings({
       );
       // 记录已删除；个别文件正被占用时留在磁盘上，提示用户但不影响删除结果。
       if (result.failedFiles.length)
-        setNotice(`项目已删除，${result.failedFiles.length} 个文件正被占用未能删除。`);
+        setNotice(uiText('项目已删除，{0} 个文件正被占用未能删除。', result.failedFiles.length));
       await onRemoved?.(project.id);
     });
   }
 
   return (
-    <section className="project-settings-page" aria-label="项目设置">
+    <section className="project-settings-page" aria-label={uiText('项目设置')}>
       <NoticeToast message={notice} />
       <header className="ps-heading">
         <div>
-          <h1>项目设置</h1>
-          <p>管理项目默认值，视频可单独调整。</p>
+          <h1>{uiText('项目设置')}</h1>
+          <p>{uiText('管理项目默认值，视频可单独调整。')}</p>
         </div>
         <span className="ps-project-name" title={project.name}>
           {project.name}
@@ -200,22 +209,22 @@ export function ProjectSettings({
           onValueChange={setSelectedCategory}
           className="ps-tabs"
         >
-          <TabsList className="ps-navigation" aria-label="项目设置分类">
+          <TabsList className="ps-navigation" aria-label={uiText('项目设置分类')}>
             {PROJECT_CATEGORIES.map(({ value, label, icon: Icon }) => (
               <TabsTrigger key={value} value={value} disabled={view.busy}>
                 <Icon aria-hidden="true" />
-                {label}
+                {uiText(label)}
               </TabsTrigger>
             ))}
           </TabsList>
           <div className="ps-content">
             <TabsContent value="info">
               <div className="ps-section-heading">
-                <h2>基本信息</h2>
-                <p>用名称和描述说明这个项目。</p>
+                <h2>{uiText('基本信息')}</h2>
+                <p>{uiText('用名称和描述说明这个项目。')}</p>
               </div>
               <fieldset className="ps-fields" disabled={view.busy}>
-                <Field label="项目名称">
+                <Field label={uiText('项目名称')}>
                   <Input
                     value={draft.name}
                     onChange={(event) => patch({ name: event.target.value })}
@@ -223,9 +232,9 @@ export function ProjectSettings({
                 </Field>
                 {/* 制作方式决定视频的步骤，项目里有视频后只读；旧项目没有记录，按故事创作。 */}
                 {videos.length === 0 ? (
-                  <Field label="制作方式" hint="项目里有视频后不能再修改。">
+                  <Field label={uiText('制作方式')} hint={uiText('项目里有视频后不能再修改。')}>
                     <NativeSelect
-                      aria-label="制作方式"
+                      aria-label={uiText('制作方式')}
                       value={draft.productionMode ?? 'storyboard'}
                       onChange={(event) =>
                         patch({ productionMode: event.target.value as ProjectProductionMode })
@@ -233,60 +242,60 @@ export function ProjectSettings({
                     >
                       {PROJECT_PRODUCTION_MODES.map((mode) => (
                         <option key={mode} value={mode}>
-                          {PRODUCTION_MODE_LABELS[mode]}
+                          {uiText(PRODUCTION_MODE_LABELS[mode])}
                         </option>
                       ))}
                     </NativeSelect>
                   </Field>
                 ) : (
-                  <Field label="制作方式" hint="项目里已有视频，不能修改。">
+                  <Field label={uiText('制作方式')} hint={uiText('项目里已有视频，不能修改。')}>
                     <Input
                       readOnly
-                      aria-label="制作方式"
+                      aria-label={uiText('制作方式')}
                       value={PRODUCTION_MODE_LABELS[draft.productionMode ?? 'storyboard']}
                     />
                   </Field>
                 )}
-                <Field label="项目描述">
+                <Field label={uiText('项目描述')}>
                   <Textarea
                     rows={4}
                     value={draft.description}
                     onChange={(event) => patch({ description: event.target.value })}
-                    placeholder="描述主题、内容方向或创作目标…"
+                    placeholder={uiText('描述主题、内容方向或创作目标…')}
                   />
                 </Field>
               </fieldset>
               <div className="ps-danger">
                 <div>
-                  <strong>删除项目</strong>
-                  <p>删除项目下的全部视频、素材和生成文件，不能恢复。</p>
+                  <strong>{uiText('删除项目')}</strong>
+                  <p>{uiText('删除项目下的全部视频、素材和生成文件，不能恢复。')}</p>
                 </div>
                 <Button className="ps-danger-button" disabled={view.busy} onClick={removeProject}>
                   <Trash2 size={15} aria-hidden="true" />
-                  删除项目
+                  {uiText('删除项目')}
                 </Button>
               </div>
             </TabsContent>
             <TabsContent value="appearance">
               <div className="ps-section-heading">
-                <h2>画面与风格</h2>
-                <p>统一项目的画幅、帧率与视觉方向。</p>
+                <h2>{uiText('画面与风格')}</h2>
+                <p>{uiText('统一项目的画幅、帧率与视觉方向。')}</p>
               </div>
               <fieldset className="ps-fields" disabled={view.busy}>
                 <AspectRatioSelector
-                  label="项目默认比例"
+                  label={uiText('项目默认比例')}
                   value={draft.defaultSpec.aspectRatio}
                   originalRatio={project.defaultSpec.aspectRatio}
                   disabled={view.busy}
                   onChange={changeAspectRatio}
                 />
                 <div className="ps-spec-row">
-                  <Field label="默认帧率">
+                  <Field label={uiText('默认帧率')}>
                     <Input
                       type="number"
                       min={1}
                       max={120}
-                      title="每秒帧数（fps）"
+                      title={uiText('每秒帧数（fps）')}
                       value={draft.defaultSpec.fps}
                       onChange={(event) =>
                         patch({
@@ -299,7 +308,7 @@ export function ProjectSettings({
                 <label className="ps-ratio-lock">
                   <span>
                     <LockKeyhole size={15} aria-hidden="true" />
-                    锁定整个项目的画幅比例
+                    {uiText('锁定整个项目的画幅比例')}
                   </span>
                   <input
                     type="checkbox"
@@ -307,23 +316,27 @@ export function ProjectSettings({
                     onChange={(event) => patch({ ratioLocked: event.target.checked })}
                   />
                 </label>
-                <p className="ps-note">锁定后统一所有视频的画幅；未锁定时，视频可单独调整。</p>
+                <p className="ps-note">
+                  {uiText('锁定后统一所有视频的画幅；未锁定时，视频可单独调整。')}
+                </p>
                 <div className="ps-style">
                   <div className="ps-field-info">
-                    <Field label="默认视觉风格">
+                    <Field label={uiText('默认视觉风格')}>
                       <Textarea
                         rows={4}
                         value={draft.style}
                         onChange={(event) => patch({ style: event.target.value })}
-                        placeholder="例如：自然光、温暖色调、写实材质、克制的镜头运动…"
+                        placeholder={uiText('例如：自然光、温暖色调、写实材质、克制的镜头运动…')}
                       />
                     </Field>
                     <span
                       className="ps-info"
                       tabIndex={0}
                       role="img"
-                      title="视频未单独指定风格时沿用这里的描述。新风格用于后续提示词生成，已有提示词与生成结果保持原样。"
-                      aria-label="风格继承说明"
+                      title={uiText(
+                        '视频未单独指定风格时沿用这里的描述。新风格用于后续提示词生成，已有提示词与生成结果保持原样。',
+                      )}
+                      aria-label={uiText('风格继承说明')}
                     >
                       <Info size={14} aria-hidden="true" />
                     </span>
@@ -333,14 +346,14 @@ export function ProjectSettings({
             </TabsContent>
             <TabsContent value="generation">
               <div className="ps-section-heading">
-                <h2>生成方案</h2>
-                <p>未单独指定时沿用工作站配置。</p>
+                <h2>{uiText('生成方案')}</h2>
+                <p>{uiText('未单独指定时沿用工作站配置。')}</p>
               </div>
               <fieldset className="ps-fields ps-generation" disabled={view.busy}>
-                <section className="ps-generation-group" aria-label="文字创作默认设置">
-                  <h3>文字创作</h3>
+                <section className="ps-generation-group" aria-label={uiText('文字创作默认设置')}>
+                  <h3>{uiText('文字创作')}</h3>
                   <div className="ps-fields">
-                    <Field label="项目默认 LLM">
+                    <Field label={uiText('项目默认 LLM')}>
                       <NativeSelect
                         value={
                           draft.defaultModelRef
@@ -349,12 +362,12 @@ export function ProjectSettings({
                         }
                         onChange={(event) => changeTextModel(event.target.value)}
                       >
-                        <option value="">使用工作站默认模型</option>
+                        <option value="">{uiText('使用工作站默认模型')}</option>
                         {!selectedTextModelAvailable && draft.defaultModelRef && (
                           <option
                             value={`${draft.defaultModelRef.providerId}/${draft.defaultModelRef.modelId}`}
                           >
-                            原文字模型已不可用，请重新选择
+                            {uiText('原文字模型已不可用，请重新选择')}
                           </option>
                         )}
                         {textModels.map(({ provider, model }) => (
@@ -367,15 +380,17 @@ export function ProjectSettings({
                         ))}
                       </NativeSelect>
                     </Field>
-                    <Field label="默认创作方案">
+                    <Field label={uiText('默认创作方案')}>
                       <NativeSelect
-                        aria-label="默认创作方案"
+                        aria-label={uiText('默认创作方案')}
                         value={draft.creativeSchemeId ?? ''}
                         onChange={(event) =>
                           patch({ creativeSchemeId: event.target.value || undefined })
                         }
                       >
-                        <option value="">未设置（新建视频和共享素材使用内置“通用”）</option>
+                        <option value="">
+                          {uiText('未设置（新建视频和共享素材使用内置“通用”）')}
+                        </option>
                         {schemes.map((scheme) => (
                           <option key={scheme.id} value={scheme.id}>
                             {scheme.name}
@@ -385,9 +400,9 @@ export function ProjectSettings({
                     </Field>
                   </div>
                 </section>
-                <section className="ps-generation-group" aria-label="项目图片生成设置">
+                <section className="ps-generation-group" aria-label={uiText('项目图片生成设置')}>
                   <div className="ps-group-heading">
-                    <h3>图片生成</h3>
+                    <h3>{uiText('图片生成')}</h3>
                     {settings && <ImageGenerationHint project={draft} settings={settings} />}
                   </div>
                   {settings ? (
@@ -395,23 +410,26 @@ export function ProjectSettings({
                       value={imageTarget}
                       settings={settings}
                       onChange={changeImageGeneration}
-                      emptyLabel="继承工作站"
+                      emptyLabel={uiText('继承工作站')}
                     />
                   ) : (
-                    <p className="ps-note">正在读取生成配置…</p>
+                    <p className="ps-note">{uiText('正在读取生成配置…')}</p>
                   )}
                 </section>
-                <section className="ps-generation-group" aria-label="项目视频生成设置">
-                  <h3>视频生成</h3>
+                <section className="ps-generation-group" aria-label={uiText('项目视频生成设置')}>
+                  <h3>{uiText('视频生成')}</h3>
                   {settings ? (
                     <GenerationSettingsFields
                       value={draft}
                       settings={settings}
-                      inheritLabel="使用全局默认"
+                      inheritLabel={uiText('使用全局默认')}
                       onChange={patch}
                       workflowHint={
                         <p className="ps-effective">
-                          生效方案：{effectiveVideo?.resolvedTarget?.name ?? '尚未配置'}
+                          {uiText(
+                            '生效方案：{0}',
+                            effectiveVideo?.resolvedTarget?.name ?? uiText('尚未配置'),
+                          )}
                           <span>
                             {effectiveVideo && SETTING_SOURCES[effectiveVideo.workflowSource]}
                           </span>
@@ -419,7 +437,7 @@ export function ProjectSettings({
                       }
                     />
                   ) : (
-                    <p className="ps-note">正在读取生成配置…</p>
+                    <p className="ps-note">{uiText('正在读取生成配置…')}</p>
                   )}
                 </section>
               </fieldset>
@@ -428,7 +446,7 @@ export function ProjectSettings({
         </Tabs>
         <footer className="ps-footer">
           <span className="ps-save-status" aria-live="polite">
-            {dirty ? '有未保存的修改' : '设置已保存'}
+            {dirty ? uiText('有未保存的修改') : uiText('设置已保存')}
           </span>
           <Button
             primary
@@ -437,7 +455,7 @@ export function ProjectSettings({
             onClick={save}
           >
             <Save size={15} aria-hidden="true" />
-            保存修改
+            {uiText('保存修改')}
           </Button>
         </footer>
       </div>

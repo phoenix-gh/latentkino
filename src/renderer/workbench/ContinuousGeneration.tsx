@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/text';
 import { ContinuousSource, hasContinuationFrame } from './ContinuousSource';
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { SegmentEditor, SegmentCards } from './SegmentEditor';
@@ -63,20 +64,24 @@ export function ContinuousGeneration({
   const results = w.results.filter((result) => result.segmentId === draft.id);
   const latestResult = results.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const promptBlocked = !generation
-    ? '请在右上角“视频设置”中选择支持本段的视频模型或工作流。'
+    ? uiText('请在右上角“视频设置”中选择支持本段的视频模型或工作流。')
     : waiting
-      ? '请先采用上一段结果，下一段会自动使用尾帧。'
+      ? uiText('请先采用上一段结果，下一段会自动使用尾帧。')
       : undefined;
   if ((!hasPlan || stalePlan) && !w.jobs.some((j) => w.segments.some((s) => s.id === j.segmentId)))
     return (
       <section className="panel">
-        <h2>先完成创意开发</h2>
-        <p className="muted">请通过右上角返回创意开发，确认完整内容并更新段落规划后开始生成。</p>
+        <h2>{uiText('先完成创意开发')}</h2>
+        <p className="muted">
+          {uiText('请通过右上角返回创意开发，确认完整内容并更新段落规划后开始生成。')}
+        </p>
       </section>
     );
   return (
     <>
-      {stalePlan && <p className="context-hint">完整内容已变化，请返回创意开发核对段落规划。</p>}
+      {stalePlan && (
+        <p className="context-hint">{uiText('完整内容已变化，请返回创意开发核对段落规划。')}</p>
+      )}
       <SegmentCards
         workspace={w}
         selectedId={draft.id}
@@ -91,20 +96,20 @@ export function ContinuousGeneration({
       <section className="continuous-generation-controls">
         {draft.continuityState === 'needs_review' && (
           <div className="context-hint">
-            上游内容已变化，下一次编写或生成时将更新为上一段尾帧。
+            {uiText('上游内容已变化，下一次编写或生成时将更新为上一段尾帧。')}
             {draft.continuationSource ? (
               <Button small onClick={() => onContinue(draft.continuationSource!.segmentId)}>
-                重新选择上游接续点
+                {uiText('重新选择上游接续点')}
               </Button>
             ) : (
-              <span>请重新生成并采用首段。</span>
+              <span>{uiText('请重新生成并采用首段。')}</span>
             )}
           </div>
         )}
         {waiting && (
           <div className="context-hint">
-            本段已列入计划，需先完成并采用上一段。
-            <span>采用后将默认使用上一段尾帧，无需手动选帧。</span>
+            {uiText('本段已列入计划，需先完成并采用上一段。')}
+            <span>{uiText('采用后将默认使用上一段尾帧，无需手动选帧。')}</span>
           </div>
         )}
 
@@ -119,7 +124,7 @@ export function ContinuousGeneration({
                 latestResult.id !== draft.adoptedResultId &&
                 latestResult.id !== draft.candidateSelection?.resultId && (
                   <Button small disabled={busy || active} onClick={() => onAdopt(latestResult.id)}>
-                    采用此版本
+                    {uiText('采用此版本')}
                   </Button>
                 )}
               {draft.candidateSelection && (
@@ -129,10 +134,10 @@ export function ContinuousGeneration({
                     disabled={busy || active}
                     onClick={() => onAdopt(draft.candidateSelection!.resultId)}
                   >
-                    采用此版本
+                    {uiText('采用此版本')}
                   </Button>
                   <Button small disabled={busy} onClick={() => onContinue(draft.id)}>
-                    核对接缝与采用区间
+                    {uiText('核对接缝与采用区间')}
                   </Button>
                 </>
               )}
@@ -142,7 +147,7 @@ export function ContinuousGeneration({
                   (s) => s.order > draft.order && s.continuationSource && s.adoptedResultId,
                 ) && (
                   <Button small disabled={busy} onClick={() => onContinue(draft.id)}>
-                    选择接续点
+                    {uiText('选择接续点')}
                   </Button>
                 )}
             </>

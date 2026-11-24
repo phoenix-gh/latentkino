@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { ExecutionTarget } from '../cloud/ExecutionTarget';
 import React, { useEffect, useRef, useState } from 'react';
 import type {
@@ -120,9 +121,12 @@ export function WorkflowTrialDialog({
   return (
     <>
       <NoticeToast message={notice} />
-      <Modal title="工作流试运行" wide onClose={onClose}>
+      <Modal title={uiText('工作流试运行')} wide onClose={onClose}>
         <p className="muted">
-          将实际提交到 {workflow.name}。试运行使用当前项目的素材，不改变视频编辑内容。
+          {uiText(
+            '将实际提交到 {0}。试运行使用当前项目的素材，不改变视频编辑内容。',
+            workflow.name,
+          )}
         </p>
         <ExecutionTarget
           settings={settings}
@@ -130,7 +134,7 @@ export function WorkflowTrialDialog({
           serviceId={taskServiceId}
           onServiceChange={setTaskServiceId}
         />
-        <Field label="统一参数（JSON）">
+        <Field label={uiText('统一参数（JSON）')}>
           <Textarea
             className="code-input"
             rows={8}
@@ -140,11 +144,11 @@ export function WorkflowTrialDialog({
         </Field>
         <div className="row">
           <Button disabled={!workspace} onClick={() => setPickerOpen(true)}>
-            选择参考图 · {references.length}
+            {uiText('选择参考图 · {0}', references.length)}
           </Button>
           <WorkflowWarning workflowId={workflow.id} settings={settings} serviceId={taskServiceId} />
           <Button primary disabled={view.busy || trialRunning} onClick={startTrial}>
-            确认并试运行
+            {uiText('确认并试运行')}
           </Button>
         </div>
         {trialJob && (
@@ -153,7 +157,7 @@ export function WorkflowTrialDialog({
             {trialJob.error && <p className="inline-error">{trialJob.error}</p>}
             {results.map((result) => (
               <Button key={result.id} onClick={() => setPreviewResultId(result.id)}>
-                预览输出
+                {uiText('预览输出')}
               </Button>
             ))}
           </div>

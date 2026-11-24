@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { AudioLines, Sparkles } from 'lucide-react';
 import { Button, Status, mediaUrl, unwrap } from '../../renderer/ui';
@@ -56,7 +57,7 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
       );
       setSelectedId(job.id);
       setOffset(0);
-      showNotice('语音任务已加入队列。');
+      showNotice(uiText('语音任务已加入队列。'));
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -74,44 +75,44 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
   return (
     <section className="h3-tool-page speech-tool-page">
       <div className="page-heading">
-        <h1>语音生成</h1>
+        <h1>{uiText('语音生成')}</h1>
       </div>
       <div className="h3-tool-layout">
-        <section className="h3-tool-controls" aria-label="语音生成输入">
+        <section className="h3-tool-controls" aria-label={uiText('语音生成输入')}>
           <div className="h3-mode-cards">
-            <strong>文字转语音</strong>
+            <strong>{uiText('文字转语音')}</strong>
           </div>
           <div className="image-tool-editor">
             <div className="image-tool-prompt">
               <div className="image-tool-composer">
                 <label className="image-tool-composer-label" htmlFor="speech-tool-text">
-                  配音文本
+                  {uiText('配音文本')}
                 </label>
                 <Textarea
                   id="speech-tool-text"
                   className="rounded-none border-0 bg-transparent px-4 shadow-none focus-visible:ring-0 dark:bg-transparent"
-                  aria-label="配音文本"
+                  aria-label={uiText('配音文本')}
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  placeholder="输入需要朗读的台词、旁白或解说内容"
+                  placeholder={uiText('输入需要朗读的台词、旁白或解说内容')}
                 />
                 <div className="image-tool-composer-toolbar">
                   <div className="image-tool-options">
                     <NativeSelect
                       className="border-0 bg-transparent shadow-none dark:bg-transparent"
-                      aria-label="语音工作流"
+                      aria-label={uiText('语音工作流')}
                       value={effectiveWorkflowId}
                       onChange={(event) => setWorkflowId(event.target.value)}
                     >
-                      <option value="">请选择语音工作流</option>
+                      <option value="">{uiText('请选择语音工作流')}</option>
                       {workflows.map((workflow) => (
                         <option key={workflow.id} value={workflow.id}>
                           {workflow.name}
-                          {settings.speechWorkflowId === workflow.id ? '（默认）' : ''}
+                          {settings.speechWorkflowId === workflow.id ? uiText('（默认）') : ''}
                         </option>
                       ))}
                     </NativeSelect>
-                    <span className="muted">{text.length} 字</span>
+                    <span className="muted">{uiText('{0} 字', text.length)}</span>
                   </div>
                   <Button
                     primary
@@ -120,20 +121,20 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
                     }
                     loading={pending}
                     onClick={generate}
-                    title={!effectiveWorkflowId ? '请先配置并选择语音工作流' : undefined}
+                    title={!effectiveWorkflowId ? uiText('请先配置并选择语音工作流') : undefined}
                   >
                     <Sparkles size={16} />
-                    生成语音
+                    {uiText('生成语音')}
                   </Button>
                 </div>
               </div>
             </div>
           </div>
         </section>
-        <aside className="h3-tool-output" aria-label="语音试听与生成历史">
+        <aside className="h3-tool-output" aria-label={uiText('语音试听与生成历史')}>
           <section className="h3-preview-panel">
             <div className="h3-section-heading">
-              <h2>语音试听</h2>
+              <h2>{uiText('语音试听')}</h2>
             </div>
             <div className="h3-video-preview">
               <div className="h3-preview-empty">
@@ -144,12 +145,16 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
                     src={mediaUrl(fileId)}
                     controls
                     preload="metadata"
-                    aria-label="生成语音试听"
+                    aria-label={uiText('生成语音试听')}
                   />
                 ) : (
-                  <strong>{current ? '等待语音生成完成' : '在这里试听生成的语音'}</strong>
+                  <strong>
+                    {current ? uiText('等待语音生成完成') : uiText('在这里试听生成的语音')}
+                  </strong>
                 )}
-                {!workflows.length && <span>请在「ComfyUI 工作流」中添加语音工作流</span>}
+                {!workflows.length && (
+                  <span>{uiText('请在「ComfyUI 工作流」中添加语音工作流')}</span>
+                )}
               </div>
             </div>
             {current && (
@@ -170,11 +175,11 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
                       setWorkflowId(current.snapshot.workflow?.id ?? '');
                     }}
                   >
-                    恢复输入
+                    {uiText('恢复输入')}
                   </Button>
                   {fileId && (
                     <Button small onClick={save}>
-                      保存语音
+                      {uiText('保存语音')}
                     </Button>
                   )}
                 </div>
@@ -182,15 +187,15 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
             )}
             {current?.error && (
               <details>
-                <summary>查看任务详情</summary>
+                <summary>{uiText('查看任务详情')}</summary>
                 {current.error}
               </details>
             )}
           </section>
-          <section className="h3-history-panel" aria-label="语音生成历史">
+          <section className="h3-history-panel" aria-label={uiText('语音生成历史')}>
             <div className="h3-section-heading">
-              <h2>生成历史</h2>
-              <small className="muted">{history.total} 次生成</small>
+              <h2>{uiText('生成历史')}</h2>
+              <small className="muted">{uiText('{0} 次生成', history.total)}</small>
             </div>
             <div className="h3-history-list">
               {history.items.map((item) => (
@@ -205,23 +210,23 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
                     <strong>{item.snapshot.workflow?.name}</strong>
                     <small>{item.results[0]?.info?.durationSeconds.toFixed(2)}s</small>
                     <p>{item.snapshot.prompt}</p>
-                    <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
+                    <small>{new Date(item.createdAt).toLocaleString(getInterfaceLanguage())}</small>
                   </div>
                 </button>
               ))}
             </div>
-            {!history.total && <p className="muted">生成的语音会保存在这里。</p>}
+            {!history.total && <p className="muted">{uiText('生成的语音会保存在这里。')}</p>}
             {history.total > 20 && (
               <div className="h3-history-paging">
                 <Button small disabled={!offset} onClick={() => setOffset(offset - 20)}>
-                  上一页
+                  {uiText('上一页')}
                 </Button>
                 <Button
                   small
                   disabled={offset + 20 >= history.total}
                   onClick={() => setOffset(offset + 20)}
                 >
-                  下一页
+                  {uiText('下一页')}
                 </Button>
               </div>
             )}

@@ -1,3 +1,4 @@
+import { uiText } from './i18n/text';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Monitor, Moon, Sun } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -64,26 +65,33 @@ export function ThemeToggle() {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon-sm" aria-label="外观设置" title="外观设置" />}
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={uiText('外观设置')}
+            title={uiText('外观设置')}
+          />
+        }
       >
         <Icon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>外观</DropdownMenuLabel>
+          <DropdownMenuLabel>{uiText('外观')}</DropdownMenuLabel>
           <DropdownMenuSeparator />
           <DropdownMenuRadioGroup value={theme} onValueChange={(value) => setTheme(value as Theme)}>
             <DropdownMenuRadioItem value="light">
               <Sun />
-              浅色
+              {uiText('浅色')}
             </DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="dark">
               <Moon />
-              深色
+              {uiText('深色')}
             </DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="system">
               <Monitor />
-              跟随系统
+              {uiText('跟随系统')}
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>

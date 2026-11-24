@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 /** 制作记录切换先验证目标，再处理当前保存；任何取消或失败都保留当前输入及历史。 */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { unwrap } from '../../renderer/ui';
@@ -158,8 +159,11 @@ export function useVideoRecord({
     setRemovingId(record.id);
     try {
       const confirmed = await confirmAction(
-        `删除「${record.name}」的全部制作资料和记录？\n\n将删除草稿、生成任务、视频和分镜结果，以及仅由本制作使用的导入素材与媒体文件。其他内容仍在使用的文件和独立收藏会保留。此操作无法撤销。`,
-        { title: '删除视频制作记录', confirmLabel: '删除全部资料' },
+        uiText(
+          '删除「{0}」的全部制作资料和记录？\n\n将删除草稿、生成任务、视频和分镜结果，以及仅由本制作使用的导入素材与媒体文件。其他内容仍在使用的文件和独立收藏会保留。此操作无法撤销。',
+          record.name,
+        ),
+        { title: uiText('删除视频制作记录'), confirmLabel: uiText('删除全部资料') },
       );
       if (!confirmed) return;
       const result = await unwrap(
@@ -178,8 +182,11 @@ export function useVideoRecord({
       setRecords((current) => current?.filter((item) => item.id !== record.id));
       onNotice(
         result.failedFiles.length
-          ? `制作记录已删除，${result.failedFiles.length} 个媒体文件未能删除，可能仍被占用。`
-          : '制作记录及其独占资料已删除。',
+          ? uiText(
+              '制作记录已删除，{0} 个媒体文件未能删除，可能仍被占用。',
+              result.failedFiles.length,
+            )
+          : uiText('制作记录及其独占资料已删除。'),
       );
     } catch (error) {
       onNotice(error instanceof Error ? error.message : String(error));
@@ -216,7 +223,7 @@ export function useVideoRecord({
       window.studio.videoRecords.status({ recordId: input.archiveId! }),
     );
     setStatus(currentStatus);
-    onNotice('视频制作记录已保存。');
+    onNotice(uiText('视频制作记录已保存。'));
     return true;
   }
   async function confirmSwitch(): Promise<boolean> {
@@ -226,7 +233,7 @@ export function useVideoRecord({
     );
     setStatus(currentStatus);
     if (currentStatus.active) {
-      onNotice('当前制作记录仍有任务进行中，请等待完成或在任务栏取消后再切换。');
+      onNotice(uiText('当前制作记录仍有任务进行中，请等待完成或在任务栏取消后再切换。'));
       return false;
     }
     const changed =
@@ -276,7 +283,7 @@ export function useVideoRecord({
       setDraft({ input, savedInput: videoRecordInputFingerprint(input) });
       setStatus({ stamp: '', jobCount: 0, active: false });
       onReset();
-      onNotice('已新建视频制作记录。');
+      onNotice(uiText('已新建视频制作记录。'));
     });
   }
   async function openRecord() {
@@ -311,7 +318,7 @@ export function useVideoRecord({
       });
       setStatus({ stamp: opened.stamp, jobCount: opened.jobCount, active: opened.active });
       onReset(opened.selectedJobId);
-      onNotice('已打开制作记录。');
+      onNotice(uiText('已打开制作记录。'));
     });
   }
 
@@ -319,7 +326,7 @@ export function useVideoRecord({
     input: draft.input,
     setInput,
     recordId,
-    name: draft.name ?? '未命名制作记录',
+    name: draft.name,
     dirty,
     ready,
     busy,

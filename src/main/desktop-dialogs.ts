@@ -14,8 +14,13 @@ export function createDesktopDialogs(
   window: BrowserWindow,
   host: Pick<RunnerProcess, 'request'>,
   files: DesktopFiles,
-  options: { onReady?: () => void; onLoadStarted?: (url: string) => void } = {},
+  options: {
+    translate?: (source: string) => string;
+    onReady?: () => void;
+    onLoadStarted?: (url: string) => void;
+  } = {},
 ) {
+  const translate = options.translate ?? ((source: string) => source);
   const pending = new Map<
     string,
     {
@@ -72,7 +77,10 @@ export function createDesktopDialogs(
     });
     cancelFileDialogs.add(cancel);
     try {
-      return await Promise.race([chooseNativeFiles(window, options, controller.signal), canceled]);
+      return await Promise.race([
+        chooseNativeFiles(window, options, controller.signal, translate),
+        canceled,
+      ]);
     } finally {
       cancelFileDialogs.delete(cancel);
     }

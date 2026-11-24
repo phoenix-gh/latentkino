@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from './i18n/text';
 import React, { useEffect, useState } from 'react';
 import { ArrowUpRight, Clapperboard, Film, Plus, Search, Trash2 } from 'lucide-react';
 import type { Project, Video, Stage } from '../shared/domain';
@@ -38,14 +39,20 @@ function Cover({ summary, title }: { summary?: Summary; title: string }) {
       {id && !failed ? (
         <img
           src={mediaUrl(id)}
-          alt={`${title}封面`}
+          alt={uiText('{0}封面', title)}
           loading="lazy"
           onError={() => setFailed(true)}
         />
       ) : (
         <span className="library-cover-placeholder">
           <Clapperboard size={32} strokeWidth={1.3} />
-          <span>{failed ? '封面暂不可用' : source ? '封面准备中' : '从一个创意开始'}</span>
+          <span>
+            {failed
+              ? uiText('封面暂不可用')
+              : source
+                ? uiText('封面准备中')
+                : uiText('从一个创意开始')}
+          </span>
         </span>
       )}
     </>
@@ -86,7 +93,7 @@ export function ProjectVideos({
         }
       })
       .catch(() => {
-        if (live) setError('封面与段落进度暂时不可用，仍可打开视频继续制作。');
+        if (live) setError(uiText('封面与段落进度暂时不可用，仍可打开视频继续制作。'));
       });
     return () => {
       live = false;
@@ -98,36 +105,42 @@ export function ProjectVideos({
     )
     .sort((a, b) =>
       sort === 'title'
-        ? a.title.localeCompare(b.title, 'zh-CN')
+        ? a.title.localeCompare(b.title, getInterfaceLanguage())
         : sort === 'created'
           ? b.createdAt.localeCompare(a.createdAt)
           : b.updatedAt.localeCompare(a.updatedAt),
     );
   return (
-    <section className="project-video-library" aria-label="项目视频库">
+    <section className="project-video-library" aria-label={uiText('项目视频库')}>
       <div className="page-heading library-heading">
         <div>
-          <div className="library-eyebrow">{project?.name ?? '视频工作空间'}</div>
+          <div className="library-eyebrow">{project?.name ?? uiText('视频工作空间')}</div>
           <h1>
-            项目视频 <span>{videos.length}</span>
+            {uiText('项目视频')} <span>{videos.length}</span>
           </h1>
-          <p>从创意到成片，在这里继续你的制作。</p>
+          <p>{uiText('从创意到成片，在这里继续你的制作。')}</p>
         </div>
         <Button primary disabled={!project || busy} onClick={onCreate}>
           <Plus size={17} />
-          新建视频
+          {uiText('新建视频')}
         </Button>
       </div>
       {!project ? (
-        <Empty title="开始你的第一个项目" description="建立项目，集中管理视频与共享素材。">
+        <Empty
+          title={uiText('开始你的第一个项目')}
+          description={uiText('建立项目，集中管理视频与共享素材。')}
+        >
           <Button primary onClick={onCreateProject}>
-            新建项目
+            {uiText('新建项目')}
           </Button>
         </Empty>
       ) : !videos.length ? (
-        <Empty title="从一小段创意开始" description="创建第一支视频，展开创意，再逐段完成画面。">
+        <Empty
+          title={uiText('从一小段创意开始')}
+          description={uiText('创建第一支视频，展开创意，再逐段完成画面。')}
+        >
           <Button primary onClick={onCreate}>
-            新建视频
+            {uiText('新建视频')}
           </Button>
         </Empty>
       ) : (
@@ -137,23 +150,23 @@ export function ProjectVideos({
               <Search size={17} />
               <Input
                 className="pl-10"
-                aria-label="搜索视频"
-                placeholder="搜索视频名称或创意…"
+                aria-label={uiText('搜索视频')}
+                placeholder={uiText('搜索视频名称或创意…')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
             </label>
             <NativeSelect
-              aria-label="视频排序"
+              aria-label={uiText('视频排序')}
               value={sort}
               onChange={(e) => setSort(e.target.value)}
             >
-              <option value="updated">最近修改</option>
-              <option value="created">最近创建</option>
-              <option value="title">按名称排序</option>
+              <option value="updated">{uiText('最近修改')}</option>
+              <option value="created">{uiText('最近创建')}</option>
+              <option value="title">{uiText('按名称排序')}</option>
             </NativeSelect>
             <span className="library-count" role="status">
-              {visible.length} 个视频
+              {uiText('{0} 个视频', visible.length)}
             </span>
           </div>
           {error && (
@@ -178,16 +191,19 @@ export function ProjectVideos({
                       className="library-cover"
                       disabled={busy}
                       onClick={() => onOpen(video.id, stage)}
-                      aria-label={`打开视频：${video.title}`}
+                      aria-label={uiText('打开视频：{0}', video.title)}
                     >
                       <Cover summary={summary} title={video.title} />
                       <span className="library-mode">
                         <Film size={13} />
-                        {PRODUCTION_MODE_LABELS[flow.mode]}
+                        {uiText(PRODUCTION_MODE_LABELS[flow.mode])}
                       </span>
                       <span className="library-spec">
-                        {video.spec.aspectRatio} · 目标{' '}
-                        {video.continuous?.targetSeconds ?? video.spec.targetSeconds} 秒
+                        {uiText(
+                          '{0} · 目标 {1} 秒',
+                          video.spec.aspectRatio,
+                          video.continuous?.targetSeconds ?? video.spec.targetSeconds,
+                        )}
                       </span>
                     </button>
                     <CardHeader className="library-card-header gap-2 px-4">
@@ -195,23 +211,30 @@ export function ProjectVideos({
                         <h2 title={video.title}>{video.title}</h2>
                       </CardTitle>
                       <CardDescription className="library-description text-xs leading-[1.7]">
-                        {video.brief || '还没有填写创意，打开视频开始构思。'}
+                        {video.brief || uiText('还没有填写创意，打开视频开始构思。')}
                       </CardDescription>
                     </CardHeader>
                     <div className="library-progress">
                       <div>
                         <span className={complete ? 'library-complete' : ''}>
-                          {complete ? '制作已完成' : flow.labels[index]}
+                          {complete ? uiText('制作已完成') : uiText(flow.labels[index])}
                         </span>
                         <span>
                           {summary?.segmentCount
-                            ? `${summary.adoptedCount} / ${summary.segmentCount} 段已采用`
-                            : '待规划段落'}
+                            ? uiText(
+                                '{0} / {1} 段已采用',
+                                summary.adoptedCount,
+                                summary.segmentCount,
+                              )
+                            : uiText('待规划段落')}
                         </span>
                       </div>
                       <div
                         className="library-steps"
-                        aria-label={`制作步骤：${complete ? '全部完成' : flow.labels[index]}`}
+                        aria-label={uiText(
+                          '制作步骤：{0}',
+                          complete ? uiText('全部完成') : uiText(flow.labels[index]),
+                        )}
                       >
                         {flow.stages.map((s) => (
                           <span
@@ -230,8 +253,8 @@ export function ProjectVideos({
                         small
                         className="text-button danger"
                         disabled={busy || removing}
-                        aria-label={`删除视频：${video.title}`}
-                        title="删除视频"
+                        aria-label={uiText('删除视频：{0}', video.title)}
+                        title={uiText('删除视频')}
                         onClick={() => {
                           setDeleting(video);
                           setDeleteError('');
@@ -240,14 +263,16 @@ export function ProjectVideos({
                         <Trash2 size={15} />
                       </Button>
                       <time dateTime={video.updatedAt}>
-                        修改于{' '}
-                        {new Date(video.updatedAt).toLocaleDateString('zh-CN', {
-                          month: '2-digit',
-                          day: '2-digit',
-                        })}
+                        {uiText(
+                          '修改于 {0}',
+                          new Date(video.updatedAt).toLocaleDateString(getInterfaceLanguage(), {
+                            month: '2-digit',
+                            day: '2-digit',
+                          }),
+                        )}
                       </time>
                       <Button small disabled={busy} onClick={() => onOpen(video.id, stage)}>
-                        {complete ? '查看成片' : '继续制作'}
+                        {complete ? uiText('查看成片') : uiText('继续制作')}
                         <ArrowUpRight size={15} />
                       </Button>
                     </CardFooter>
@@ -256,13 +281,16 @@ export function ProjectVideos({
               })}
             </div>
           ) : (
-            <Empty title="没有找到匹配的视频" description="换个关键词，或清除筛选条件。">
+            <Empty
+              title={uiText('没有找到匹配的视频')}
+              description={uiText('换个关键词，或清除筛选条件。')}
+            >
               <Button
                 onClick={() => {
                   setQuery('');
                 }}
               >
-                清除筛选
+                {uiText('清除筛选')}
               </Button>
             </Empty>
           )}
@@ -270,16 +298,18 @@ export function ProjectVideos({
       )}
       {deleting && (
         <Modal
-          title="删除视频"
+          title={uiText('删除视频')}
           onClose={() => {
             if (!removing) setDeleting(undefined);
           }}
         >
           <p>
-            确定删除“{deleting.title}
-            ”吗？视频的分段、生成结果、剪辑和本视频专属素材会一起删除，不能恢复。
+            {uiText(
+              '确定删除“{0}”吗？视频的分段、生成结果、剪辑和本视频专属素材会一起删除，不能恢复。',
+              deleting.title,
+            )}
           </p>
-          <p className="muted">项目共享素材和另存到其他位置的文件不会被删除。</p>
+          <p className="muted">{uiText('项目共享素材和另存到其他位置的文件不会被删除。')}</p>
           {deleteError && (
             <p role="alert" className="inline-error">
               {deleteError}
@@ -287,7 +317,7 @@ export function ProjectVideos({
           )}
           <div className="modal-actions">
             <Button disabled={removing} onClick={() => setDeleting(undefined)}>
-              取消
+              {uiText('取消')}
             </Button>
             <Button
               className="danger"
@@ -307,7 +337,7 @@ export function ProjectVideos({
               }}
             >
               <Trash2 size={15} />
-              确认删除
+              {uiText('确认删除')}
             </Button>
           </div>
         </Modal>

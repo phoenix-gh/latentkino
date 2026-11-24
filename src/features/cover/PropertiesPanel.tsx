@@ -3,6 +3,7 @@
  * 颜色用小色块，对齐用图标按钮。多选时只给组合与归属操作；没选中时显示底图和提示。
  * 数值即改即存，连续输入合并为一步撤销。
  */
+import { uiText } from '../../renderer/i18n/text';
 import type { ReactNode } from 'react';
 import { AlignCenter, AlignLeft, AlignRight, Upload } from 'lucide-react';
 import { Button, MediaImage } from '../../renderer/ui';
@@ -47,10 +48,10 @@ function NumberInput(props: {
 }) {
   return (
     <label className="cover-prop">
-      <span>{props.label}</span>
+      <span>{uiText(props.label)}</span>
       <input
         type="number"
-        aria-label={props.label}
+        aria-label={uiText(props.label)}
         step={props.step ?? 1}
         min={props.min}
         max={props.max}
@@ -67,14 +68,14 @@ function NumberInput(props: {
 
 function Swatch(props: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="cover-swatch" title={props.label}>
+    <label className="cover-swatch" title={uiText(props.label)}>
       <input
         type="color"
-        aria-label={props.label}
+        aria-label={uiText(props.label)}
         value={props.value}
         onChange={(event) => props.onChange(event.target.value)}
       />
-      <span>{props.label}</span>
+      <span>{uiText(props.label)}</span>
     </label>
   );
 }
@@ -84,11 +85,11 @@ function Toggle(props: { label: string; checked: boolean; onChange: (checked: bo
     <label className="cover-toggle">
       <input
         type="checkbox"
-        aria-label={props.label}
+        aria-label={uiText(props.label)}
         checked={props.checked}
         onChange={(event) => props.onChange(event.target.checked)}
       />
-      {props.label}
+      {uiText(props.label)}
     </label>
   );
 }
@@ -115,12 +116,12 @@ function HeadlineContent(props: {
     <>
       <input
         className="cover-prop-text"
-        aria-label="内容"
+        aria-label={uiText('内容')}
         value={props.headline.text}
         onChange={(event) => props.onChangeText(event.target.value.toUpperCase())}
       />
       {words.length > 0 && (
-        <div className="cover-chips" aria-label="点词切换强调色">
+        <div className="cover-chips" aria-label={uiText('点词切换强调色')}>
           {words.map((word, index) => (
             <button
               type="button"
@@ -134,7 +135,7 @@ function HeadlineContent(props: {
         </div>
       )}
       {props.headlines.length > 0 && (
-        <div className="cover-headline-options" aria-label="标题备选">
+        <div className="cover-headline-options" aria-label={uiText('标题备选')}>
           {props.headlines.map((option, index) => (
             <button
               type="button"
@@ -189,64 +190,67 @@ export function PropertiesPanel(props: {
       <Button
         small
         disabled={props.busy}
-        title="其他集也按这个样子显示"
+        title={uiText('其他集也按这个样子显示')}
         onClick={() => props.onSetSeriesDefault(ids)}
       >
-        设为系列默认
+        {uiText('设为系列默认')}
       </Button>
       <Button
         small
         disabled={!anyOverridden}
-        title="去掉本集的调整，回到系列默认"
+        title={uiText('去掉本集的调整，回到系列默认')}
         onClick={() => props.onReset(ids)}
       >
-        复位
+        {uiText('复位')}
       </Button>
     </div>
   );
 
   if (!items.length)
     return (
-      <aside className="cover-properties" aria-label="属性">
-        <h2>底图</h2>
+      <aside className="cover-properties" aria-label={uiText('属性')}>
+        <h2>{uiText('底图')}</h2>
         {props.backgrounds.length ? (
-          <div className="cover-backgrounds" role="group" aria-label="生成的画面">
+          <div className="cover-backgrounds" role="group" aria-label={uiText('生成的画面')}>
             {props.backgrounds.map((version, index) => (
               <button
                 type="button"
                 key={version.id}
-                aria-label={`使用画面 ${index + 1}`}
+                aria-label={uiText('使用画面 {0}', index + 1)}
                 aria-pressed={version.id === props.backgroundId}
                 disabled={props.busy}
                 onClick={() => props.onPickBackground(version.id)}
               >
-                <MediaImage fileId={version.fileId} alt={`画面 ${index + 1}`} />
+                <MediaImage fileId={version.fileId} alt={uiText('画面 {0}', index + 1)} />
               </button>
             ))}
           </div>
         ) : (
-          <p className="cover-muted">还没有底图：在左侧“画面”里生成。</p>
+          <p className="cover-muted">{uiText('还没有底图：在左侧“画面”里生成。')}</p>
         )}
         <p className="cover-muted">
-          点画布上的文字或图片选中后在这里调整；Shift
-          点击多选，拖空白处框选。层级在左侧“元素”列表里拖动调整，Delete 删除，Ctrl+D 复制。
+          {uiText(
+            '点画布上的文字或图片选中后在这里调整；Shift 点击多选，拖空白处框选。层级在左侧“元素”列表里拖动调整，Delete 删除，Ctrl+D 复制。',
+          )}
         </p>
       </aside>
     );
 
   if (items.length > 1)
     return (
-      <aside className="cover-properties" aria-label="属性">
-        <h2>已选中 {items.length} 个元素</h2>
-        <p className="cover-muted">一起拖动、等比缩放和旋转；Delete 删除，Ctrl+D 复制。</p>
+      <aside className="cover-properties" aria-label={uiText('属性')}>
+        <h2>{uiText('已选中 {0} 个元素', items.length)}</h2>
+        <p className="cover-muted">
+          {uiText('一起拖动、等比缩放和旋转；Delete 删除，Ctrl+D 复制。')}
+        </p>
         <div className="cover-properties-actions">
           {props.grouped ? (
             <Button small title="Ctrl+Shift+G" onClick={props.onUngroup}>
-              取消组合
+              {uiText('取消组合')}
             </Button>
           ) : (
             <Button small title="Ctrl+G" onClick={props.onGroup}>
-              组合
+              {uiText('组合')}
             </Button>
           )}
         </div>
@@ -257,10 +261,15 @@ export function PropertiesPanel(props: {
   const { element, scope, overridden } = items[0];
   const patch = (value: CoverElementPatch) => props.onPatch(ids, value);
   const isHeadline = element.kind === 'text' && element.role === 'headline';
-  const scopeLabel = scope === 'series' ? (overridden ? '系列 · 本集已调整' : '系列') : '本集';
+  const scopeLabel =
+    scope === 'series'
+      ? overridden
+        ? uiText('系列 · 本集已调整')
+        : uiText('系列')
+      : uiText('本集');
 
   return (
-    <aside className="cover-properties" aria-label="属性">
+    <aside className="cover-properties" aria-label={uiText('属性')}>
       <header className="cover-properties-header">
         <h2>{element.name}</h2>
         <span className={`cover-scope ${scope}`}>{scopeLabel}</span>
@@ -268,7 +277,7 @@ export function PropertiesPanel(props: {
 
       {element.kind === 'text' && (
         <>
-          <Group title="内容">
+          <Group title={uiText('内容')}>
             {isHeadline ? (
               <HeadlineContent
                 headline={props.headline}
@@ -280,7 +289,7 @@ export function PropertiesPanel(props: {
             ) : (
               <textarea
                 className="cover-prop-text"
-                aria-label="内容"
+                aria-label={uiText('内容')}
                 rows={2}
                 value={element.text}
                 onChange={(event) => patch({ text: event.target.value })}
@@ -288,11 +297,11 @@ export function PropertiesPanel(props: {
             )}
           </Group>
 
-          <Group title="文字">
+          <Group title={uiText('文字')}>
             <div className="cover-prop-row">
               <select
                 className="cover-select"
-                aria-label="字体"
+                aria-label={uiText('字体')}
                 value={element.style.font}
                 onChange={(event) => {
                   const imported = props.importedFonts.find(
@@ -309,12 +318,13 @@ export function PropertiesPanel(props: {
               >
                 {props.fonts.map((font) => (
                   <option key={font.family} value={font.family}>
-                    {font.label}
+                    {uiText(font.label)}
                   </option>
                 ))}
                 {props.importedFonts.map((font) => (
                   <option key={font.font} value={font.font}>
-                    {font.font}（导入）
+                    {font.font}
+                    {uiText('（导入）')}
                   </option>
                 ))}
                 {!props.fonts.some((font) => font.family === element.style.font) &&
@@ -325,8 +335,8 @@ export function PropertiesPanel(props: {
               <button
                 type="button"
                 className="cover-icon-button bordered"
-                aria-label="导入字体"
-                title="导入 TTF / OTF 字体文件"
+                aria-label={uiText('导入字体')}
+                title={uiText('导入 TTF / OTF 字体文件')}
                 disabled={props.busy}
                 onClick={() => props.onImportFont(element.id)}
               >
@@ -335,7 +345,7 @@ export function PropertiesPanel(props: {
             </div>
             <div className="cover-prop-row">
               <NumberInput
-                label="字号"
+                label={uiText('字号')}
                 min={8}
                 max={400}
                 value={round(element.style.fontSize, 0)}
@@ -345,12 +355,12 @@ export function PropertiesPanel(props: {
                   })
                 }
               />
-              <div className="cover-segmented" role="group" aria-label="对齐">
+              <div className="cover-segmented" role="group" aria-label={uiText('对齐')}>
                 {ALIGNS.map((align) => (
                   <button
                     type="button"
                     key={align.value}
-                    aria-label={align.label}
+                    aria-label={uiText(align.label)}
                     aria-pressed={element.style.align === align.value}
                     onClick={() => patch({ style: { ...element.style, align: align.value } })}
                   >
@@ -360,7 +370,7 @@ export function PropertiesPanel(props: {
               </div>
             </div>
             <NumberInput
-              label="最大宽度"
+              label={uiText('最大宽度')}
               min={0}
               max={200}
               suffix="%"
@@ -369,27 +379,27 @@ export function PropertiesPanel(props: {
             />
           </Group>
 
-          <Group title="外观">
+          <Group title={uiText('外观')}>
             <div className="cover-prop-row">
               <Swatch
-                label="颜色"
+                label={uiText('颜色')}
                 value={element.style.fill}
                 onChange={(fill) => patch({ style: { ...element.style, fill } })}
               />
               {isHeadline && (
                 <Swatch
-                  label="强调色"
+                  label={uiText('强调色')}
                   value={element.emphasisFill ?? element.style.fill}
                   onChange={(emphasisFill) => patch({ emphasisFill })}
                 />
               )}
               <Swatch
-                label="描边颜色"
+                label={uiText('描边颜色')}
                 value={element.style.stroke}
                 onChange={(stroke) => patch({ style: { ...element.style, stroke } })}
               />
               <NumberInput
-                label="描边粗细"
+                label={uiText('描边粗细')}
                 step={0.01}
                 min={0}
                 max={0.3}
@@ -406,12 +416,12 @@ export function PropertiesPanel(props: {
             </div>
             <div className="cover-prop-row">
               <Toggle
-                label="阴影"
+                label={uiText('阴影')}
                 checked={element.style.shadow}
                 onChange={(shadow) => patch({ style: { ...element.style, shadow } })}
               />
               <Toggle
-                label="底块"
+                label={uiText('底块')}
                 checked={!!element.background}
                 onChange={(checked) =>
                   patch({ background: checked ? DEFAULT_BACKGROUND : undefined })
@@ -419,7 +429,7 @@ export function PropertiesPanel(props: {
               />
               {element.background && (
                 <Swatch
-                  label="底块颜色"
+                  label={uiText('底块颜色')}
                   value={element.background.fill}
                   onChange={(fill) => patch({ background: { ...element.background!, fill } })}
                 />
@@ -430,10 +440,10 @@ export function PropertiesPanel(props: {
       )}
 
       {element.kind === 'image' && (
-        <Group title="图片">
+        <Group title={uiText('图片')}>
           <div className="cover-prop-row">
             <NumberInput
-              label="宽度"
+              label={uiText('宽度')}
               min={1}
               max={500}
               suffix="%"
@@ -441,7 +451,7 @@ export function PropertiesPanel(props: {
               onChange={(value) => patch({ width: Math.max(0.01, value / 100) })}
             />
             <NumberInput
-              label="透明度"
+              label={uiText('透明度')}
               min={0}
               max={100}
               suffix="%"
@@ -450,12 +460,12 @@ export function PropertiesPanel(props: {
             />
           </div>
           <Button small disabled={props.busy} onClick={() => props.onReplaceImage(element.id)}>
-            替换图片
+            {uiText('替换图片')}
           </Button>
         </Group>
       )}
 
-      <Group title="位置">
+      <Group title={uiText('位置')}>
         <div className="cover-prop-grid">
           <NumberInput
             label="X"
@@ -470,13 +480,13 @@ export function PropertiesPanel(props: {
             onChange={(value) => patch({ y: value / 100 })}
           />
           <NumberInput
-            label="旋转"
+            label={uiText('旋转')}
             suffix="°"
             value={round(element.rotation)}
             onChange={(rotation) => patch({ rotation })}
           />
           <NumberInput
-            label="斜切 X"
+            label={uiText('斜切 X')}
             suffix="°"
             min={-60}
             max={60}
@@ -484,7 +494,7 @@ export function PropertiesPanel(props: {
             onChange={(skewX) => patch({ skewX: Math.min(60, Math.max(-60, skewX)) })}
           />
           <NumberInput
-            label="斜切 Y"
+            label={uiText('斜切 Y')}
             suffix="°"
             min={-60}
             max={60}
@@ -498,14 +508,14 @@ export function PropertiesPanel(props: {
       {scope === 'episode' && !isHeadline && (
         <div className="cover-properties-actions">
           <Button small disabled={props.busy} onClick={() => props.onMoveToSeries(ids)}>
-            移到系列
+            {uiText('移到系列')}
           </Button>
         </div>
       )}
       {scope === 'series' && (
         <div className="cover-properties-actions">
           <Button small disabled={props.busy} onClick={() => props.onCopyToEpisode(ids)}>
-            复制到本集
+            {uiText('复制到本集')}
           </Button>
         </div>
       )}

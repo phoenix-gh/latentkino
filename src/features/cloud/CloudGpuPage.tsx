@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { confirmAction, registerUnsavedChanges } from '../../renderer/dialogs';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import { NoticeToast } from '../../renderer/NoticeToast';
@@ -59,8 +60,8 @@ export function CloudGpuPage({
     setCancelTasks(false);
     setShutdownChoice({ serviceId, release });
   };
-  const [removingConnection, setRemovingConnection] = useState<ComfyService>();
   const [editingConnection, setEditingConnection] = useState<ComfyService>();
+  const [removingConnection, setRemovingConnection] = useState<ComfyService>();
   const load = async () => setData(await unwrap(window.studio.cloud.list()));
   useEffect(() => {
     let live = true;
@@ -116,7 +117,7 @@ export function CloudGpuPage({
           .map((s) => unwrap(window.studio.cloud.refresh({ serviceId: s.id }))),
       );
       const failed = results.filter((r) => r.status === 'rejected').length;
-      if (failed) throw Error(`${failed} 个连接未能刷新，请查看实例卡片。`);
+      if (failed) throw Error(uiText('{0} 个连接未能刷新，请查看实例卡片。', failed));
     });
   const selected = data?.services.find((s) => s.id === detail);
   const runtime = selected?.cloud
@@ -125,7 +126,7 @@ export function CloudGpuPage({
   function connectionAction(service?: ComfyService) {
     return service ? (
       <Button small disabled={view.busy} onClick={() => setRemovingConnection(service)}>
-        移除 ComfyUI 连接
+        {uiText('移除 ComfyUI 连接')}
       </Button>
     ) : null;
   }
@@ -134,18 +135,18 @@ export function CloudGpuPage({
     <>
       <div className="page-heading">
         <div>
-          <h1>云 GPU</h1>
-          <p>管理仙宫云、Google Colab 运行时与 RunningHub 连接。</p>
+          <h1>{uiText('云 GPU')}</h1>
+          <p>{uiText('管理仙宫云、Google Colab 运行时与 RunningHub 连接。')}</p>
         </div>
         <div className="row">
           <Button disabled={view.busy} onClick={refreshAll}>
             <RefreshCw size={16} />
-            刷新
+            {uiText('刷新')}
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger render={<MenuButton />}>
               <Plus />
-              添加实例
+              {uiText('添加实例')}
               <ChevronDown />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -155,7 +156,7 @@ export function CloudGpuPage({
                   setEditor(data?.platform.account ? 'xiangong-instance' : 'xiangong-account')
                 }
               >
-                仙宫云
+                {uiText('仙宫云')}
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setEditor('colab')}>Google Colab</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setEditor('runninghub')}>
@@ -178,7 +179,7 @@ export function CloudGpuPage({
           onNotice={setNotice}
         />
       )}
-      <div className="cloud-grid" role="region" aria-label="已配置的云实例">
+      <div className="cloud-grid" role="region" aria-label={uiText('已配置的云实例')}>
         <RunningHubPanel
           removeConnection={connectionAction(
             settings.services.find((service) => service.runningHub),
@@ -214,16 +215,16 @@ export function CloudGpuPage({
             pending = !!state?.operation,
             status = retrying
               ? state?.bootRetry?.status === 'waiting'
-                ? '等待 GPU'
-                : '尝试开机'
+                ? uiText('等待 GPU')
+                : uiText('尝试开机')
               : state?.error
-                ? '状态待确认'
-                : (INSTANCE_STATUS[state?.instance?.status ?? ''] ?? '尚未读取');
+                ? uiText('状态待确认')
+                : (INSTANCE_STATUS[state?.instance?.status ?? ''] ?? uiText('尚未读取'));
           return (
             <section
               className="panel cloud-card"
               key={service.id}
-              aria-label={`云实例：${service.name}`}
+              aria-label={uiText('云实例：{0}', service.name)}
             >
               <div className="section-heading">
                 <div>
@@ -232,38 +233,45 @@ export function CloudGpuPage({
                     {service.name}
                   </h2>
                   <p className="muted">
-                    仙宫云 · {data.accounts.find((a) => a.id === binding.accountId)?.name}
+                    {uiText(
+                      '仙宫云 · {0}',
+                      data.accounts.find((a) => a.id === binding.accountId)?.name,
+                    )}
                   </p>
                 </div>
                 <Button small disabled={view.busy} onClick={() => setEditingConnection(service)}>
                   <Settings2 size={15} />
-                  连接设置
+                  {uiText('连接设置')}
                 </Button>
               </div>
               <div>
                 <dl className="cloud-facts">
                   <div>
-                    <dt>实例</dt>
+                    <dt>{uiText('实例')}</dt>
                     <dd>
                       {status}
-                      {pending && ' · 操作待完成'}
+                      {pending && uiText(' · 操作待完成')}
                     </dd>
                   </div>
                   <div>
                     <dt>ComfyUI</dt>
-                    <dd>{health?.ready ? '已就绪' : (health?.message ?? '尚未检查连接')}</dd>
+                    <dd>
+                      {health?.ready
+                        ? uiText('已就绪')
+                        : (health?.message ?? uiText('尚未检查连接'))}
+                    </dd>
                   </div>
                   <div>
                     <dt>GPU</dt>
                     <dd>{state?.instance?.gpuModel ?? '—'}</dd>
                   </div>
                   <div>
-                    <dt>当前任务</dt>
-                    <dd>{jobs.length} 个</dd>
+                    <dt>{uiText('当前任务')}</dt>
+                    <dd>{uiText('{0} 个', jobs.length)}</dd>
                   </div>
                   {state?.instance?.pricePerHour !== undefined && (
                     <div>
-                      <dt>平台小时价格</dt>
+                      <dt>{uiText('平台小时价格')}</dt>
                       <dd>¥{state.instance.pricePerHour}</dd>
                     </div>
                   )}
@@ -272,12 +280,14 @@ export function CloudGpuPage({
                   binding.autoShutdown ||
                   state?.shutdownRequested) && (
                   <div className="cloud-active-options">
-                    {settings.activeComfyServiceId === service.id && <span>默认执行</span>}
-                    {binding.autoShutdown && <span>自动关机</span>}
+                    {settings.activeComfyServiceId === service.id && (
+                      <span>{uiText('默认执行')}</span>
+                    )}
+                    {binding.autoShutdown && <span>{uiText('自动关机')}</span>}
                     {state?.shutdownRequested && (
                       <span>
                         <Clock size={12} />
-                        本次完成后关机
+                        {uiText('本次完成后关机')}
                       </span>
                     )}
                   </div>
@@ -307,20 +317,22 @@ export function CloudGpuPage({
                   }
                 >
                   <ExternalLink size={15} />
-                  打开 ComfyUI
+                  {uiText('打开 ComfyUI')}
                 </Button>
                 <Button
                   disabled={view.busy || pending}
-                  title="关机并释放 GPU"
-                  aria-label="关机并释放 GPU"
+                  title={uiText('关机并释放 GPU')}
+                  aria-label={uiText('关机并释放 GPU')}
                   onClick={() => chooseShutdown(service.id, true)}
                 >
-                  关机
+                  {uiText('关机')}
                 </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger
                     disabled={view.busy}
-                    render={<MenuButton variant="ghost" size="icon" aria-label="更多实例操作" />}
+                    render={
+                      <MenuButton variant="ghost" size="icon" aria-label={uiText('更多实例操作')} />
+                    }
                   >
                     <Ellipsis size={18} />
                   </DropdownMenuTrigger>
@@ -332,16 +344,16 @@ export function CloudGpuPage({
                         )
                       }
                     >
-                      测试连接
+                      {uiText('测试连接')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setRemovingConnection(service)}>
-                      移除 ComfyUI 连接
+                      {uiText('移除 ComfyUI 连接')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setDetail(service.id)}>
-                      实例详情
+                      {uiText('实例详情')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => onComfy('workflow')}>
-                      工作流设置
+                      {uiText('工作流设置')}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuCheckboxItem
@@ -357,7 +369,7 @@ export function CloudGpuPage({
                         )
                       }
                     >
-                      默认执行位置
+                      {uiText('默认执行位置')}
                     </DropdownMenuCheckboxItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuCheckboxItem
@@ -373,7 +385,7 @@ export function CloudGpuPage({
                         )
                       }
                     >
-                      任务结束后自动关机
+                      {uiText('任务结束后自动关机')}
                     </DropdownMenuCheckboxItem>
                     <DropdownMenuCheckboxItem
                       checked={!!state?.shutdownRequested}
@@ -388,7 +400,7 @@ export function CloudGpuPage({
                         )
                       }
                     >
-                      本次完成后关机
+                      {uiText('本次完成后关机')}
                     </DropdownMenuCheckboxItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -398,24 +410,28 @@ export function CloudGpuPage({
         })}
       </div>
       {empty && (
-        <Empty title="暂无云实例" description="点击右上角「添加实例」，选择要连接的平台。" />
+        <Empty
+          title={uiText('暂无云实例')}
+          description={uiText('点击右上角「添加实例」，选择要连接的平台。')}
+        />
       )}
       {!!data?.services.length && (
         <p className="muted cloud-footnote">
-          完成后关机需要应用保持运行。开关机命令需等待平台执行；关机释放 GPU
-          后，磁盘存储仍可能计费。
+          {uiText(
+            '完成后关机需要应用保持运行。开关机命令需等待平台执行；关机释放 GPU 后，磁盘存储仍可能计费。',
+          )}
         </p>
       )}
       {shutdownChoice && (
         <Modal
-          title="关闭云实例"
+          title={uiText('关闭云实例')}
           onClose={() => {
             if (!view.busy) setShutdownChoice(undefined);
           }}
         >
           <p>
             {data?.services.find((s) => s.id === shutdownChoice.serviceId)?.name} ·{' '}
-            {shutdownChoice.release ? '关机并释放 GPU' : '关机并保留 GPU'}
+            {shutdownChoice.release ? uiText('关机并释放 GPU') : uiText('关机并保留 GPU')}
           </p>
           <label className="check-row">
             <input
@@ -424,21 +440,23 @@ export function CloudGpuPage({
               disabled={view.busy}
               onChange={(e) => setCancelTasks(e.target.checked)}
             />
-            取消此实例所有任务
+            {uiText('取消此实例所有任务')}
           </label>
           <p className="muted">
             {cancelTasks
-              ? '将取消此实例的本地待提交任务、清空 ComfyUI 队列并中断正在运行的任务，包括其他入口提交的任务。已保存的结果会保留。'
-              : '只有本地任务和 ComfyUI 队列均已空闲时才关机。'}
+              ? uiText(
+                  '将取消此实例的本地待提交任务、清空 ComfyUI 队列并中断正在运行的任务，包括其他入口提交的任务。已保存的结果会保留。',
+                )
+              : uiText('只有本地任务和 ComfyUI 队列均已空闲时才关机。')}
           </p>
           <p className="muted">
             {shutdownChoice.release
-              ? '释放 GPU 后，磁盘存储仍可能计费。'
-              : '保留 GPU 仍可能继续计费。'}
+              ? uiText('释放 GPU 后，磁盘存储仍可能计费。')
+              : uiText('保留 GPU 仍可能继续计费。')}
           </p>
           <div className="modal-actions">
             <Button disabled={view.busy} onClick={() => setShutdownChoice(undefined)}>
-              返回
+              {uiText('返回')}
             </Button>
             <Button
               primary
@@ -453,11 +471,11 @@ export function CloudGpuPage({
             >
               {view.busy
                 ? cancelTasks
-                  ? '正在取消任务并关机…'
-                  : '正在关机…'
+                  ? uiText('正在取消任务并关机…')
+                  : uiText('正在关机…')
                 : cancelTasks
-                  ? '取消所有任务并关机'
-                  : '确认关机'}
+                  ? uiText('取消所有任务并关机')
+                  : uiText('确认关机')}
             </Button>
           </div>
         </Modal>
@@ -503,28 +521,35 @@ export function CloudGpuPage({
         />
       )}
       {selected && (
-        <Modal title="云实例详情" drawer onClose={() => setDetail(undefined)}>
+        <Modal title={uiText('云实例详情')} drawer onClose={() => setDetail(undefined)}>
           <h3>{selected.name}</h3>
-          <p>实例 ID：{selected.cloud!.instanceId}</p>
+          <p>{uiText('实例 ID：{0}', selected.cloud!.instanceId)}</p>
           <p className="cloud-url">ComfyUI：{selected.baseUrl}</p>
-          <p className="muted">此连接由云 GPU 配置管理，ComfyUI 模块中仅显示连接信息。</p>
+          <p className="muted">
+            {uiText('此连接由云 GPU 配置管理，ComfyUI 模块中仅显示连接信息。')}
+          </p>
           <Button
             disabled={view.busy || !!runtime?.operation}
             onClick={() => chooseShutdown(selected.id, false)}
           >
-            关机保留 GPU
+            {uiText('关机保留 GPU')}
           </Button>
           {runtime?.operation && (
             <>
               <p className="context-hint">
-                命令{runtime.operation.uncertain ? '结果待确认' : '已发送，等待状态更新'}
-                。若长时间没有变化，请先在仙宫云控制台核对。
+                {uiText('命令')}
+                {runtime.operation.uncertain
+                  ? uiText('结果待确认')
+                  : uiText('已发送，等待状态更新')}
+                {uiText('。若长时间没有变化，请先在仙宫云控制台核对。')}
               </p>
               <Button
                 onClick={async () => {
                   if (
                     await confirmAction(
-                      '已在仙宫云控制台确认上一条命令未执行，清除待确认状态？之后可以重新操作。',
+                      uiText(
+                        '已在仙宫云控制台确认上一条命令未执行，清除待确认状态？之后可以重新操作。',
+                      ),
                     )
                   )
                     return action(() =>
@@ -532,11 +557,11 @@ export function CloudGpuPage({
                     );
                 }}
               >
-                已核对，清除待确认命令
+                {uiText('已核对，清除待确认命令')}
               </Button>
             </>
           )}
-          <h3>关联工作流</h3>
+          <h3>{uiText('关联工作流')}</h3>
           {settings.workflows
             .filter(
               (workflow) =>
@@ -546,14 +571,14 @@ export function CloudGpuPage({
             .map((w) => (
               <p key={w.id}>{w.name}</p>
             ))}
-          <Button onClick={() => onComfy('workflow')}>前往工作流设置</Button>
-          <h3>操作记录</h3>
+          <Button onClick={() => onComfy('workflow')}>{uiText('前往工作流设置')}</Button>
+          <h3>{uiText('操作记录')}</h3>
           {runtime?.events
             .slice()
             .reverse()
             .map((e, i) => (
               <p key={i}>
-                <small>{new Date(e.at).toLocaleString()}</small>
+                <small>{new Date(e.at).toLocaleString(getInterfaceLanguage())}</small>
                 <br />
                 {e.message}
               </p>
@@ -579,30 +604,29 @@ function PlatformSettingsEditor({
   onClose: () => void;
   onSave: (input: Parameters<CloudService['savePlatformSettings']>[0]) => Promise<void>;
 }) {
-  const [name, setName] = useState(account?.name ?? ''),
-    [token, setToken] = useState(''),
-    [lookup, setLookup] = useState(''),
-    [retry, setRetry] = useState(0);
+  const [name, setName] = useState(account?.name ?? '');
+  const [token, setToken] = useState('');
+  const [lookup, setLookup] = useState<{ state: 'loading' | 'failed' | 'found'; name?: string }>();
+  const [retry, setRetry] = useState(0);
   const customName = useRef(!!account?.name && !['未设定昵称', '仙宫云'].includes(account.name)),
     currentToken = useRef('');
   useFormUnloadGuard(!!token || name !== (account?.name ?? ''));
   useEffect(() => {
     if (!token.trim() && !account) {
-      setLookup('');
+      setLookup(undefined);
       return;
     }
     let active = true;
-    setLookup('正在获取账号名称…');
+    setLookup({ state: 'loading' });
     const timer = setTimeout(() => {
       void unwrap(window.studio.cloud.lookupAccountName({ id: account?.id, token }))
         .then((result) => {
           if (!active || currentToken.current !== token) return;
           if (!customName.current) setName(result.name);
-          setLookup(`已获取平台昵称：${result.name}`);
+          setLookup({ state: 'found', name: result.name });
         })
         .catch(() => {
-          if (active && currentToken.current === token)
-            setLookup('获取失败，请检查令牌后重试，或手动填写账号名称。');
+          if (active && currentToken.current === token) setLookup({ state: 'failed' });
         });
     }, 600);
     return () => {
@@ -612,7 +636,7 @@ function PlatformSettingsEditor({
   }, [token, account?.id, retry]);
   return (
     <Modal
-      title="仙宫云设置"
+      title={uiText('仙宫云设置')}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -624,11 +648,11 @@ function PlatformSettingsEditor({
         }}
       >
         <Field
-          label="访问令牌"
+          label={uiText('访问令牌')}
           hint={
             account
-              ? '留空使用已保存的令牌，填写后自动获取账号名称。'
-              : '填写后自动获取账号名称，令牌仅加密保存在本机。'
+              ? uiText('留空使用已保存的令牌，填写后自动获取账号名称。')
+              : uiText('填写后自动获取账号名称，令牌仅加密保存在本机。')
           }
         >
           <Input
@@ -643,10 +667,13 @@ function PlatformSettingsEditor({
             required={!account}
           />
         </Field>
-        <Field label="账号名称（可选）" hint="自动读取仙宫云昵称，也可以手动修改。">
+        <Field
+          label={uiText('账号名称（可选）')}
+          hint={uiText('自动读取仙宫云昵称，也可以手动修改。')}
+        >
           <Input
             value={name}
-            placeholder="自动获取账号名称"
+            placeholder={uiText('自动获取账号名称')}
             onChange={(e) => {
               customName.current = !!e.target.value.trim();
               setName(e.target.value);
@@ -655,20 +682,24 @@ function PlatformSettingsEditor({
         </Field>
         {lookup && (
           <p className="muted" role="status">
-            {lookup}
-            {lookup.startsWith('获取失败') && (
+            {lookup.state === 'found'
+              ? uiText('已获取平台昵称：{0}', lookup.name)
+              : lookup.state === 'loading'
+                ? uiText('正在获取账号名称…')
+                : uiText('获取失败，请检查令牌后重试，或手动填写账号名称。')}
+            {lookup.state === 'failed' && (
               <Button small onClick={() => setRetry((n) => n + 1)}>
-                重新获取
+                {uiText('重新获取')}
               </Button>
             )}
           </p>
         )}
         <div className="modal-actions">
           <Button onClick={onClose} disabled={busy}>
-            取消
+            {uiText('取消')}
           </Button>
           <Button primary type="submit" disabled={busy}>
-            {busy ? '正在保存…' : '保存设置'}
+            {busy ? uiText('正在保存…') : uiText('保存设置')}
           </Button>
         </div>
       </form>
@@ -728,17 +759,17 @@ function ConnectionEditor({
     };
   }, [account.id]);
   async function editAccount() {
-    if (!dirty || (await confirmAction('放弃尚未保存的连接设置并编辑仙宫云账号？')))
+    if (!dirty || (await confirmAction(uiText('放弃尚未保存的连接设置并编辑仙宫云账号？'))))
       onEditAccount();
   }
   return (
     <Modal
-      title="连接已有仙宫云实例"
+      title={uiText('连接已有仙宫云实例')}
       onClose={() => {
         if (!busy) onClose();
       }}
       headerActions={
-        <Button small disabled={busy} aria-label="仙宫云设置" onClick={editAccount}>
+        <Button small disabled={busy} aria-label={uiText('仙宫云设置')} onClick={editAccount}>
           <Settings2 size={15} />
           {account.name}
         </Button>
@@ -759,7 +790,7 @@ function ConnectionEditor({
           });
         }}
       >
-        <Field label="已有实例">
+        <Field label={uiText('已有实例')}>
           <NativeSelect
             value={instanceId}
             onChange={(e) => {
@@ -770,22 +801,22 @@ function ConnectionEditor({
               setAuth('');
             }}
           >
-            <option value="">{loading ? '正在读取…' : '请选择实例'}</option>
+            <option value="">{loading ? uiText('正在读取…') : uiText('请选择实例')}</option>
             {instances.map((i) => (
               <option key={i.id} value={i.id}>
-                {i.name} · {INSTANCE_STATUS[i.status] ?? i.status}
+                {i.name} · {uiText(INSTANCE_STATUS[i.status]) ?? i.status}
               </option>
             ))}
           </NativeSelect>
         </Field>
         {error && <p className="inline-error">{error}</p>}
-        {!loading && !error && !instances.length && <p>此账号暂无已有实例。</p>}
-        <Field label="连接名称" hint="选择实例后自动使用 GPU 型号，可修改。">
+        {!loading && !error && !instances.length && <p>{uiText('此账号暂无已有实例。')}</p>}
+        <Field label={uiText('连接名称')} hint={uiText('选择实例后自动使用 GPU 型号，可修改。')}>
           <Input value={name} onChange={(e) => setName(e.target.value)} required />
         </Field>
         <Field
-          label="ComfyUI 访问地址"
-          hint="自动使用实例的 ComfyUI 地址；平台未提供时可手动填写。"
+          label={uiText('ComfyUI 访问地址')}
+          hint={uiText('自动使用实例的 ComfyUI 地址；平台未提供时可手动填写。')}
         >
           <Input
             placeholder="https://…"
@@ -795,8 +826,8 @@ function ConnectionEditor({
           />
         </Field>
         <Field
-          label="ComfyUI Authorization（可选）"
-          hint="与仙宫云访问令牌分别保存。保存后可在云 GPU 的连接设置中管理请求头。"
+          label={uiText('ComfyUI Authorization（可选）')}
+          hint={uiText('与仙宫云访问令牌分别保存。保存后可在云 GPU 的连接设置中管理请求头。')}
         >
           <Input
             type="password"
@@ -807,14 +838,14 @@ function ConnectionEditor({
         </Field>
         <div className="modal-actions">
           <Button onClick={onClose} disabled={busy}>
-            取消
+            {uiText('取消')}
           </Button>
           <Button
             primary
             type="submit"
             disabled={busy || loading || !instanceId || !name.trim() || !url.trim()}
           >
-            保存连接
+            {uiText('保存连接')}
           </Button>
         </div>
       </form>
@@ -842,15 +873,15 @@ function ExistingConnectionEditor({
     JSON.stringify(headers) !== JSON.stringify(service.headers);
   useFormUnloadGuard(dirty);
   const close = async () => {
-    if (!busy && (!dirty || (await confirmAction('放弃尚未保存的连接设置？')))) onClose();
+    if (!busy && (!dirty || (await confirmAction(uiText('放弃尚未保存的连接设置？'))))) onClose();
   };
   return (
-    <Modal title="云 GPU 连接设置" wide onClose={close}>
-      <p className="muted">仙宫云 · 实例 {service.cloud?.instanceId}</p>
-      <Field label="连接名称">
+    <Modal title={uiText('云 GPU 连接设置')} wide onClose={close}>
+      <p className="muted">{uiText('仙宫云 · 实例 {0}', service.cloud?.instanceId)}</p>
+      <Field label={uiText('连接名称')}>
         <Input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
       </Field>
-      <Field label="ComfyUI 访问地址">
+      <Field label={uiText('ComfyUI 访问地址')}>
         <Input
           value={url}
           onChange={(e) => setUrl(e.target.value)}
@@ -861,7 +892,7 @@ function ExistingConnectionEditor({
       <HeaderEditor headers={headers} onChange={setHeaders} />
       <div className="modal-actions">
         <Button disabled={busy} onClick={close}>
-          取消
+          {uiText('取消')}
         </Button>
         <Button
           primary
@@ -876,7 +907,7 @@ function ExistingConnectionEditor({
             })
           }
         >
-          保存连接
+          {uiText('保存连接')}
         </Button>
       </div>
     </Modal>

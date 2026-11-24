@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { assetSummary } from '../../shared/asset-content';
 import { isEpisodeAsset } from '../../shared/asset-scope';
 import React, { useState } from 'react';
@@ -60,13 +61,15 @@ export function AssetConflictDialog({
   const complete = conflicts.every((c) => targets[c.rowIndex] && choices[c.rowIndex]);
   return (
     <Modal
-      title="处理同名资产"
+      title={uiText('处理同名资产')}
       wide
       onClose={() => {
         if (!busy) onClose();
       }}
     >
-      <p className="muted">发现 {conflicts.length} 个同名条目。请选择处理方式，确认后统一应用。</p>
+      <p className="muted">
+        {uiText('发现 {0} 个同名条目。请选择处理方式，确认后统一应用。', conflicts.length)}
+      </p>
       <div className="ea-conflicts">
         {conflicts.map(({ row, rowIndex, candidates }) => {
           const target = candidates.find((a) => a.id === targets[rowIndex]),
@@ -74,17 +77,21 @@ export function AssetConflictDialog({
               versions.find((v) => v.id === target?.adoptedVersionId) ??
               versions.filter((v) => v.assetId === target?.id).at(-1);
           return (
-            <article className="ea-conflict" key={rowIndex} aria-label={`同名资产 ${row.name}`}>
+            <article
+              className="ea-conflict"
+              key={rowIndex}
+              aria-label={uiText('同名资产 {0}', row.name)}
+            >
               <div className="ea-section-title">
                 <h3>{row.name}</h3>
                 <span className="muted">
                   {target?.videoId
-                    ? '本集资产'
+                    ? uiText('本集资产')
                     : target && isEpisodeAsset(target, videoId)
-                      ? '本集使用的共享素材 · 修改同步到共享库'
+                      ? uiText('本集使用的共享素材 · 修改同步到共享库')
                       : target
-                        ? '共享来源 · 应用于本集副本'
-                        : '请选择目标资产'}
+                        ? uiText('共享来源 · 应用于本集副本')
+                        : uiText('请选择目标资产')}
                 </span>
               </div>
               {candidates.length > 1 && (
@@ -104,26 +111,28 @@ export function AssetConflictDialog({
                       }}
                     >
                       {targets[rowIndex] === a.id && <Check size={14} />}{' '}
-                      {a.videoId ? '本集' : '共享'} · {a.name} ·{' '}
-                      {assetSummary(a).slice(0, 35) || '无描述'}
+                      {a.videoId ? uiText('本集') : uiText('共享')} · {a.name} ·{' '}
+                      {assetSummary(a).slice(0, 35) || uiText('无描述')}
                     </Button>
                   ))}
                 </div>
               )}
               <div className="ea-conflict-compare">
                 <section>
-                  <h4>已有内容</h4>
-                  {image && <MediaImage fileId={image.fileId} alt={`${row.name} 已采用图片`} />}
-                  <strong>描述</strong>
+                  <h4>{uiText('已有内容')}</h4>
+                  {image && (
+                    <MediaImage fileId={image.fileId} alt={uiText('{0} 已采用图片', row.name)} />
+                  )}
+                  <strong>{uiText('描述')}</strong>
                   <p>{(target && assetSummary(target)) || '—'}</p>
-                  <strong>提示词</strong>
+                  <strong>{uiText('提示词')}</strong>
                   <p>{target?.prompt || '—'}</p>
                 </section>
                 <section>
-                  <h4>本次提取</h4>
-                  <strong>描述</strong>
+                  <h4>{uiText('本次提取')}</h4>
+                  <strong>{uiText('描述')}</strong>
                   <p>{assetSummary(row) || '—'}</p>
-                  <strong>提示词</strong>
+                  <strong>{uiText('提示词')}</strong>
                   <p>{row.prompt || '—'}</p>
                 </section>
               </div>
@@ -139,7 +148,7 @@ export function AssetConflictDialog({
                   >
                     <span>
                       <Icon size={16} />
-                      {label}
+                      {uiText(label)}
                       {choices[rowIndex] === key && <Check size={15} />}
                     </span>
                     <small>{help}</small>
@@ -156,11 +165,13 @@ export function AssetConflictDialog({
         </p>
       )}
       <p className="muted">
-        新图使用项目图片工作流，生成完成后手动采用。其他共享素材创建本集副本；从本集升级的共享素材直接更新，修改同步到共享库。
+        {uiText(
+          '新图使用项目图片工作流，生成完成后手动采用。其他共享素材创建本集副本；从本集升级的共享素材直接更新，修改同步到共享库。',
+        )}
       </p>
       <div className="modal-actions">
         <Button disabled={busy} onClick={onClose}>
-          返回修改清单
+          {uiText('返回修改清单')}
         </Button>
         <Button
           primary
@@ -177,7 +188,7 @@ export function AssetConflictDialog({
             )
           }
         >
-          应用选择并确认
+          {uiText('应用选择并确认')}
         </Button>
       </div>
     </Modal>

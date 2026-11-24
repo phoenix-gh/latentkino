@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import {
   Download,
@@ -55,8 +56,8 @@ const EMPTY_IMAGE_DRAFT: ImageDraft = {
 
 /** 接口未返回进度时只展示真实阶段，不用计时器伪造百分比。 */
 function imageTaskLabel(job: ToolHistoryItem): string {
-  if (job.followUpStoppedAt) return '已停止跟进';
-  if (job.cancelRequested && isJobFollowUpActive(job)) return '取消中';
+  if (job.followUpStoppedAt) return uiText('已停止跟进');
+  if (job.cancelRequested && isJobFollowUpActive(job)) return uiText('取消中');
   const label = STATUS[job.status] ?? job.status;
   return job.status === 'running' && Number.isFinite(job.progress)
     ? `${label} · ${Math.round(Math.max(0, Math.min(100, job.progress!)))}%`
@@ -112,10 +113,17 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
         )
       : undefined;
   const sizeDescription = selectedImageModel
-    ? `实际提交尺寸：${imageSizePromptText(imageToolApiSize(selectedImageModel.model, requestedSpec))}。按模型支持尺寸匹配，优先保持比例，再匹配分辨率。`
+    ? uiText(
+        '实际提交尺寸：{0}。按模型支持尺寸匹配，优先保持比例，再匹配分辨率。',
+        imageSizePromptText(imageToolApiSize(selectedImageModel.model, requestedSpec)),
+      )
     : effectiveTarget?.source === 'workflow'
-      ? `工作流尺寸：${requestedSpec.width} × ${requestedSpec.height}，按长边计算分辨率。`
-      : '请选择可用的生图方式。';
+      ? uiText(
+          '工作流尺寸：{0} × {1}，按长边计算分辨率。',
+          requestedSpec.width,
+          requestedSpec.height,
+        )
+      : uiText('请选择可用的生图方式。');
   const targets = [
     ...settings.workflows
       .filter((workflow) => workflow.enabled && workflow.outputType === 'image')
@@ -151,13 +159,13 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     onError: showNotice,
     onFiles: async (files) => {
       if (files.some((file) => toolMediaKind(file.name) !== 'image'))
-        throw new Error('图片生成只接受参考图片。');
+        throw new Error(uiText('图片生成只接受参考图片。'));
       setImporting(true);
       try {
         const media = await importPastedFiles(files, 'h3-image');
         addReferences(media);
         setFavoritesOpen(false);
-        showNotice(`已添加 ${media.length} 张参考图片。`);
+        showNotice(uiText('已添加 {0} 张参考图片。', media.length));
       } finally {
         setImporting(false);
       }
@@ -169,11 +177,11 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   /** 外部 agent 只覆盖它给出的字段，生图方式等其余输入保持不变。 */
   function applyAgentDraft(agentDraft: AgentImageDraft) {
     setDraft((current) => ({ ...current, ...agentDraft }));
-    showNotice('已填入外部 agent 提供的提示词，请检查后生成。');
+    showNotice(uiText('已填入外部 agent 提供的提示词，请检查后生成。'));
   }
   function resetDraft() {
     setDraft(EMPTY_IMAGE_DRAFT);
-    showNotice('已清空图片生成输入。');
+    showNotice(uiText('已清空图片生成输入。'));
     document.getElementById('image-tool-prompt')?.focus();
   }
   function addReferences(media: ToolMedia[]) {
@@ -188,7 +196,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     try {
       const image = await unwrap(window.studio.h3Tool.importHistoryImage({ resultId }));
       addReferences([image]);
-      showNotice('已加入参考图片。');
+      showNotice(uiText('已加入参考图片。'));
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -201,7 +209,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     try {
       const selection = await unwrap(
         window.studio.desktop.chooseFiles({
-          title: '选择参考图片',
+          title: uiText('选择参考图片'),
           kind: 'open',
           extensions: ['png', 'jpg', 'jpeg', 'webp'],
           multiple: true,
@@ -225,7 +233,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   }
   async function generate() {
     if (pending) return;
-    if (!draft.prompt.trim()) return showNotice('请先填写图片提示词。');
+    if (!draft.prompt.trim()) return showNotice(uiText('请先填写图片提示词。'));
     setPending(true);
     try {
       const job = await unwrap(window.studio.h3Tool.generateImage(draft));
@@ -233,7 +241,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
       setSubmittedTask({ ...job, results: [] });
       setSelectedId(job.id);
       setOffset(0);
-      showNotice('图片任务已加入队列。');
+      showNotice(uiText('图片任务已加入队列。'));
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
     } finally {
@@ -262,10 +270,10 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
     try {
       if (
         !(await confirmAction(
-          '删除这条图片生成历史及其生成文件？已导出的文件和输入参考图会保留。',
+          uiText('删除这条图片生成历史及其生成文件？已导出的文件和输入参考图会保留。'),
           {
-            title: '删除图片历史',
-            confirmLabel: '删除',
+            title: uiText('删除图片历史'),
+            confirmLabel: uiText('删除'),
           },
         ))
       )
@@ -280,8 +288,11 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
       if (history.items.length === 1 && offset) setOffset(Math.max(0, offset - 20));
       showNotice(
         removed.failedFiles.length
-          ? `历史记录已删除，${removed.failedFiles.length} 个文件未能删除，请检查文件占用。`
-          : '图片历史记录和生成文件已删除。',
+          ? uiText(
+              '历史记录已删除，{0} 个文件未能删除，请检查文件占用。',
+              removed.failedFiles.length,
+            )
+          : uiText('图片历史记录和生成文件已删除。'),
       );
     } catch (error) {
       showNotice(error instanceof Error ? error.message : String(error));
@@ -292,10 +303,10 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
   return (
     <section className="h3-tool-page image-tool-page">
       <div className="page-heading">
-        <h1>图片生成</h1>
+        <h1>{uiText('图片生成')}</h1>
       </div>
       <div className="h3-tool-layout">
-        <section className="h3-tool-controls" aria-label="图片生成输入">
+        <section className="h3-tool-controls" aria-label={uiText('图片生成输入')}>
           <div className="image-tool-editor">
             <section>
               <div className="image-tool-references">
@@ -304,7 +315,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     <ToolReferenceImage media={media} />
                     <button
                       className="image-tool-reference-remove"
-                      aria-label={`移除参考图片 ${index + 1}`}
+                      aria-label={uiText('移除参考图片 {0}', index + 1)}
                       onClick={() =>
                         setDraft((current) => ({
                           ...current,
@@ -321,33 +332,35 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                 <button
                   type="button"
                   className="h3-material-placeholder"
-                  title="选择参考图片，或按 Ctrl+V 粘贴"
+                  title={uiText('选择参考图片，或按 Ctrl+V 粘贴')}
                   disabled={importing}
                   onClick={() => setFavoritesOpen(true)}
                 >
                   <Plus size={23} />
-                  <span>{importing ? '正在添加…' : '添加参考素材'}</span>
+                  <span>{importing ? uiText('正在添加…') : uiText('添加参考素材')}</span>
                 </button>
               </div>
             </section>
             <div className="image-tool-prompt">
               <div className="image-tool-composer">
                 <label className="image-tool-composer-label" htmlFor="image-tool-prompt">
-                  画面描述
+                  {uiText('画面描述')}
                 </label>
                 <ToolImagePromptInput
                   className="rounded-none border-0 bg-transparent px-4 shadow-none focus-visible:ring-0 dark:bg-transparent"
                   id="image-tool-prompt"
-                  aria-label="图片提示词"
+                  aria-label={uiText('图片提示词')}
                   value={draft.prompt}
                   onValueChange={(prompt) => setDraft((current) => ({ ...current, prompt }))}
-                  placeholder="描述画面内容、构图、风格；使用参考图时说明希望保留和修改的部分"
+                  placeholder={uiText(
+                    '描述画面内容、构图、风格；使用参考图时说明希望保留和修改的部分',
+                  )}
                 />
                 <div className="image-tool-composer-toolbar">
                   <div className="image-tool-options">
                     <NativeSelect
                       className="border-0 bg-transparent shadow-none dark:bg-transparent"
-                      aria-label="生图方式"
+                      aria-label={uiText('生图方式')}
                       value={draft.target ? JSON.stringify(draft.target) : ''}
                       onChange={(event) =>
                         setDraft((current) => ({
@@ -356,7 +369,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                         }))
                       }
                     >
-                      <option value="">默认生图方式</option>
+                      <option value="">{uiText('默认生图方式')}</option>
                       {targets.map((target) => (
                         <option key={target.value} value={target.value}>
                           {target.label}
@@ -365,7 +378,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     </NativeSelect>
                     <NativeSelect
                       className="border-0 bg-transparent shadow-none dark:bg-transparent"
-                      aria-label="图片比例"
+                      aria-label={uiText('图片比例')}
                       value={draft.aspectRatio}
                       onChange={(event) =>
                         setDraft((current) => ({ ...current, aspectRatio: event.target.value }))
@@ -379,7 +392,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     </NativeSelect>
                     <NativeSelect
                       className="border-0 bg-transparent shadow-none dark:bg-transparent"
-                      aria-label="图片分辨率"
+                      aria-label={uiText('图片分辨率')}
                       title={sizeDescription}
                       value={draft.resolution}
                       onChange={(event) =>
@@ -409,9 +422,9 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     <Button
                       disabled={pending || importing}
                       onClick={resetDraft}
-                      title="清空描述和参考图，恢复默认生成参数"
+                      title={uiText('清空描述和参考图，恢复默认生成参数')}
                     >
-                      清空
+                      {uiText('清空')}
                     </Button>
                     <Button
                       primary
@@ -420,7 +433,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                       onClick={generate}
                     >
                       <Sparkles size={16} />
-                      生成图片
+                      {uiText('生成图片')}
                     </Button>
                   </div>
                 </div>
@@ -428,20 +441,24 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
             </div>
           </div>
         </section>
-        <aside className="h3-tool-output" aria-label="图片预览与生成历史">
+        <aside className="h3-tool-output" aria-label={uiText('图片预览与生成历史')}>
           <section className="h3-preview-panel">
             <div className="h3-section-heading">
-              <h2>图片预览</h2>
+              <h2>{uiText('图片预览')}</h2>
             </div>
             <div className="h3-video-preview">
               {fileId ? (
                 <button
                   className="image-tool-preview-button"
-                  aria-label="放大查看生成图片"
-                  title="点击放大"
+                  aria-label={uiText('放大查看生成图片')}
+                  title={uiText('点击放大')}
                   onClick={() => setZoomFileId(fileId)}
                 >
-                  <img className="image-tool-preview" src={mediaUrl(fileId)} alt="生成图片预览" />
+                  <img
+                    className="image-tool-preview"
+                    src={mediaUrl(fileId)}
+                    alt={uiText('生成图片预览')}
+                  />
                 </button>
               ) : (
                 <div className="h3-preview-empty">
@@ -453,18 +470,18 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                   {current ? (
                     <>
                       <strong role="status" aria-live="polite">
-                        {imageTaskLabel(current)}
+                        {uiText(imageTaskLabel(current))}
                       </strong>
                       <span>{current.snapshot.prompt}</span>
                       {current.error && (
                         <details className="image-tool-task-error">
-                          <summary>查看任务详情</summary>
+                          <summary>{uiText('查看任务详情')}</summary>
                           {current.error}
                         </details>
                       )}
                     </>
                   ) : (
-                    <span>生成的图片会显示在这里</span>
+                    <span>{uiText('生成的图片会显示在这里')}</span>
                   )}
                 </div>
               )}
@@ -483,7 +500,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     )}
                     <Button
                       small
-                      title="恢复本次输入"
+                      title={uiText('恢复本次输入')}
                       onClick={() => {
                         const input = current.snapshot.tool!.input;
                         setDraft({
@@ -496,12 +513,12 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                       }}
                     >
                       <RotateCcw size={14} />
-                      恢复输入
+                      {uiText('恢复输入')}
                     </Button>
                     {fileId && (
                       <Button small onClick={save}>
                         <Download size={14} />
-                        保存图片
+                        {uiText('保存图片')}
                       </Button>
                     )}
                   </div>
@@ -509,12 +526,14 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
               )}
             </div>
           </section>
-          <section className="h3-history-panel" aria-label="图片生成历史">
+          <section className="h3-history-panel" aria-label={uiText('图片生成历史')}>
             <div className="h3-section-heading">
-              <h2>生成历史</h2>
+              <h2>{uiText('生成历史')}</h2>
               <div className="h3-history-comparison-actions">
                 <small className="muted">
-                  {comparing ? `已选 ${comparisonImages.length} 张` : `${history.total} 次生成`}
+                  {comparing
+                    ? uiText('已选 {0} 张', comparisonImages.length)
+                    : uiText('{0} 次生成', history.total)}
                 </small>
                 {comparing && (
                   <Button
@@ -522,7 +541,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     disabled={comparisonImages.length < 2}
                     onClick={() => setComparisonOpen(true)}
                   >
-                    滑动对比
+                    {uiText('滑动对比')}
                   </Button>
                 )}
                 <Button
@@ -533,7 +552,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                     setComparisonImages([]);
                   }}
                 >
-                  {comparing ? '取消对比' : '对比图片'}
+                  {comparing ? uiText('取消对比') : uiText('对比图片')}
                 </Button>
               </div>
             </div>
@@ -556,8 +575,8 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                   <button
                     className={`h3-history-item${current?.id === item.id ? ' selected' : ''}`}
                     aria-pressed={current?.id === item.id}
-                    aria-label={`查看图片任务 ${item.id}`}
-                    title="双击查看图片和提示词"
+                    aria-label={uiText('查看图片任务 {0}', item.id)}
+                    title={uiText('双击查看图片和提示词')}
                     onClick={() => setSelectedId(item.id)}
                     onDoubleClick={() => setDetailId(item.id)}
                     onKeyDown={(event) => {
@@ -570,7 +589,7 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                   >
                     <div className="h3-history-cover">
                       {item.results[0] ? (
-                        <img src={mediaUrl(item.results[0].fileId)} alt="历史生成图片" />
+                        <img src={mediaUrl(item.results[0].fileId)} alt={uiText('历史生成图片')} />
                       ) : (
                         <span className="h3-history-placeholder">
                           {isJobFollowUpActive(item) ? (
@@ -578,40 +597,50 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
                           ) : (
                             <ImagePlus size={24} />
                           )}
-                          <span>{imageTaskLabel(item)}</span>
+                          <span>{uiText(imageTaskLabel(item))}</span>
                         </span>
                       )}
                     </div>
                     <div className="h3-history-caption">
-                      <small>{item.snapshot.mode === 'Reference' ? '参考生图' : '文生图'}</small>
-                      <small>{new Date(item.createdAt).toLocaleString('zh-CN')}</small>
+                      <small>
+                        {item.snapshot.mode === 'Reference' ? uiText('参考生图') : uiText('文生图')}
+                      </small>
+                      <small>
+                        {new Date(item.createdAt).toLocaleString(getInterfaceLanguage())}
+                      </small>
                     </div>
                   </button>
                   {comparing && (
                     <label className="h3-history-compare-select">
                       <input
                         type="checkbox"
-                        aria-label={`选择对比图片 ${item.id}`}
+                        aria-label={uiText('选择对比图片 {0}', item.id)}
                         checked={comparisonImages.some((image) => image.id === item.id)}
                         disabled={!item.results[0]}
                         onChange={() =>
                           toggleComparison({
                             id: item.id,
                             fileId: item.results[0].fileId,
-                            label: `图片 ${offset + index + 1} · ${new Date(item.createdAt).toLocaleString('zh-CN')}`,
+                            label: uiText(
+                              '图片 {0} · {1}',
+                              offset + index + 1,
+                              new Date(item.createdAt).toLocaleString(getInterfaceLanguage()),
+                            ),
                           })
                         }
                       />
-                      对比
+                      {uiText('对比')}
                     </label>
                   )}
                   {!comparing && (
                     <button
                       type="button"
                       className="h3-history-delete"
-                      aria-label="删除图片历史"
+                      aria-label={uiText('删除图片历史')}
                       title={
-                        isJobFollowUpActive(item) ? '任务结束后可删除' : '删除历史记录和生成文件'
+                        isJobFollowUpActive(item)
+                          ? uiText('任务结束后可删除')
+                          : uiText('删除历史记录和生成文件')
                       }
                       disabled={!!removingId || isJobFollowUpActive(item)}
                       onClick={() => void deleteHistory(item)}
@@ -625,14 +654,14 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
             {history.total > 20 && (
               <div className="h3-history-paging">
                 <Button small disabled={!offset} onClick={() => setOffset(offset - 20)}>
-                  上一页
+                  {uiText('上一页')}
                 </Button>
                 <Button
                   small
                   disabled={offset + 20 >= history.total}
                   onClick={() => setOffset(offset + 20)}
                 >
-                  下一页
+                  {uiText('下一页')}
                 </Button>
               </div>
             )}
@@ -654,36 +683,43 @@ export function ImageToolPage({ settings }: { settings: Settings }) {
         <ActionMenu
           left={historyMenu.left}
           top={historyMenu.top}
-          label="历史图片操作"
+          label={uiText('历史图片操作')}
           actions={[
-            { label: '作为参考图片', onSelect: () => void useHistoryImage(historyMenu.resultId) },
+            {
+              label: uiText('作为参考图片'),
+              onSelect: () => void useHistoryImage(historyMenu.resultId),
+            },
           ]}
           onClose={() => setHistoryMenu(undefined)}
         />
       )}
       <NoticeToast key={notice.sequence} message={notice.message} />
       {detail && (
-        <Modal title="图片生成详情" wide onClose={() => setDetailId(undefined)}>
+        <Modal title={uiText('图片生成详情')} wide onClose={() => setDetailId(undefined)}>
           <div className="image-history-detail">
             <div className="image-history-detail-preview">
               {detail.results[0] ? (
-                <img src={mediaUrl(detail.results[0].fileId)} alt="本次生成图片" />
+                <img src={mediaUrl(detail.results[0].fileId)} alt={uiText('本次生成图片')} />
               ) : (
-                <span className="muted">{imageTaskLabel(detail)} · 暂无生成图片</span>
+                <span className="muted">
+                  {uiText(imageTaskLabel(detail))} {uiText('· 暂无生成图片')}
+                </span>
               )}
             </div>
-            <section aria-label="生成提示词">
-              <h3>提示词</h3>
+            <section aria-label={uiText('生成提示词')}>
+              <h3>{uiText('提示词')}</h3>
               <p>
-                {detail.snapshot.prompt || detail.snapshot.tool?.input.prompt || '未记录提示词'}
+                {detail.snapshot.prompt ||
+                  detail.snapshot.tool?.input.prompt ||
+                  uiText('未记录提示词')}
               </p>
             </section>
           </div>
         </Modal>
       )}
       {zoomFileId && (
-        <Modal title="生成图片大图预览" wide onClose={() => setZoomFileId(undefined)}>
-          <ImageViewer src={mediaUrl(zoomFileId)} alt="生成图片原图" />
+        <Modal title={uiText('生成图片大图预览')} wide onClose={() => setZoomFileId(undefined)}>
+          <ImageViewer src={mediaUrl(zoomFileId)} alt={uiText('生成图片原图')} />
         </Modal>
       )}
       {comparisonOpen && (

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useRef, useState, type ReactNode } from 'react';
 import { ImagePlus, Sparkles, WandSparkles, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -70,7 +71,7 @@ export function ImageDescriptionComposer({
   }
   return (
     <fieldset className="image-description-composer" disabled={disabled}>
-      <label className="image-description-label">画面描述</label>
+      <label className="image-description-label">{uiText('画面描述')}</label>
       <ReferenceDescriptionEditor
         value={value}
         onChange={onChange}
@@ -78,14 +79,14 @@ export function ImageDescriptionComposer({
         disabled={disabled}
       />
       {references.length > 0 && (
-        <div className="image-reference-list" aria-label="已上传参考图">
+        <div className="image-reference-list" aria-label={uiText('已上传参考图')}>
           {references.map((image, index) => (
             <div className="image-reference-item" key={image.id}>
-              <MediaImage fileId={image.fileId} alt={`图${index + 1}`} />
-              <span>图{index + 1}</span>
+              <MediaImage fileId={image.fileId} alt={uiText('图{0}', index + 1)} />
+              <span>{uiText('图{0}', index + 1)}</span>
               <button
                 type="button"
-                aria-label={`移除参考图 图${index + 1}`}
+                aria-label={uiText('移除参考图 图{0}', index + 1)}
                 onClick={() => removeReference(image)}
               >
                 <X size={13} />
@@ -98,8 +99,8 @@ export function ImageDescriptionComposer({
         <Button
           small
           className="image-reference-upload"
-          aria-label="上传参考图"
-          title="上传参考图"
+          aria-label={uiText('上传参考图')}
+          title={uiText('上传参考图')}
           disabled={disabled || uploading}
           onClick={() => void uploadReferences()}
         >
@@ -114,8 +115,8 @@ export function ImageDescriptionComposer({
           <Button
             small
             className="image-description-expand"
-            aria-label="扩写"
-            title="扩写"
+            aria-label={uiText('扩写')}
+            title={uiText('扩写')}
             disabled={disabled || expandDisabled || expanding}
             loading={expanding}
             onClick={onExpand}
@@ -130,7 +131,7 @@ export function ImageDescriptionComposer({
             onClick={onGenerate}
           >
             {!generating && <Sparkles size={15} />}
-            {generating ? '生成中…' : '生成'}
+            {generating ? uiText('生成中…') : uiText('生成')}
           </Button>
         </div>
       </div>

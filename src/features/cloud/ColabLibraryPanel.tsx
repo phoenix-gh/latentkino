@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '../../renderer/ui';
 import { confirmAction } from '../../renderer/dialogs';
@@ -34,15 +35,15 @@ function modelDownloadStatus(
 ) {
   switch (job?.status) {
     case 'queued':
-      return '排队中 · 第 ' + (queuedJobIds.indexOf(job.id) + 1) + ' 位';
+      return uiText('排队中 · 第 {0} 位', queuedJobIds.indexOf(job.id) + 1);
     case 'running':
-      return progress || '正在准备下载…';
+      return progress || uiText('正在准备下载…');
     case 'failed':
-      return job.error ? '下载失败 · ' + job.error : '下载失败';
+      return job.error ? uiText('下载失败 · ') + job.error : uiText('下载失败');
     case 'done':
-      return '下载完成';
+      return uiText('下载完成');
     case 'cancelled':
-      return '已取消';
+      return uiText('已取消');
   }
 }
 export function ColabLibraryPanel({
@@ -70,7 +71,7 @@ export function ColabLibraryPanel({
     if (logView.current) logView.current.scrollTop = logView.current.scrollHeight;
   }, [logText]);
   async function removePlugin(repo: string) {
-    if (await confirmAction('删除插件目录 ' + repo.split('/').pop() + '？'))
+    if (await confirmAction(uiText('删除插件目录 ') + repo.split('/').pop() + '？'))
       await save({ kind: 'plugin', repo, installed: false });
   }
   const repositories = new Map(pluginSources.map((url) => [url.toLowerCase(), url]));
@@ -85,8 +86,10 @@ export function ColabLibraryPanel({
   return view === 'plugins' ? (
     <>
       <div className="colab-list-heading">
-        <h4>插件目录</h4>
-        <span>{library.plugins.filter((plugin) => plugin.installed).length} 个已加入</span>
+        <h4>{uiText('插件目录')}</h4>
+        <span>
+          {uiText('{0} 个已加入', library.plugins.filter((plugin) => plugin.installed).length)}
+        </span>
       </div>
       <div className="colab-library-list">
         {repos.map((repo) => {
@@ -102,7 +105,7 @@ export function ColabLibraryPanel({
               </div>
               {!job && (
                 <small className="colab-membership" data-included={enabled}>
-                  {enabled ? '已加入' : '可安装'}
+                  {enabled ? uiText('已加入') : uiText('可安装')}
                 </small>
               )}
               {job && (
@@ -113,24 +116,24 @@ export function ColabLibraryPanel({
                     setSelectedLog(job.id);
                     logView.current?.scrollIntoView({ block: 'nearest' });
                   }}
-                  title="查看插件执行日志"
+                  title={uiText('查看插件执行日志')}
                 >
                   {job.status === 'running'
                     ? job.installed
-                      ? '安装中…'
-                      : '删除中…'
+                      ? uiText('安装中…')
+                      : uiText('删除中…')
                     : job.status === 'queued'
-                      ? '排队中 · 第 ' + (queuedJobIds.indexOf(job.id) + 1) + ' 位'
+                      ? uiText('排队中 · 第 {0} 位', queuedJobIds.indexOf(job.id) + 1)
                       : job.status === 'failed'
-                        ? '失败 · 查看日志'
+                        ? uiText('失败 · 查看日志')
                         : job.status === 'cancelled'
-                          ? '已取消'
-                          : '查看日志'}
+                          ? uiText('已取消')
+                          : uiText('查看日志')}
                 </button>
               )}
               {job?.status === 'queued' ? (
                 <Button small onClick={() => void cancelPlugin(job.id)}>
-                  取消排队
+                  {uiText('取消排队')}
                 </Button>
               ) : (
                 <Button
@@ -142,7 +145,11 @@ export function ColabLibraryPanel({
                       : void save({ kind: 'plugin', repo, installed: true })
                   }
                 >
-                  {job?.status === 'running' ? '执行中' : enabled ? '移除' : '安装'}
+                  {job?.status === 'running'
+                    ? uiText('执行中')
+                    : enabled
+                      ? uiText('移除')
+                      : uiText('安装')}
                 </Button>
               )}
             </div>
@@ -152,15 +159,15 @@ export function ColabLibraryPanel({
       {log && (
         <>
           <div className="colab-log-heading">
-            <h4>插件执行日志 · {log.repo.split('/').pop()}</h4>
+            <h4>{uiText('插件执行日志 · {0}', log.repo.split('/').pop())}</h4>
             {selectedLog && running && running.id !== selectedLog && (
               <Button small onClick={() => setSelectedLog('')}>
-                查看当前任务
+                {uiText('查看当前任务')}
               </Button>
             )}
           </div>
-          <pre ref={logView} aria-label="插件执行日志" className="colab-log">
-            {logText || (log.status === 'cancelled' ? '任务已取消' : '等待执行')}
+          <pre ref={logView} aria-label={uiText('插件执行日志')} className="colab-log">
+            {logText || (log.status === 'cancelled' ? uiText('任务已取消') : uiText('等待执行'))}
           </pre>
         </>
       )}
@@ -168,8 +175,8 @@ export function ColabLibraryPanel({
   ) : (
     <>
       <div className="colab-list-heading">
-        <h4>已收录模型</h4>
-        {hasWorkspace && <span>{library.models.length} 个已加入开机清单</span>}
+        <h4>{uiText('已收录模型')}</h4>
+        {hasWorkspace && <span>{uiText('{0} 个已加入开机清单', library.models.length)}</span>}
       </div>
       <div className="colab-library-list">
         {models.map(({ model: preset, size }) => {
@@ -204,7 +211,7 @@ export function ColabLibraryPanel({
                       })
                     }
                   />{' '}
-                  保存到 Drive
+                  {uiText('保存到 Drive')}
                 </label>
               )}
               {job?.status === 'queued' ? (
@@ -213,23 +220,27 @@ export function ColabLibraryPanel({
                   small
                   onClick={() => save({ kind: 'cancelModelDownload', id: job.id })}
                 >
-                  取消排队
+                  {uiText('取消排队')}
                 </Button>
               ) : (
                 <Button
                   key="download"
                   small
                   disabled={queueDisabled || !runtimeRunning || job?.status === 'running'}
-                  title={runtimeRunning ? '下载到当前 Colab 运行时' : '请先启动 Colab 运行时'}
+                  title={
+                    runtimeRunning
+                      ? uiText('下载到当前 Colab 运行时')
+                      : uiText('请先启动 Colab 运行时')
+                  }
                   onClick={() =>
                     save({ kind: 'downloadModel', category: model.category, name: model.name })
                   }
                 >
                   {job?.status === 'running'
-                    ? '下载中…'
+                    ? uiText('下载中…')
                     : job?.status === 'failed'
-                      ? '重试下载'
-                      : '立即下载'}
+                      ? uiText('重试下载')
+                      : uiText('立即下载')}
                 </Button>
               )}
               <Button
@@ -248,7 +259,7 @@ export function ColabLibraryPanel({
                   )
                 }
               >
-                {saved ? '移出开机清单' : '加入开机清单'}
+                {saved ? uiText('移出开机清单') : uiText('加入开机清单')}
               </Button>
             </div>
           );

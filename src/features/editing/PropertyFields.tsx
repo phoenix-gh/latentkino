@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Input } from '../../components/ui/input';
 
@@ -63,7 +64,7 @@ export function SecondsField({
 
   return (
     <label className={className}>
-      {label && <span>{label}</span>}
+      {label && <span>{uiText(label)}</span>}
       {prefix && <i aria-hidden="true">{prefix}</i>}
       <Field
         aria-label={ariaLabel}
@@ -89,7 +90,7 @@ export function SecondsField({
 export function PropertyFact({ label, value }: { label: string; value: string }) {
   return (
     <div className="edit-property-fact">
-      <span>{label}</span>
+      <span>{uiText(label)}</span>
       <strong>{value}</strong>
     </div>
   );

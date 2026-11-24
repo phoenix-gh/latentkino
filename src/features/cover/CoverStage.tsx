@@ -5,6 +5,7 @@
  * - 点组合里的元素选中整组；Shift/Ctrl 点击加减选；双击只选这一个，文字元素同时进入行内编辑。
  * - 多选和组合只允许等比缩放与旋转（只有四角手柄）；按住 Shift 旋转每次 15°。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type Konva from 'konva';
 import { Image as KonvaImage, Layer, Line, Rect, Shape, Stage, Transformer } from 'react-konva';
@@ -174,7 +175,7 @@ export function CoverStage(props: CoverStageProps) {
 
   useEffect(() => {
     for (const fileId of failed)
-      if (fileId === props.backgroundFileId) props.onError('封面底图加载失败。');
+      if (fileId === props.backgroundFileId) props.onError(uiText('封面底图加载失败。'));
   }, [failed]);
 
   useEffect(() => {
@@ -416,7 +417,7 @@ export function CoverStage(props: CoverStageProps) {
       className={`cover-stage${props.zoom === 'fit' ? '' : ' zoomed'}`}
       style={props.zoom === 'fit' || !room.maxHeight ? undefined : { maxHeight: room.maxHeight }}
       role="img"
-      aria-label="封面预览"
+      aria-label={uiText('封面预览')}
     >
       {/* 与画布同样大小的定位容器：画布在外框里居中时，行内输入框仍按画布坐标定位。 */}
       <div
@@ -527,7 +528,7 @@ export function CoverStage(props: CoverStageProps) {
         {editing && editingItem && (
           <textarea
             className="cover-inline-editor"
-            aria-label="编辑文字"
+            aria-label={uiText('编辑文字')}
             autoFocus
             style={inlineEditorStyle(editingItem)}
             value={editing.text}

@@ -3,6 +3,7 @@
  * 并提供 API Key 与显存档位的设置。工作流在工作流管理中按 RunningHub 工作流 ID 获取。
  * 平台按任务计费，没有开关机操作。
  */
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Cloud, Settings2 } from 'lucide-react';
 import { Input } from '../../components/ui/input';
@@ -88,30 +89,30 @@ export function RunningHubPanel({
     setSettings(saved);
     onConfiguredChange(saved.hasKey);
     onClose();
-    setNotice('RunningHub 设置已保存');
+    setNotice(uiText('RunningHub 设置已保存'));
   }
 
   return (
     <>
       <NoticeToast message={notice} />
       {settings?.hasKey && (
-        <section className="panel cloud-card" aria-label="RunningHub 平台">
+        <section className="panel cloud-card" aria-label={uiText('RunningHub 平台')}>
           <div className="section-heading">
             <div>
               <h2>
                 <Cloud size={20} />
                 RunningHub
               </h2>
-              <p className="muted">按任务计费</p>
+              <p className="muted">{uiText('按任务计费')}</p>
             </div>
-            <Button small aria-label="RunningHub 设置" onClick={onEdit}>
+            <Button small aria-label={uiText('RunningHub 设置')} onClick={onEdit}>
               <Settings2 size={15} />
-              设置
+              {uiText('设置')}
             </Button>
           </div>
           <dl className="cloud-facts">
             <div>
-              <dt>显存档位</dt>
+              <dt>{uiText('显存档位')}</dt>
               <dd>
                 {RUNNINGHUB_INSTANCE_TYPES.find((item) => item.value === settings.instanceType)
                   ?.label ?? settings.instanceType}
@@ -120,24 +121,26 @@ export function RunningHubPanel({
             {status?.configured && status.queue && (
               <>
                 <div>
-                  <dt>Key 类型</dt>
-                  <dd>{KEY_TYPE_LABELS[status.queue.apiKeyType] ?? status.queue.apiKeyType}</dd>
+                  <dt>{uiText('Key 类型')}</dt>
+                  <dd>
+                    {uiText(KEY_TYPE_LABELS[status.queue.apiKeyType]) ?? status.queue.apiKeyType}
+                  </dd>
                 </div>
                 <div>
-                  <dt>并发上限</dt>
+                  <dt>{uiText('并发上限')}</dt>
                   <dd>{status.queue.concurrentLimit}</dd>
                 </div>
               </>
             )}
             {status?.configured && status.account?.remainCoins !== undefined && (
               <div>
-                <dt>RH 币</dt>
+                <dt>{uiText('RH 币')}</dt>
                 <dd>{status.account.remainCoins}</dd>
               </div>
             )}
             {status?.configured && status.account?.remainMoney && (
               <div>
-                <dt>余额</dt>
+                <dt>{uiText('余额')}</dt>
                 <dd>
                   {status.account.remainMoney}
                   {status.account.currency}
@@ -151,9 +154,13 @@ export function RunningHubPanel({
               {status.queue && (
                 <dl className="cloud-facts cloud-queue">
                   <div>
-                    <dt>任务</dt>
+                    <dt>{uiText('任务')}</dt>
                     <dd>
-                      运行 {status.queue.runningCount} / 排队 {status.queue.queuedCount}
+                      {uiText(
+                        '运行 {0} / 排队 {1}',
+                        status.queue.runningCount,
+                        status.queue.queuedCount,
+                      )}
                     </dd>
                   </div>
                 </dl>
@@ -208,7 +215,7 @@ function RunningHubSettingsEditor({
 
   return (
     <Modal
-      title="RunningHub 设置"
+      title={uiText('RunningHub 设置')}
       onClose={() => {
         if (!saving) onClose();
       }}
@@ -218,8 +225,8 @@ function RunningHubSettingsEditor({
           label="API Key"
           hint={
             settings?.hasKey
-              ? '留空使用已保存的 Key；保存时会用账户接口验证。'
-              : '在 RunningHub 的 API Key 页面获取，仅加密保存在本机。'
+              ? uiText('留空使用已保存的 Key；保存时会用账户接口验证。')
+              : uiText('在 RunningHub 的 API Key 页面获取，仅加密保存在本机。')
           }
         >
           <Input
@@ -230,15 +237,18 @@ function RunningHubSettingsEditor({
             required={!settings?.hasKey}
           />
         </Field>
-        <Field label="显存档位" hint="每个任务按所选档位排队计费；视频工作流通常需要 48G 以上。">
+        <Field
+          label={uiText('显存档位')}
+          hint={uiText('每个任务按所选档位排队计费；视频工作流通常需要 48G 以上。')}
+        >
           <NativeSelect
-            aria-label="显存档位"
+            aria-label={uiText('显存档位')}
             value={instanceType}
             onChange={(event) => setInstanceType(event.target.value as RunningHubInstanceType)}
           >
             {RUNNINGHUB_INSTANCE_TYPES.map((item) => (
               <option key={item.value} value={item.value}>
-                {item.label}
+                {uiText(item.label)}
               </option>
             ))}
           </NativeSelect>
@@ -250,10 +260,10 @@ function RunningHubSettingsEditor({
         )}
         <div className="modal-actions">
           <Button onClick={onClose} disabled={saving}>
-            取消
+            {uiText('取消')}
           </Button>
           <Button primary type="submit" disabled={saving}>
-            {saving ? '正在验证并保存…' : '保存设置'}
+            {saving ? uiText('正在验证并保存…') : uiText('保存设置')}
           </Button>
         </div>
       </form>

@@ -3,6 +3,7 @@
 // 画面下方是控制区：进度条（选区带可拖动的入出点把手、区间里写选区长度），
 // 下面一行左边入出点、中间播放、右边替换和插入。
 // 入出点按输出帧率对齐，和视频轨的量化规则一致；保存时服务端仍会再次量化校验。
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRightToLine,
@@ -158,7 +159,7 @@ export function SourceMonitor({
       <span
         className={`edit-source-handle ${edge}`}
         role="slider"
-        aria-label={edge === 'in' ? '入点位置' : '出点位置'}
+        aria-label={edge === 'in' ? uiText('入点位置') : uiText('出点位置')}
         aria-valuemin={0}
         aria-valuemax={durationUs / 1e6}
         aria-valuenow={valueUs / 1e6}
@@ -203,7 +204,7 @@ export function SourceMonitor({
           ref={scrubber}
           className="edit-source-scrubber"
           role="slider"
-          aria-label="素材播放位置"
+          aria-label={uiText('素材播放位置')}
           aria-valuemin={0}
           aria-valuemax={durationUs / 1e6}
           aria-valuenow={currentUs / 1e6}
@@ -223,11 +224,15 @@ export function SourceMonitor({
         >
           <span
             className="edit-source-range"
-            title={`选区 ${formatMonitorTime(inUs / 1e6)} – ${formatMonitorTime(outUs / 1e6)}`}
+            title={uiText(
+              '选区 {0} – {1}',
+              formatMonitorTime(inUs / 1e6),
+              formatMonitorTime(outUs / 1e6),
+            )}
             style={{ left: percent(inUs), width: percent(Math.max(0, outUs - inUs)) }}
           >
-            <span className="edit-source-range-length" aria-label="选区长度">
-              {selectionSeconds.toFixed(2)} 秒
+            <span className="edit-source-range-length" aria-label={uiText('选区长度')}>
+              {uiText('{0} 秒', selectionSeconds.toFixed(2))}
             </span>
           </span>
           {renderHandle('in')}
@@ -236,26 +241,26 @@ export function SourceMonitor({
         </div>
 
         <div className="edit-source-controls">
-          <div className="edit-source-marks" role="group" aria-label="入点和出点">
+          <div className="edit-source-marks" role="group" aria-label={uiText('入点和出点')}>
             <button
               type="button"
               className="edit-source-mark"
-              title="把播放头位置设为入点（I）"
+              title={uiText('把播放头位置设为入点（I）')}
               onClick={markIn}
             >
               <ArrowRightToLine size={14} aria-hidden="true" />
-              <span>入点</span>
-              <time aria-label="入点时间">{formatMonitorTime(inUs / 1e6)}</time>
+              <span>{uiText('入点')}</span>
+              <time aria-label={uiText('入点时间')}>{formatMonitorTime(inUs / 1e6)}</time>
             </button>
             <button
               type="button"
               className="edit-source-mark"
-              title="把播放头位置设为出点（O）"
+              title={uiText('把播放头位置设为出点（O）')}
               onClick={markOut}
             >
               <ArrowLeftToLine size={14} aria-hidden="true" />
-              <span>出点</span>
-              <time aria-label="出点时间">{formatMonitorTime(outUs / 1e6)}</time>
+              <span>{uiText('出点')}</span>
+              <time aria-label={uiText('出点时间')}>{formatMonitorTime(outUs / 1e6)}</time>
             </button>
           </div>
 
@@ -263,8 +268,8 @@ export function SourceMonitor({
             <button
               type="button"
               className="edit-source-step"
-              aria-label="素材上一帧"
-              title="上一帧（←）"
+              aria-label={uiText('素材上一帧')}
+              title={uiText('上一帧（←）')}
               onClick={() => seek(currentUs - frameUs)}
             >
               <SkipBack size={15} />
@@ -272,8 +277,8 @@ export function SourceMonitor({
             <button
               type="button"
               className="edit-source-play"
-              aria-label={playing ? '暂停素材' : '播放素材'}
-              title={playing ? '暂停（空格）' : '播放（空格）'}
+              aria-label={playing ? uiText('暂停素材') : uiText('播放素材')}
+              title={playing ? uiText('暂停（空格）') : uiText('播放（空格）')}
               onClick={togglePlay}
             >
               {playing ? <Pause size={16} /> : <Play size={16} />}
@@ -281,8 +286,8 @@ export function SourceMonitor({
             <button
               type="button"
               className="edit-source-step"
-              aria-label="素材下一帧"
-              title="下一帧（→）"
+              aria-label={uiText('素材下一帧')}
+              title={uiText('下一帧（→）')}
               onClick={() => seek(currentUs + frameUs)}
             >
               <SkipForward size={15} />
@@ -298,23 +303,25 @@ export function SourceMonitor({
               small
               disabled={busy || !canReplace || !rangeValid}
               title={
-                canReplace ? '用这段替换时间轴上选中的视频片段' : '先在时间轴上选中一个视频片段'
+                canReplace
+                  ? uiText('用这段替换时间轴上选中的视频片段')
+                  : uiText('先在时间轴上选中一个视频片段')
               }
               onClick={() => onReplace(currentRange())}
             >
               <Replace size={14} />
-              替换选中片段
+              {uiText('替换选中片段')}
             </Button>
             <Button
               small
               primary
               disabled={busy || !rangeValid}
-              title="插入到选中片段之后；未选中时追加到视频轨末尾"
-              aria-label={`插入到时间轴：${sourceLabel(source)}`}
+              title={uiText('插入到选中片段之后；未选中时追加到视频轨末尾')}
+              aria-label={uiText('插入到时间轴：{0}', uiText(sourceLabel(source)))}
               onClick={() => onInsert(currentRange())}
             >
               <ListPlus size={14} />
-              插入到时间轴
+              {uiText('插入到时间轴')}
             </Button>
           </div>
         </div>

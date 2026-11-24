@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useState } from 'react';
 import { Power, ChevronDown, LoaderCircle, Check, Square } from 'lucide-react';
 import { Button } from '../../components/ui/button';
@@ -28,17 +29,17 @@ export function CloudPowerButton({
   const blocked = busy || working || running || !!state?.operation;
   const label = retrying
     ? state?.bootRetry?.status === 'waiting'
-      ? `等待 GPU · 已试 ${state.bootRetry.attempts} 次`
-      : '正在尝试开机…'
+      ? uiText('等待 GPU · 已试 {0} 次', state.bootRetry.attempts)
+      : uiText('正在尝试开机…')
     : starting
       ? state?.operation?.uncertain && state.error
-        ? '开机待确认'
-        : '开机中…'
+        ? uiText('开机待确认')
+        : uiText('开机中…')
       : submitting
-        ? '正在开机…'
+        ? uiText('正在开机…')
         : running
-          ? '运行中'
-          : '开机';
+          ? uiText('运行中')
+          : uiText('开机');
   const boot = async (advanced: boolean) => {
     if (blocked) return;
     setSubmitting(true);
@@ -52,7 +53,7 @@ export function CloudPowerButton({
     <div
       className="cloud-power"
       role="group"
-      aria-label="开机控制"
+      aria-label={uiText('开机控制')}
       data-working={working || undefined}
     >
       <Button
@@ -60,7 +61,7 @@ export function CloudPowerButton({
         className="button cloud-power-main"
         disabled={blocked}
         onClick={() => void boot(false)}
-        title={retrying ? '无 GPU 时每 3 秒重试，可从右侧菜单取消' : label}
+        title={retrying ? uiText('无 GPU 时每 3 秒重试，可从右侧菜单取消') : uiText(label)}
       >
         {working ? (
           <LoaderCircle size={15} className="spin" aria-hidden="true" />
@@ -69,13 +70,17 @@ export function CloudPowerButton({
         ) : (
           <Power size={15} aria-hidden="true" />
         )}
-        <span aria-live="polite">{label}</span>
+        <span aria-live="polite">{uiText(label)}</span>
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger
           disabled={busy && !retrying}
           render={
-            <Button type="button" className="button cloud-power-menu" aria-label="开机选项" />
+            <Button
+              type="button"
+              className="button cloud-power-menu"
+              aria-label={uiText('开机选项')}
+            />
           }
         >
           <ChevronDown size={14} aria-hidden="true" />
@@ -83,12 +88,12 @@ export function CloudPowerButton({
         <DropdownMenuContent align="start" className="cloud-power-options">
           <DropdownMenuItem disabled={blocked} onSelect={() => void boot(false)}>
             <Power size={15} />
-            <span>普通开机</span>
+            <span>{uiText('普通开机')}</span>
           </DropdownMenuItem>
           <DropdownMenuItem disabled={blocked} onSelect={() => void boot(true)}>
             <div>
-              <span>高级开机</span>
-              <small>无 GPU 时，每 3 秒自动重试</small>
+              <span>{uiText('高级开机')}</span>
+              <small>{uiText('无 GPU 时，每 3 秒自动重试')}</small>
             </div>
           </DropdownMenuItem>
           {retrying && (
@@ -96,7 +101,7 @@ export function CloudPowerButton({
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => void onCancel()}>
                 <Square size={14} />
-                <span>取消开机</span>
+                <span>{uiText('取消开机')}</span>
               </DropdownMenuItem>
             </>
           )}

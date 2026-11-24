@@ -2,6 +2,7 @@
  * 参数绑定中的参考素材列表：概览显示状态，节点详情和启停操作放在独立弹窗中。
  * 启用后，提交时按实际素材数量复制加载节点并连到 {n} 槽位，导出时留下的槽位会被替换。
  */
+import { uiText } from '../../../renderer/i18n/text';
 import React from 'react';
 import { Badge } from '../../../components/ui/badge';
 import { Settings2 } from 'lucide-react';
@@ -59,7 +60,10 @@ export function ListBindingSection({
   return (
     <>
       {mediaKinds.map((mediaKind) => {
-        const label = mediaKind === 'image' ? '参考图' : `${MEDIA_LABELS[mediaKind]}列表`;
+        const label =
+          mediaKind === 'image'
+            ? uiText('参考图')
+            : uiText('{0}列表', uiText(MEDIA_LABELS[mediaKind]));
         const fixedCount =
           mediaKind === 'image'
             ? fixedMappings.filter((mapping) => mapping.nodeId && mapping.input).length
@@ -72,16 +76,20 @@ export function ListBindingSection({
           (binding) => binding.mediaKind === mediaKind,
         ).length;
         return (
-          <div className="binding-parameter" aria-label={`参数：${label}`} key={mediaKind}>
+          <div
+            className="binding-parameter"
+            aria-label={uiText('参数：{0}', uiText(label))}
+            key={mediaKind}
+          >
             <button
               type="button"
               className="binding-parameter-heading"
-              aria-label={`设置${label}绑定`}
+              aria-label={uiText('设置{0}绑定', uiText(label))}
               aria-haspopup="dialog"
               aria-describedby={`${statusId}-${mediaKind}`}
               onClick={() => setActiveSource(LIST_SOURCE_BY_KIND[mediaKind])}
             >
-              <strong>{label}</strong>
+              <strong>{uiText(label)}</strong>
               <span className="binding-parameter-status" id={`${statusId}-${mediaKind}`}>
                 <Badge
                   variant={
@@ -95,20 +103,20 @@ export function ListBindingSection({
                   }
                 >
                   {incompleteCount
-                    ? '待完善'
+                    ? uiText('待完善')
                     : enabledCount
                       ? mediaKind === 'image'
-                        ? `已启用 ${enabledCount} 项`
-                        : '已启用 · 暂无来源'
+                        ? uiText('已启用 {0} 项', enabledCount)
+                        : uiText('已启用 · 暂无来源')
                       : fixedCount
-                        ? `已绑定 ${fixedCount} 项`
+                        ? uiText('已绑定 {0} 项', fixedCount)
                         : detectedCount
-                          ? '已识别，未启用'
-                          : '未识别输入'}
+                          ? uiText('已识别，未启用')
+                          : uiText('未识别输入')}
                 </Badge>
               </span>
               <span className="binding-parameter-action">
-                设置
+                {uiText('设置')}
                 <Settings2 size={14} aria-hidden="true" />
               </span>
             </button>
@@ -117,24 +125,32 @@ export function ListBindingSection({
       })}
       {activeKind && (
         <Modal
-          title={`${MEDIA_LABELS[activeKind]}${activeKind === 'image' ? '' : '列表'}绑定设置`}
+          title={uiText(
+            '{0}{1}绑定设置',
+            uiText(MEDIA_LABELS[activeKind]),
+            activeKind === 'image' ? '' : uiText('列表'),
+          )}
           wide
           onClose={() => setActiveSource(null)}
         >
           <div className="binding-parameter-dialog">
-            {activeKind === 'image' && <h4>列表输入（数量可变）</h4>}
+            {activeKind === 'image' && <h4>{uiText('列表输入（数量可变）')}</h4>}
             <p className="muted workflow-editor-hint">
-              用于数量可变的素材输入，例如
-              ref_images.ref_image_0、ref_image_1……。提交时有几份素材就生成几个槽位， 顺序即提示词中
-              Picture 1、Picture 2 的顺序。
+              {uiText(
+                '用于数量可变的素材输入，例如 ref_images.ref_image_0、ref_image_1……。提交时有几份素材就生成几个槽位， 顺序即提示词中 Picture 1、Picture 2 的顺序。',
+              )}
             </p>
             {![...listBindings, ...suggestions].some(
               (binding) => binding.mediaKind === activeKind,
             ) && (
               <p className="muted binding-list-empty">
                 {Object.keys(template).length
-                  ? `未在工作流中识别到${MEDIA_LABELS[activeKind]}列表输入。${activeKind === 'image' ? '可在下方按固定序号绑定。' : ''}`
-                  : '导入工作流后自动识别。'}
+                  ? uiText(
+                      '未在工作流中识别到{0}列表输入。{1}',
+                      uiText(MEDIA_LABELS[activeKind]),
+                      activeKind === 'image' ? uiText('可在下方按固定序号绑定。') : '',
+                    )
+                  : uiText('导入工作流后自动识别。')}
               </p>
             )}
             {listBindings.map(
@@ -152,7 +168,7 @@ export function ListBindingSection({
                           onChange(listBindings.filter((_, current) => current !== index))
                         }
                       >
-                        停用
+                        {uiText('停用')}
                       </Button>
                     }
                   />
@@ -168,22 +184,22 @@ export function ListBindingSection({
                   suggested
                   action={
                     <Button small primary onClick={() => onChange([...listBindings, candidate])}>
-                      启用列表绑定
+                      {uiText('启用列表绑定')}
                     </Button>
                   }
                 />
               ))}
             {activeKind === 'image' && (
-              <section aria-label="固定序号输入">
-                <h4>固定序号输入</h4>
+              <section aria-label={uiText('固定序号输入')}>
+                <h4>{uiText('固定序号输入')}</h4>
                 {fixedReferenceSettings}
               </section>
             )}
           </div>
           <div className="modal-actions binding-parameter-dialog-actions">
-            <span className="muted">更改将随工作流一并保存</span>
+            <span className="muted">{uiText('更改将随工作流一并保存')}</span>
             <Button primary onClick={() => setActiveSource(null)}>
-              完成
+              {uiText('完成')}
             </Button>
           </div>
         </Modal>
@@ -211,31 +227,43 @@ function ListBindingCard({
   const supported = binding.mediaKind === 'image';
 
   return (
-    <div className="list-binding-card" aria-label={`${label}列表：${binding.nodeId}`}>
+    <div
+      className="list-binding-card"
+      aria-label={uiText('{0}列表：{1}', uiText(label), binding.nodeId)}
+    >
       <div className="list-binding-heading">
-        <strong>{label}列表</strong>
+        <strong>
+          {uiText(label)}
+          {uiText('列表')}
+        </strong>
         {suggested ? (
-          <Badge variant="outline">已识别，未启用</Badge>
+          <Badge variant="outline">{uiText('已识别，未启用')}</Badge>
         ) : (
-          <Badge variant="success">已启用</Badge>
+          <Badge variant="success">{uiText('已启用')}</Badge>
         )}
-        {!supported && <Badge variant="warning">暂无素材来源</Badge>}
+        {!supported && <Badge variant="warning">{uiText('暂无素材来源')}</Badge>}
         <span className="list-binding-action">{action}</span>
       </div>
       <dl className="list-binding-details">
-        <dt>写入节点</dt>
+        <dt>{uiText('写入节点')}</dt>
         <dd>{nodeDisplayName(template, binding.nodeId)}</dd>
-        <dt>槽位输入</dt>
+        <dt>{uiText('槽位输入')}</dt>
         <dd>
-          <code>{binding.inputPattern}</code>（从 <code>{firstSlot}</code> 开始，导出时含{' '}
-          {slotCount} 个）
+          <code>{binding.inputPattern}</code>
+          {uiText('（从')} <code>{firstSlot}</code> {uiText('开始，导出时含 {0} 个）', slotCount)}
         </dd>
-        <dt>加载节点模板</dt>
+        <dt>{uiText('加载节点模板')}</dt>
         <dd>
           {nodeDisplayName(template, binding.loader.nodeId)} → <code>{binding.loader.input}</code>
         </dd>
       </dl>
-      {!supported && <p className="muted">应用暂不提供{label}素材，提交时会清空这些槽位。</p>}
+      {!supported && (
+        <p className="muted">
+          {uiText('应用暂不提供')}
+          {uiText(label)}
+          {uiText('素材，提交时会清空这些槽位。')}
+        </p>
+      )}
       {onRequiredChange && (
         <label className="check-row">
           <input
@@ -243,7 +271,8 @@ function ListBindingCard({
             checked={binding.required ?? false}
             onChange={(event) => onRequiredChange(event.target.checked)}
           />
-          至少需要一份{label}
+          {uiText('至少需要一份')}
+          {uiText(label)}
         </label>
       )}
     </div>

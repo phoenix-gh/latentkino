@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import * as React from 'react';
 import { Dialog as SheetPrimitive } from '@base-ui/react/dialog';
 import { XIcon } from 'lucide-react';
@@ -81,7 +82,7 @@ function SheetContent({
             render={<Button variant="ghost" size="icon-sm" className="absolute top-4 right-4" />}
           >
             <XIcon />
-            <span className="sr-only">关闭</span>
+            <span className="sr-only">{uiText('关闭')}</span>
           </SheetClose>
         )}
       </SheetPrimitive.Popup>

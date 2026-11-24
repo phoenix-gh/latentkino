@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { Modal } from '../../renderer/ui';
 import { replaceMentions } from '../assets/reference-description';
 import { PromptTextEditor } from '../storyboard/PromptTextEditor';
@@ -22,24 +23,24 @@ export function ToolPromptDialog({
     .filter(Boolean)
     .join('\n\n');
   return (
-    <Modal title="生成提示词" wide onClose={onClose}>
+    <Modal title={uiText('生成提示词')} wide onClose={onClose}>
       <div className="h3-prompt-comparison">
         <section>
-          <h3>原始提示词</h3>
-          <pre>{replaceMentions(original, (label) => `@${label}`) || '未填写提示词'}</pre>
+          <h3>{uiText('原始提示词')}</h3>
+          <pre>{replaceMentions(original, (label) => `@${label}`) || uiText('未填写提示词')}</pre>
         </section>
         <section>
-          <h3>H3 提示词（实际提交）</h3>
+          <h3>{uiText('H3 提示词（实际提交）')}</h3>
           <PromptTextEditor
             value={item.snapshot.prompt}
             disabled
             onChange={() => {}}
-            aria-label="H3 提示词（实际提交）"
+            aria-label={uiText('H3 提示词（实际提交）')}
           />
         </section>
       </div>
       {!input.autoRewrite && (
-        <p className="muted">本次未启用自动 H3 整理，右侧展示实际提交内容。</p>
+        <p className="muted">{uiText('本次未启用自动 H3 整理，右侧展示实际提交内容。')}</p>
       )}
       {item.error && (
         <p role="alert" className="inline-error">

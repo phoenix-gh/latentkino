@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { Play } from 'lucide-react';
 import { SecondsField } from './PropertyFields';
 import { SliderField } from './GraphicProperties';
@@ -60,10 +61,10 @@ export function TransitionProperties({
     <div className="graphic-editor transition-editor">
       <p className="transition-hint">
         {last
-          ? '作用在成片结尾：画面淡出。'
-          : '作用在这个片段和下一个片段的接缝上，片段位置和成片时长不变。'}
+          ? uiText('作用在成片结尾：画面淡出。')
+          : uiText('作用在这个片段和下一个片段的接缝上，片段位置和成片时长不变。')}
       </p>
-      <div className="graphic-segments" role="radiogroup" aria-label="转场类型">
+      <div className="graphic-segments" role="radiogroup" aria-label={uiText('转场类型')}>
         <button
           type="button"
           role="radio"
@@ -71,7 +72,7 @@ export function TransitionProperties({
           disabled={busy}
           onClick={() => changeType(undefined)}
         >
-          无
+          {uiText('无')}
         </button>
         {TYPES.map((type) => (
           <button
@@ -82,18 +83,18 @@ export function TransitionProperties({
             disabled={busy}
             onClick={() => changeType(type)}
           >
-            {TRANSITION_DEFAULTS[type].label}
+            {uiText(TRANSITION_DEFAULTS[type].label)}
           </button>
         ))}
       </div>
       {transition && (
         <>
           <SecondsField
-            label="时长"
-            ariaLabel="转场时长（秒）"
+            label={uiText('时长')}
+            ariaLabel={uiText('转场时长（秒）')}
             valueUs={transition.durationUs}
             disabled={busy}
-            suffix="秒"
+            suffix={uiText('秒')}
             onCommit={(durationUs) =>
               onChange({
                 ...transition,
@@ -101,7 +102,7 @@ export function TransitionProperties({
               })
             }
           />
-          <div className="graphic-segments" role="radiogroup" aria-label="转场音效">
+          <div className="graphic-segments" role="radiogroup" aria-label={uiText('转场音效')}>
             <button
               type="button"
               role="radio"
@@ -109,7 +110,7 @@ export function TransitionProperties({
               disabled={busy}
               onClick={() => changeSound(undefined)}
             >
-              无音效
+              {uiText('无音效')}
             </button>
             {SOUNDS.map((sound) => (
               <button
@@ -120,15 +121,15 @@ export function TransitionProperties({
                 disabled={busy}
                 onClick={() => changeSound(sound)}
               >
-                {TRANSITION_SOUNDS[sound].label}
+                {uiText(TRANSITION_SOUNDS[sound].label)}
               </button>
             ))}
           </div>
           {transition.sound && (
             <div className="transition-sound-row">
               <SliderField
-                label="音效音量"
-                ariaLabel="转场音效音量"
+                label={uiText('音效音量')}
+                ariaLabel={uiText('转场音效音量')}
                 value={transition.soundVolume ?? DEFAULT_SOUND_VOLUME}
                 min={0}
                 max={1}
@@ -143,7 +144,7 @@ export function TransitionProperties({
                 onClick={() => preview(transition.sound!)}
               >
                 <Play size={12} aria-hidden="true" />
-                试听
+                {uiText('试听')}
               </button>
             </div>
           )}

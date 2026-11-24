@@ -3,6 +3,7 @@
  * 系列元素（品牌标题、Logo 等）直接在画布上编辑，不在这里。
  * 在弹窗里编辑草稿，点“保存模板”才写入项目；已采用的各集封面图片不受影响。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { Sparkles, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -42,7 +43,7 @@ export function CoverTemplatePanel({
       const sample = await unwrap(window.studio.covers.importSample({ projectId: project.id }));
       if (sample) change({ sampleFileIds: [...draft.sampleFileIds, sample.fileId] });
     } catch (reason) {
-      toast.error(`添加参考封面失败：${errorText(reason)}`);
+      toast.error(uiText('添加参考封面失败：{0}', errorText(reason)));
     } finally {
       setPending('');
     }
@@ -55,9 +56,9 @@ export function CoverTemplatePanel({
       await saveDraft();
       const result = await unwrap(window.studio.covers.analyzeStyle({ projectId: project.id }));
       change({ imageStyle: result.imageStyle });
-      toast.success('已总结画面风格，确认后保存模板。');
+      toast.success(uiText('已总结画面风格，确认后保存模板。'));
     } catch (reason) {
-      toast.error(`总结风格失败：${errorText(reason)}`);
+      toast.error(uiText('总结风格失败：{0}', errorText(reason)));
     } finally {
       setPending('');
     }
@@ -80,18 +81,18 @@ export function CoverTemplatePanel({
     setPending('save');
     try {
       await saveDraft();
-      toast.success('已保存封面系列模板。');
+      toast.success(uiText('已保存封面系列模板。'));
       onClose();
     } catch (reason) {
-      toast.error(`保存模板失败：${errorText(reason)}`);
+      toast.error(uiText('保存模板失败：{0}', errorText(reason)));
     } finally {
       setPending('');
     }
   }
 
   return (
-    <Modal title="封面系列模板" onClose={onClose} wide>
-      <Field label="画面风格" hint="生成每集画面时放在提示词最前面">
+    <Modal title={uiText('封面系列模板')} onClose={onClose} wide>
+      <Field label={uiText('画面风格')} hint={uiText('生成每集画面时放在提示词最前面')}>
         <Textarea
           rows={3}
           value={draft.imageStyle}
@@ -99,13 +100,13 @@ export function CoverTemplatePanel({
         />
       </Field>
 
-      <div className="cover-samples" aria-label="参考封面">
+      <div className="cover-samples" aria-label={uiText('参考封面')}>
         {draft.sampleFileIds.map((fileId) => (
           <span className="cover-sample" key={fileId}>
-            <MediaImage fileId={fileId} alt="参考封面" />
+            <MediaImage fileId={fileId} alt={uiText('参考封面')} />
             <button
               type="button"
-              aria-label="移除参考封面"
+              aria-label={uiText('移除参考封面')}
               onClick={() =>
                 change({ sampleFileIds: draft.sampleFileIds.filter((id) => id !== fileId) })
               }
@@ -121,40 +122,44 @@ export function CoverTemplatePanel({
           onClick={() => void addSample()}
         >
           <Upload size={14} />
-          添加参考封面
+          {uiText('添加参考封面')}
         </Button>
         <Button
           small
-          title="让 AI 看参考封面，总结共同的画面风格"
+          title={uiText('让 AI 看参考封面，总结共同的画面风格')}
           loading={pending === 'style'}
           disabled={!!pending || !draft.sampleFileIds.length}
           onClick={() => void analyzeStyle()}
         >
           <Sparkles size={14} />
-          AI 总结风格
+          {uiText('AI 总结风格')}
         </Button>
       </div>
 
       <Field
-        label="简介要求"
-        hint="写视频简介时遵循：频道名、标题格式、固定结尾等；也可以直接贴一段以前的简介作范例"
+        label={uiText('简介要求')}
+        hint={uiText(
+          '写视频简介时遵循：频道名、标题格式、固定结尾等；也可以直接贴一段以前的简介作范例',
+        )}
       >
         <Textarea
           rows={4}
           value={draft.descriptionGuide ?? ''}
-          placeholder="例如：频道名 Grace Daily English；标题以“| Slow English (A2)”结尾。"
+          placeholder={uiText(
+            '例如：频道名 Grace Daily English；标题以“| Slow English (A2)”结尾。',
+          )}
           onChange={(event) => change({ descriptionGuide: event.target.value })}
         />
       </Field>
 
-      <Field label="新建文字的字体">
+      <Field label={uiText('新建文字的字体')}>
         <NativeSelect
           value={draft.defaultFont ?? 'Arial Black'}
           onChange={(event) => change({ defaultFont: event.target.value })}
         >
           {installedGraphicFonts().map((font) => (
             <option key={font.family} value={font.family}>
-              {font.label}
+              {uiText(font.label)}
             </option>
           ))}
         </NativeSelect>
@@ -162,7 +167,7 @@ export function CoverTemplatePanel({
 
       <div className="modal-actions">
         <Button onClick={onClose} disabled={pending === 'save'}>
-          取消
+          {uiText('取消')}
         </Button>
         <Button
           primary
@@ -170,7 +175,7 @@ export function CoverTemplatePanel({
           disabled={!!pending}
           onClick={() => void save()}
         >
-          保存模板
+          {uiText('保存模板')}
         </Button>
       </div>
     </Modal>

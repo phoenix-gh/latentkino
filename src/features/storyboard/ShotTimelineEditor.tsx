@@ -9,6 +9,7 @@
  * 关键帧的添加、移除和首帧标记是服务端操作，交给父组件执行；时间和文字改动通过 onChange 保存。
  * 环境声和衔接是段落级的独立编辑器，放在列表下方。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { GripVertical, ImageMinus, ImagePlus, Play, Plus, Trash2 } from 'lucide-react';
 import { confirmAction } from '../../renderer/dialogs';
@@ -110,9 +111,9 @@ export function ShotTimelineEditor({
   async function confirmRemove(index: number) {
     const beat = beats[index];
     if (beat.text.trim() || beat.keyframe) {
-      const confirmed = await confirmAction(`删除镜头 ${index + 1}？后面的镜头会前移。`, {
-        title: '删除镜头',
-        confirmLabel: '删除',
+      const confirmed = await confirmAction(uiText('删除镜头 {0}？后面的镜头会前移。', index + 1), {
+        title: uiText('删除镜头'),
+        confirmLabel: uiText('删除'),
       });
       if (!confirmed) return;
     }
@@ -130,13 +131,13 @@ export function ShotTimelineEditor({
   function keyframeActions(index: number): ShotAction[] {
     const beat = beats[index];
     const run = (action: KeyframeAction) => () => onKeyframeAction(beat.id, action);
-    if (!beat.keyframe) return [{ label: '添加关键帧', onSelect: run('add') }];
-    const actions: ShotAction[] = [{ label: '移除关键帧', onSelect: run('remove') }];
+    if (!beat.keyframe) return [{ label: uiText('添加关键帧'), onSelect: run('add') }];
+    const actions: ShotAction[] = [{ label: uiText('移除关键帧'), onSelect: run('remove') }];
     if (index === 0)
       actions.push(
         beat.keyframe.isFirstFrame
-          ? { label: '取消首帧', onSelect: run('first-frame-off') }
-          : { label: '设为首帧', onSelect: run('first-frame-on') },
+          ? { label: uiText('取消首帧'), onSelect: run('first-frame-off') }
+          : { label: uiText('设为首帧'), onSelect: run('first-frame-on') },
       );
     return actions;
   }
@@ -153,7 +154,7 @@ export function ShotTimelineEditor({
   const count = beats.length;
   return (
     <div className="shot-timeline">
-      <ol className="shot-timeline-list" aria-label="镜头列表">
+      <ol className="shot-timeline-list" aria-label={uiText('镜头列表')}>
         {beats.map((beat, index) => {
           const number = index + 1;
           const thumbnail = beat.keyframe ? keyframeThumbnail(beat) : undefined;
@@ -170,7 +171,7 @@ export function ShotTimelineEditor({
             <li
               key={beat.id}
               className={rowClass}
-              aria-label={`镜头 ${number}`}
+              aria-label={uiText('镜头 {0}', number)}
               onContextMenu={(event) => openMenu(event, index)}
               onDragOver={(event) => {
                 if (dragIndex === null) return;
@@ -184,28 +185,32 @@ export function ShotTimelineEditor({
             >
               <div className="shot-timeline-times">
                 <TimeInput
-                  label={`镜头 ${number} 开始（秒）`}
+                  label={uiText('镜头 {0} 开始（秒）', number)}
                   value={beat.start}
                   disabled={disabled || index === 0}
                   title={
                     index === 0
-                      ? '第一个镜头从 0 秒开始'
-                      : '改开始时间会同时改上一个镜头的结束时间；有焦点时可用滚轮按 0.1 秒调整'
+                      ? uiText('第一个镜头从 0 秒开始')
+                      : uiText(
+                          '改开始时间会同时改上一个镜头的结束时间；有焦点时可用滚轮按 0.1 秒调整',
+                        )
                   }
                   onCommit={(start) => apply(setBeatStart(beats, index, start))}
                 />
                 <TimeInput
-                  label={`镜头 ${number} 结束（秒）`}
+                  label={uiText('镜头 {0} 结束（秒）', number)}
                   value={beat.end}
                   disabled={disabled}
-                  title="改结束时间后，后面的镜头保持各自时长自动顺延；有焦点时可用滚轮按 0.1 秒调整"
+                  title={uiText(
+                    '改结束时间后，后面的镜头保持各自时长自动顺延；有焦点时可用滚轮按 0.1 秒调整',
+                  )}
                   onCommit={(end) => apply(setBeatEnd(beats, index, end))}
                 />
                 <button
                   type="button"
                   className="shot-timeline-play"
-                  aria-label={`播放镜头 ${number}`}
-                  title={canPlay ? '在视频预览里播放这个镜头' : '本段还没有视频'}
+                  aria-label={uiText('播放镜头 {0}', number)}
+                  title={canPlay ? uiText('在视频预览里播放这个镜头') : uiText('本段还没有视频')}
                   disabled={!canPlay}
                   onClick={() => onPlay(beat)}
                 >
@@ -217,24 +222,26 @@ export function ShotTimelineEditor({
                   type="button"
                   className="shot-timeline-keyframe"
                   style={{ aspectRatio: aspectRatio.replace(':', '/') }}
-                  aria-label={`编辑 Shot ${number} 关键帧`}
+                  aria-label={uiText('编辑 Shot {0} 关键帧', number)}
                   aria-pressed={beat.id === selectedBeatId}
-                  title="在右侧分镜图栏编辑这个关键帧"
+                  title={uiText('在右侧分镜图栏编辑这个关键帧')}
                   onClick={() => onSelectKeyframe(beat.id)}
                 >
-                  <MediaImage fileId={thumbnail?.fileId} alt={`Shot ${number} 关键帧`} />
+                  <MediaImage fileId={thumbnail?.fileId} alt={uiText('Shot {0} 关键帧', number)} />
                   <span className="shot-timeline-keyframe-badges">
-                    {beat.keyframe.isFirstFrame && <span>首帧</span>}
-                    {thumbnail && <span>{thumbnail.status}</span>}
+                    {beat.keyframe.isFirstFrame && <span>{uiText('首帧')}</span>}
+                    {thumbnail && <span>{uiText(thumbnail.status)}</span>}
                   </span>
                 </button>
               )}
               <div className="shot-timeline-text">
                 <ReferenceDescriptionEditor
-                  label={`镜头 ${number} 画面`}
-                  placeholder="景别、运镜，谁在哪里、怎么动、结果，声音写在动作里；右键插入景别和运镜"
-                  emptyHint="先选择参考素材，再输入 @ 引用"
-                  menuLabel="选择引用素材"
+                  label={uiText('镜头 {0} 画面', number)}
+                  placeholder={uiText(
+                    '景别、运镜，谁在哪里、怎么动、结果，声音写在动作里；右键插入景别和运镜',
+                  )}
+                  emptyHint={uiText('先选择参考素材，再输入 @ 引用')}
+                  menuLabel={uiText('选择引用素材')}
                   value={beat.text}
                   onChange={(text) => changeBeat(index, { text })}
                   choices={choices}
@@ -249,8 +256,8 @@ export function ShotTimelineEditor({
               <div className="shot-timeline-actions">
                 <button
                   type="button"
-                  aria-label={`在镜头 ${number} 下方插入镜头`}
-                  title="在下方插入一个 2 秒的镜头"
+                  aria-label={uiText('在镜头 {0} 下方插入镜头', number)}
+                  title={uiText('在下方插入一个 2 秒的镜头')}
                   disabled={disabled}
                   onClick={() => apply(insertBeatAfter(beats, index, () => crypto.randomUUID()))}
                 >
@@ -259,9 +266,11 @@ export function ShotTimelineEditor({
                 <button
                   type="button"
                   aria-label={
-                    beat.keyframe ? `移除 Shot ${number} 关键帧` : `为 Shot ${number} 添加关键帧`
+                    beat.keyframe
+                      ? uiText('移除 Shot {0} 关键帧', number)
+                      : uiText('为 Shot {0} 添加关键帧', number)
                   }
-                  title={beat.keyframe ? '移除关键帧' : '添加关键帧图片'}
+                  title={beat.keyframe ? uiText('移除关键帧') : uiText('添加关键帧图片')}
                   disabled={disabled}
                   onClick={() => onKeyframeAction(beat.id, beat.keyframe ? 'remove' : 'add')}
                 >
@@ -269,8 +278,8 @@ export function ShotTimelineEditor({
                 </button>
                 <button
                   type="button"
-                  aria-label={`删除镜头 ${number}`}
-                  title={count > 1 ? '删除后，后面的镜头前移' : '至少保留一个镜头'}
+                  aria-label={uiText('删除镜头 {0}', number)}
+                  title={count > 1 ? uiText('删除后，后面的镜头前移') : uiText('至少保留一个镜头')}
                   disabled={disabled || count <= 1}
                   onClick={() => void confirmRemove(index)}
                 >
@@ -280,8 +289,8 @@ export function ShotTimelineEditor({
                   role="button"
                   tabIndex={disabled ? -1 : 0}
                   className="shot-timeline-drag"
-                  aria-label={`拖动调整镜头 ${number} 顺序`}
-                  title="按住上下拖动调整顺序，也可以用方向键"
+                  aria-label={uiText('拖动调整镜头 {0} 顺序', number)}
+                  title={uiText('按住上下拖动调整顺序，也可以用方向键')}
                   draggable={!disabled && count > 1}
                   onKeyDown={(event) => !disabled && moveWithKeys(event, index)}
                   onDragStart={(event) => {
@@ -313,13 +322,13 @@ export function ShotTimelineEditor({
         })}
       </ol>
       <div className="shot-timeline-row shot-timeline-field">
-        <span className="shot-timeline-field-label">环境声</span>
+        <span className="shot-timeline-field-label">{uiText('环境声')}</span>
         <div className="shot-timeline-text">
           <ReferenceDescriptionEditor
-            label="环境声"
-            placeholder="整段持续的环境声，如：林间鸟鸣，风吹树叶沙沙作响"
-            emptyHint="先选择参考素材，再输入 @ 引用"
-            menuLabel="选择引用素材"
+            label={uiText('环境声')}
+            placeholder={uiText('整段持续的环境声，如：林间鸟鸣，风吹树叶沙沙作响')}
+            emptyHint={uiText('先选择参考素材，再输入 @ 引用')}
+            menuLabel={uiText('选择引用素材')}
             value={ambience}
             onChange={(value) => onChange({ ambience: value })}
             choices={choices}
@@ -329,13 +338,13 @@ export function ShotTimelineEditor({
         </div>
       </div>
       <div className="shot-timeline-row shot-timeline-field">
-        <span className="shot-timeline-field-label">衔接</span>
+        <span className="shot-timeline-field-label">{uiText('衔接')}</span>
         <div className="shot-timeline-text">
           <ReferenceDescriptionEditor
-            label="衔接"
-            placeholder="与下一段如何衔接，只给分镜看，不进入视频提示词"
-            emptyHint="先选择参考素材，再输入 @ 引用"
-            menuLabel="选择引用素材"
+            label={uiText('衔接')}
+            placeholder={uiText('与下一段如何衔接，只给分镜看，不进入视频提示词')}
+            emptyHint={uiText('先选择参考素材，再输入 @ 引用')}
+            menuLabel={uiText('选择引用素材')}
             value={transition}
             onChange={(value) => onChange({ transition: value })}
             choices={choices}
@@ -355,7 +364,7 @@ export function ShotTimelineEditor({
         <ActionMenu
           left={menu.left}
           top={menu.top}
-          label={`Shot ${menu.beatIndex + 1} 操作`}
+          label={uiText('Shot {0} 操作', menu.beatIndex + 1)}
           actions={keyframeActions(menu.beatIndex)}
           onClose={closeMenu}
         />
@@ -414,7 +423,7 @@ function TimeInput({
     <input
       ref={inputRef}
       className="shot-timeline-time"
-      aria-label={label}
+      aria-label={uiText(label)}
       title={title}
       inputMode="decimal"
       value={shown}

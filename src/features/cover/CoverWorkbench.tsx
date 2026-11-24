@@ -7,6 +7,7 @@
  *   会影响其他集的先确认。
  * - 采用与导出在本页离屏渲染 PNG，再交给后台存文件，与预览用同一套绘制。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Download, LayoutTemplate, Redo2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -179,7 +180,7 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
   if (!initial)
     return (
       <div className="workbench cover-workbench">
-        <p className="cover-muted">正在载入封面…</p>
+        <p className="cover-muted">{uiText('正在载入封面…')}</p>
       </div>
     );
   return <CoverEditor {...props} measure={measure} initial={initial} />;
@@ -303,7 +304,7 @@ function CoverEditor({
     // 离开前先保存；保存失败时让用户决定是否放弃修改离开，不把页面卡住。
     setGuard((next) => {
       flushSave().then(next, async () => {
-        if (await confirmAction('封面的修改没有保存成功。放弃修改并离开？')) next();
+        if (await confirmAction(uiText('封面的修改没有保存成功。放弃修改并离开？'))) next();
       });
     });
     return () => {
@@ -438,7 +439,7 @@ function CoverEditor({
       savedEdits.current = edits;
       if (editedFields(latestCover.current) === edits) setDirty(false);
     } catch (reason) {
-      toast.error(`保存封面失败：${errorText(reason)}`);
+      toast.error(uiText('保存封面失败：{0}', errorText(reason)));
       throw reason;
     }
   }
@@ -592,7 +593,7 @@ function CoverEditor({
         { template, cover: removeOrHideEpisodeElements(latestCover.current, episodeIds) },
         seriesIds,
       );
-      await applySeries(next, '已从系列模板删除。');
+      await applySeries(next, uiText('已从系列模板删除。'));
     }
     setSelected([]);
   }
@@ -600,13 +601,13 @@ function CoverEditor({
   function reorderSelection(direction: 'up' | 'down') {
     if (selected.length !== 1) return;
     const next = reorderElement(docs, selected[0], direction);
-    if (next.template !== template) void applySeries(next, '已调整系列图层顺序。');
+    if (next.template !== template) void applySeries(next, uiText('已调整系列图层顺序。'));
     else step({ elements: next.cover.elements });
   }
 
   function moveLayer(id: string, index: number) {
     const next = moveElementTo(docs, id, index);
-    if (next.template !== template) void applySeries(next, '已调整系列图层顺序。');
+    if (next.template !== template) void applySeries(next, uiText('已调整系列图层顺序。'));
     else step({ elements: next.cover.elements });
   }
 
@@ -651,13 +652,14 @@ function CoverEditor({
   }
 
   async function setSeriesDefault(ids: string[]) {
-    if (!(await confirmAction('其他集没有单独调整过的，也会按这个样子显示。继续吗？'))) return;
-    await applySeries(saveAsSeriesDefault(docs, ids), '已设为系列默认。');
+    if (!(await confirmAction(uiText('其他集没有单独调整过的，也会按这个样子显示。继续吗？'))))
+      return;
+    await applySeries(saveAsSeriesDefault(docs, ids), uiText('已设为系列默认。'));
   }
 
   async function moveSelectionToSeries(ids: string[]) {
-    if (!(await confirmAction('移到系列后，每一集都会显示这个元素。继续吗？'))) return;
-    await applySeries(moveToSeries(docs, ids), '已移到系列。');
+    if (!(await confirmAction(uiText('移到系列后，每一集都会显示这个元素。继续吗？')))) return;
+    await applySeries(moveToSeries(docs, ids), uiText('已移到系列。'));
   }
 
   /** 套用版式：记下版式（生图留白按它来），并把品牌标题、副标题、角标和本集标题摆到该版式的位置。 */
@@ -713,7 +715,7 @@ function CoverEditor({
         ...(untouched && brief.headlines[0] ? { headline: brief.headlines[0] } : {}),
       });
       await flushSave();
-      toast.success('已写好封面方案。');
+      toast.success(uiText('已写好封面方案。'));
     });
   }
 
@@ -752,7 +754,9 @@ function CoverEditor({
     const hasContent = !!(existing?.title.trim() || existing?.description.trim());
     if (
       hasContent &&
-      !(await confirmAction(`重新生成会替换现在的${label}标题和简介（可撤销），继续吗？`))
+      !(await confirmAction(
+        uiText('重新生成会替换现在的{0}标题和简介（可撤销），继续吗？', uiText(label)),
+      ))
     )
       return;
     return runAction('description', async () => {
@@ -764,7 +768,7 @@ function CoverEditor({
         'write-description',
       );
       await flushSave();
-      toast.success(`已写好${label}标题和简介。`);
+      toast.success(uiText('已写好{0}标题和简介。', label));
     });
   }
 
@@ -775,7 +779,9 @@ function CoverEditor({
     const hasContent = !!(existing?.title.trim() || existing?.description.trim());
     if (
       hasContent &&
-      !(await confirmAction(`重新翻译会替换现在的${label}标题和简介（可撤销），继续吗？`))
+      !(await confirmAction(
+        uiText('重新翻译会替换现在的{0}标题和简介（可撤销），继续吗？', uiText(label)),
+      ))
     )
       return;
     return runAction('description', async () => {
@@ -790,7 +796,7 @@ function CoverEditor({
       );
       await flushSave();
       setPublishLanguage(code);
-      toast.success(`已翻译成${label}。`);
+      toast.success(uiText('已翻译成{0}。', label));
     });
   }
 
@@ -805,9 +811,9 @@ function CoverEditor({
   async function copyText(text: string, label: string) {
     try {
       await navigator.clipboard.writeText(text);
-      toast.success(`已复制${label}`);
+      toast.success(uiText('已复制{0}', label));
     } catch (reason) {
-      toast.error(`复制失败：${errorText(reason)}`);
+      toast.error(uiText('复制失败：{0}', errorText(reason)));
     }
   }
 
@@ -836,7 +842,7 @@ function CoverEditor({
         }),
       );
       acceptServerVideo(saved);
-      toast.success('已采用封面');
+      toast.success(uiText('已采用封面'));
       await refresh();
     });
   }
@@ -851,7 +857,7 @@ function CoverEditor({
       const result = await unwrap(
         window.studio.media.saveAs({ fileId, defaultName: coverFileName(video.title, target) }),
       );
-      if (result) toast.success(`已导出 ${COVER_EXPORTS[target].label} 封面。`);
+      if (result) toast.success(uiText('已导出 {0} 封面。', COVER_EXPORTS[target].label));
     });
   }
 
@@ -877,17 +883,17 @@ function CoverEditor({
     <div className="workbench cover-workbench">
       <div className="workbench-heading">
         <div className="cover-heading-title">
-          <h1>封面</h1>
+          <h1>{uiText('封面')}</h1>
           <p>
-            {video.title} · {dirty ? '保存中…' : '已保存'}
-            {cover.adoptedFileId ? ' · 已采用' : ''}
+            {video.title} · {dirty ? uiText('保存中…') : uiText('已保存')}
+            {cover.adoptedFileId ? uiText(' · 已采用') : ''}
           </p>
         </div>
         <div className="top-actions">
           <Button
             small
-            aria-label="撤销封面修改"
-            title="撤销 Ctrl+Z"
+            aria-label={uiText('撤销封面修改')}
+            title={uiText('撤销 Ctrl+Z')}
             disabled={!historyState.canUndo}
             onClick={undo}
           >
@@ -895,8 +901,8 @@ function CoverEditor({
           </Button>
           <Button
             small
-            aria-label="重做封面修改"
-            title="重做 Ctrl+Shift+Z"
+            aria-label={uiText('重做封面修改')}
+            title={uiText('重做 Ctrl+Shift+Z')}
             disabled={!historyState.canRedo}
             onClick={redo}
           >
@@ -904,16 +910,16 @@ function CoverEditor({
           </Button>
           <Button small disabled={busy} onClick={() => setTemplateOpen(true)}>
             <LayoutTemplate size={15} />
-            系列模板
+            {uiText('系列模板')}
           </Button>
           <Button small primary loading={pending === 'adopt'} disabled={busy} onClick={adopt}>
             <Check size={15} />
-            采用封面
+            {uiText('采用封面')}
           </Button>
           <span className="cover-menu-anchor">
             <Button
               small
-              aria-label="导出"
+              aria-label={uiText('导出')}
               aria-haspopup="menu"
               aria-expanded={exportMenu}
               loading={pending.startsWith('export')}
@@ -921,7 +927,7 @@ function CoverEditor({
               onClick={() => setExportMenu(!exportMenu)}
             >
               <Download size={15} />
-              导出
+              {uiText('导出')}
               <ChevronDown size={13} />
             </Button>
             {exportMenu && (
@@ -933,7 +939,7 @@ function CoverEditor({
                     key={target}
                     onClick={() => void exportCover(target)}
                   >
-                    导出 {COVER_EXPORTS[target].label}
+                    {uiText('导出')} {uiText(COVER_EXPORTS[target].label)}
                     <span>
                       {COVER_EXPORTS[target].width}×{COVER_EXPORTS[target].height}
                     </span>
@@ -947,7 +953,7 @@ function CoverEditor({
 
       <div className="cover-editor">
         <aside className="cover-sidebar">
-          <div className="cover-tabs" role="tablist" aria-label="封面侧栏">
+          <div className="cover-tabs" role="tablist" aria-label={uiText('封面侧栏')}>
             {SIDE_TABS.map((tab) => (
               <button
                 type="button"
@@ -956,7 +962,7 @@ function CoverEditor({
                 aria-selected={sideTab === tab.id}
                 onClick={() => setSideTab(tab.id)}
               >
-                {tab.label}
+                {uiText(tab.label)}
               </button>
             ))}
           </div>
@@ -993,9 +999,9 @@ function CoverEditor({
           )}
         </aside>
 
-        <section className="cover-center" aria-label="封面画布">
+        <section className="cover-center" aria-label={uiText('封面画布')}>
           <div className="cover-canvas-bar">
-            <div className="cover-chips" role="tablist" aria-label="预览比例">
+            <div className="cover-chips" role="tablist" aria-label={uiText('预览比例')}>
               {(Object.keys(COVER_EXPORTS) as Platform[]).map((target) => (
                 <button
                   type="button"
@@ -1004,11 +1010,11 @@ function CoverEditor({
                   aria-selected={platform === target}
                   onClick={() => setPlatform(target)}
                 >
-                  {COVER_EXPORTS[target].label}
+                  {uiText(COVER_EXPORTS[target].label)}
                 </button>
               ))}
             </div>
-            <div className="cover-chips" role="group" aria-label="缩放">
+            <div className="cover-chips" role="group" aria-label={uiText('缩放')}>
               {ZOOMS.map((option) => (
                 <button
                   type="button"
@@ -1016,7 +1022,7 @@ function CoverEditor({
                   aria-pressed={zoom === option.value}
                   onClick={() => setZoom(option.value)}
                 >
-                  {option.label}
+                  {uiText(option.label)}
                 </button>
               ))}
             </div>
@@ -1034,7 +1040,7 @@ function CoverEditor({
             onEditText={editText}
             onError={(message) => toast.error(message)}
           />
-          <section className="cover-publish" aria-label="标题与简介">
+          <section className="cover-publish" aria-label={uiText('标题与简介')}>
             <PublishPanel
               cover={cover}
               language={publishLanguage}
@@ -1096,13 +1102,15 @@ function CoverEditor({
         />
       )}
       {deleteDialog && (
-        <Modal title="删除系列元素" onClose={() => setDeleteDialog(undefined)}>
-          <p>选中的元素里有系列元素。只在本集隐藏，还是从系列模板删除（所有集都会去掉）？</p>
+        <Modal title={uiText('删除系列元素')} onClose={() => setDeleteDialog(undefined)}>
+          <p>
+            {uiText('选中的元素里有系列元素。只在本集隐藏，还是从系列模板删除（所有集都会去掉）？')}
+          </p>
           <div className="modal-actions">
-            <Button onClick={() => setDeleteDialog(undefined)}>取消</Button>
-            <Button onClick={() => void confirmDelete('series')}>从系列模板删除</Button>
+            <Button onClick={() => setDeleteDialog(undefined)}>{uiText('取消')}</Button>
+            <Button onClick={() => void confirmDelete('series')}>{uiText('从系列模板删除')}</Button>
             <Button primary onClick={() => void confirmDelete('hide')}>
-              仅本集隐藏
+              {uiText('仅本集隐藏')}
             </Button>
           </div>
         </Modal>

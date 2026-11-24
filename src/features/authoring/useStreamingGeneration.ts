@@ -8,7 +8,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { unwrap } from '../../renderer/ui';
 
-const CANCELLED_MESSAGE = '已取消编写。';
+import { StudioError } from '../../shared/domain';
+
+export function isWritingCancelled(reason: unknown) {
+  return reason instanceof StudioError && reason.code === 'LLM_CANCELLED';
+}
 /** 距底部不超过这个距离就算停在底部，追加后继续跟随。 */
 const STICK_TO_BOTTOM_PX = 32;
 
@@ -84,8 +88,7 @@ export function useStreamingGeneration() {
     try {
       return await start(request.id);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      if (request.cancelled || message === CANCELLED_MESSAGE) return undefined;
+      if (request.cancelled || isWritingCancelled(error)) return undefined;
       throw error;
     } finally {
       unsubscribe();

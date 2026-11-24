@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Cable, Copy, ExternalLink } from 'lucide-react';
 import { Input } from '../../components/ui/input';
@@ -40,7 +41,7 @@ export function ColabTunnelSettings({
     const value = draft.trim();
     const nextPort = value ? Number(value) : null;
     if (value && (!/^\d+$/.test(value) || !isColabTunnelPort(nextPort))) {
-      notify('请输入 1 到 65535 之间的整数端口，或留空使用自动分配。');
+      notify(uiText('请输入 1 到 65535 之间的整数端口，或留空使用自动分配。'));
       return;
     }
     setDraft(nextPort?.toString() ?? '');
@@ -51,7 +52,7 @@ export function ColabTunnelSettings({
     if (!url) return;
     try {
       await copyText(url);
-      notify('隧道地址已复制');
+      notify(uiText('隧道地址已复制'));
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error));
     }
@@ -62,20 +63,20 @@ export function ColabTunnelSettings({
       <Cable aria-hidden="true" />
       <div className="colab-tunnel-body">
         <div className="colab-tunnel-heading">
-          <h4>本地隧道</h4>
+          <h4>{uiText('本地隧道')}</h4>
           <span className="colab-phase" data-running={!!url}>
-            {url ? '已连接' : '未连接'}
+            {url ? uiText('已连接') : uiText('未连接')}
           </span>
         </div>
         <form className="colab-port-form" onSubmit={submit}>
-          <label htmlFor="colab-tunnel-port">监听端口</label>
+          <label htmlFor="colab-tunnel-port">{uiText('监听端口')}</label>
           <Input
             id="colab-tunnel-port"
             inputMode="numeric"
             autoComplete="off"
             value={draft}
-            placeholder={`自动 · ${defaultColabTunnelPort}`}
-            title="留空自动分配，或输入固定端口"
+            placeholder={uiText('自动 · {0}', defaultColabTunnelPort)}
+            title={uiText('留空自动分配，或输入固定端口')}
             disabled={busy}
             onChange={(event) => setDraft(event.target.value)}
           />
@@ -85,17 +86,23 @@ export function ColabTunnelSettings({
             type="submit"
             disabled={busy || (!changed && !canConnect)}
           >
-            {changed ? (url ? '应用端口' : '保存端口') : url ? '重新连接' : '连接隧道'}
+            {changed
+              ? url
+                ? uiText('应用端口')
+                : uiText('保存端口')
+              : url
+                ? uiText('重新连接')
+                : uiText('连接隧道')}
           </Button>
         </form>
         {url && (
           <div className="colab-tunnel-address">
-            <span>访问地址</span>
+            <span>{uiText('访问地址')}</span>
             <button
               type="button"
               className="colab-tunnel-link"
               onClick={onOpen}
-              title="打开 Colab ComfyUI"
+              title={uiText('打开 Colab ComfyUI')}
             >
               {url}
               <ExternalLink size={13} />
@@ -103,8 +110,8 @@ export function ColabTunnelSettings({
             <Button
               small
               className="text-button"
-              aria-label="复制隧道地址"
-              title="复制隧道地址"
+              aria-label={uiText('复制隧道地址')}
+              title={uiText('复制隧道地址')}
               onClick={copyAddress}
             >
               <Copy size={14} />

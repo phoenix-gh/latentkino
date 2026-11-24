@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React from 'react';
 import type { Settings, VideoGenerationSettings } from '../../shared/domain';
 import { Field } from '../../renderer/ui';
@@ -6,7 +7,7 @@ export function GenerationSettingsFields({
   value,
   onChange,
   settings,
-  inheritLabel = '继承默认设置',
+  inheritLabel = uiText('继承默认设置'),
   workflowHint,
 }: {
   value: VideoGenerationSettings;
@@ -23,7 +24,7 @@ export function GenerationSettingsFields({
   return (
     <>
       <div>
-        <Field label="视频生成方案">
+        <Field label={uiText('视频生成方案')}>
           <VideoGenerationPicker
             value={target}
             onChange={(target) =>
@@ -35,7 +36,7 @@ export function GenerationSettingsFields({
             }
             settings={settings}
             inheritLabel={inheritLabel}
-            ariaLabel="视频生成方案"
+            ariaLabel={uiText('视频生成方案')}
           />
         </Field>
         {workflowHint}

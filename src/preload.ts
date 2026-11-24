@@ -19,6 +19,13 @@ api.agentConnection = {
   resetToken: () => ipcRenderer.invoke('studio:agent-connection', 'resetToken'),
 };
 api.desktop = {
+  systemLanguages:
+    process.argv
+      .find((argument) => argument.startsWith('--mk-system-languages='))
+      ?.split('=')[1]
+      .split(',') ?? navigator.languages,
+  setInterfaceLanguage: (language: string) =>
+    ipcRenderer.send('studio:interface-language', language),
   filePath: (file: File) => webUtils.getPathForFile(file),
   subscribe: (listener: (request: unknown) => void) => {
     const receive = (_: unknown, request: unknown) => listener(request);

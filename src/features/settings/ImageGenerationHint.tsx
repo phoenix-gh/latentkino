@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Info } from 'lucide-react';
 import type { ImageGenerationTarget, Job, Project, Settings, VideoSpec } from '../../shared/domain';
@@ -96,29 +97,43 @@ export function ImageGenerationHint({
   }
 
   let description = settings
-    ? '尚未配置可用的图片生成方式，请在「设置 → 图片生成」中选择生图模型或 ComfyUI 图片工作流。'
-    : '正在读取图片生成配置。';
+    ? uiText(
+        '尚未配置可用的图片生成方式，请在「设置 → 图片生成」中选择生图模型或 ComfyUI 图片工作流。',
+      )
+    : uiText('正在读取图片生成配置。');
   if (manualApi) {
     const provider = settings?.providers.find((item) => item.id === manualApi.providerId);
-    description = `线上 API：${provider?.name ?? '未选择服务'} / ${manualApi.model || '未填写模型'}\n尺寸：${manualApi.size}\n手动模型仅按本次参数提交。`;
+    description = uiText(
+      '线上 API：{0} / {1}\n尺寸：{2}\n手动模型仅按本次参数提交。',
+      provider?.name ?? uiText('未选择服务'),
+      manualApi.model || uiText('未填写模型'),
+      manualApi.size,
+    );
   } else if (target?.source === 'openai' && settings) {
     const choice = imageModelChoices(settings).find(
       ({ provider, model }) =>
         provider.id === target.modelRef.providerId && model.id === target.modelRef.modelId,
     );
     if (choice) {
-      let size = target.size ?? '按画幅自动匹配';
+      let size = target.size ?? uiText('按画幅自动匹配');
       try {
         if (spec) size = resolveApiImageSize(choice.model, spec, target.size);
       } catch {
-        size = '所选尺寸已不可用，请重新选择';
+        size = uiText('所选尺寸已不可用，请重新选择');
       }
       const references = choice.model.imageOptions?.supportsReferences
-        ? `支持参考图，最多 ${choice.model.imageOptions.maxReferences ?? 1} 张`
-        : '不支持参考图';
-      description = `线上 API：${choice.provider.name} / ${choice.model.name || choice.model.model}\n模型：${choice.model.model}\n尺寸：${size}\n${references}`;
+        ? uiText('支持参考图，最多 {0} 张', choice.model.imageOptions.maxReferences ?? 1)
+        : uiText('不支持参考图');
+      description = uiText(
+        '线上 API：{0} / {1}\n模型：{2}\n尺寸：{3}\n{4}',
+        choice.provider.name,
+        choice.model.name || choice.model.model,
+        choice.model.model,
+        size,
+        references,
+      );
     } else {
-      description = '所选图片模型已停用或移除，请在生图设置中重新选择。';
+      description = uiText('所选图片模型已停用或移除，请在生图设置中重新选择。');
     }
   }
 

@@ -3,6 +3,7 @@
 // 到切换点时互换，减少衔接黑帧。画面按 V3 > V2 > V1 只显示最上层，被盖住的轨道继续出声。
 // 播放时由 requestAnimationFrame 推进时钟；可见画面在缓冲时冻结时钟，避免播放头空跑。
 // 各元素与时钟偏差超过 DRIFT_LIMIT_SECONDS 时重新定位。
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { unwrap } from '../../renderer/ui';
 import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
@@ -205,7 +206,7 @@ export function ProgramMonitor(props: Props) {
     if (reportedErrors.current.has(fileId)) return;
     reportedErrors.current.add(fileId);
     const source = latest.current.sources.find((item) => item.fileId === fileId);
-    latest.current.onError(`素材无法播放：${source?.title ?? '未知素材'}`);
+    latest.current.onError(uiText('素材无法播放：{0}', source?.title ?? '未知素材'));
   }
 
   function slotsFor(track: EditTrack) {
@@ -405,7 +406,7 @@ export function ProgramMonitor(props: Props) {
               {currentNote.note.kind} · {currentNote.note.title}
             </strong>
             {currentNote.note.hint && <span>{currentNote.note.hint}</span>}
-            <small>剪辑占位：把素材拖到时间轴上的占位块里</small>
+            <small>{uiText('剪辑占位：把素材拖到时间轴上的占位块里')}</small>
           </div>
         )}
         {effect.color && effect.opacity > 0 && (

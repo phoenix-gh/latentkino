@@ -1,4 +1,5 @@
 /** 分镜总览：一行一个分镜段，便于通读整个故事的内容、素材、生成方式和制作进度。 */
+import { uiText } from '../../renderer/i18n/text';
 import { Plus } from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage } from '../../renderer/ui';
@@ -31,12 +32,12 @@ export function StoryboardOverview({
         <thead>
           <tr>
             <th>#</th>
-            <th>分镜段</th>
-            <th>画面</th>
-            <th>参考素材</th>
-            <th>生成方式</th>
-            <th>分镜图</th>
-            <th>视频</th>
+            <th>{uiText('分镜段')}</th>
+            <th>{uiText('画面')}</th>
+            <th>{uiText('参考素材')}</th>
+            <th>{uiText('生成方式')}</th>
+            <th>{uiText('分镜图')}</th>
+            <th>{uiText('视频')}</th>
           </tr>
         </thead>
         <tbody>
@@ -50,17 +51,17 @@ export function StoryboardOverview({
                     type="button"
                     className="text-button"
                     disabled={busy}
-                    aria-label={`编辑分镜 ${index + 1}：${shot.title}`}
+                    aria-label={uiText('编辑分镜 {0}：{1}', index + 1, shot.title)}
                     onClick={() => onSelect(shot.id)}
                   >
-                    {shot.title || '未命名分镜段'}
+                    {shot.title || uiText('未命名分镜段')}
                     {shot.roll === 'b-roll' && <span className="board-roll-tag">B-roll</span>}
                   </button>
-                  <small>{shot.seconds} 秒</small>
+                  <small>{uiText('{0} 秒', shot.seconds)}</small>
                 </td>
                 <td className="board-overview-text">
                   {shotTextForModel(shot.description, shot.referenceVersionIds, false) || (
-                    <span className="muted">未填写</span>
+                    <span className="muted">{uiText('未填写')}</span>
                   )}
                 </td>
                 <td>
@@ -69,12 +70,12 @@ export function StoryboardOverview({
                       <MediaImage
                         key={reference.versionId}
                         fileId={reference.version?.fileId}
-                        alt={reference.asset?.name ?? '素材已不可用'}
+                        alt={reference.asset?.name ?? uiText('素材已不可用')}
                       />
                     ))}
                   </div>
                 </td>
-                <td>{SHOT_MODE_LABELS[modeOf(shot)]}</td>
+                <td>{uiText(SHOT_MODE_LABELS[modeOf(shot)])}</td>
                 <td>
                   {thumbnail ? (
                     <MediaImage
@@ -83,10 +84,10 @@ export function StoryboardOverview({
                       alt={shot.title}
                     />
                   ) : (
-                    <span className="muted">{shotImageStatus(workspace, shot)}</span>
+                    <span className="muted">{uiText(shotImageStatus(workspace, shot))}</span>
                   )}
                 </td>
-                <td>{shotProductionStatus(workspace, shot.id)}</td>
+                <td>{uiText(shotProductionStatus(workspace, shot.id))}</td>
               </tr>
             );
           })}
@@ -94,7 +95,7 @@ export function StoryboardOverview({
       </table>
       <Button small disabled={busy || structuralBusy} onClick={onAdd}>
         <Plus size={15} />
-        添加分镜段
+        {uiText('添加分镜段')}
       </Button>
     </div>
   );

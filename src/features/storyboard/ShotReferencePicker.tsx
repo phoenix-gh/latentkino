@@ -2,6 +2,7 @@
  * 选择分镜段参考素材：按素材列出可用图片版本，点选加入或移出，新选的排在末尾。
  * 也可以从其他分镜段的视频里截取一帧加入；截取过的画面和普通素材一起列出，便于移出或复用。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import type { Workspace } from '../../shared/domain';
 import { Button, MediaImage, Modal } from '../../renderer/ui';
@@ -44,11 +45,11 @@ export function ShotReferencePicker({
   );
 
   return (
-    <Modal title="选择分镜引用素材" wide onClose={onClose}>
+    <Modal title={uiText('选择分镜引用素材')} wide onClose={onClose}>
       <ShotFrameCapture workspace={workspace} shots={shots} shot={shot} onCaptured={onCaptured} />
       <Input
-        placeholder="搜索角色、场景或道具"
-        aria-label="搜索分镜素材"
+        placeholder={uiText('搜索角色、场景或道具')}
+        aria-label={uiText('搜索分镜素材')}
         value={search}
         onChange={(event) => setSearch(event.target.value)}
       />
@@ -59,12 +60,12 @@ export function ShotReferencePicker({
               {asset.name}{' '}
               <small>
                 {asset.deletedAt
-                  ? '已删除 · 保留当前引用'
+                  ? uiText('已删除 · 保留当前引用')
                   : asset.type === 'frame'
-                    ? '截取画面'
+                    ? uiText('截取画面')
                     : asset.videoId
-                      ? '本集'
-                      : '共享'}
+                      ? uiText('本集')
+                      : uiText('共享')}
               </small>
             </h3>
             <div>
@@ -87,7 +88,7 @@ export function ShotReferencePicker({
                       <MediaImage fileId={version.fileId} alt={asset.name} />
                       <span>
                         v{index + 1}
-                        {order >= 0 ? ` · 图${order + 1}` : ''}
+                        {order >= 0 ? uiText(' · 图{0}', order + 1) : ''}
                       </span>
                     </button>
                   );
@@ -95,12 +96,12 @@ export function ShotReferencePicker({
             </div>
           </article>
         ))}
-        {!assets.length && <p className="muted">没有匹配的素材。</p>}
+        {!assets.length && <p className="muted">{uiText('没有匹配的素材。')}</p>}
       </div>
       <div className="modal-actions">
-        <Button onClick={onSupplement}>补充素材</Button>
+        <Button onClick={onSupplement}>{uiText('补充素材')}</Button>
         <Button primary onClick={onClose}>
-          完成选择
+          {uiText('完成选择')}
         </Button>
       </div>
     </Modal>

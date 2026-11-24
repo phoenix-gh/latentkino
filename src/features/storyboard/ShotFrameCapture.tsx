@@ -4,6 +4,7 @@
  * 只负责挑帧和截取；截取后的图片怎么在提示词里使用由用户自己决定，系统不额外加说明。
  * 预览用视频播放器拖动，按下“加入参考图”时才按准确帧截取并保存，拖动过程不产生素材。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import type { Workspace } from '../../shared/domain';
 import { Button, mediaUrl, unwrap } from '../../renderer/ui';
@@ -36,7 +37,7 @@ export function ShotFrameCapture({
   const [capturing, setCapturing] = useState(false);
   const [notice, setNotice] = useState('');
   const videoRef = useRef<HTMLVideoElement>(null);
-  const target = purpose === 'keyframe' ? '关键帧' : '参考图';
+  const target = purpose === 'keyframe' ? uiText('关键帧') : uiText('参考图');
 
   const source = sources.options.find((option) => option.shot.id === sourceShotId);
 
@@ -102,9 +103,9 @@ export function ShotFrameCapture({
         }),
       );
       await onCaptured(captured.version.id);
-      setNotice(`已加入${target}：${captured.asset.name}`);
+      setNotice(uiText('已加入{0}：{1}', target, captured.asset.name));
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : '截取画面失败，请重试。');
+      setNotice(error instanceof Error ? error.message : uiText('截取画面失败，请重试。'));
     } finally {
       setCapturing(false);
     }
@@ -114,19 +115,19 @@ export function ShotFrameCapture({
     <section className="board-frame-capture">
       <NoticeToast message={notice} />
       <div className="board-frame-capture-heading">
-        <h3>截取视频画面</h3>
-        <small>从其他分镜段已采用的视频里挑一帧，加入为{target}。</small>
+        <h3>{uiText('截取视频画面')}</h3>
+        <small>{uiText('从其他分镜段已采用的视频里挑一帧，加入为{0}。', target)}</small>
       </div>
       {source ? (
         <>
           <NativeSelect
-            aria-label="截取画面的来源分镜段"
+            aria-label={uiText('截取画面的来源分镜段')}
             value={source.shot.id}
             onChange={(event) => setSourceShotId(event.target.value)}
           >
             {sources.options.map((option) => (
               <option key={option.shot.id} value={option.shot.id}>
-                {option.shot.order + 1}. {option.shot.title || '未命名分镜段'}
+                {option.shot.order + 1}. {option.shot.title || uiText('未命名分镜段')}
               </option>
             ))}
           </NativeSelect>
@@ -137,23 +138,23 @@ export function ShotFrameCapture({
             controls
             muted
             preload="auto"
-            aria-label="截取画面的视频"
+            aria-label={uiText('截取画面的视频')}
             onLoadedMetadata={seekToEnd}
           />
           <div className="board-frame-capture-actions">
             <Button small onClick={() => stepFrame(-1)}>
-              上一帧
+              {uiText('上一帧')}
             </Button>
             <Button small onClick={() => stepFrame(1)}>
-              下一帧
+              {uiText('下一帧')}
             </Button>
             <Button small primary disabled={capturing} onClick={() => void captureCurrentFrame()}>
-              {capturing ? '正在截取…' : `截取当前帧加入${target}`}
+              {capturing ? uiText('正在截取…') : uiText('截取当前帧加入{0}', target)}
             </Button>
           </div>
         </>
       ) : (
-        <p className="muted">其他分镜段还没有采用的视频。</p>
+        <p className="muted">{uiText('其他分镜段还没有采用的视频。')}</p>
       )}
     </section>
   );

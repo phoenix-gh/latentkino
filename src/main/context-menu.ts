@@ -57,7 +57,7 @@ export function contextMenuItems(params: MenuParams): ContextMenuItem[] {
   return [];
 }
 
-export function attachContextMenu(window: BrowserWindow) {
+export function attachContextMenu(window: BrowserWindow, translate: (source: string) => string) {
   const contents = window.webContents;
   contents.on('context-menu', (_event, params) => {
     const items = contextMenuItems(params);
@@ -66,7 +66,7 @@ export function attachContextMenu(window: BrowserWindow) {
       items.map((item) => {
         if (item.type === 'separator') return { type: 'separator' as const };
         return {
-          label: item.label,
+          label: translate(item.label),
           enabled: item.enabled,
           click: () => {
             if (item.action === 'copyImage') contents.copyImageAt(item.x, item.y);

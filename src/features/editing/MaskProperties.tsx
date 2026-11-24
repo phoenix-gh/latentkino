@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { ColorPicker, SliderField } from './GraphicProperties';
 import {
   MASK_BACKGROUNDS,
@@ -45,7 +46,7 @@ export function MaskProperties({
 
   return (
     <div className="graphic-editor mask-editor">
-      <div className="graphic-segments" role="radiogroup" aria-label="遮罩形状">
+      <div className="graphic-segments" role="radiogroup" aria-label={uiText('遮罩形状')}>
         <button
           type="button"
           role="radio"
@@ -53,7 +54,7 @@ export function MaskProperties({
           disabled={busy}
           onClick={() => changeShape(undefined)}
         >
-          无
+          {uiText('无')}
         </button>
         {SHAPES.map((shape) => (
           <button
@@ -64,7 +65,7 @@ export function MaskProperties({
             disabled={busy}
             onClick={() => changeShape(shape)}
           >
-            {MASK_SHAPES[shape].label}
+            {uiText(MASK_SHAPES[shape].label)}
           </button>
         ))}
       </div>
@@ -72,13 +73,13 @@ export function MaskProperties({
         <>
           <p className="mask-hint">
             {baseTrack
-              ? '形状外显示底色。可在监视器里拖动轮廓移动。'
-              : '形状外透明，露出下层画面。可在监视器里拖动轮廓移动。'}
+              ? uiText('形状外显示底色。可在监视器里拖动轮廓移动。')
+              : uiText('形状外透明，露出下层画面。可在监视器里拖动轮廓移动。')}
           </p>
           {baseTrack && <MaskBackground mask={mask} busy={busy} onPick={patch} />}
           <SliderField
-            label="水平位置"
-            ariaLabel="遮罩水平位置"
+            label={uiText('水平位置')}
+            ariaLabel={uiText('遮罩水平位置')}
             value={mask.centerX}
             min={0}
             max={1}
@@ -87,8 +88,8 @@ export function MaskProperties({
             onChange={(centerX) => patch({ centerX })}
           />
           <SliderField
-            label="垂直位置"
-            ariaLabel="遮罩垂直位置"
+            label={uiText('垂直位置')}
+            ariaLabel={uiText('遮罩垂直位置')}
             value={mask.centerY}
             min={0}
             max={1}
@@ -97,8 +98,8 @@ export function MaskProperties({
             onChange={(centerY) => patch({ centerY })}
           />
           <SliderField
-            label={mask.shape === 'circle' ? '大小' : '宽度'}
-            ariaLabel={mask.shape === 'circle' ? '遮罩大小' : '遮罩宽度'}
+            label={mask.shape === 'circle' ? uiText('大小') : uiText('宽度')}
+            ariaLabel={mask.shape === 'circle' ? uiText('遮罩大小') : uiText('遮罩宽度')}
             value={mask.width}
             min={0.02}
             max={1}
@@ -108,8 +109,8 @@ export function MaskProperties({
           />
           {mask.shape !== 'circle' && (
             <SliderField
-              label="高度"
-              ariaLabel="遮罩高度"
+              label={uiText('高度')}
+              ariaLabel={uiText('遮罩高度')}
               value={mask.height}
               min={0.02}
               max={1}
@@ -119,8 +120,8 @@ export function MaskProperties({
             />
           )}
           <SliderField
-            label="羽化"
-            ariaLabel="遮罩羽化"
+            label={uiText('羽化')}
+            ariaLabel={uiText('遮罩羽化')}
             value={mask.feather}
             min={0}
             max={MAX_FEATHER}
@@ -130,8 +131,8 @@ export function MaskProperties({
           />
           {mask.shape === 'rounded' && (
             <SliderField
-              label="圆角"
-              ariaLabel="遮罩圆角"
+              label={uiText('圆角')}
+              ariaLabel={uiText('遮罩圆角')}
               value={mask.radius ?? 0}
               min={0}
               max={0.5}
@@ -160,16 +161,16 @@ function MaskBackground({
   const isPreset = MASK_BACKGROUNDS.some((preset) => preset.value === background);
   return (
     <div className="graphic-background-row">
-      <span className="graphic-background-label">底色</span>
-      <div className="graphic-swatches" role="radiogroup" aria-label="遮罩底色">
+      <span className="graphic-background-label">{uiText('底色')}</span>
+      <div className="graphic-swatches" role="radiogroup" aria-label={uiText('遮罩底色')}>
         {MASK_BACKGROUNDS.map((preset) => (
           <button
             key={preset.value}
             type="button"
             role="radio"
             aria-checked={background === preset.value}
-            aria-label={preset.label}
-            title={preset.label}
+            aria-label={uiText(preset.label)}
+            title={uiText(preset.label)}
             disabled={busy}
             style={{ background: preset.value }}
             onClick={() => onPick({ background: preset.value })}
@@ -179,7 +180,7 @@ function MaskBackground({
           className={`graphic-swatch-custom ${isPreset ? '' : 'picked'}`}
           role="radio"
           checked={!isPreset}
-          label="自定义遮罩底色"
+          label={uiText('自定义遮罩底色')}
           value={background}
           disabled={busy}
           style={isPreset ? undefined : { background }}

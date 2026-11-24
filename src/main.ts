@@ -22,6 +22,19 @@ import { createWorkspaceReadiness } from './main/workspace-readiness';
 import { attachContextMenu } from './main/context-menu';
 import { createMcpHost } from './main/mcp-host';
 import { authorizeColab } from './main/colab-auth';
+import {
+  formatInterfaceText,
+  resolveInterfaceLanguage,
+  type InterfaceLanguage,
+} from './shared/i18n/language';
+
+function systemLanguages() {
+  const testLanguages = process.env.MK_STUDIO_TEST === '1' && process.env.MK_STUDIO_TEST_LOCALES;
+  return testLanguages ? testLanguages.split(',') : app.getPreferredSystemLanguages();
+}
+let interfaceLanguage: InterfaceLanguage;
+const nativeText = (source: string) => formatInterfaceText(interfaceLanguage, source);
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
@@ -97,6 +110,7 @@ async function showFailure(title: string, message: string) {
       title: 'MK Video Studio',
       backgroundColor: '#0d151d',
       webPreferences: {
+        additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],
         preload: join(__dirname, 'preload.cjs'),
         nodeIntegration: false,
         contextIsolation: true,
@@ -112,7 +126,7 @@ async function showFailure(title: string, message: string) {
         ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!,
     );
   const fallbackHtml = `<!doctype html>
-    <html lang="zh-CN">
+    <html lang="${interfaceLanguage}">
       <head>
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
@@ -142,10 +156,10 @@ async function showFailure(title: string, message: string) {
       </head>
       <body>
         <main>
-          <h1>${escapeHtml(title)}</h1>
-          <pre>${escapeHtml(message)}</pre>
-          <p>项目和设置仍保留，可重新加载界面。</p>
-          <button onclick="window.studio.desktop.recover()">重新加载</button>
+          <h1>${escapeHtml(nativeText(title))}</h1>
+          <pre>${escapeHtml(nativeText(message))}</pre>
+          <p>${nativeText('项目和设置仍保留，可重新加载界面。')}</p>
+          <button onclick="window.studio.desktop.recover()">${nativeText('重新加载')}</button>
         </main>
       </body>
     </html>`;
@@ -160,6 +174,15 @@ const startup = app
   .whenReady()
   .then(async () => {
     if (!single) return;
+    interfaceLanguage = resolveInterfaceLanguage('system', systemLanguages());
+    ipcMain.on('studio:interface-language', (event, value: unknown) => {
+      if (
+        event.sender === window?.webContents &&
+        event.senderFrame === window.webContents.mainFrame &&
+        (value === 'en' || value === 'zh')
+      )
+        interfaceLanguage = value;
+    });
     Menu.setApplicationMenu(null);
     ipcMain.handle('studio:failure', (event) => {
       if (
@@ -276,6 +299,7 @@ const startup = app
       backgroundColor: '#0d151d',
       show: false,
       webPreferences: {
+        additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],
         preload: join(__dirname, 'preload.cjs'),
         nodeIntegration: false,
         contextIsolation: true,
@@ -284,6 +308,7 @@ const startup = app
     });
     const files = new DesktopFiles();
     desktopDialogs = createDesktopDialogs(window, host, files, {
+      translate: nativeText,
       onReady: () => {
         workspaceReadiness.complete();
         developmentControl.reportReady({
@@ -331,7 +356,7 @@ const startup = app
       }
     });
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    attachContextMenu(window);
+    attachContextMenu(window, nativeText);
     let pendingColabLogin: { controller: AbortController; url?: string } | undefined;
     ipcMain.handle('studio:request', async (event, method: unknown, input: any) => {
       if (

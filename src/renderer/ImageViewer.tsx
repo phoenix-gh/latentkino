@@ -1,3 +1,4 @@
+import { uiText } from './i18n/text';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Maximize2, Minus, Plus } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -10,7 +11,7 @@ const MIN_SCALE = 0.25;
 const MAX_SCALE = 5;
 
 /** 所有大图预览共用适应窗口、光标位置缩放和拖动查看。 */
-export function ImageViewer({ src, alt = '图片预览' }: { src: string; alt?: string }) {
+export function ImageViewer({ src, alt = uiText('图片预览') }: { src: string; alt?: string }) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const [view, setView] = useState<ImageView>(FIT_VIEW);
@@ -91,23 +92,23 @@ export function ImageViewer({ src, alt = '图片预览' }: { src: string; alt?: 
           style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
         />
       </div>
-      <div className="image-viewer-toolbar" aria-label="图片缩放">
+      <div className="image-viewer-toolbar" aria-label={uiText('图片缩放')}>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="缩小图片"
-          title="缩小图片"
+          aria-label={uiText('缩小图片')}
+          title={uiText('缩小图片')}
           onClick={() => zoom(1 / 1.25)}
           disabled={view.scale <= MIN_SCALE}
         >
           <Minus />
         </Button>
-        <span aria-label="缩放比例">{Math.round(view.scale * 100)}%</span>
+        <span aria-label={uiText('缩放比例')}>{Math.round(view.scale * 100)}%</span>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="放大图片"
-          title="放大图片"
+          aria-label={uiText('放大图片')}
+          title={uiText('放大图片')}
           onClick={() => zoom(1.25)}
           disabled={view.scale >= MAX_SCALE}
         >
@@ -117,10 +118,10 @@ export function ImageViewer({ src, alt = '图片预览' }: { src: string; alt?: 
           variant="ghost"
           size="sm"
           onClick={() => setView(FIT_VIEW)}
-          title="恢复适合窗口大小"
+          title={uiText('恢复适合窗口大小')}
         >
           <Maximize2 />
-          适应窗口
+          {uiText('适应窗口')}
         </Button>
       </div>
     </div>

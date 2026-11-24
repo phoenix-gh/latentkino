@@ -2,6 +2,7 @@
  * 左侧栏“画面”：AI 方案、画面描述、出场角色（从本集角色里点选，最多 3 个）、版式与生成画面。
  * 本集标题在画布上直接改，标题备选在它的属性里。点选版式时画布上的文字随之重新摆放。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { ImagePlus, LayoutTemplate, WandSparkles } from 'lucide-react';
 import { Button, Field } from '../../renderer/ui';
 import { Textarea } from '../../components/ui/textarea';
@@ -38,24 +39,24 @@ export function ScenePanel(props: {
       <Button
         loading={pending === 'brief'}
         disabled={busy}
-        title="AI 读本集剧本，写画面描述和标题备选"
+        title={uiText('AI 读本集剧本，写画面描述和标题备选')}
         onClick={props.onWriteBrief}
       >
         <WandSparkles size={15} />
-        编写方案
+        {uiText('编写方案')}
       </Button>
-      <Field label="画面描述">
+      <Field label={uiText('画面描述')}>
         <Textarea
           rows={4}
           value={cover.scene}
-          placeholder="点“编写方案”生成，或直接描述封面画面（不写文字内容）。"
+          placeholder={uiText('点“编写方案”生成，或直接描述封面画面（不写文字内容）。')}
           onChange={(event) => props.onUpdate({ scene: event.target.value })}
         />
       </Field>
       <div className="cover-field-block">
-        <span className="cover-field-label">出场角色</span>
+        <span className="cover-field-label">{uiText('出场角色')}</span>
         {options.length ? (
-          <div className="cover-chips" role="group" aria-label="出场角色">
+          <div className="cover-chips" role="group" aria-label={uiText('出场角色')}>
             {options.map((name) => {
               const chosen = cover.characterNames.includes(name);
               return (
@@ -72,39 +73,46 @@ export function ScenePanel(props: {
             })}
           </div>
         ) : (
-          <p className="cover-muted">本集还没有角色素材。</p>
+          <p className="cover-muted">{uiText('本集还没有角色素材。')}</p>
         )}
-        <p className="cover-muted">最多 {MAX_CHARACTERS} 个；生成画面时带上角色图片作参考。</p>
+        <p className="cover-muted">
+          {uiText('最多 {0} 个；生成画面时带上角色图片作参考。', MAX_CHARACTERS)}
+        </p>
       </div>
-      <span className="cover-field-label">版式</span>
-      <div className="cover-layouts" role="group" aria-label="版式">
+      <span className="cover-field-label">{uiText('版式')}</span>
+      <div className="cover-layouts" role="group" aria-label={uiText('版式')}>
         {(Object.keys(COVER_LAYOUTS) as CoverLayoutId[]).map((layout) => (
           <button
             type="button"
             key={layout}
-            aria-label={COVER_LAYOUTS[layout].label}
+            aria-label={uiText(COVER_LAYOUTS[layout].label)}
             aria-pressed={cover.layout === layout}
-            title={`套用这个版式：文字摆到对应位置，生成画面时${COVER_LAYOUTS[layout].emptyArea}`}
+            title={uiText(
+              '套用这个版式：文字摆到对应位置，生成画面时{0}',
+              COVER_LAYOUTS[layout].emptyArea,
+            )}
             onClick={() => props.onApplyLayout(layout)}
           >
-            <LayoutPreview layout={layout} label={COVER_LAYOUTS[layout].label} />
-            <span>{COVER_LAYOUTS[layout].label}</span>
+            <LayoutPreview layout={layout} label={uiText(COVER_LAYOUTS[layout].label)} />
+            <span>{uiText(COVER_LAYOUTS[layout].label)}</span>
           </button>
         ))}
       </div>
       <div className="cover-chips">
         <button
           type="button"
-          title="手动挪动后，按当前版式把品牌标题、副标题、角标和本集标题摆回原位"
+          title={uiText('手动挪动后，按当前版式把品牌标题、副标题、角标和本集标题摆回原位')}
           onClick={() => props.onApplyLayout(cover.layout)}
         >
           <LayoutTemplate size={13} />
-          按版式重排
+          {uiText('按版式重排')}
         </button>
       </div>
       <span
         className="cover-block-control"
-        title={props.generateError ?? (!cover.scene.trim() ? '请先填写画面描述。' : undefined)}
+        title={
+          props.generateError ?? (!cover.scene.trim() ? uiText('请先填写画面描述。') : undefined)
+        }
       >
         <Button
           loading={pending === 'image' || props.generating}
@@ -112,10 +120,10 @@ export function ScenePanel(props: {
           onClick={props.onGenerateImage}
         >
           <ImagePlus size={15} />
-          {props.generating ? '画面生成中…' : '生成画面'}
+          {props.generating ? uiText('画面生成中…') : uiText('生成画面')}
         </Button>
       </span>
-      <p className="cover-muted">生成的画面在右侧挑选：点画布空白处即可看到。</p>
+      <p className="cover-muted">{uiText('生成的画面在右侧挑选：点画布空白处即可看到。')}</p>
     </div>
   );
 }

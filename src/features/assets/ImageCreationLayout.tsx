@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import type { ReactNode } from 'react';
 import './images.css';
 
@@ -11,10 +12,10 @@ export function ImageCreationLayout({
 }) {
   return (
     <div className="image-studio">
-      <section className="image-controls" aria-label="创作参数">
+      <section className="image-controls" aria-label={uiText('创作参数')}>
         {controls}
       </section>
-      <section className="image-output" aria-label="生成结果">
+      <section className="image-output" aria-label={uiText('生成结果')}>
         {children}
       </section>
     </div>

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Input } from '../../components/ui/input';
@@ -70,17 +71,17 @@ export function DownloadSourceSettings({
       await unwrap(window.studio.cloud.colabLibrary(change));
       await refresh();
       setEditing(undefined);
-      onNotice(label + '已保存');
+      onNotice(label + uiText('已保存'));
     });
   }
   async function remove(row: SourceRow) {
     const reset = !!row.builtinUrl;
-    const action = reset ? '恢复默认地址' : '移除来源';
+    const action = reset ? uiText('恢复默认地址') : uiText('移除来源');
     if (
       !(await confirmAction(
         reset
-          ? '恢复 ' + row.title + ' 的内置下载地址？'
-          : '从' + label + '列表移除 ' + row.title + '？',
+          ? uiText('恢复 ') + row.title + uiText(' 的内置下载地址？')
+          : uiText('从') + label + uiText('列表移除 ') + row.title + '？',
         { confirmLabel: action },
       ))
     )
@@ -91,29 +92,30 @@ export function DownloadSourceSettings({
         : { kind: 'removePluginSource', repo: row.url };
       await unwrap(window.studio.cloud.colabLibrary(change));
       await refresh();
-      onNotice(reset ? '已恢复内置下载地址' : label + '已移除');
+      onNotice(reset ? uiText('已恢复内置下载地址') : label + uiText('已移除'));
     });
   }
   return (
     <>
       <SettingsSectionHeading
-        title={label}
+        title={uiText(label)}
         description={
           tab === 'models'
-            ? '工作流依赖核对和 Colab 下载共用这些模型地址。'
-            : '管理可在 Colab 安装的 ComfyUI 插件仓库。'
+            ? uiText('工作流依赖核对和 Colab 下载共用这些模型地址。')
+            : uiText('管理可在 Colab 安装的 ComfyUI 插件仓库。')
         }
       >
         <Button primary onClick={() => setEditing('new')}>
           <Plus size={16} />
-          添加{label}
+          {uiText('添加')}
+          {uiText(label)}
         </Button>
       </SettingsSectionHeading>
       <div className="download-source-search">
         <Search size={16} aria-hidden="true" />
         <Input
-          aria-label={'搜索' + label}
-          placeholder={tab === 'models' ? '搜索模型、分类或地址' : '搜索仓库或地址'}
+          aria-label={uiText('搜索') + label}
+          placeholder={tab === 'models' ? uiText('搜索模型、分类或地址') : uiText('搜索仓库或地址')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -133,18 +135,20 @@ export function DownloadSourceSettings({
             </div>
             <div className="download-source-actions">
               <Button small onClick={() => setEditing(row)}>
-                编辑
+                {uiText('编辑')}
               </Button>
               {row.builtinUrl !== row.url && (
                 <Button small onClick={() => remove(row)}>
-                  {row.builtinUrl ? '恢复默认' : '移除'}
+                  {row.builtinUrl ? uiText('恢复默认') : uiText('移除')}
                 </Button>
               )}
             </div>
           </div>
         ))}
         {!visible.length && (
-          <p className="muted">{search ? '没有匹配的' + label : '尚未添加' + label}</p>
+          <p className="muted">
+            {search ? uiText('没有匹配的') + label : uiText('尚未添加') + label}
+          </p>
         )}
       </div>
       {editing && (
@@ -196,24 +200,24 @@ function SourceForm({
     });
   }
   return (
-    <Modal title={(row ? '编辑' : '添加') + labels[tab]} onClose={close}>
+    <Modal title={(row ? uiText('编辑') : uiText('添加')) + labels[tab]} onClose={close}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           if (!busy && url.trim()) void submit();
         }}
       >
-        <Field label={tab === 'plugins' ? 'GitHub 仓库地址' : 'HTTPS 下载地址'}>
+        <Field label={tab === 'plugins' ? uiText('GitHub 仓库地址') : uiText('HTTPS 下载地址')}>
           <Input
             value={url}
-            placeholder={tab === 'plugins' ? 'https://github.com/作者/插件' : 'https://…'}
+            placeholder={tab === 'plugins' ? uiText('https://github.com/作者/插件') : 'https://…'}
             autoFocus
             onChange={(event) => setUrl(event.target.value)}
           />
         </Field>
         {tab === 'models' && (
           <>
-            <Field label="模型分类">
+            <Field label={uiText('模型分类')}>
               <NativeSelect
                 value={category}
                 disabled={!!row}
@@ -224,11 +228,11 @@ function SourceForm({
                 ))}
               </NativeSelect>
             </Field>
-            <Field label="模型文件名">
+            <Field label={uiText('模型文件名')}>
               <Input
                 value={name}
                 readOnly={!!row}
-                placeholder="默认使用下载地址中的文件名"
+                placeholder={uiText('默认使用下载地址中的文件名')}
                 onChange={(event) => setName(event.target.value)}
               />
             </Field>
@@ -236,10 +240,10 @@ function SourceForm({
         )}
         <div className="modal-actions">
           <Button type="button" onClick={close}>
-            取消
+            {uiText('取消')}
           </Button>
           <Button type="submit" primary disabled={busy || !url.trim()}>
-            保存{labels[tab]}
+            {uiText('保存{0}', labels[tab])}
           </Button>
         </div>
       </form>

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { ArrowLeft, ArrowRight, Volume2 } from 'lucide-react';
 import { NativeSelect } from '../../components/ui/native-select';
 import { Button } from '../../renderer/ui';
@@ -17,7 +18,7 @@ import {
 import { MaskProperties } from './MaskProperties';
 import { SliderField } from './GraphicProperties';
 
-const seconds = (us: number) => `${(us / 1e6).toFixed(2)} 秒`;
+const seconds = (us: number) => uiText('{0} 秒', (us / 1e6).toFixed(2));
 const speedLabel = (speed: number) => `${Number(speed.toFixed(2))}×`;
 
 /**
@@ -45,18 +46,19 @@ export function ClipProperties({
   const video = isVideoTrack(clip.track);
   const lengthUs = clipLengthUs(clip);
   const speed = clipSpeed(clip);
-  const positionLabel = video && !isOverlayTrack(clip.track) ? '时间轴位置' : '开始时间（秒）';
+  const positionLabel =
+    video && !isOverlayTrack(clip.track) ? uiText('时间轴位置') : uiText('开始时间（秒）');
 
   return (
     <>
-      <p className="edit-property-name" title={sourceLabel(source)}>
-        {sourceLabel(source)}
+      <p className="edit-property-name" title={uiText(sourceLabel(source))}>
+        {uiText(sourceLabel(source))}
       </p>
-      <PropertySection title="素材区间">
+      <PropertySection title={uiText('素材区间')}>
         <div className="edit-property-grid">
           <SecondsField
-            label="入点（秒）"
-            ariaLabel="素材入点（秒）"
+            label={uiText('入点（秒）')}
+            ariaLabel={uiText('素材入点（秒）')}
             valueUs={clip.inUs}
             disabled={busy}
             onCommit={(inUs) => {
@@ -65,8 +67,8 @@ export function ClipProperties({
             }}
           />
           <SecondsField
-            label="出点（秒）"
-            ariaLabel="素材出点（秒）"
+            label={uiText('出点（秒）')}
+            ariaLabel={uiText('素材出点（秒）')}
             valueUs={clip.outUs}
             disabled={busy}
             onCommit={(outUs) => {
@@ -75,44 +77,48 @@ export function ClipProperties({
             }}
           />
         </div>
-        <PropertyFact label="片段时长" value={seconds(lengthUs)} />
+        <PropertyFact label={uiText('片段时长')} value={seconds(lengthUs)} />
       </PropertySection>
-      <PropertySection title="速度">
+      <PropertySection title={uiText('速度')}>
         <ClipSpeed speed={speed} busy={busy} onChange={(next) => onPatch({ speed: next })} />
       </PropertySection>
-      <PropertySection title="时间轴">
+      <PropertySection title={uiText('时间轴')}>
         {video && !isOverlayTrack(clip.track) ? (
           <PropertyFact
             label={positionLabel}
-            value={`${(clip.startUs / 1e6).toFixed(2)} – ${((clip.startUs + lengthUs) / 1e6).toFixed(2)} 秒`}
+            value={uiText(
+              '{0} – {1} 秒',
+              (clip.startUs / 1e6).toFixed(2),
+              ((clip.startUs + lengthUs) / 1e6).toFixed(2),
+            )}
           />
         ) : (
           <>
             <SecondsField
               label={positionLabel}
-              ariaLabel={video ? '上层片段开始时间（秒）' : '音频开始时间（秒）'}
+              ariaLabel={video ? uiText('上层片段开始时间（秒）') : uiText('音频开始时间（秒）')}
               valueUs={clip.startUs}
               disabled={busy}
               onCommit={(startUs) => onPatch({ startUs })}
             />
-            <PropertyFact label="结束时间" value={seconds(clip.startUs + lengthUs)} />
+            <PropertyFact label={uiText('结束时间')} value={seconds(clip.startUs + lengthUs)} />
           </>
         )}
         {clip.track === 'video' && (
           <div className="edit-property-actions">
             <Button small disabled={busy || isFirstMain} onClick={() => onMove(-1)}>
               <ArrowLeft size={14} />
-              前移
+              {uiText('前移')}
             </Button>
             <Button small disabled={busy || isLastMain} onClick={() => onMove(1)}>
-              后移
+              {uiText('后移')}
               <ArrowRight size={14} />
             </Button>
           </div>
         )}
       </PropertySection>
       {video && (
-        <PropertySection title="遮罩">
+        <PropertySection title={uiText('遮罩')}>
           <MaskProperties
             mask={clip.mask}
             baseTrack={clip.track === 'video'}
@@ -121,29 +127,29 @@ export function ClipProperties({
           />
         </PropertySection>
       )}
-      <PropertySection title="声音">
+      <PropertySection title={uiText('声音')}>
         {!video && (
           <label className="edit-property-field">
-            <span>音轨</span>
+            <span>{uiText('音轨')}</span>
             <NativeSelect
-              aria-label="音轨"
+              aria-label={uiText('音轨')}
               disabled={busy}
               value={clip.track}
               onChange={(event) => onPatch({ track: event.target.value as 'music' | 'sfx' })}
             >
-              <option value="music">配乐</option>
-              <option value="sfx">音效</option>
+              <option value="music">{uiText('配乐')}</option>
+              <option value="sfx">{uiText('音效')}</option>
             </NativeSelect>
           </label>
         )}
         <label className="edit-property-field">
           <span className="edit-property-volume">
             <Volume2 size={14} />
-            音量
+            {uiText('音量')}
             <strong>{Math.round(clip.volume * 100)}%</strong>
           </span>
           <input
-            aria-label="片段音量"
+            aria-label={uiText('片段音量')}
             type="range"
             min={0}
             max={2}
@@ -178,7 +184,7 @@ function ClipSpeed({
   }
   return (
     <div className="graphic-editor">
-      <div className="graphic-segments" role="radiogroup" aria-label="片段速度">
+      <div className="graphic-segments" role="radiogroup" aria-label={uiText('片段速度')}>
         {CLIP_SPEED_PRESETS.map((preset) => (
           <button
             key={preset}
@@ -188,13 +194,13 @@ function ClipSpeed({
             disabled={busy}
             onClick={() => choose(preset)}
           >
-            {speedLabel(preset)}
+            {uiText(speedLabel(preset))}
           </button>
         ))}
       </div>
       <SliderField
-        label="自定义"
-        ariaLabel="片段速度"
+        label={uiText('自定义')}
+        ariaLabel={uiText('片段速度')}
         value={speed}
         min={MIN_CLIP_SPEED}
         max={MAX_CLIP_SPEED}

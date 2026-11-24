@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Copy, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -75,7 +76,7 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
 
   /** 切换前确认放弃未保存的修改。 */
   async function confirmLeave() {
-    return !dirty || (await confirmAction('构图有未保存修改，放弃修改？'));
+    return !dirty || (await confirmAction(uiText('构图有未保存修改，放弃修改？')));
   }
 
   async function selectOption(key: string) {
@@ -105,7 +106,7 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
           expectedRevision: form.revision,
         }),
       );
-      toast.success('已保存构图。');
+      toast.success(uiText('已保存构图。'));
       await reload(saved.id);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : String(error));
@@ -120,16 +121,23 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
     try {
       const usage = await unwrap(window.studio.assetCompositions.usage({ id: selectedOption.id }));
       const message = usage.assets
-        ? `有 ${usage.assets} 个素材正在使用“${selectedOption.name}”。删除后这些素材的构图改为“无”。`
-        : `删除构图“${selectedOption.name}”？`;
-      if (!(await confirmAction(message, { title: '删除构图', confirmLabel: '删除' }))) return;
+        ? uiText(
+            '有 {0} 个素材正在使用“{1}”。删除后这些素材的构图改为“无”。',
+            usage.assets,
+            selectedOption.name,
+          )
+        : uiText('删除构图“{0}”？', selectedOption.name);
+      if (
+        !(await confirmAction(message, { title: uiText('删除构图'), confirmLabel: uiText('删除') }))
+      )
+        return;
       await unwrap(
         window.studio.assetCompositions.remove({
           id: selectedOption.id,
           expectedRevision: selectedOption.revision ?? 0,
         }),
       );
-      toast.success('已删除构图。');
+      toast.success(uiText('已删除构图。'));
       const rest = options.filter((option) => option.id !== selectedOption.id);
       await reload(rest[0]?.id ?? '');
     } catch (error) {
@@ -159,20 +167,20 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
   }
 
   function renderEditor() {
-    if (!form) return <p className="muted">选择左侧的构图查看内容。</p>;
+    if (!form) return <p className="muted">{uiText('选择左侧的构图查看内容。')}</p>;
     if (!editing && selectedOption) {
       return (
         <>
-          <Field label="构图名称">
+          <Field label={uiText('构图名称')}>
             <Input value={form.name} readOnly />
           </Field>
-          <Field label="构图要求">
+          <Field label={uiText('构图要求')}>
             <Textarea value={form.text} readOnly rows={8} />
           </Field>
           <div className="modal-actions">
             <Button disabled={pending} onClick={() => void startNew(selectedOption)}>
               <Copy size={16} />
-              复制为新构图
+              {uiText('复制为新构图')}
             </Button>
           </div>
         </>
@@ -180,23 +188,25 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
     }
     return (
       <>
-        <Field label="构图名称">
+        <Field label={uiText('构图名称')}>
           <Input
             value={form.name}
             maxLength={40}
-            placeholder={`如：${typeLabel}定妆图`}
+            placeholder={uiText('如：{0}定妆图', typeLabel)}
             onChange={(event) => setForm({ ...form, name: event.target.value })}
           />
         </Field>
         <Field
-          label="构图要求"
-          hint="原样填入图片提示词模板的 {{composition}}，不展开其中的占位符。"
+          label={uiText('构图要求')}
+          hint={uiText('原样填入图片提示词模板的 {{composition}}，不展开其中的占位符。')}
         >
           <Textarea
             value={form.text}
             maxLength={2000}
             rows={8}
-            placeholder="写出排版、视角与景别，例如：正面半身，标准光，展示妆容与服装细节。"
+            placeholder={uiText(
+              '写出排版、视角与景别，例如：正面半身，标准光，展示妆容与服装细节。',
+            )}
             onChange={(event) => setForm({ ...form, text: event.target.value })}
           />
         </Field>
@@ -204,7 +214,7 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
           {selectedOption && !selectedOption.builtin && (
             <Button disabled={pending} onClick={() => void remove()}>
               <Trash2 size={16} />
-              删除
+              {uiText('删除')}
             </Button>
           )}
           <Button
@@ -212,7 +222,7 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
             disabled={pending || !form.name.trim() || !form.text.trim()}
             onClick={() => void save()}
           >
-            保存
+            {uiText('保存')}
           </Button>
         </div>
       </>
@@ -223,23 +233,23 @@ export function CompositionManager({ assetType, onClose }: CompositionManagerPro
   const customOptions = options.filter((option) => !option.builtin);
 
   return (
-    <Modal title={`${typeLabel}构图`} wide onClose={() => void close()}>
+    <Modal title={uiText('{0}构图', typeLabel)} wide onClose={() => void close()}>
       <div className="composition-manager">
-        <nav className="composition-manager-list" aria-label="构图列表">
+        <nav className="composition-manager-list" aria-label={uiText('构图列表')}>
           <Button small disabled={pending} onClick={() => void startNew()}>
             <Plus size={16} />
-            新增构图
+            {uiText('新增构图')}
           </Button>
-          <p className="composition-manager-group">内置</p>
+          <p className="composition-manager-group">{uiText('内置')}</p>
           <ul>{builtinOptions.map(renderListItem)}</ul>
-          <p className="composition-manager-group">我的构图</p>
+          <p className="composition-manager-group">{uiText('我的构图')}</p>
           {customOptions.length ? (
             <ul>{customOptions.map(renderListItem)}</ul>
           ) : (
-            <p className="muted">还没有自己的构图。</p>
+            <p className="muted">{uiText('还没有自己的构图。')}</p>
           )}
         </nav>
-        <section className="composition-manager-editor" aria-label="构图内容">
+        <section className="composition-manager-editor" aria-label={uiText('构图内容')}>
           {renderEditor()}
         </section>
       </div>

@@ -1,3 +1,4 @@
+import { uiText } from '../i18n/text';
 import { confirmAction } from '../dialogs';
 import { readEditingPreference, writeEditingPreference } from '../editing-session';
 import { resolveVideoGenerationSettings } from '../../shared/video-settings';
@@ -125,7 +126,7 @@ export function ContinuousWorkbench({
   useEffect(() => {
     onDirtyChange(dirty);
     setGuard(async (next) => {
-      if (!dirty || (await confirmAction('有未保存修改，放弃并离开？'))) {
+      if (!dirty || (await confirmAction(uiText('有未保存修改，放弃并离开？')))) {
         next();
       }
     });
@@ -167,7 +168,7 @@ export function ContinuousWorkbench({
   };
   const saveSegment = async () => {
     const version = localEditVersion.current;
-    if (!draft) throw Error('请选择生成段。');
+    if (!draft) throw Error(uiText('请选择生成段。'));
     const saved = await unwrap(window.studio.segments.save(draft));
     setDraft((previous) =>
       localEditVersion.current === version
@@ -182,7 +183,7 @@ export function ContinuousWorkbench({
   const prepareForGeneration = async () => {
     const version = localEditVersion.current,
       s = await saveSegment();
-    if (localEditVersion.current !== version) throw Error('内容已修改，请重试。');
+    if (localEditVersion.current !== version) throw Error(uiText('内容已修改，请重试。'));
     if (s.order === 0) return s;
     const prepared = await unwrap(
       window.studio.continuous.ensureTailSource({
@@ -205,7 +206,8 @@ export function ContinuousWorkbench({
             }
           : previous,
     );
-    if (localEditVersion.current !== version) throw Error('准备尾帧期间有新编辑，已保留，请重试。');
+    if (localEditVersion.current !== version)
+      throw Error(uiText('准备尾帧期间有新编辑，已保留，请重试。'));
     return prepared;
   };
   const generate = async (op: PromptOperation, step?: PromptRunStep, requestId?: string) => {
@@ -215,7 +217,7 @@ export function ContinuousWorkbench({
       await saveBrief();
     } else await prepareForGeneration();
     if (localEditVersion.current !== version) {
-      setNotice('内容已修改，请先保存后再编写。');
+      setNotice(uiText('内容已修改，请先保存后再编写。'));
       return;
     }
     if (
@@ -236,7 +238,9 @@ export function ContinuousWorkbench({
       }),
     );
     if (localEditVersion.current !== version || !result.applied) {
-      setNotice(result.reason ?? '编写期间有新编辑，已保留当前内容；返回结果可在 Log 查看。');
+      setNotice(
+        result.reason ?? uiText('编写期间有新编辑，已保留当前内容；返回结果可在 Log 查看。'),
+      );
       await view.refresh();
       if (result.applied && result.segmentRevision !== undefined) {
         const fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id })),
@@ -251,11 +255,12 @@ export function ContinuousWorkbench({
   async function handlePrompt(step: PromptRunStep) {
     const current = promptRequest.current;
     if (current) {
-      if (pendingPromptStep !== step || !(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (pendingPromptStep !== step || !(await confirmAction(uiText('确定取消当前提示词编写？'))))
+        return;
       if (promptRequest.current !== current) return;
       current.cancelled = true;
       await unwrap(window.studio.authoring.cancel({ requestId: current.id }));
-      setNotice('已取消编写。');
+      setNotice(uiText('已取消编写。'));
       return;
     }
     const request = { id: crypto.randomUUID(), cancelled: false };
@@ -277,11 +282,11 @@ export function ContinuousWorkbench({
   async function handleInitialImagePrompt() {
     const current = initialImageRequest.current;
     if (current) {
-      if (!(await confirmAction('确定取消当前提示词编写？'))) return;
+      if (!(await confirmAction(uiText('确定取消当前提示词编写？')))) return;
       if (initialImageRequest.current !== current) return;
       current.cancelled = true;
       await unwrap(window.studio.authoring.cancel({ requestId: current.id }));
-      setNotice('已取消编写。');
+      setNotice(uiText('已取消编写。'));
       return;
     }
     const request = { id: crypto.randomUUID(), cancelled: false };
@@ -311,13 +316,23 @@ export function ContinuousWorkbench({
     <div className="workbench continuous-workbench">
       <div className="workbench-heading">
         <div>
-          <h1>{stage === 'brief' ? '创意开发' : stage === 'export' ? '成片导出' : '视频生成'}</h1>
+          <h1>
+            {stage === 'brief'
+              ? uiText('创意开发')
+              : stage === 'export'
+                ? uiText('成片导出')
+                : uiText('视频生成')}
+          </h1>
           <p>
             {stage === 'brief'
               ? dirty
-                ? '有未保存修改'
-                : '所有修改已保存'
-              : `持续镜头 · 已采用 ${adoptedSeconds.toFixed(2)} 秒 · ${w.segments.filter((s) => s.adoptedResultId).length} 次生成`}
+                ? uiText('有未保存修改')
+                : uiText('所有修改已保存')
+              : uiText(
+                  '持续镜头 · 已采用 {0} 秒 · {1} 次生成',
+                  adoptedSeconds.toFixed(2),
+                  w.segments.filter((s) => s.adoptedResultId).length,
+                )}
           </p>
         </div>
         <div className="top-actions">
@@ -344,16 +359,16 @@ export function ContinuousWorkbench({
                       window.studio.compositions.preview({ videoId: w.video.id }),
                     );
                     if (c.fileId) setPreview({ fileId: c.fileId });
-                    else setNotice('完整预览正在合成，完成后可播放。');
+                    else setNotice(uiText('完整预览正在合成，完成后可播放。'));
                     await sync();
                   })
                 }
               >
-                生成完整预览
+                {uiText('生成完整预览')}
               </Button>
               {previewOutput?.status === 'succeeded' && previewOutput.fileId && (
                 <Button onClick={() => setPreview({ fileId: previewOutput.fileId })}>
-                  播放完整预览
+                  {uiText('播放完整预览')}
                 </Button>
               )}
             </>
@@ -368,26 +383,26 @@ export function ContinuousWorkbench({
               })
             }
           >
-            保存修改
+            {uiText('保存修改')}
           </Button>
-          <Button onClick={() => setVideoSettings(true)}>视频设置</Button>
+          <Button onClick={() => setVideoSettings(true)}>{uiText('视频设置')}</Button>
           {stage !== 'brief' && (
             <>
-              <Button onClick={() => setHistory(true)}>历史</Button>
-              <Button onClick={onProjectSettings}>项目设置</Button>
+              <Button onClick={() => setHistory(true)}>{uiText('历史')}</Button>
+              <Button onClick={onProjectSettings}>{uiText('项目设置')}</Button>
             </>
           )}
           {stage === 'plan' && (
             <Button
               onClick={() => {
                 if (dirty) {
-                  setNotice('请先保存当前修改，再返回创意开发。');
+                  setNotice(uiText('请先保存当前修改，再返回创意开发。'));
                   return;
                 }
                 onStage('brief');
               }}
             >
-              返回创意开发
+              {uiText('返回创意开发')}
             </Button>
           )}
         </div>
@@ -396,7 +411,7 @@ export function ContinuousWorkbench({
         <p className="context-hint">
           {notice}
           <button className="text-button" onClick={() => setNotice('')}>
-            关闭
+            {uiText('关闭')}
           </button>
         </p>
       )}
@@ -414,9 +429,9 @@ export function ContinuousWorkbench({
           }
           planBlocked={
             !resolved.resolvedTarget
-              ? '请在右上角“视频设置”中选择视频模型或工作流。'
+              ? uiText('请在右上角“视频设置”中选择视频模型或工作流。')
               : w.jobs.some((job) => job.segmentId && isJobFollowUpActive(job))
-                ? '有视频生成任务尚未结束，请等待任务结束后重新规划。'
+                ? uiText('有视频生成任务尚未结束，请等待任务结束后重新规划。')
                 : undefined
           }
           draft={draft}
@@ -446,7 +461,7 @@ export function ContinuousWorkbench({
                   projectId: w.project.id,
                   type: 'frame',
                   name: `${w.video.title} · 导入起始图`,
-                  description: '持续镜头起始画面',
+                  description: uiText('持续镜头起始画面'),
                 }),
               );
               const version = await unwrap(window.studio.assets.import({ assetId: asset.id }));
@@ -494,7 +509,7 @@ export function ContinuousWorkbench({
                   .filter((candidate) => candidate.assetId === video.continuous?.initialAssetId)
                   .filter(canRetryImageDownload)
                   .at(-1);
-                if (!job) throw Error('当前没有可重新下载的图片。');
+                if (!job) throw Error(uiText('当前没有可重新下载的图片。'));
                 await unwrap(window.studio.jobs.retryImageDownload({ jobId: job.id }));
                 await view.refresh();
                 return;
@@ -506,7 +521,7 @@ export function ContinuousWorkbench({
               await saveBrief();
               const fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id }));
               const id = fresh.video.continuous?.initialAssetId;
-              if (!id) throw Error('请先编写起始图提示词。');
+              if (!id) throw Error(uiText('请先编写起始图提示词。'));
               await unwrap(window.studio.jobs.generateAsset({ assetId: id }));
               await sync();
             })
@@ -514,8 +529,8 @@ export function ContinuousWorkbench({
         />
       ) : stage === 'export' ? (
         <section className="panel">
-          <h2>按已确认区间生成成片</h2>
-          <p className="muted">采用的生成段与接缝会固定为本次成片版本。</p>
+          <h2>{uiText('按已确认区间生成成片')}</h2>
+          <p className="muted">{uiText('采用的生成段与接缝会固定为本次成片版本。')}</p>
           <div className="row">
             <Button
               primary
@@ -540,22 +555,22 @@ export function ContinuousWorkbench({
                 })
               }
             >
-              生成成片
+              {uiText('生成成片')}
             </Button>
-            <Button onClick={() => onStage('plan')}>返回视频生成</Button>
+            <Button onClick={() => onStage('plan')}>{uiText('返回视频生成')}</Button>
           </div>
           {latestOutput && (
             <>
               {latestOutput.outdated && (
                 <p className="context-hint">
-                  此成片来自旧的采用区间或规格，可查看历史结果，或重新生成当前成片。
+                  {uiText('此成片来自旧的采用区间或规格，可查看历史结果，或重新生成当前成片。')}
                 </p>
               )}
               {latestOutput.error && <p className="inline-error">{latestOutput.error}</p>}
               {latestOutput.fileId && (
                 <div className="row">
                   <Button onClick={() => setPreview({ fileId: latestOutput.fileId })}>
-                    预览成片
+                    {uiText('预览成片')}
                   </Button>
                   <Button
                     primary
@@ -568,7 +583,7 @@ export function ContinuousWorkbench({
                       })
                     }
                   >
-                    确认并导出
+                    {uiText('确认并导出')}
                   </Button>
                 </div>
               )}
@@ -580,7 +595,7 @@ export function ContinuousWorkbench({
           <ContinuousGeneration
             onFirstFrame={() => {
               if (dirty) {
-                setNotice('请先保存当前修改，再选择起始图。');
+                setNotice(uiText('请先保存当前修改，再选择起始图。'));
                 return;
               }
               onStage('brief');
@@ -590,12 +605,12 @@ export function ContinuousWorkbench({
                 const version = localEditVersion.current;
                 if (segmentDirty) await saveSegment();
                 if (localEditVersion.current !== version) {
-                  setNotice('内容已修改，请先保存后再准备接续帧。');
+                  setNotice(uiText('内容已修改，请先保存后再准备接续帧。'));
                   return;
                 }
                 let fresh = await unwrap(window.studio.videos.get({ videoId: w.video.id }));
                 let previous = fresh.segments.find((s) => s.order === draft.order - 1);
-                if (!previous) throw Error('请先完成上一段。');
+                if (!previous) throw Error(uiText('请先完成上一段。'));
                 if (resultId) {
                   await unwrap(
                     window.studio.continuous.adopt({
@@ -611,7 +626,7 @@ export function ContinuousWorkbench({
                 }
                 await view.refresh();
                 if (localEditVersion.current !== version) {
-                  setNotice('准备期间有新编辑，已保留当前内容，请再次选择接续帧。');
+                  setNotice(uiText('准备期间有新编辑，已保留当前内容，请再次选择接续帧。'));
                   return;
                 }
                 if (previous.candidateSelection && previous.continuityState !== 'confirmed') {
@@ -619,7 +634,7 @@ export function ContinuousWorkbench({
                   return;
                 }
                 if (previous.continuityState !== 'confirmed' || !previous.adoptedResultId)
-                  throw Error('请先采用上一段结果。');
+                  throw Error(uiText('请先采用上一段结果。'));
                 if (resultId) {
                   const target = fresh.segments.find((s) => s.id === draft.id)!;
                   const prepared = await unwrap(
@@ -659,7 +674,8 @@ export function ContinuousWorkbench({
             videoGeneration={resolved.target}
             busy={view.busy}
             onSelect={async (s) => {
-              if (segmentDirty && !(await confirmAction('放弃当前段落未保存修改？'))) return;
+              if (segmentDirty && !(await confirmAction(uiText('放弃当前段落未保存修改？'))))
+                return;
               localEditVersion.current++;
               setActiveId(s.id);
               setDraft(s);
@@ -691,7 +707,7 @@ export function ContinuousWorkbench({
                   setDraft((previous) =>
                     previous?.id === translated.id ? rebaseSegment(translated, previous) : previous,
                   );
-                  setNotice('翻译期间有新编辑，已保留当前内容；译文可在 Log 查看。');
+                  setNotice(uiText('翻译期间有新编辑，已保留当前内容；译文可在 Log 查看。'));
                   await view.refresh();
                 } else await sync(version);
               })
@@ -716,7 +732,7 @@ export function ContinuousWorkbench({
             onPreviewResult={(resultId) => setPreview({ resultId })}
             onContinue={(id) => {
               if (dirty) {
-                setNotice('请先保存修改，再选择接续点。');
+                setNotice(uiText('请先保存修改，再选择接续点。'));
                 return;
               }
               setContinuation(id);
@@ -748,7 +764,7 @@ export function ContinuousWorkbench({
           selected={[]}
           onApply={(refs) => {
             if (refs.length !== 1) {
-              setNotice('请选择一张起始图片。');
+              setNotice(uiText('请选择一张起始图片。'));
               return;
             }
             const ref = refs[0];

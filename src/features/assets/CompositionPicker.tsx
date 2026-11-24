@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { Settings } from 'lucide-react';
 import { toast } from 'sonner';
@@ -18,9 +19,9 @@ type CompositionChoices = {
 
 /** 悬浮说明：图片提示词模板与默认构图来自哪个方案，共享素材未设置项目方案时提示去项目设置。 */
 function schemeHint(scheme: CompositionChoices['scheme']) {
-  if (scheme.source === 'video') return `方案：${scheme.name}（本集视频的方案）`;
-  if (scheme.source === 'project') return `方案：${scheme.name}（项目默认创作方案）`;
-  return `方案：${scheme.name}（项目未设置默认创作方案，可在项目设置中选择）`;
+  if (scheme.source === 'video') return uiText('方案：{0}（本集视频的方案）', scheme.name);
+  if (scheme.source === 'project') return uiText('方案：{0}（项目默认创作方案）', scheme.name);
+  return uiText('方案：{0}（项目未设置默认创作方案，可在项目设置中选择）', scheme.name);
 }
 
 type CompositionPickerProps = {
@@ -94,7 +95,7 @@ export function CompositionPicker({
   }
 
   function optionLabel(id: string, name: string) {
-    return id === defaultId ? `构图：${name}（默认）` : `构图：${name}`;
+    return id === defaultId ? uiText('构图：{0}（默认）', name) : uiText('构图：{0}', name);
   }
 
   function changeSelection(next: string) {
@@ -110,32 +111,34 @@ export function CompositionPicker({
     <div className="composition-picker">
       <NativeSelect
         size="sm"
-        aria-label="构图"
+        aria-label={uiText('构图')}
         className="composition-picker-select"
         value={value}
         disabled={disabled || !choices}
         title={
           choices
-            ? [schemeHint(choices.scheme), unusedHint ? '当前图片提示词模板未使用构图' : '']
+            ? [schemeHint(choices.scheme), unusedHint ? uiText('当前图片提示词模板未使用构图') : '']
                 .filter(Boolean)
                 .join('\n')
             : undefined
         }
         onChange={(event) => changeSelection(event.target.value)}
       >
-        <option value={optionValue(NO_COMPOSITION)}>{optionLabel(NO_COMPOSITION, '无')}</option>
-        <optgroup label="内置">
+        <option value={optionValue(NO_COMPOSITION)}>
+          {uiText(optionLabel(NO_COMPOSITION, uiText('无')))}
+        </option>
+        <optgroup label={uiText('内置')}>
           {builtinOptions.map((option) => (
             <option key={option.id} value={optionValue(option.id)}>
-              {optionLabel(option.id, option.name)}
+              {uiText(optionLabel(option.id, option.name))}
             </option>
           ))}
         </optgroup>
         {customOptions.length > 0 && (
-          <optgroup label="我的构图">
+          <optgroup label={uiText('我的构图')}>
             {customOptions.map((option) => (
               <option key={option.id} value={optionValue(option.id)}>
-                {optionLabel(option.id, option.name)}
+                {uiText(optionLabel(option.id, option.name))}
               </option>
             ))}
           </optgroup>
@@ -144,8 +147,8 @@ export function CompositionPicker({
       <Button
         small
         className="composition-picker-manage"
-        aria-label="管理构图"
-        title="管理构图"
+        aria-label={uiText('管理构图')}
+        title={uiText('管理构图')}
         disabled={disabled}
         onClick={() => setManagerOpen(true)}
       >

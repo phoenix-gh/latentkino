@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -48,7 +49,9 @@ type SettingsPageProps = ViewProps & {
 };
 
 async function confirmSettingsNavigation(hasUnsavedChanges: boolean) {
-  return !hasUnsavedChanges || (await confirmAction('当前设置有未保存修改，确认离开并放弃吗？'));
+  return (
+    !hasUnsavedChanges || (await confirmAction(uiText('当前设置有未保存修改，确认离开并放弃吗？')))
+  );
 }
 
 /** 设置入口只组合配置模块，并统一处理分类切换和离开页面时的草稿保护。 */
@@ -100,11 +103,11 @@ export function SettingsPage({
   }
 
   return (
-    <section className="settings-page" aria-label="应用设置">
+    <section className="settings-page" aria-label={uiText('应用设置')}>
       <div className="page-heading settings-page-heading">
         <div>
-          <h1>设置</h1>
-          <p>配置模型、生成默认、提示词、视频风格与存储。</p>
+          <h1>{uiText('设置')}</h1>
+          <p>{uiText('配置模型、生成默认、提示词、视频风格与存储。')}</p>
         </div>
       </div>
       {/* 移动焦点不代表放弃草稿；仅点击或按 Enter/Space 选择分类时执行一次离开确认。 */}
@@ -115,11 +118,11 @@ export function SettingsPage({
         activationMode="manual"
         onValueChange={changeCategory}
       >
-        <TabsList className="settings-navigation" aria-label="设置分类">
+        <TabsList className="settings-navigation" aria-label={uiText('设置分类')}>
           {SETTINGS_CATEGORIES.map(({ key, label, icon: Icon }) => (
-            <TabsTrigger key={key} value={key} aria-label={label}>
+            <TabsTrigger key={key} value={key} aria-label={uiText(label)}>
               <Icon aria-hidden="true" />
-              <span>{label}</span>
+              <span>{uiText(label)}</span>
             </TabsTrigger>
           ))}
         </TabsList>
@@ -137,8 +140,8 @@ export function SettingsPage({
           </TabsContent>
           <TabsContent value="videos" className="settings-panel">
             <SettingsSectionHeading
-              title="视频生成"
-              description="设置视频模型与工作流的默认使用方式。"
+              title={uiText('视频生成')}
+              description={uiText('设置视频模型与工作流的默认使用方式。')}
             />
             <GenerationDefaults
               settings={settings}
@@ -152,8 +155,8 @@ export function SettingsPage({
           </TabsContent>
           <TabsContent value="prompts" className="settings-panel settings-prompt-panel">
             <SettingsSectionHeading
-              title="提示词模板"
-              description="管理创作方案、模型适配与各环节的编写规则。"
+              title={uiText('提示词模板')}
+              description={uiText('管理创作方案、模型适配与各环节的编写规则。')}
             />
             <PromptSettings onDirtyChange={setHasUnsavedChanges} {...view} />
           </TabsContent>

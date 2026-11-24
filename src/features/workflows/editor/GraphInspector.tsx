@@ -1,3 +1,4 @@
+import { uiText } from '../../../renderer/i18n/text';
 import { useState } from 'react';
 import { ArrowLeft, ArrowRight, Pencil } from 'lucide-react';
 import { Button, Field, Modal } from '../../../renderer/ui';
@@ -56,15 +57,15 @@ export function GraphInspector({
       ),
   );
   return (
-    <aside className="graph-inspector" aria-label="节点详情">
+    <aside className="graph-inspector" aria-label={uiText('节点详情')}>
       <header>
-        <small>节点 #{executionId}</small>
+        <small>{uiText('节点 #{0}', executionId)}</small>
         <h4>{node.title}</h4>
         {node.title !== node.type && <code>{node.type}</code>}
       </header>
       {inputs.length > 0 && (
         <section>
-          <h5>上游输入</h5>
+          <h5>{uiText('上游输入')}</h5>
           {inputs.map((edge) => (
             <button
               type="button"
@@ -75,9 +76,7 @@ export function GraphInspector({
               <ArrowLeft size={13} />
               <span>
                 {titleFor(edge.source)}
-                <small>
-                  {edge.input} · #{edge.source} · 输出 {edge.slot}
-                </small>
+                <small>{uiText('{0} · #{1} · 输出 {2}', edge.input, edge.source, edge.slot)}</small>
               </span>
             </button>
           ))}
@@ -85,7 +84,7 @@ export function GraphInspector({
       )}
       {fields.length > 0 && (
         <section>
-          <h5>参数与绑定</h5>
+          <h5>{uiText('参数与绑定')}</h5>
           {fields.map(([input, value]) => {
             const bound = mappings.filter(
               (mapping) => mapping.nodeId === executionId && mapping.input === input,
@@ -100,39 +99,41 @@ export function GraphInspector({
               <div className="graph-field" key={input}>
                 <strong>{input}</strong>
                 {listManaged ? (
-                  <small>由参考素材列表管理</small>
+                  <small>{uiText('由参考素材列表管理')}</small>
                 ) : bound.length > 1 ? (
                   <div>
                     {bound.map((mapping, index) => (
                       <Button small key={index} onClick={() => openParameters(mapping.source)}>
-                        {bindingSourceLabel(mapping.source)}
+                        {uiText(bindingSourceLabel(mapping.source))}
                       </Button>
                     ))}
                   </div>
                 ) : scalar(value) ? (
                   <NativeSelect
-                    aria-label={'绑定 ' + input}
+                    aria-label={uiText('绑定 ') + input}
                     value={bound[0]?.source ?? ''}
                     onChange={(event) => bind(input, event.target.value)}
                   >
-                    <option value="">{autoSeed ? '随任务生成种子' : '使用常量'}</option>
+                    <option value="">
+                      {autoSeed ? uiText('随任务生成种子') : uiText('使用常量')}
+                    </option>
                     {BINDING_SOURCE_INFO.map((info) => (
                       <option key={info.source} value={info.source}>
-                        {info.label}
+                        {uiText(info.label)}
                       </option>
                     ))}
                   </NativeSelect>
                 ) : (
-                  <small>结构化输入</small>
+                  <small>{uiText('结构化输入')}</small>
                 )}
                 {scalar(value) && !bound.length && !listManaged && !autoSeed ? (
                   <button
                     type="button"
-                    aria-label={'编辑常量 ' + input}
+                    aria-label={uiText('编辑常量 ') + input}
                     className="graph-value"
                     onClick={() => setEditing({ input, value })}
                   >
-                    <span>{String(value) || '空文本'}</span>
+                    <span>{String(value) || uiText('空文本')}</span>
                     <Pencil size={13} />
                   </button>
                 ) : (
@@ -142,7 +143,7 @@ export function GraphInspector({
                       className="graph-detail-link"
                       onClick={() => openParameters(bound[0].source)}
                     >
-                      参数设置
+                      {uiText('参数设置')}
                     </button>
                   )
                 )}
@@ -156,7 +157,7 @@ export function GraphInspector({
         (canvasNode.widgets_values_named ||
           (Array.isArray(canvasNode.widgets_values) && canvasNode.widgets_values.length > 0)) && (
           <section>
-            <h5>原始控件值</h5>
+            <h5>{uiText('原始控件值')}</h5>
             <pre>
               {JSON.stringify(
                 canvasNode.widgets_values_named ?? canvasNode.widgets_values,
@@ -168,7 +169,7 @@ export function GraphInspector({
         )}
       {outputs.length > 0 && (
         <section>
-          <h5>下游节点</h5>
+          <h5>{uiText('下游节点')}</h5>
           {outputs.map((edge) => (
             <button
               type="button"
@@ -218,7 +219,7 @@ function ConstantEditor({
       onApply(numeric ? Number(text) : typeof field.value === 'boolean' ? text === 'true' : text);
   }
   return (
-    <Modal title="编辑常量" onClose={onClose}>
+    <Modal title={uiText('编辑常量')} onClose={onClose}>
       <Field label={field.input}>
         {typeof field.value === 'boolean' ? (
           <NativeSelect value={text} onChange={(event) => setText(event.target.value)}>
@@ -240,9 +241,9 @@ function ConstantEditor({
         )}
       </Field>
       <div className="modal-actions">
-        <Button onClick={onClose}>取消</Button>
+        <Button onClick={onClose}>{uiText('取消')}</Button>
         <Button primary disabled={!valid} onClick={apply}>
-          应用常量
+          {uiText('应用常量')}
         </Button>
       </div>
     </Modal>

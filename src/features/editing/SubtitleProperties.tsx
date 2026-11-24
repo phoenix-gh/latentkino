@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { TimeRangeBar } from './TimeRangeBar';
@@ -67,7 +68,7 @@ export function SubtitleProperties({
       <textarea
         ref={field}
         className="subtitle-text"
-        aria-label="字幕文字"
+        aria-label={uiText('字幕文字')}
         rows={2}
         disabled={busy}
         value={draft}
@@ -83,13 +84,16 @@ export function SubtitleProperties({
         onBlur={commitText}
       />
       <div className={`subtitle-pace ${fast ? 'fast' : ''}`}>
-        <span>{words} 词</span>
-        <span>每秒 {wordsPerSecond.toFixed(1)} 词</span>
+        <span>{uiText('{0} 词', words)}</span>
+        <span>{uiText('每秒 {0} 词', wordsPerSecond.toFixed(1))}</span>
         {fast && (
           <strong
-            title={`每秒超过 ${FAST_WORDS_PER_SECOND} 个词不容易读完，可以拉长显示时间或拆成两条`}
+            title={uiText(
+              '每秒超过 {0} 个词不容易读完，可以拉长显示时间或拆成两条',
+              FAST_WORDS_PER_SECOND,
+            )}
           >
-            偏快
+            {uiText('偏快')}
           </strong>
         )}
       </div>
@@ -105,14 +109,14 @@ export function SubtitleProperties({
         endUs={subtitle.endUs}
         playheadUs={playheadUs}
         disabled={busy}
-        labelPrefix="字幕"
-        hint="也可以在时间轴上拖动字幕块，或拉伸两端调整时间"
+        labelPrefix={uiText('字幕')}
+        hint={uiText('也可以在时间轴上拖动字幕块，或拉伸两端调整时间')}
         canUse={(range) => range.endUs - range.startUs >= MIN_SUBTITLE_US}
         onChange={(range) => onChange(range)}
       />
       <button type="button" className="graphic-remove" disabled={busy} onClick={onRemove}>
         <Trash2 size={13} aria-hidden="true" />
-        删除字幕
+        {uiText('删除字幕')}
       </button>
     </div>
   );

@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { Crosshair } from 'lucide-react';
 import { SecondsField } from './PropertyFields';
 
@@ -33,10 +34,10 @@ export function TimeRangeBar({
     return true;
   }
   return (
-    <div className="graphic-timing" role="group" aria-label="显示时间" title={hint}>
+    <div className="graphic-timing" role="group" aria-label={uiText('显示时间')} title={hint}>
       <TimeCell
-        label="开始"
-        ariaLabel={`${labelPrefix}开始时间（秒）`}
+        label={uiText('开始')}
+        ariaLabel={uiText('{0}开始时间（秒）', labelPrefix)}
         valueUs={startUs}
         playheadUs={playheadUs}
         disabled={disabled}
@@ -44,8 +45,8 @@ export function TimeRangeBar({
       />
       <span className="graphic-timing-span" aria-hidden="true" />
       <TimeCell
-        label="结束"
-        ariaLabel={`${labelPrefix}结束时间（秒）`}
+        label={uiText('结束')}
+        ariaLabel={uiText('{0}结束时间（秒）', labelPrefix)}
         valueUs={endUs}
         playheadUs={playheadUs}
         disabled={disabled}
@@ -53,10 +54,10 @@ export function TimeRangeBar({
       />
       <TimeCell
         className="length"
-        label="时长"
-        ariaLabel={`${labelPrefix}显示时长（秒）`}
+        label={uiText('时长')}
+        ariaLabel={uiText('{0}显示时长（秒）', labelPrefix)}
         valueUs={endUs - startUs}
-        suffix="秒"
+        suffix={uiText('秒')}
         disabled={disabled}
         onCommit={(length) => commit({ startUs, endUs: startUs + length })}
       />
@@ -99,12 +100,12 @@ function TimeCell({
         onCommit={onCommit}
       />
       <span className="graphic-time-caption">
-        {label}
+        {uiText(label)}
         {playheadUs !== undefined && (
           <button
             type="button"
-            aria-label={`${label}设为播放头位置`}
-            title="设为播放头位置"
+            aria-label={uiText('{0}设为播放头位置', uiText(label))}
+            title={uiText('设为播放头位置')}
             disabled={disabled}
             onClick={() => onCommit(Math.round(playheadUs / 10_000) * 10_000)}
           >

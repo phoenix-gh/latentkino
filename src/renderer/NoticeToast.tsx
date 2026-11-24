@@ -1,3 +1,4 @@
+import { uiError } from './i18n/text';
 import { useEffect } from 'react';
 import { toast } from 'sonner';
 
@@ -5,7 +6,7 @@ import { toast } from 'sonner';
 export function NoticeToast({ message }: { message: string }) {
   useEffect(() => {
     if (!message) return;
-    const toastId = toast(message, { duration: 3500 });
+    const toastId = toast(uiError(message), { duration: 3500 });
     return () => {
       toast.dismiss(toastId);
     };

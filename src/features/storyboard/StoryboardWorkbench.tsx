@@ -1,3 +1,4 @@
+import { isWritingCancelled } from '../authoring/useStreamingGeneration';
 /**
  * 视频创作（原“分镜与生成”）：把脚本拆成分镜段，为每段确定内容、参考素材和生成方式，并在同一处生成视频。自由创作没有脚本，分镜段手动添加。
  *
@@ -5,6 +6,7 @@
  * 右栏以标签页切换视频与可选的分镜图。分镜段保存后由服务端同步视频段落；
  * 本组件负责分镜草稿、各段最终提示词的草稿、保存和离开确认，各栏展示由子组件负责。
  */
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
@@ -269,10 +271,10 @@ function BoardSession({
     onDirtyChange(anyDirty);
     setGuard(async (next) => {
       if (locked.current || shotLocks.current.size) {
-        toast.info('操作进行中，请稍候。');
+        toast.info(uiText('操作进行中，请稍候。'));
         return;
       }
-      if (!anyDirty || (await confirmAction('分镜有未保存修改，放弃修改并离开？'))) next();
+      if (!anyDirty || (await confirmAction(uiText('分镜有未保存修改，放弃修改并离开？')))) next();
     });
     return () => {
       onDirtyChange(false);
@@ -351,10 +353,7 @@ function BoardSession({
     try {
       await task();
     } catch (reason) {
-      if (
-        live.current &&
-        (reason instanceof Error ? reason.message : String(reason)) !== '已取消编写。'
-      )
+      if (live.current && !isWritingCancelled(reason))
         toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
       locked.current = false;
@@ -369,10 +368,7 @@ function BoardSession({
     try {
       await task();
     } catch (reason) {
-      if (
-        live.current &&
-        (reason instanceof Error ? reason.message : String(reason)) !== '已取消编写。'
-      )
+      if (live.current && !isWritingCancelled(reason))
         toast.error(reason instanceof Error ? reason.message : String(reason));
     } finally {
       shotLocks.current.delete(shotId);
@@ -475,7 +471,7 @@ function BoardSession({
       createdAt: now,
       updatedAt: now,
       order: shots.length,
-      title: `分镜段 ${shots.length + 1}`,
+      title: uiText('分镜段 {0}', shots.length + 1),
       description: '',
       shots: [{ id: crypto.randomUUID(), start: 0, end: 5, text: '' }],
       transition: '',
@@ -508,10 +504,10 @@ function BoardSession({
       if (target.videoId === workspace.video.id) {
         await reload();
         selectShot(result.shotId);
-        toast.success(`已复制为第 ${position + 1} 段。`);
+        toast.success(uiText('已复制为第 {0} 段。', position + 1));
       } else {
         await refresh();
-        toast.success(`已复制到「${target.title}」第 ${position + 1} 段。`);
+        toast.success(uiText('已复制到「{0}」第 {1} 段。', target.title, position + 1));
       }
       return true;
     } catch (reason) {
@@ -522,7 +518,8 @@ function BoardSession({
 
   async function removeCurrent() {
     if (!current || shotLocks.current.size) return;
-    if (!(await confirmAction('将当前分镜段移出分镜？已有图片和视频会保留在历史中。'))) return;
+    if (!(await confirmAction(uiText('将当前分镜段移出分镜？已有图片和视频会保留在历史中。'))))
+      return;
     updateShots((rows) =>
       rows.filter((shot) => shot.id !== current.id).map((shot, order) => ({ ...shot, order })),
     );
@@ -651,16 +648,20 @@ function BoardSession({
         // 已有图片的关键帧移除前确认；图片保留在本集画面中，可从素材选择找回。
         const keyframe = keyframeAt(current, beatId);
         const number = current.shots.findIndex((item) => item.id === beatId) + 1;
-        const name = beatId === LAST_FRAME_ID ? '尾帧' : ` Shot ${number} 的关键帧`;
+        const name =
+          beatId === LAST_FRAME_ID ? uiText('尾帧') : uiText(' Shot {0} 的关键帧', number);
         const hasImages =
           !!keyframe &&
           workspace.assetVersions.some((version) => version.assetId === keyframe.assetId);
         if (
           hasImages &&
-          !(await confirmAction(`移除${name}？已有图片保留在本集画面中，之后可以从素材选择找回。`, {
-            title: beatId === LAST_FRAME_ID ? '移除尾帧' : '移除关键帧',
-            confirmLabel: '移除',
-          }))
+          !(await confirmAction(
+            uiText('移除{0}？已有图片保留在本集画面中，之后可以从素材选择找回。', name),
+            {
+              title: beatId === LAST_FRAME_ID ? uiText('移除尾帧') : uiText('移除关键帧'),
+              confirmLabel: uiText('移除'),
+            },
+          ))
         )
           return;
         await keyframeOperation('removeKeyframe', beatId);
@@ -724,7 +725,7 @@ function BoardSession({
       try {
         if (
           (segment.prompts.zh || segment.prompts.en) &&
-          !(await confirmAction('重新编写将替换本段的最终提示词，继续？'))
+          !(await confirmAction(uiText('重新编写将替换本段的最终提示词，继续？')))
         )
           return;
         await save();
@@ -760,11 +761,16 @@ function BoardSession({
     return shotAction(shotId, 'rewrite-shots', async () => {
       try {
         const keyframeCount = shot.shots.filter((beat) => beat.keyframe).length;
-        const replaced = `按简述重写会替换本段现有的 ${shot.shots.length} 个镜头和环境声`;
+        const replaced = uiText('按简述重写会替换本段现有的 {0} 个镜头和环境声', shot.shots.length);
         const message = keyframeCount
-          ? `${replaced}，挂在镜头上的 ${keyframeCount} 张关键帧会一起移除。继续？`
-          : `${replaced}。继续？`;
-        if (!(await confirmAction(message, { title: '按简述重写镜头', confirmLabel: '重写' })))
+          ? uiText('{0}，挂在镜头上的 {1} 张关键帧会一起移除。继续？', replaced, keyframeCount)
+          : uiText('{0}。继续？', replaced);
+        if (
+          !(await confirmAction(message, {
+            title: uiText('按简述重写镜头'),
+            confirmLabel: uiText('重写'),
+          }))
+        )
           return;
         await save();
         if (cancelledPrompts.current.has(requestId)) return;
@@ -781,7 +787,7 @@ function BoardSession({
             row.id === shotId ? { ...row, shots: result.shots, ambience: result.ambience } : row,
           ),
         );
-        toast.success('已按简述重写镜头。');
+        toast.success(uiText('已按简述重写镜头。'));
       } finally {
         promptRequests.current.delete(shotId);
         cancelledPrompts.current.delete(requestId);
@@ -791,20 +797,20 @@ function BoardSession({
 
   async function cancelRewrite(shotId: string) {
     const requestId = promptRequests.current.get(shotId);
-    if (!requestId || !(await confirmAction('确定取消按简述重写镜头？'))) return;
+    if (!requestId || !(await confirmAction(uiText('确定取消按简述重写镜头？')))) return;
     if (promptRequests.current.get(shotId) !== requestId) return;
     cancelledPrompts.current.add(requestId);
     await unwrap(window.studio.authoring.cancel({ requestId }));
-    toast.info('已取消重写。');
+    toast.info(uiText('已取消重写。'));
   }
 
   async function cancelPrompt(shotId: string) {
     const requestId = promptRequests.current.get(shotId);
-    if (!requestId || !(await confirmAction('确定取消当前提示词编写？'))) return;
+    if (!requestId || !(await confirmAction(uiText('确定取消当前提示词编写？')))) return;
     if (promptRequests.current.get(shotId) !== requestId) return;
     cancelledPrompts.current.add(requestId);
     await unwrap(window.studio.authoring.cancel({ requestId }));
-    toast.info('已取消编写。');
+    toast.info(uiText('已取消编写。'));
   }
 
   function writeImagePrompt(shotId: string) {
@@ -847,7 +853,9 @@ function BoardSession({
         if (
           (segment.prompts.zh || segment.prompts.en) &&
           (segment.promptsForMode ?? mode) !== mode &&
-          !(await confirmAction('本段生成方式已改变，请确认最终提示词已按当前方式核对。继续生成？'))
+          !(await confirmAction(
+            uiText('本段生成方式已改变，请确认最终提示词已按当前方式核对。继续生成？'),
+          ))
         )
           return;
         await save();
@@ -868,7 +876,7 @@ function BoardSession({
           }),
         );
         await reload();
-        toast.success('已提交生成任务，完成后会显示在视频栏。', { duration: 3500 });
+        toast.success(uiText('已提交生成任务，完成后会显示在视频栏。'), { duration: 3500 });
       },
     );
   }
@@ -895,7 +903,7 @@ function BoardSession({
       const { ready, needsPrompt } = oneClickSegments(latest);
       setBatchOpen(false);
       if (!ready.length && !needsPrompt.length) {
-        toast.info('没有需要生成的段落。');
+        toast.info(uiText('没有需要生成的段落。'));
         return;
       }
       const run: { cancelled: boolean; requestId?: string } = { cancelled: false };
@@ -943,9 +951,9 @@ function BoardSession({
       if (!live.current) return;
       await reload();
       const summary = [
-        submitted ? `已提交 ${submitted} 段` : '没有提交任何段落',
-        failed.length ? `${failed.length} 段写提示词失败：${failed.join('、')}` : '',
-        run.cancelled ? '其余段落已停止' : '',
+        submitted ? uiText('已提交 {0} 段', submitted) : uiText('没有提交任何段落'),
+        failed.length ? uiText('{0} 段写提示词失败：{1}', failed.length, failed.join('、')) : '',
+        run.cancelled ? uiText('其余段落已停止') : '',
       ]
         .filter(Boolean)
         .join('；');
@@ -957,7 +965,7 @@ function BoardSession({
   /** 停止一键生成：不再编写后面的段落；已提交的生成任务照常进行。 */
   async function cancelOneClick() {
     const run = oneClickRun.current;
-    if (!run || !(await confirmAction('停止一键生成？已提交的段落会继续生成。'))) return;
+    if (!run || !(await confirmAction(uiText('停止一键生成？已提交的段落会继续生成。')))) return;
     if (oneClickRun.current !== run) return;
     run.cancelled = true;
     if (run.requestId) await unwrap(window.studio.authoring.cancel({ requestId: run.requestId }));
@@ -994,7 +1002,7 @@ function BoardSession({
       if (
         shots.length &&
         !(await confirmAction(
-          '重新规划将更新分镜段，内容未变的分镜段保留已生成的视频，其余需重新生成。继续？',
+          uiText('重新规划将更新分镜段，内容未变的分镜段保留已生成的视频，其余需重新生成。继续？'),
         ))
       )
         return;
@@ -1016,8 +1024,10 @@ function BoardSession({
       if (
         hasBRoll &&
         !(await confirmAction(
-          '将按剧本里的 B-roll 设计更新 B-roll 段：镜头没变的保留已生成的视频，剧本里删掉的设计对应的段会移出分镜。继续？',
-          { title: '生成 B-roll', confirmLabel: '更新' },
+          uiText(
+            '将按剧本里的 B-roll 设计更新 B-roll 段：镜头没变的保留已生成的视频，剧本里删掉的设计对应的段会移出分镜。继续？',
+          ),
+          { title: uiText('生成 B-roll'), confirmLabel: uiText('更新') },
         ))
       )
         return;
@@ -1027,9 +1037,9 @@ function BoardSession({
       );
       await reload();
       const missing = result.missing.length
-        ? `；${result.missing.length} 条设计没有生成，可以再试一次`
+        ? uiText('；{0} 条设计没有生成，可以再试一次', result.missing.length)
         : '';
-      toast.success(`已生成 ${result.generated} 个 B-roll 段${missing}`);
+      toast.success(uiText('已生成 {0} 个 B-roll 段{1}', result.generated, missing));
     });
   }
 
@@ -1065,10 +1075,16 @@ function BoardSession({
     <div className="workbench storyboard-workbench">
       <div className="workbench-heading">
         <div>
-          <h1>视频创作</h1>
+          <h1>{uiText('视频创作')}</h1>
           <p>
-            {shots.length} 个分镜段 · {totalSeconds} 秒 · 已采用 {adoptedCount}/{shots.length} ·{' '}
-            {dirty ? '有未保存修改' : '已保存'}
+            {uiText(
+              '{0} 个分镜段 · {1} 秒 · 已采用 {2}/{3} · {4}',
+              shots.length,
+              totalSeconds,
+              adoptedCount,
+              shots.length,
+              dirty ? uiText('有未保存修改') : uiText('已保存'),
+            )}
           </p>
         </div>
         <div className="top-actions">
@@ -1077,7 +1093,7 @@ function BoardSession({
             onClick={() => setOverview(!overview)}
           >
             {overview ? <LayoutPanelLeft size={16} /> : <Grid2X2 size={16} />}
-            {overview ? '编辑模式' : '总览'}
+            {overview ? uiText('编辑模式') : uiText('总览')}
           </Button>
           <Button
             disabled={busy}
@@ -1089,7 +1105,7 @@ function BoardSession({
             }
           >
             <Settings2 size={16} />
-            视频设置
+            {uiText('视频设置')}
           </Button>
           {!freeCreation && (
             <Button
@@ -1098,18 +1114,20 @@ function BoardSession({
               onClick={() => void planStoryboard()}
             >
               <Sparkles size={16} />
-              {shots.length ? '重新规划' : '规划分镜'}
+              {shots.length ? uiText('重新规划') : uiText('规划分镜')}
             </Button>
           )}
           {!freeCreation && (
             <Button
               disabled={globalBusy || anyShotBusy || !ready}
               loading={pending === 'b-roll'}
-              title="按剧本里的【B-roll】标记设计 B-roll 段（讲解、空镜、特写等），排在主线之后"
+              title={uiText(
+                '按剧本里的【B-roll】标记设计 B-roll 段（讲解、空镜、特写等），排在主线之后',
+              )}
               onClick={() => void generateBRoll()}
             >
               <Clapperboard size={16} />
-              生成 B-roll
+              {uiText('生成 B-roll')}
             </Button>
           )}
           <Button
@@ -1118,26 +1136,26 @@ function BoardSession({
             onClick={() => action('save', save)}
           >
             <Save size={16} />
-            保存修改
+            {uiText('保存修改')}
           </Button>
           {oneClickProgress ? (
             <Button
               loading
               cancelable
-              title="停止编写后面的段落，已提交的继续生成"
+              title={uiText('停止编写后面的段落，已提交的继续生成')}
               onClick={() => cancelOneClick()}
             >
-              写提示词 {oneClickProgress.done + 1}/{oneClickProgress.total} · 停止
+              {uiText('写提示词 {0}/{1} · 停止', oneClickProgress.done + 1, oneClickProgress.total)}
             </Button>
           ) : (
             <Button
               disabled={globalBusy || anyShotBusy || !oneClickCount}
               loading={pending === 'batch'}
-              title="还没生成过的段落：没有提示词的先写提示词，再提交视频生成"
+              title={uiText('还没生成过的段落：没有提示词的先写提示词，再提交视频生成')}
               onClick={() => setBatchOpen(true)}
             >
               <Play size={16} />
-              {oneClickCount ? `一键生成 ${oneClickCount} 段` : '一键生成'}
+              {oneClickCount ? uiText('一键生成 {0} 段', oneClickCount) : uiText('一键生成')}
             </Button>
           )}
           <Button
@@ -1145,26 +1163,26 @@ function BoardSession({
             disabled={globalBusy || anyShotBusy || !shots.length}
             onClick={() => void continueToEditing()}
           >
-            进入成片剪辑
+            {uiText('进入成片剪辑')}
             <ChevronRight size={16} />
           </Button>
         </div>
       </div>
 
       {!ready ? (
-        <p>正在载入分镜…</p>
+        <p>{uiText('正在载入分镜…')}</p>
       ) : !shots.length ? (
         <Empty
-          title={freeCreation ? '添加一段开始创作' : '把故事变成分镜段'}
+          title={freeCreation ? uiText('添加一段开始创作') : uiText('把故事变成分镜段')}
           description={
             freeCreation
-              ? '添加一段，写好内容和参考素材后生成视频。'
-              : '根据脚本规划分镜段，每段确定画面、参考素材和生成方式后生成一段视频。'
+              ? uiText('添加一段，写好内容和参考素材后生成视频。')
+              : uiText('根据脚本规划分镜段，每段确定画面、参考素材和生成方式后生成一段视频。')
           }
         >
           <Button primary disabled={busy} onClick={addShot}>
             <Plus size={16} />
-            {freeCreation ? '添加一段' : '手动添加分镜段'}
+            {freeCreation ? uiText('添加一段') : uiText('手动添加分镜段')}
           </Button>
         </Empty>
       ) : overview ? (
@@ -1207,7 +1225,9 @@ function BoardSession({
               onRemove={() => void removeCurrent()}
               onCopy={() => setCopyOpen(true)}
               onPickReferences={() => setReferencePickerOpen(true)}
-              onZoomReference={(fileId, name) => setZoom({ fileId, title: `素材预览：${name}` })}
+              onZoomReference={(fileId, name) =>
+                setZoom({ fileId, title: uiText('素材预览：{0}', name) })
+              }
               voiceSegment={currentSegments[0]}
               acceptsAudio={workflowAcceptsAudio(generationFor(modeOf(current))?.workflow)}
               onVoiceOverridesChange={(segment, voiceOverrides) =>
@@ -1298,7 +1318,7 @@ function BoardSession({
                   onClearAdoption={() => void clearImageAdoption()}
                   onImport={() => void importImage()}
                   onPickSource={setKeyframeSource}
-                  onZoom={(fileId) => setZoom({ fileId, title: '分镜图片预览' })}
+                  onZoom={(fileId) => setZoom({ fileId, title: uiText('分镜图片预览') })}
                 />
               }
             />
@@ -1341,7 +1361,10 @@ function BoardSession({
           scope="batch"
           note={
             oneClick.needsPrompt.length
-              ? `其中 ${oneClick.needsPrompt.length} 段还没有提示词，会按所选视频方案逐段编写，写好一段提交一段。`
+              ? uiText(
+                  '其中 {0} 段还没有提示词，会按所选视频方案逐段编写，写好一段提交一段。',
+                  oneClick.needsPrompt.length,
+                )
               : undefined
           }
           busy={busy}
@@ -1371,7 +1394,7 @@ function BoardSession({
       )}
       {supplementOpen && (
         <Modal
-          title="补充本集素材"
+          title={uiText('补充本集素材')}
           wide
           onClose={() =>
             supplementGuard.current ? supplementGuard.current(closeSupplement) : closeSupplement()

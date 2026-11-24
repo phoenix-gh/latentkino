@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useState } from 'react';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
@@ -30,7 +31,7 @@ export function WorkflowSettings({
 
   async function removeWorkflow(workflow: Workflow) {
     const confirmed = await confirmAction(
-      `删除工作流“${workflow.name}”？删除后无法恢复，相关默认绑定将一并清除。`,
+      uiText('删除工作流“{0}”？删除后无法恢复，相关默认绑定将一并清除。', workflow.name),
     );
     if (!confirmed) return;
     return view.run(async () => {
@@ -38,7 +39,7 @@ export function WorkflowSettings({
         window.studio.workflows.remove({ workflowId: workflow.id, revision: workflow.revision }),
       );
       await view.refresh();
-      onNotice(`已删除 ${workflow.name}。`);
+      onNotice(uiText('已删除 {0}。', workflow.name));
     });
   }
 
@@ -47,27 +48,33 @@ export function WorkflowSettings({
       const report = await unwrap(window.studio.workflows.check({ workflowId: workflow.id }));
       await view.refresh();
       const result = report.issues.length
-        ? `发现 ${report.issues.length} 项提示，请查看检查详情。`
-        : '节点与模型检查通过。';
+        ? uiText('发现 {0} 项提示，请查看检查详情。', report.issues.length)
+        : uiText('节点与模型检查通过。');
       onNotice(`${workflow.name}：${result}`);
     });
   }
 
   return (
     <>
-      <SettingsSectionHeading title="工作流" description="配置生成工作流与参数映射。">
+      <SettingsSectionHeading
+        title={uiText('工作流')}
+        description={uiText('配置生成工作流与参数映射。')}
+      >
         <Button primary onClick={() => setEditingWorkflow(null)}>
           <Plus size={17} />
-          新增工作流
+          {uiText('新增工作流')}
         </Button>
       </SettingsSectionHeading>
       <div className="section-heading">
-        <h3>已配置工作流</h3>
+        <h3>{uiText('已配置工作流')}</h3>
       </div>
       {!visibleWorkflows.length ? (
-        <Empty title="导入生成工作流" description="统一配置图片、视频与语音工作流及参数映射。">
+        <Empty
+          title={uiText('导入生成工作流')}
+          description={uiText('统一配置图片、视频与语音工作流及参数映射。')}
+        >
           <Button primary onClick={() => setEditingWorkflow(null)}>
-            新增工作流
+            {uiText('新增工作流')}
           </Button>
         </Empty>
       ) : (
@@ -136,56 +143,61 @@ function WorkflowSettingsCard({
   );
 
   return (
-    <section className="panel settings-workflow-card" aria-label={`工作流：${workflow.name}`}>
+    <section
+      className="panel settings-workflow-card"
+      aria-label={uiText('工作流：{0}', workflow.name)}
+    >
       <div className="section-heading">
         <div>
           <h2>{workflow.name}</h2>
           <p className="muted">
             {workflow.outputType === 'audio'
-              ? '语音'
+              ? uiText('语音')
               : workflow.outputType === 'image'
-                ? '图片'
-                : '视频'}{' '}
+                ? uiText('图片')
+                : uiText('视频')}{' '}
             ·{' '}
             {workflow.serviceId
-              ? `指定服务：${serviceName ?? '服务不可用'}`
-              : `系统默认：${serviceName ?? '尚未设置'}`}{' '}
-            · {new Date(workflow.createdAt).toLocaleString()}
+              ? uiText('指定服务：{0}', serviceName ?? uiText('服务不可用'))
+              : uiText('系统默认：{0}', serviceName ?? uiText('尚未设置'))}{' '}
+            · {new Date(workflow.createdAt).toLocaleString(getInterfaceLanguage())}
           </p>
         </div>
         <div className="row">
           <Button small disabled={busy} onClick={onEdit}>
-            编辑
+            {uiText('编辑')}
           </Button>
           <Button small disabled={busy} onClick={onRemove}>
-            删除
+            {uiText('删除')}
           </Button>
           <Button small disabled={busy} onClick={onCheck}>
-            检查节点与模型
+            {uiText('检查节点与模型')}
           </Button>
           <Button small disabled={busy || !canTrial} onClick={onTrial}>
             <Play size={14} />
-            试运行
+            {uiText('试运行')}
           </Button>
         </div>
       </div>
       <div className="workflow-summary">
-        <span>{workflow.mappings.length} 项参数映射</span>
-        <span>{workflow.outputNodes.length} 个成品输出节点</span>
-        {workflow.outputType === 'video' && <span>单次最长 {workflow.maxSeconds} 秒</span>}
-        <span>最多 {workflow.maxReferences} 张参考图</span>
+        <span>{uiText('{0} 项参数映射', workflow.mappings.length)}</span>
+        <span>{uiText('{0} 个成品输出节点', workflow.outputNodes.length)}</span>
+        {workflow.outputType === 'video' && (
+          <span>{uiText('单次最长 {0} 秒', workflow.maxSeconds)}</span>
+        )}
+        <span>{uiText('最多 {0} 张参考图', workflow.maxReferences)}</span>
       </div>
       {inspections.map((report) => (
         <details key={report.id} className="workflow-inspection">
           <summary>
             {report.issues.length ? (
               <>
-                <TriangleAlert size={14} /> {report.issues.length} 项检查提示
+                <TriangleAlert size={14} /> {report.issues.length} {uiText('项检查提示')}
               </>
             ) : (
-              '节点与模型检查通过'
+              uiText('节点与模型检查通过')
             )}{' '}
-            · 查看详情
+            {uiText('· 查看详情')}
           </summary>
           <InspectionDetails report={report} />
         </details>

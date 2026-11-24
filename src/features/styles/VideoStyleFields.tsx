@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Info } from 'lucide-react';
 import type { StylePreset, VideoVisualStyle } from '../../shared/visual-style';
@@ -53,11 +54,15 @@ export function VideoStyleFields({
         ? `preset:${matchingPreset.id}`
         : 'custom'
       : value.mode;
-  const inheritedStyleSummary = projectStyle.trim() ? '已沿用项目风格。' : '项目尚未设置风格。';
+  const inheritedStyleSummary = projectStyle.trim()
+    ? uiText('已沿用项目风格。')
+    : uiText('项目尚未设置风格。');
   const styleHelp = [
     STYLE_USAGE_HELP,
-    value.mode === 'custom' ? '这里的微调仅用于当前视频，不会改动全局预设。' : '',
-    value.mode === 'inherit' && projectStyle.trim() ? `当前项目风格：${projectStyle}` : '',
+    value.mode === 'custom' ? uiText('这里的微调仅用于当前视频，不会改动全局预设。') : '',
+    value.mode === 'inherit' && projectStyle.trim()
+      ? uiText('当前项目风格：{0}', projectStyle)
+      : '',
   ]
     .filter(Boolean)
     .join('\n\n');
@@ -100,7 +105,7 @@ export function VideoStyleFields({
       return;
     }
     if (selectedKey === 'custom') {
-      onChange({ mode: 'custom', name: '自定义风格', prompt: projectStyle });
+      onChange({ mode: 'custom', name: uiText('自定义风格'), prompt: projectStyle });
       return;
     }
     const selectedPreset = availablePresets.find((preset) => `preset:${preset.id}` === selectedKey);
@@ -136,23 +141,23 @@ export function VideoStyleFields({
   }
 
   return (
-    <section className="video-style-fields" aria-label="当前视频风格">
+    <section className="video-style-fields" aria-label={uiText('当前视频风格')}>
       <div className="video-style-fields-selection">
-        <Field label="视觉风格">
+        <Field label={uiText('视觉风格')}>
           <NativeSelect
-            aria-label="选择风格"
+            aria-label={uiText('选择风格')}
             value={selectedStyle}
             disabled={disabled}
             onChange={changeSelectedStyle}
           >
-            <option value="inherit">沿用项目风格</option>
-            <option value="none">不指定风格</option>
+            <option value="inherit">{uiText('沿用项目风格')}</option>
+            <option value="none">{uiText('不指定风格')}</option>
             {availablePresets.map((preset) => (
               <option key={preset.id} value={`preset:${preset.id}`}>
                 {preset.name}
               </option>
             ))}
-            <option value="custom">自定义当前视频风格…</option>
+            <option value="custom">{uiText('自定义当前视频风格…')}</option>
           </NativeSelect>
         </Field>
         <span
@@ -167,7 +172,7 @@ export function VideoStyleFields({
       </div>
       {value.mode === 'custom' ? (
         <div className="video-style-fields-custom">
-          <Field label="当前视频风格名称">
+          <Field label={uiText('当前视频风格名称')}>
             <Input
               disabled={disabled}
               maxLength={100}
@@ -175,25 +180,25 @@ export function VideoStyleFields({
               onChange={changeStyleName}
             />
           </Field>
-          <Field label="当前视频风格描述">
+          <Field label={uiText('当前视频风格描述')}>
             <Textarea
               disabled={disabled}
               rows={4}
               maxLength={12000}
               value={value.prompt}
               onChange={changeStylePrompt}
-              placeholder="描述光线、色彩、材质和镜头气质…"
+              placeholder={uiText('描述光线、色彩、材质和镜头气质…')}
             />
           </Field>
         </div>
       ) : (
         <p className="video-style-fields-note">
-          {value.mode === 'inherit' ? inheritedStyleSummary : '生成时不附加风格描述。'}
+          {value.mode === 'inherit' ? inheritedStyleSummary : uiText('生成时不附加风格描述。')}
         </p>
       )}
       <div className="video-style-fields-actions">
         <Button small className="text-button" disabled={disabled} onClick={createPreset}>
-          新增风格
+          {uiText('新增风格')}
         </Button>
         {value.mode === 'custom' && (
           <Button
@@ -202,7 +207,7 @@ export function VideoStyleFields({
             disabled={disabled || !value.name.trim() || !value.prompt.trim()}
             onClick={saveCurrentStyleAsPreset}
           >
-            另存为风格预设
+            {uiText('另存为风格预设')}
           </Button>
         )}
       </div>

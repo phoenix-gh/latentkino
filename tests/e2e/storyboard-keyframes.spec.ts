@@ -129,6 +129,21 @@ test('adds keyframes from the context menu and the hover button, and they follow
     await expect(rows.nth(0).locator('.shot-timeline-keyframe')).toHaveCount(0);
     await expect(rows.nth(0).getByRole('button', { name: '为 Shot 1 添加关键帧' })).toBeEnabled();
     await expect(rows.nth(1).locator('.shot-timeline-keyframe')).toHaveCount(1);
+    await page.getByRole('button', { name: '界面语言', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: 'English', exact: true }).click();
+    await expect(page.locator('.board-rail-status[data-status="已采用"]').first()).toHaveText(
+      'Applied',
+    );
+    await expect(page.getByText(/1\/2 selected/).first()).toBeVisible();
+    const englishRows = page.locator('.shot-timeline-row');
+    await englishRows.nth(1).hover();
+    await englishRows
+      .nth(1)
+      .getByRole('button', { name: 'Remove Shot 2 keyframe', exact: true })
+      .click();
+    await expect(
+      englishRows.nth(1).getByRole('button', { name: 'Add keyframe to Shot 2', exact: true }),
+    ).toBeEnabled();
   } finally {
     await closeDesktop(app);
     rmSync(data, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });

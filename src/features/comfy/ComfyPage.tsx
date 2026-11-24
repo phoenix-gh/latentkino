@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import { useEffect, useRef, useState } from 'react';
 import { Box, Plug, Server, Workflow } from 'lucide-react';
@@ -28,7 +29,9 @@ type ComfyPageProps = ViewProps & {
 };
 
 async function confirmSettingsNavigation(hasUnsavedChanges: boolean) {
-  return !hasUnsavedChanges || (await confirmAction('当前设置有未保存修改，确认离开并放弃吗？'));
+  return (
+    !hasUnsavedChanges || (await confirmAction(uiText('当前设置有未保存修改，确认离开并放弃吗？')))
+  );
 }
 
 /** ComfyUI 入口组合工作流与连接模块，并统一处理分类切换和离开页面时的草稿保护。 */
@@ -84,11 +87,11 @@ export function ComfyPage({
   }
 
   return (
-    <section className="settings-page" aria-label="ComfyUI 模块">
+    <section className="settings-page" aria-label={uiText('ComfyUI 模块')}>
       <div className="page-heading settings-page-heading">
         <div>
           <h1>ComfyUI</h1>
-          <p>管理工作流、服务连接及插件和模型的下载源。</p>
+          <p>{uiText('管理工作流、服务连接及插件和模型的下载源。')}</p>
         </div>
       </div>
       {/* 移动焦点不代表放弃草稿；仅点击或按 Enter/Space 选择分类时执行一次离开确认。 */}
@@ -99,11 +102,11 @@ export function ComfyPage({
         activationMode="manual"
         onValueChange={changeCategory}
       >
-        <TabsList className="settings-navigation" aria-label="ComfyUI 分类">
+        <TabsList className="settings-navigation" aria-label={uiText('ComfyUI 分类')}>
           {SETTINGS_CATEGORIES.map(({ key, label, icon: Icon }) => (
-            <TabsTrigger key={key} value={key} aria-label={label}>
+            <TabsTrigger key={key} value={key} aria-label={uiText(label)}>
               <Icon aria-hidden="true" />
-              <span>{label}</span>
+              <span>{uiText(label)}</span>
             </TabsTrigger>
           ))}
         </TabsList>

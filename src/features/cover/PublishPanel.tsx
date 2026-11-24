@@ -3,6 +3,7 @@
  * 语言标签只列主语言（简体中文）和已有内容的语言；主语言按剧本生成，
  * 其他语言从“更多语言”里选，按主语言的标题和简介翻译。
  */
+import { uiText } from '../../renderer/i18n/text';
 import {
   coverPublishTexts,
   MAIN_PUBLISH_LANGUAGE,
@@ -53,26 +54,28 @@ export function PublishPanel(props: {
   return (
     <>
       <div className="cover-publish-head">
-        <h2>标题与简介</h2>
-        <div className="cover-chips" role="group" aria-label="简介语言">
+        <h2>{uiText('标题与简介')}</h2>
+        <div className="cover-chips" role="group" aria-label={uiText('简介语言')}>
           {tabs.map((item) => (
             <button
               type="button"
               key={item.code}
               aria-pressed={item.code === language}
-              title={item.code === MAIN_PUBLISH_LANGUAGE ? '主语言：按剧本写' : undefined}
+              title={item.code === MAIN_PUBLISH_LANGUAGE ? uiText('主语言：按剧本写') : undefined}
               onClick={() => props.onPickLanguage(item.code)}
             >
-              {item.label}
+              {uiText(item.label)}
             </button>
           ))}
         </div>
         {others.length > 0 && (
           <select
             className="cover-publish-more"
-            aria-label="翻译成其他语言"
+            aria-label={uiText('翻译成其他语言')}
             title={
-              mainReady ? `按${MAIN_LABEL}的标题和简介翻译` : `请先写好${MAIN_LABEL}的标题和简介`
+              mainReady
+                ? uiText('按{0}的标题和简介翻译', MAIN_LABEL)
+                : uiText('请先写好{0}的标题和简介', MAIN_LABEL)
             }
             value=""
             disabled={props.busy || !mainReady}
@@ -80,10 +83,10 @@ export function PublishPanel(props: {
               if (event.target.value) props.onTranslate(event.target.value);
             }}
           >
-            <option value="">更多语言…</option>
+            <option value="">{uiText('更多语言…')}</option>
             {others.map((item) => (
               <option key={item.code} value={item.code}>
-                {item.label}
+                {uiText(item.label)}
               </option>
             ))}
           </select>
@@ -95,7 +98,7 @@ export function PublishPanel(props: {
         text={texts[language] ?? EMPTY_PUBLISH_TEXT}
         generating={props.pending === 'description'}
         busy={props.busy}
-        generateText={isMain ? undefined : `从${MAIN_LABEL}重新翻译`}
+        generateText={isMain ? undefined : uiText('从{0}重新翻译', MAIN_LABEL)}
         generateDisabled={!isMain && !mainReady}
         onChange={(patch) => props.onChangeText(language, patch)}
         onGenerate={() => (isMain ? props.onWriteDescription() : props.onTranslate(language))}

@@ -3,6 +3,7 @@
  * 这里只负责选出起止时间、试听选区，确认后交给调用方生成音色版本。
  * 建议时长 5–30 秒；超出只提示，不阻止保存。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Pause, Play } from 'lucide-react';
 import { Button, Modal, mediaUrl } from '../../renderer/ui';
@@ -100,7 +101,7 @@ export function VoiceClipDialog({
   }
 
   return (
-    <Modal title="截取参考音频" wide onClose={onClose}>
+    <Modal title={uiText('截取参考音频')} wide onClose={onClose}>
       <div className="voice-clip-dialog">
         {source.isVideo ? (
           <video
@@ -128,7 +129,7 @@ export function VoiceClipDialog({
         <div className="voice-clip-sliders">
           <input
             type="range"
-            aria-label="起点滑块"
+            aria-label={uiText('起点滑块')}
             min={0}
             max={totalSeconds}
             step={0.1}
@@ -137,7 +138,7 @@ export function VoiceClipDialog({
           />
           <input
             type="range"
-            aria-label="终点滑块"
+            aria-label={uiText('终点滑块')}
             min={0}
             max={totalSeconds}
             step={0.1}
@@ -147,10 +148,10 @@ export function VoiceClipDialog({
         </div>
         <div className="voice-clip-fields">
           <label>
-            起点（秒）
+            {uiText('起点（秒）')}
             <Input
               type="number"
-              aria-label="起点（秒）"
+              aria-label={uiText('起点（秒）')}
               min={0}
               max={totalSeconds}
               step={0.1}
@@ -159,10 +160,10 @@ export function VoiceClipDialog({
             />
           </label>
           <label>
-            终点（秒）
+            {uiText('终点（秒）')}
             <Input
               type="number"
-              aria-label="终点（秒）"
+              aria-label={uiText('终点（秒）')}
               min={0}
               max={totalSeconds}
               step={0.1}
@@ -171,27 +172,36 @@ export function VoiceClipDialog({
             />
           </label>
           <span className="voice-clip-length">
-            选区 {formatVoiceDuration(clipSeconds)} / 总长 {formatVoiceDuration(totalSeconds)}
+            {uiText(
+              '选区 {0} / 总长 {1}',
+              formatVoiceDuration(clipSeconds),
+              formatVoiceDuration(totalSeconds),
+            )}
           </span>
         </div>
         <div className="voice-clip-actions">
           <Button onClick={togglePreview} disabled={!rangeValid}>
             {playing ? <Pause size={16} /> : <Play size={16} />}
-            {playing ? '停止试听' : '试听选区'}
+            {playing ? uiText('停止试听') : uiText('试听选区')}
           </Button>
           <span className="voice-clip-confirm">
             {outsideRecommendation && (
               <span
                 className="voice-clip-warning"
                 role="img"
-                aria-label="时长超出建议"
-                title={`建议截取 ${RECOMMENDED_MIN_SECONDS}–${RECOMMENDED_MAX_SECONDS} 秒干净的单人说话片段，当前 ${clipSeconds} 秒。`}
+                aria-label={uiText('时长超出建议')}
+                title={uiText(
+                  '建议截取 {0}–{1} 秒干净的单人说话片段，当前 {2} 秒。',
+                  RECOMMENDED_MIN_SECONDS,
+                  RECOMMENDED_MAX_SECONDS,
+                  clipSeconds,
+                )}
               >
                 <AlertTriangle size={16} />
               </span>
             )}
             <Button primary disabled={!rangeValid || saving} onClick={() => void confirm()}>
-              {saving ? '处理中…' : '确认截取'}
+              {saving ? uiText('处理中…') : uiText('确认截取')}
             </Button>
           </span>
         </div>

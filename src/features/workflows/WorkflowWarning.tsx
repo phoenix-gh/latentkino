@@ -1,3 +1,4 @@
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
 import React, { useEffect, useState } from 'react';
 import { TriangleAlert } from 'lucide-react';
@@ -9,8 +10,12 @@ export function InspectionDetails({ report }: { report: WorkflowInspection }) {
   return (
     <div className="inspection-details">
       <p className="muted">
-        检查时间：{new Date(report.checkedAt).toLocaleString()} · 节点类型 {report.nodeCount} ·
-        模型输入 {report.modelCount}
+        {uiText(
+          '检查时间：{0} · 节点类型 {1} · 模型输入 {2}',
+          new Date(report.checkedAt).toLocaleString(getInterfaceLanguage()),
+          report.nodeCount,
+          report.modelCount,
+        )}
       </p>
       {report.issues.length ? (
         <ul>
@@ -19,9 +24,9 @@ export function InspectionDetails({ report }: { report: WorkflowInspection }) {
           ))}
         </ul>
       ) : (
-        <p className="success-text">所检查的节点与模型均可用。</p>
+        <p className="success-text">{uiText('所检查的节点与模型均可用。')}</p>
       )}
-      <p className="muted">检查仅作提示，不影响保存或提交。结果由下次手动检查更新。</p>
+      <p className="muted">{uiText('检查仅作提示，不影响保存或提交。结果由下次手动检查更新。')}</p>
     </div>
   );
 }
@@ -71,14 +76,14 @@ export function WorkflowWarning({
       <button
         type="button"
         className="workflow-warning"
-        aria-label="查看工作流环境警示"
+        aria-label={uiText('查看工作流环境警示')}
         title={title}
         onClick={() => setOpen(true)}
       >
         <TriangleAlert size={19} />
       </button>
       {open && (
-        <Modal title="工作流环境警示" onClose={() => setOpen(false)}>
+        <Modal title={uiText('工作流环境警示')} onClose={() => setOpen(false)}>
           <h3>{workflow?.name}</h3>
           <InspectionDetails report={report} />
         </Modal>

@@ -1,4 +1,5 @@
 /** 分镜段列表：按文字展示分镜段、生成方式和制作状态，有分镜图时才显示缩略图；支持拖动排序。 */
+import { uiText } from '../../renderer/i18n/text';
 import { useRef } from 'react';
 import { Plus } from 'lucide-react';
 import type { Workspace } from '../../shared/domain';
@@ -35,12 +36,10 @@ export function ShotRail({
   const totalSeconds = shots.reduce((sum, shot) => sum + shot.seconds, 0);
 
   return (
-    <aside className="board-rail" aria-label="分镜段列表">
+    <aside className="board-rail" aria-label={uiText('分镜段列表')}>
       <div className="board-rail-heading">
-        <strong>分镜段</strong>
-        <span className="muted">
-          {shots.length} 个 · {totalSeconds} 秒
-        </span>
+        <strong>{uiText('分镜段')}</strong>
+        <span className="muted">{uiText('{0} 个 · {1} 秒', shots.length, totalSeconds)}</span>
       </div>
       <div className="board-rail-list">
         {shots.map((shot, index) => {
@@ -52,7 +51,7 @@ export function ShotRail({
               className={`board-rail-item${shot.id === selectedId ? ' is-selected' : ''}`}
               disabled={busy}
               draggable={!reorderBusy}
-              aria-label={`编辑分镜 ${index + 1}：${shot.title}`}
+              aria-label={uiText('编辑分镜 {0}：{1}', index + 1, shot.title)}
               aria-pressed={shot.id === selectedId}
               onDragStart={() => {
                 draggingId.current = shot.id;
@@ -67,21 +66,21 @@ export function ShotRail({
               <span className="board-rail-index">{String(index + 1).padStart(2, '0')}</span>
               <span className="board-rail-text">
                 <span className="board-rail-title">
-                  <strong>{shot.title || '未命名分镜段'}</strong>
+                  <strong>{shot.title || uiText('未命名分镜段')}</strong>
                   {shot.roll === 'b-roll' && <span className="board-roll-tag">B-roll</span>}
                 </span>
                 <small>
-                  {shot.seconds} 秒 · {SHOT_MODE_LABELS[modeOf(shot)]}
+                  {uiText('{0} 秒 · {1}', shot.seconds, uiText(SHOT_MODE_LABELS[modeOf(shot)]))}
                 </small>
                 <small
                   className="board-rail-status"
                   data-status={shotProductionStatus(workspace, shot.id)}
                 >
                   {shotPending[shot.id]
-                    ? '处理中…'
+                    ? uiText('处理中…')
                     : shotImageJobActive(workspace, shot)
-                      ? '生成中'
-                      : shotProductionStatus(workspace, shot.id)}
+                      ? uiText('生成中')
+                      : uiText(shotProductionStatus(workspace, shot.id))}
                 </small>
               </span>
               {thumbnail && <MediaImage fileId={thumbnail.fileId} alt="" />}
@@ -91,7 +90,7 @@ export function ShotRail({
       </div>
       <Button small disabled={reorderBusy} onClick={onAdd}>
         <Plus size={15} />
-        添加分镜段
+        {uiText('添加分镜段')}
       </Button>
     </aside>
   );

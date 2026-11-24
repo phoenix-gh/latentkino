@@ -1,3 +1,4 @@
+import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
 import { Button, Field, Modal } from '../../renderer/ui';
 import { Input } from '../../components/ui/input';
@@ -15,14 +16,14 @@ export function VideoRecordNameDialog({
     if (value.trim()) onChoose(value.trim());
   }
   return (
-    <Modal title="保存视频制作记录" onClose={() => onChoose()}>
+    <Modal title={uiText('保存视频制作记录')} onClose={() => onChoose()}>
       <form
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <Field label="记录名称">
+        <Field label={uiText('记录名称')}>
           <Input
             autoFocus
             value={value}
@@ -31,9 +32,9 @@ export function VideoRecordNameDialog({
           />
         </Field>
         <div className="modal-actions">
-          <Button onClick={() => onChoose()}>取消</Button>
+          <Button onClick={() => onChoose()}>{uiText('取消')}</Button>
           <Button primary disabled={!value.trim()} onClick={save}>
-            保存
+            {uiText('保存')}
           </Button>
         </div>
       </form>

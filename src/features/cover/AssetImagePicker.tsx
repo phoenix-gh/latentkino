@@ -1,6 +1,7 @@
 /**
  * 从项目素材选图片：按角色、场景、道具分组，只列已生成图片的素材；用采用的版本，没有采用时用最新一张。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { MediaImage, Modal } from '../../renderer/ui';
 import type { Workspace } from '../../shared/domain';
 
@@ -34,11 +35,11 @@ export function AssetImagePicker({
   })).filter((group) => group.items.length);
 
   return (
-    <Modal title="从项目素材选图片" onClose={onClose} wide>
-      {!groups.length && <p className="cover-muted">项目里还没有生成过图片的素材。</p>}
+    <Modal title={uiText('从项目素材选图片')} onClose={onClose} wide>
+      {!groups.length && <p className="cover-muted">{uiText('项目里还没有生成过图片的素材。')}</p>}
       {groups.map((group) => (
         <section key={group.type} className="cover-picker-group">
-          <h3>{group.label}</h3>
+          <h3>{uiText(group.label)}</h3>
           <div className="cover-picker-grid">
             {group.items.map(({ asset, version }) => (
               <button

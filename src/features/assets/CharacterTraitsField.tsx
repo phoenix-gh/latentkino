@@ -2,6 +2,7 @@
  * 角色特点输入框：参考图表达不了的身份年龄、身高参照、性格、声音和习惯动作。
  * 它不影响出图，所以不进草稿、不等采纳，停止输入片刻或离开输入框时直接保存到正式素材。
  */
+import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import type { Asset } from '../../shared/domain';
@@ -74,9 +75,9 @@ export function CharacterTraitsField({
   }
 
   return (
-    <Field label={saving ? '角色特点（保存中…）' : '角色特点'}>
+    <Field label={saving ? uiText('角色特点（保存中…）') : uiText('角色特点')}>
       <Textarea
-        aria-label="角色特点"
+        aria-label={uiText('角色特点')}
         title={TRAITS_HINT}
         rows={5}
         disabled={disabled}
