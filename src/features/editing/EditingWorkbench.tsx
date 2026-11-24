@@ -2,13 +2,16 @@ import { uiText } from '../../renderer/i18n/text';
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
+import { DropdownMenuItem } from '../../components/ui/dropdown-menu';
+import { SplitButtonMenu } from '../../components/ui/split-button-menu';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
   Captions,
   Proportions,
-  ChevronDown,
   Download,
+  Film,
+  Languages,
   ListPlus,
   Maximize2,
   Minimize2,
@@ -75,6 +78,7 @@ import {
 } from './timeline-tracks';
 import { ActionMenu, type MenuAction } from '../../components/action-menu/ActionMenu';
 import { MIN_SUBTITLE_US, manualSubtitleRange, subtitleAt, type EditSubtitle } from './subtitles';
+import { GenerateSubtitlesDialog } from './GenerateSubtitlesDialog';
 import { SubtitleProperties } from './SubtitleProperties';
 import { GraphicProperties } from './GraphicProperties';
 import { GRAPHIC_DRAG_TYPE, GraphicLibrary } from './GraphicLibrary';
@@ -101,7 +105,13 @@ import type { EditTransition, TransitionSound } from './types';
 import { EditNotesPanel, NOTE_DRAG_TYPE } from './EditNotesPanel';
 import { isNoteClip, noteClip, placeNotesBySuggestion } from './note-clips';
 import type { LibraryTab } from './EditingSourceLibrary';
-import { resolveSubtitleStyle } from './subtitle-style';
+import {
+  normalizeSubtitleStyle,
+  type SubtitleStyle,
+  type SubtitlePosition,
+  type SubtitleStyleScope,
+} from './subtitle-style';
+import { publishLanguageLabel } from '../../shared/cover/publish';
 import { measureSubtitleLayouts } from './subtitle-measure';
 import { ExportProgressDialog } from './ExportProgressDialog';
 import {
@@ -136,6 +146,8 @@ const trackLabels: Record<EditClip['track'], string> = {
 const TIMELINE_HINT = 'V1 自动紧接 · 上层视频与音轨可自由移动 · 右键片段可换轨、分割、删除';
 // 字幕轨在时间轴最下方，不属于 EditTrack：字幕不是素材片段，单独存在 EditDocument.subtitles。
 const SUBTITLE_ROW = 'subtitle';
+const TRANSLATION_ROW = 'translation';
+const isSubtitleRow = (rowId: string) => rowId === SUBTITLE_ROW || rowId === TRANSLATION_ROW;
 // 图文轨（可有多条）在字幕轨上方，同样不属于 EditTrack，单独存在 EditDocument.graphics；
 // 行 id 为 graphic-1、graphic-2…，数字即图文所在的 track。
 const GRAPHIC_ROW_PREFIX = 'graphic-';
@@ -144,7 +156,7 @@ const graphicRowId = (track: number) => GRAPHIC_ROW_PREFIX + track;
 const trackRowKind = (rowId: string) =>
   rowId.startsWith(GRAPHIC_ROW_PREFIX)
     ? 'graphic'
-    : rowId === SUBTITLE_ROW
+    : isSubtitleRow(rowId)
       ? 'subtitle'
       : isVideoTrack(rowId as EditClip['track'])
         ? 'video'
@@ -184,6 +196,10 @@ export function EditingWorkbench({
   // 预览倍速只影响本次播放，不写入剪辑工程或改变导出速度。
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitleFocusId, setSubtitleFocusId] = useState('');
+  const [subtitleScopeSelection, setSubtitleScopeSelection] = useState<{
+    id: string;
+    scope: SubtitleStyleScope;
+  }>();
   const [previewSourceId, setPreviewSourceId] = useState('');
   // 素材拖到时间轴上方时的落点指示线（相对时间轴区域左侧的像素位置）。
   // track 为轨道名（视频、音轨）或 graphic（图文素材），决定指示线颜色。
@@ -194,7 +210,6 @@ export function EditingWorkbench({
   const [trackMenu, setTrackMenu] = useState<{ left: number; top: number }>();
   // 导出进度弹窗：是否打开（可收起在后台继续）、合成进度（0–1，来自后台通知）、是否正在取消。
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
-  const [exportMenu, setExportMenu] = useState<{ left: number; top: number }>();
   const [exportProgress, setExportProgress] = useState<number>();
   const [exportCancelling, setExportCancelling] = useState(false);
   // 素材卡片「已用」定位：上次定位到的素材和第几处，连续点击同一素材时切到下一处。
@@ -241,7 +256,12 @@ export function EditingWorkbench({
     height: number;
   }>();
   // 自动生成字幕的进度（已识别片段数 / V1 片段数），显示在生成按钮上。
-  const [subtitleProgress, setSubtitleProgress] = useState<{ done: number; total: number }>();
+  const [subtitleDialogOpen, setSubtitleDialogOpen] = useState(false);
+  const [subtitleProgress, setSubtitleProgress] = useState<{
+    done: number;
+    total: number;
+    phase?: 'translation' | 'model';
+  }>();
   // 识别是否在进行：进度事件可能比识别结果晚到，结束后到达的进度不能再把按钮设回识别中。
   const subtitleRunning = useRef(false);
   documentRef.current = doc;
@@ -328,6 +348,23 @@ export function EditingWorkbench({
     };
   }, []);
   const subtitles = doc?.subtitles ?? [];
+  const subtitleRows = useMemo(() => {
+    const cues = [...(doc?.subtitles ?? [])].sort((left, right) => left.startUs - right.startUs);
+    const source = {
+      id: SUBTITLE_ROW,
+      label: doc?.translationTrack ? '原文' : '字幕',
+      cues: cues.filter((item) => !item.track),
+    };
+    if (!doc?.translationTrack) return [source];
+    return [
+      source,
+      {
+        id: TRANSLATION_ROW,
+        label: '译文',
+        cues: cues.filter((item) => item.track === 'translation'),
+      },
+    ];
+  }, [doc?.subtitles, doc?.translationTrack]);
   const notes = doc?.notes ?? [];
   // 有带原句的 B-roll 素材（如讲解段）时，工具栏显示“按标注插入”。
   const hasMarkedBRoll = !!state?.sources.some(
@@ -340,9 +377,35 @@ export function EditingWorkbench({
   const selectedSubtitle = subtitles.find((item) => item.id === selectedId);
   const selectedGraphic = graphics.find((item) => item.id === selectedId);
   const selectedAsset = graphicLibrary.find((item) => item.id === selectedId);
-  const currentSubtitle = subtitleAt(subtitles, Math.round(time * 1e6));
+  const playheadUs = Math.round(time * 1e6);
+  const currentSubtitle = subtitleAt(subtitleRows[0].cues, playheadUs);
+  const currentTranslation = subtitleRows[1] && subtitleAt(subtitleRows[1].cues, playheadUs);
+  const selectedTranslation = selectedSubtitle?.track === 'translation';
+  const trackSubtitleStyle = selectedTranslation
+    ? doc?.translationTrack?.style
+    : doc?.subtitleStyle;
+  const subtitleScope =
+    subtitleScopeSelection?.id === selectedId
+      ? subtitleScopeSelection.scope
+      : selectedSubtitle?.style
+        ? 'subtitle'
+        : 'track';
+  const subtitleStyleToEdit =
+    subtitleScope === 'subtitle' ? selectedSubtitle?.style : trackSubtitleStyle;
+  const positionOverridden =
+    selectedSubtitle?.style?.positionX !== undefined ||
+    selectedSubtitle?.style?.positionY !== undefined;
+  const canDragSubtitle =
+    selectedSubtitle && !busy && !playing && (subtitleScope === 'subtitle' || !positionOverridden);
+  function selectedSubtitleTrackLabel() {
+    if (!doc?.translationTrack) return uiText('字幕轨');
+    if (!selectedTranslation) return uiText('原文');
+    return uiText('译文 · {0}', uiText(publishLanguageLabel(doc.translationTrack.language)));
+  }
   const currentGraphics = graphicsAt(graphics, Math.round(time * 1e6));
   const mainClips = clips.filter((clip) => clip.track === 'video');
+  const subtitleGenerationDisabled = busy || !mainClips.some((clip) => !isNoteClip(clip));
+  const manualSubtitleDisabled = busy || !duration;
   // 属性面板标题按选中对象区分：图文素材、图文、字幕、视频片段或音频片段，右侧标出所在位置。
   const selectedLook = selectedGraphic ?? selectedAsset;
   const transitionClip = clips.find(
@@ -368,7 +431,7 @@ export function EditingWorkbench({
       : selectedGraphic
         ? uiText('图文 {0}', selectedGraphic.track ?? 1)
         : selectedSubtitle
-          ? uiText('字幕轨')
+          ? selectedSubtitleTrackLabel()
           : selected
             ? trackLabels[selected.track]
             : '';
@@ -389,7 +452,11 @@ export function EditingWorkbench({
     [graphicTrackCount],
   );
   // 时间轴全部行的 id，顺序与界面一致：素材轨道、图文轨、字幕轨。
-  const timelineRowIds: string[] = [...trackRows, ...graphicTracks.map(graphicRowId), SUBTITLE_ROW];
+  const timelineRowIds: string[] = [
+    ...trackRows,
+    ...graphicTracks.map(graphicRowId),
+    ...subtitleRows.map((row) => row.id),
+  ];
   const load = async () => {
     const next = await unwrap(window.studio.editing.get({ videoId: w.video.id }));
     if (mounted.current) {
@@ -428,7 +495,11 @@ export function EditingWorkbench({
           event.payload?.videoId === w.video.id &&
           subtitleRunning.current
         )
-          setSubtitleProgress({ done: event.payload.done, total: event.payload.total });
+          setSubtitleProgress({
+            done: event.payload.done,
+            total: event.payload.total,
+            phase: event.payload.phase,
+          });
       }),
     [w.video.id],
   );
@@ -623,6 +694,7 @@ export function EditingWorkbench({
           includeSubtitles ? (saved.subtitles ?? []) : [],
           saved.subtitleStyle,
           outputFrame(saved),
+          saved.translationTrack,
         ),
       }),
     );
@@ -814,24 +886,43 @@ export function EditingWorkbench({
       subtitles: subtitles.map((item) => (item.id === next.id ? next : item)),
     });
   }
-  function addSubtitle() {
+  function setSelectedSubtitleStyle(style: SubtitleStyle | undefined) {
+    if (!doc || !selectedSubtitle) return;
+    if (subtitleScope === 'subtitle') {
+      patchSubtitle({ style });
+      return;
+    }
+    if (selectedTranslation && doc.translationTrack)
+      edit({ ...doc, translationTrack: { ...doc.translationTrack, style } });
+    else edit({ ...doc, subtitleStyle: style });
+  }
+  function moveSelectedSubtitle(position: SubtitlePosition) {
+    setSelectedSubtitleStyle(normalizeSubtitleStyle({ ...subtitleStyleToEdit, ...position }));
+  }
+  function addSubtitle(track?: 'translation') {
     if (!doc || busy) return;
     const position = playhead();
     stopPlayback(position);
     setMonitorMode('program');
-    const existingSubtitle = subtitleAt(subtitles, Math.round(position * 1e6));
+    const trackSubtitles = subtitles.filter((item) => item.track === track);
+    const existingSubtitle = subtitleAt(trackSubtitles, Math.round(position * 1e6));
     if (existingSubtitle) {
       selectItem(existingSubtitle.id);
       setSubtitleFocusId(existingSubtitle.id);
       setNotice(uiText('当前位置已有字幕，可以直接修改；补录新字幕请把播放头移到空白处。'));
       return;
     }
-    const range = manualSubtitleRange(subtitles, position * 1e6, duration * 1e6);
+    const range = manualSubtitleRange(trackSubtitles, position * 1e6, duration * 1e6);
     if (!range) {
       setNotice(uiText('当前位置剩余空隙不足 0.2 秒，请把播放头移到需要补字幕的空白处。'));
       return;
     }
-    const subtitle: EditSubtitle = { id: crypto.randomUUID(), ...range, text: '新字幕' };
+    const subtitle: EditSubtitle = {
+      id: crypto.randomUUID(),
+      ...range,
+      text: '新字幕',
+      ...(track ? { track } : {}),
+    };
     edit({
       ...doc,
       subtitles: [...subtitles, subtitle].sort((first, second) => first.startUs - second.startUs),
@@ -1059,27 +1150,42 @@ export function EditingWorkbench({
   }
   /**
    * 自动生成字幕：后台逐段识别 V1 片段的原声，结果整体替换字幕轨（可撤销）。
-   * 已有字幕时先确认；识别失败的片段跳过，用浮动提示汇总。
+   * 主按钮按原声生成；只有双语入口选择译文语言。识别失败的片段跳过并汇总。
    */
-  function generateSubtitles() {
+  function generateSubtitles(secondLanguage?: string) {
+    setSubtitleDialogOpen(false);
     return action(async () => {
       if (!doc) return;
-      if (
-        subtitles.length &&
-        !(await confirmAction(uiText('重新生成会替换字幕轨上的全部字幕（可撤销），继续吗？')))
-      )
-        return;
       subtitleRunning.current = true;
       setSubtitleProgress({ done: 0, total: clips.filter((c) => c.track === 'video').length });
       try {
         const result = await unwrap(
-          window.studio.editing.transcribe({ videoId: w.video.id, clips: doc.clips }),
+          window.studio.editing.transcribe({
+            videoId: w.video.id,
+            clips: doc.clips,
+            secondLanguage,
+          }),
         );
         if (!mounted.current) return;
         // 识别期间 busy 为真，edit() 会忽略修改，这里直接写入文档和撤销历史。
         const current = documentRef.current ?? doc;
-        const nextDocument = { ...current, subtitles: result.subtitles };
-        if (editContent(nextDocument) !== editContent(current)) {
+        const nextDocument = {
+          ...current,
+          subtitles: result.subtitles,
+          translationTrack: result.translationTrack
+            ? {
+                language: result.translationTrack.language,
+                style: current.translationTrack
+                  ? current.translationTrack.style
+                  : normalizeSubtitleStyle({
+                      ...current.subtitleStyle,
+                      positionX: undefined,
+                      positionY: undefined,
+                    }),
+              }
+            : undefined,
+        };
+        if (result.subtitles.length && editContent(nextDocument) !== editContent(current)) {
           setPast((p) => [...p.slice(-99), current]);
           setFuture([]);
           setDoc(nextDocument);
@@ -1456,12 +1562,6 @@ export function EditingWorkbench({
   // ActionMenu 依赖 onClose 注册全局监听，保持引用稳定。
   const closeClipMenu = useCallback(() => setClipMenu(undefined), []);
   const closeTrackMenu = useCallback(() => setTrackMenu(undefined), []);
-  const closeExportMenu = useCallback(() => setExportMenu(undefined), []);
-
-  function openExportMenu(event: React.MouseEvent<HTMLButtonElement>) {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    setExportMenu({ left: bounds.left, top: bounds.bottom + 4 });
-  }
   function openTrackMenu(event: React.MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     setTrackMenu({ left: rect.left, top: rect.bottom + 4 });
@@ -1616,19 +1716,19 @@ export function EditingWorkbench({
                 selected: item.id === selectedId,
               })),
           })),
-          {
-            id: SUBTITLE_ROW,
+          subtitleRows.map(({ id, cues }) => ({
+            id,
             rowHeight: TEXT_ROW_HEIGHT,
-            actions: subtitles.map((item) => ({
+            actions: cues.map((item) => ({
               id: item.id,
               start: item.startUs / 1e6,
               end: item.endUs / 1e6,
               effectId: SUBTITLE_ROW,
               selected: item.id === selectedId,
             })),
-          },
+          })),
         ),
-    [clips, subtitles, graphics, graphicTracks, selectedId, trackRows],
+    [clips, subtitleRows, graphics, graphicTracks, selectedId, trackRows],
   );
   // 指针下方是哪条可换入的同类轨道：视频片段只能换到已有的视频轨，音频片段只能在配乐、音效之间换，
   // 图文只能在图文轨之间换；原轨道、不同类的轨道或轨道之外返回 undefined（拖动换轨不会新建轨道）。
@@ -1673,10 +1773,16 @@ export function EditingWorkbench({
     const crossTrack = crossTrackDrag.current;
     const placements: TimelinePlacement[] = [];
     // 字幕可以自由拖动和拉伸，时间取到毫秒，不能早于 0、短于最短显示时长。
-    const subtitleRow = next.find((row) => row.id === SUBTITLE_ROW);
+    const subtitleActions = new Map(
+      next
+        .filter((row) => isSubtitleRow(row.id))
+        .flatMap((row) => row.actions.map((action) => [action.id, action] as const)),
+    );
     const nextSubtitles = subtitles.map((item) => {
-      const placed = subtitleRow?.actions.find((a) => a.id === item.id);
-      if (!placed) return item;
+      const placed = subtitleActions.get(item.id);
+      // 其他轨上未拖动的句子保留识别时的微秒精度。
+      if (!placed || (placed.start === item.startUs / 1e6 && placed.end === item.endUs / 1e6))
+        return item;
       const startUs = Math.max(0, Math.round(placed.start * 1000) * 1000);
       const endUs = Math.round(placed.end * 1000) * 1000;
       return endUs - startUs >= MIN_SUBTITLE_US ? { ...item, startUs, endUs } : item;
@@ -1704,7 +1810,7 @@ export function EditingWorkbench({
         : { ...item, startUs, endUs };
     });
     for (const row of next) {
-      if (row.id === SUBTITLE_ROW || graphicRowTrack(row.id)) continue;
+      if (isSubtitleRow(row.id) || graphicRowTrack(row.id)) continue;
       for (const a of row.actions) {
         const c = clips.find((c) => c.id === a.id),
           s = state.sources.find((s) => s.id === c?.sourceId);
@@ -1775,6 +1881,7 @@ export function EditingWorkbench({
         </div>
         <div className="top-actions">
           <Button
+            small
             disabled={busy}
             primary={showCanvasSettings}
             aria-expanded={showCanvasSettings}
@@ -1802,43 +1909,52 @@ export function EditingWorkbench({
           >
             <Redo2 size={17} />
           </Button>
-          <Button disabled={busy || !dirty} onClick={() => action(save)}>
+          <Button small disabled={busy || !dirty} onClick={() => action(save)}>
             <Save size={16} />
             {uiText('保存剪辑')}
           </Button>
-          {activeExport ? (
-            // 导出进行中：按钮显示进度，点它重新打开进度弹窗（可取消）。两个按钮用不同的 key，
-            // 免得复用「导出成片」点击后等待中的状态，导致这个按钮一直不可点。
-            <Button
-              key="export-running"
-              primary
-              className="edit-export-running"
-              onClick={() => setExportDialogOpen(true)}
+          <div className="split-button-group" role="group" aria-label={uiText('导出成片')}>
+            {activeExport ? (
+              // 导出进行中：按钮显示进度，点它重新打开进度弹窗（可取消）。两个按钮用不同的 key，
+              // 免得复用「导出成片」点击后等待中的状态，导致这个按钮一直不可点。
+              <Button
+                key="export-running"
+                primary
+                small
+                className="edit-export-running"
+                onClick={() => setExportDialogOpen(true)}
+              >
+                <LoaderCircle className="spin" size={16} />
+                {uiText('导出中 {0}%', exportPercent)}
+              </Button>
+            ) : (
+              <Button
+                key="export-start"
+                primary
+                small
+                loading={busy}
+                disabled={!duration || !!active}
+                onClick={() => action(() => render('export'))}
+              >
+                <Download size={16} />
+                {uiText('导出成片')}
+              </Button>
+            )}
+            <SplitButtonMenu
+              label={uiText('更多导出')}
+              title={uiText('导出无字幕版或字幕文件')}
+              disabled={busy || !!active || !duration}
             >
-              <LoaderCircle className="spin" size={16} />
-              {uiText('导出中 {0}%', exportPercent)}
-            </Button>
-          ) : (
-            <Button
-              key="export-start"
-              primary
-              loading={busy}
-              disabled={!duration || !!active}
-              onClick={() => action(() => render('export'))}
-            >
-              <Download size={16} />
-              {uiText('导出成片')}
-            </Button>
-          )}
-          <Button
-            small
-            aria-label={uiText('更多导出')}
-            title={uiText('导出无字幕版或字幕文件')}
-            disabled={busy || !!active || !duration}
-            onClick={openExportMenu}
-          >
-            <ChevronDown size={16} />
-          </Button>
+              <DropdownMenuItem onSelect={() => void action(() => render('export', false))}>
+                <Film />
+                {uiText('导出无字幕版')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void action(exportSubtitles)}>
+                <Captions />
+                {uiText('导出字幕（SRT）')}
+              </DropdownMenuItem>
+            </SplitButtonMenu>
+          </div>
         </div>
       </div>
       {error && (
@@ -1936,6 +2052,14 @@ export function EditingWorkbench({
           />
         )}
         <NoticeToast message={notice} />
+        {subtitleDialogOpen && (
+          <GenerateSubtitlesDialog
+            existingLanguage={doc.translationTrack?.language}
+            hasSubtitles={!!subtitles.length}
+            onClose={() => setSubtitleDialogOpen(false)}
+            onGenerate={generateSubtitles}
+          />
+        )}
         {exportDialogOpen && activeExport && (
           <ExportProgressDialog
             progress={exportProgress ?? activeExport.progress}
@@ -2027,8 +2151,12 @@ export function EditingWorkbench({
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
                   playbackRate={playbackRate}
-                  subtitle={currentSubtitle?.text}
-                  subtitleLook={resolveSubtitleStyle(doc.subtitleStyle, currentSubtitle?.style)}
+                  subtitle={currentSubtitle}
+                  movableSubtitleId={canDragSubtitle ? selectedSubtitle.id : undefined}
+                  onSubtitleMove={moveSelectedSubtitle}
+                  translation={currentTranslation}
+                  subtitleStyle={doc.subtitleStyle}
+                  translationTrack={doc.translationTrack}
                   graphics={currentGraphics}
                   graphicEditing={selectedGraphic}
                   onGraphicMove={(center) =>
@@ -2099,9 +2227,14 @@ export function EditingWorkbench({
               onTextFocused={() => setSubtitleFocusId('')}
               busy={busy}
               playheadUs={Math.round(time * 1e6)}
-              videoStyle={doc.subtitleStyle}
+              trackStyle={trackSubtitleStyle}
+              translationTrack={doc.translationTrack}
               onChange={patchSubtitle}
-              onVideoStyleChange={(subtitleStyle) => edit({ ...doc, subtitleStyle })}
+              scope={subtitleScope}
+              onScopeChange={(scope) =>
+                setSubtitleScopeSelection({ id: selectedSubtitle.id, scope })
+              }
+              onStyleChange={setSelectedSubtitleStyle}
               onRemove={remove}
             />
           ) : selected && source ? (
@@ -2140,31 +2273,62 @@ export function EditingWorkbench({
             >
               <Plus size={16} />
             </Button>
-            <Button
-              small
-              title={uiText('在播放头位置补录一条字幕')}
-              disabled={busy || !duration}
-              onClick={addSubtitle}
-            >
-              <Plus size={15} />
-              {uiText('添加字幕')}
-            </Button>
-            <Button
-              small
-              title={uiText('识别 V1 片段里的台词，生成字幕轨（需要先在设置里准备字幕识别模型）')}
-              loading={!!subtitleProgress}
-              disabled={busy || !clips.some((c) => c.track === 'video')}
-              onClick={generateSubtitles}
-            >
-              <Captions size={15} />
-              {subtitleProgress
-                ? uiText(
-                    '识别字幕 {0}/{1}',
-                    Math.min(subtitleProgress.done + 1, subtitleProgress.total),
-                    subtitleProgress.total,
-                  )
-                : uiText('自动生成字幕')}
-            </Button>
+            <div className="split-button-group" role="group" aria-label={uiText('字幕')}>
+              <Button
+                small
+                primary
+                title={
+                  subtitles.length
+                    ? uiText('按原声语言重新生成字幕（可撤销）')
+                    : uiText('按视频原声语言生成字幕')
+                }
+                loading={!!subtitleProgress}
+                disabled={subtitleGenerationDisabled}
+                onClick={() => generateSubtitles()}
+              >
+                <Captions size={15} />
+                {subtitleProgress?.phase === 'model'
+                  ? uiText('准备多语言模型…')
+                  : subtitleProgress
+                    ? uiText(
+                        subtitleProgress.phase === 'translation'
+                          ? '翻译字幕 {0}/{1}'
+                          : '识别字幕 {0}/{1}',
+                        Math.min(subtitleProgress.done + 1, subtitleProgress.total),
+                        subtitleProgress.total,
+                      )
+                    : uiText('自动生成字幕')}
+              </Button>
+              <SplitButtonMenu
+                label={uiText('更多字幕选项')}
+                disabled={subtitleGenerationDisabled && manualSubtitleDisabled}
+              >
+                <DropdownMenuItem
+                  disabled={subtitleGenerationDisabled}
+                  onSelect={() => setSubtitleDialogOpen(true)}
+                >
+                  <Languages />
+                  {uiText('双语字幕')}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  disabled={manualSubtitleDisabled}
+                  title={uiText('在播放头位置补录一条字幕')}
+                  onSelect={() => addSubtitle()}
+                >
+                  <Plus />
+                  {doc.translationTrack ? uiText('手动添加原文') : uiText('手动添加字幕')}
+                </DropdownMenuItem>
+                {doc.translationTrack && (
+                  <DropdownMenuItem
+                    disabled={manualSubtitleDisabled}
+                    onSelect={() => addSubtitle('translation')}
+                  >
+                    <Plus />
+                    {uiText('手动添加译文')}
+                  </DropdownMenuItem>
+                )}
+              </SplitButtonMenu>
+            </div>
             {hasMarkedBRoll && (
               <Button
                 small
@@ -2316,9 +2480,11 @@ export function EditingWorkbench({
                 )}
               </div>
             ))}
-            <div className="edit-track-label-text" data-subtitle-track>
-              <span className="edit-track-chip subtitle">{uiText('字幕')}</span>
-            </div>
+            {subtitleRows.map((row) => (
+              <div key={row.id} className="edit-track-label-text" data-subtitle-track={row.id}>
+                <span className="edit-track-chip subtitle">{uiText(row.label)}</span>
+              </div>
+            ))}
           </div>
           <Timeline
             ref={timeline}
@@ -2338,7 +2504,7 @@ export function EditingWorkbench({
               height:
                 68 +
                 trackRows.length * MEDIA_ROW_HEIGHT +
-                (graphicTracks.length + 1) * TEXT_ROW_HEIGHT,
+                (graphicTracks.length + subtitleRows.length) * TEXT_ROW_HEIGHT,
             }}
             rowHeight={MEDIA_ROW_HEIGHT}
             scale={rulerStep}
@@ -2353,7 +2519,7 @@ export function EditingWorkbench({
             autoReRender={false}
             disableDrag={busy}
             onActionResizing={({ action, row, start, end }) => {
-              if (row.id === SUBTITLE_ROW)
+              if (isSubtitleRow(row.id))
                 return start >= 0 && (end - start) * 1e6 >= MIN_SUBTITLE_US;
               if (graphicRowTrack(row.id)) {
                 const graphic = graphics.find((item) => item.id === action.id);
@@ -2374,8 +2540,8 @@ export function EditingWorkbench({
               );
             }}
             onActionMoveStart={({ action, row }) => {
-              // 字幕只有一条轨，不换轨；占位块只在 V1 上。
-              if (row.id === SUBTITLE_ROW) return;
+              // 字幕块始终留在自己的语言轨上；占位块只在 V1 上。
+              if (isSubtitleRow(row.id)) return;
               const dragged = clips.find((clip) => clip.id === action.id);
               if (dragged && isNoteClip(dragged)) return;
               startCrossTrackDrag(action.id, row.id);
@@ -2426,7 +2592,7 @@ export function EditingWorkbench({
                   </div>
                 );
               }
-              if (row.id === SUBTITLE_ROW) {
+              if (isSubtitleRow(row.id)) {
                 const subtitle = subtitles.find((item) => item.id === action.id);
                 return (
                   <div
@@ -2581,21 +2747,6 @@ export function EditingWorkbench({
           label={uiText('剪辑片段操作')}
           actions={clipMenuActions()}
           onClose={closeClipMenu}
-        />
-      )}
-      {exportMenu && (
-        <ActionMenu
-          left={exportMenu.left}
-          top={exportMenu.top}
-          label={uiText('更多导出')}
-          actions={[
-            {
-              label: uiText('导出无字幕版'),
-              onSelect: () => void action(() => render('export', false)),
-            },
-            { label: uiText('导出字幕（SRT）'), onSelect: () => void action(exportSubtitles) },
-          ]}
-          onClose={closeExportMenu}
         />
       )}
       {trackMenu && (

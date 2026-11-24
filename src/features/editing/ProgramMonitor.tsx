@@ -7,15 +7,9 @@ import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { unwrap } from '../../renderer/ui';
 import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
-import { subtitleStyle } from './subtitles';
-import { measureSubtitleLayout } from './subtitle-measure';
-import {
-  ASS_ARIAL_EM,
-  BUILTIN_SUBTITLE_STYLE,
-  subtitleBackgroundCss,
-  subtitleBoxRadius,
-  type ResolvedSubtitleStyle,
-} from './subtitle-style';
+import type { EditSubtitle, TranslationTrack } from './subtitles';
+import type { SubtitlePosition, SubtitleStyle } from './subtitle-style';
+import { ProgramSubtitles } from './ProgramSubtitles';
 import { ProgramGraphics } from './ProgramGraphics';
 import type { EditGraphic } from './graphics';
 import {
@@ -51,8 +45,12 @@ interface Props {
   /** 预览播放速度，叠加在片段自身变速上，不改变成片时间轴。 */
   playbackRate?: number;
   // 当前时刻的字幕文字和解析后的外观；与导出时烧进画面的样式比例一致。
-  subtitle?: string;
-  subtitleLook?: ResolvedSubtitleStyle;
+  subtitle?: EditSubtitle;
+  movableSubtitleId?: string;
+  onSubtitleMove?: (position: SubtitlePosition) => void;
+  translation?: EditSubtitle;
+  subtitleStyle?: SubtitleStyle;
+  translationTrack?: TranslationTrack;
   // 当前时刻正在显示的图文；逐行出现时刻按 timeUs 判断。
   graphics?: EditGraphic[];
   // 转场音效的播放地址（嗖、叮）；还没生成时缺省，预览不发声。
@@ -471,10 +469,14 @@ export function ProgramMonitor(props: Props) {
             ),
           )}
         </ProgramVideoFrame>
-        {props.subtitle && (
-          <ProgramSubtitle
-            text={props.subtitle}
-            look={props.subtitleLook ?? BUILTIN_SUBTITLE_STYLE}
+        {(props.subtitle || props.translation) && (
+          <ProgramSubtitles
+            source={props.subtitle}
+            translation={props.translation}
+            sourceStyle={props.subtitleStyle}
+            translationTrack={props.translationTrack}
+            movableId={props.movableSubtitleId}
+            onMove={props.onSubtitleMove}
             width={width}
             height={height}
           />
@@ -492,65 +494,6 @@ export function ProgramMonitor(props: Props) {
           />
         )}
       </div>
-    </div>
-  );
-}
-
-/**
- * 监视器上的字幕叠层：字号、底边距、背景内边距都按画面宽度的百分比（cqw）换算，
- * 监视器缩放时与导出的 ASS 字幕保持相同比例。折行用与导出相同的量字结果（measureSubtitleLayout），
- * 有背景时框宽取最宽一行、四周加内边距，圆角与导出一致；描边照常保留。
- */
-function ProgramSubtitle({
-  text,
-  look,
-  width,
-  height,
-}: {
-  text: string;
-  look: ResolvedSubtitleStyle;
-  width: number;
-  height: number;
-}) {
-  const metrics = subtitleStyle({ width, height });
-  const layout = useMemo(
-    () => measureSubtitleLayout(text, look, { width, height }),
-    [text, look, width, height],
-  );
-  const toWidth = (pixels: number) => `${(pixels / width) * 100}cqw`;
-  const background = subtitleBackgroundCss(look);
-  const sideMargin = `${((1 - look.maxWidth) / 2) * 100}%`;
-  return (
-    <div
-      className="edit-program-subtitle"
-      style={{
-        // 字号按 libass 的口径换算，一行高等于 ASS 字号，与导出的字一样大。
-        fontSize: toWidth(metrics.fontSize * ASS_ARIAL_EM),
-        lineHeight: toWidth(metrics.fontSize),
-        bottom: `${(metrics.marginV / height) * 100}%`,
-        left: sideMargin,
-        right: sideMargin,
-        WebkitTextStrokeWidth: toWidth(metrics.outline * 2),
-        color: look.color,
-      }}
-    >
-      <span
-        className="edit-program-subtitle-box"
-        style={
-          background
-            ? {
-                background,
-                width: toWidth(layout.width),
-                padding: toWidth(metrics.padding),
-                // 背景框向外扩出内边距，文字位置和换行宽度与没有背景时相同（与 libass 一致）。
-                margin: `-${toWidth(metrics.padding)}`,
-                borderRadius: toWidth(subtitleBoxRadius(look, metrics)),
-              }
-            : undefined
-        }
-      >
-        {layout.rows.join('\n')}
-      </span>
     </div>
   );
 }

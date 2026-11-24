@@ -4,9 +4,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { resolveToolPath, runMediaTool } from '../../src/features/media/process';
 import { whisperTranscribe } from '../../src/features/editing/subtitle-transcriber';
+import { readWhisperModelHeader } from '../../src/features/editing/whisper-model-header';
 
 // 真实模型有一百多 MB，不放进仓库；设置 MK_STUDIO_TEST_WHISPER_MODEL 指向本地模型时才运行。
 const modelPath = process.env.MK_STUDIO_TEST_WHISPER_MODEL;
+
+test.skipIf(!modelPath)(
+  '多语言 Whisper 自动检测普通话，字幕保留中文',
+  async (context) => {
+    context.skip(!(await readWhisperModelHeader(modelPath!))?.multilingual);
+    // 用系统普通话语音合成的短句：“大家好，欢迎来到北京。今天天气很好，我们一起去公园散步吧。”
+    const cues = await whisperTranscribe({
+      path: join(process.cwd(), 'tests/fixtures/speech/mandarin.mp3'),
+      inUs: 0,
+      outUs: 8300000,
+      modelPath: modelPath!,
+    });
+    expect(cues.map((cue) => cue.text).join('')).toMatch(/北京/);
+  },
+  60000,
+);
 
 test.skipIf(!modelPath)(
   'ffmpeg whisper 识别片段裁剪范围内的英文语音，时间相对入点',

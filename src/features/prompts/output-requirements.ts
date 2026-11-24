@@ -11,6 +11,7 @@ const STRUCTURED_OUTPUT_OPERATIONS = new Set([
   'coverBrief',
   'coverDescription',
   'coverTranslation',
+  'subtitleTranslation',
   'continuous:plan',
   'continuous:image',
   'adapter:rewrite',

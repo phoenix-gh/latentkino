@@ -5,7 +5,7 @@
  * 量字用与导出相同的字体（Arial 粗体），字号按 libass 的口径换算（见 ASS_ARIAL_EM）。
  */
 import { wrapText } from './graphics-measure';
-import { subtitleStyle, type EditSubtitle } from './subtitles';
+import { subtitleStyle, type EditSubtitle, type TranslationTrack } from './subtitles';
 import {
   ASS_ARIAL_EM,
   resolveSubtitleStyle,
@@ -44,13 +44,17 @@ export function measureSubtitleLayouts(
   subtitles: EditSubtitle[],
   videoStyle: SubtitleStyle | undefined,
   frame: { width: number; height: number },
+  translationTrack?: TranslationTrack,
 ) {
   const layouts: Record<string, SubtitleLayout> = {};
   for (const subtitle of subtitles)
     if (subtitle.text.trim())
       layouts[subtitle.id] = measureSubtitleLayout(
         subtitle.text,
-        resolveSubtitleStyle(videoStyle, subtitle.style),
+        resolveSubtitleStyle(
+          subtitle.track === 'translation' ? translationTrack?.style : videoStyle,
+          subtitle.style,
+        ),
         frame,
       );
   return layouts;

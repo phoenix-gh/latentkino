@@ -88,6 +88,26 @@
   --selection: oklch(0.285 0.028 264);
   --canvas: oklch(0.115 0.005 260);
 }
+/* 分体按钮共用外轮廓，两个点击区各自保留焦点。 */
+.split-button-group {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 0;
+}
+.split-button-group > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.split-button-group > .split-button-trigger {
+  border-left: 1px solid var(--background);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.split-button-group > button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 @layer base {
   * {
     border-color: var(--border);

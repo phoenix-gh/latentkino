@@ -27,6 +27,81 @@ async function adoptVideo(f: Fixture) {
   );
 }
 
+test('双语字幕位置：在竖屏预览拖动整轨、按句微调、撤销并保存', async () =>
+  withContinuousFixture(async (fixture) => {
+    await adoptVideo(fixture);
+    const editor = new EditingService(fixture.db, fixture.projects, fixture.assets.media, () => {});
+    const document = editor.get(fixture.video.id).document;
+    editor.save({
+      ...document,
+      canvas: { ratio: '9:16', scale: 1, x: 0.5, y: 0.5 },
+      translationTrack: { language: 'zh-Hans' },
+      subtitles: [
+        { id: 's', text: 'Hello', startUs: 0, endUs: 1000000 },
+        { id: 't', text: '你好', track: 'translation', startUs: 0, endUs: 1000000 },
+      ],
+    });
+    const app = await launchDesktop(fixture.root);
+    try {
+      const page = await app.firstWindow();
+      await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      await page.getByRole('button', { name: '选择字幕：你好', exact: true }).click();
+      const fieldX = page.getByLabel('水平位置（%）', { exact: true });
+      const fieldY = page.getByLabel('垂直位置（%）', { exact: true });
+      const stage = page.locator('.edit-program-stage');
+      const translation = stage.locator('.edit-program-subtitle-box').filter({ hasText: '你好' });
+      const original = stage.locator('.edit-program-subtitle-box').filter({ hasText: 'Hello' });
+      await translation.hover();
+      const originalBox = await original.boundingBox();
+      const start = (await translation.boundingBox())!;
+      const frame = (await stage.boundingBox())!;
+      await page.mouse.down();
+      await page.mouse.move(
+        start.x + start.width / 2 + frame.width * 0.15,
+        start.y + start.height / 2 - frame.height * 0.25,
+        { steps: 3 },
+      );
+      await page.mouse.up();
+      // 测试成片的短边只有 90 像素，落点取整一像素就对应约 1 个百分点。
+      await expect
+        .poll(async () => Math.abs(Number(await fieldX.inputValue()) - 65))
+        .toBeLessThan(1.6);
+      const trackX = Number(await fieldX.inputValue());
+      const trackY = await fieldY.inputValue();
+      expect(Number(trackY)).toBeGreaterThan(60);
+      expect(Number(trackY)).toBeLessThan(75);
+      expect(await original.boundingBox()).toEqual(originalBox);
+      await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+      await expect(fieldX).toHaveValue('');
+      await expect(fieldY).toHaveValue('');
+      await page.getByRole('button', { name: '重做剪辑', exact: true }).click();
+      await expect(fieldY).toHaveValue(trackY);
+      await page.getByRole('radio', { name: '只改这条' }).click();
+      await fieldY.fill('35');
+      await fieldY.press('Enter');
+      const positioned = (await translation.boundingBox())!;
+      expect(
+        Math.abs(positioned.y + positioned.height - frame.y - frame.height * 0.35),
+      ).toBeLessThan(3);
+      await page.getByRole('button', { name: '重置位置' }).click();
+      await expect(fieldY).toHaveValue(trackY);
+      await page.getByRole('button', { name: '撤销剪辑', exact: true }).click();
+      await expect(fieldY).toHaveValue('35');
+      await page.getByRole('button', { name: '保存剪辑' }).click();
+      await expect(page.getByRole('button', { name: '保存剪辑' })).toBeDisabled();
+      const saved = await page.evaluate(async (videoId) => {
+        const state = await window.studio.editing.get({ videoId });
+        if (!state.ok) throw new Error(state.error.message);
+        return state.value.document;
+      }, fixture.video.id);
+      expect(saved.subtitleStyle).toBeUndefined();
+      expect(Math.round(saved.translationTrack!.style!.positionX! * 100)).toBe(trackX);
+      expect(saved.subtitles?.find((cue) => cue.id === 't')?.style).toEqual({ positionY: 0.35 });
+    } finally {
+      await app.close();
+    }
+  }));
+
 test('字幕样式：设置本视频默认背景和宽度，单条字幕覆盖背景，监视器预览与保存一致', async () =>
   withContinuousFixture(async (f) => {
     test.setTimeout(120000);

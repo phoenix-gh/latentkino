@@ -89,6 +89,7 @@ function findCut(
 ): { clip: EditClip; cutUs: number } | undefined {
   let best: { clip: EditClip; cutUs: number; score: number; atUs: number } | undefined;
   for (const subtitle of subtitles) {
+    if (subtitle.track === 'translation') continue;
     const score = speechScore(line, subtitle.text);
     if (!score) continue;
     const clip = mainClips.find(

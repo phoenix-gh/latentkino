@@ -2,6 +2,60 @@ import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState } from 'react';
 import { Input } from '../../components/ui/input';
 
+/** 百分比输入在离开或回车时提交一次，保留输入中间态和单步撤销。 */
+export function PercentField({
+  label,
+  value,
+  min,
+  max,
+  disabled,
+  onChange,
+  onClear,
+}: {
+  label: string;
+  value: number | undefined;
+  min: number;
+  max: number;
+  disabled: boolean;
+  onChange: (value: number) => void;
+  onClear?: () => void;
+}) {
+  const formatted = value === undefined ? '' : String(Math.round(value * 100));
+  const [draft, setDraft] = useState(formatted);
+  useEffect(() => setDraft(formatted), [formatted]);
+  function commit() {
+    const percent = Number(draft);
+    if (!draft.trim() || !Number.isInteger(percent) || percent < min || percent > max) {
+      setDraft(formatted);
+      if (!draft.trim()) onClear?.();
+      return;
+    }
+    setDraft(String(percent));
+    if (!formatted || percent !== Number(formatted)) onChange(percent / 100);
+  }
+  return (
+    <label className="edit-property-field">
+      <span>{label}</span>
+      <Input
+        type="number"
+        min={min}
+        max={max}
+        step={1}
+        placeholder={onClear ? uiText('自动') : undefined}
+        disabled={disabled}
+        aria-label={label}
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Escape') setDraft(formatted);
+        }}
+      />
+    </label>
+  );
+}
+
 /** 属性面板里的一组设置：小标题 + 内容，组与组之间用细线分开。 */
 export function PropertySection({ title, children }: React.PropsWithChildren<{ title: string }>) {
   return (

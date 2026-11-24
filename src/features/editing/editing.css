@@ -820,6 +820,18 @@
     /* 已按量字结果折好行，这里不再自动折行。 */
     white-space: pre;
   }
+  .edit-program-subtitle-box[data-movable='true'] {
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .edit-program-subtitle-box[data-movable='true']:hover {
+    outline: 1px dashed var(--primary);
+  }
+  .edit-program-subtitle-box[data-movable='true']:active {
+    cursor: grabbing;
+  }
   .edit-preview-placeholder {
     position: absolute;
     inset: 0;

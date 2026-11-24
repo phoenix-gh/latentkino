@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -9,6 +9,39 @@ import {
 import { EditingService } from '../../src/features/editing/service';
 import { launchDesktop } from './helpers/desktop';
 import { queueSaveDialog } from './helpers/native-dialogs';
+
+async function openAlignedMenu(page: Page, name: string, side: 'bottom' | 'top') {
+  const trigger = page.getByRole('button', { name, exact: true });
+  await trigger.scrollIntoViewIfNeeded();
+  const anchor = await trigger.evaluate((element) => {
+    const { top, right, bottom } = element.getBoundingClientRect();
+    return { top, right, bottom };
+  });
+  await trigger.click();
+  const menu = page.getByRole('menu', { name, exact: true });
+  await expect(menu).toHaveAttribute('data-side', side);
+  await expect
+    .poll(() =>
+      menu.evaluate(
+        (element, { anchor, side }) => {
+          const bounds = element.getBoundingClientRect();
+          const gap = side === 'bottom' ? bounds.top - anchor.bottom : anchor.top - bounds.bottom;
+          return {
+            width: bounds.width,
+            rightAligned: Math.abs(bounds.right - anchor.right) < 1,
+            gap: Math.round(gap),
+            insideWindow:
+              bounds.left >= 0 &&
+              bounds.right <= innerWidth &&
+              bounds.top >= 0 &&
+              bounds.bottom <= innerHeight,
+          };
+        },
+        { anchor, side },
+      ),
+    )
+    .toEqual({ width: 160, rightAligned: true, gap: 4, insideWindow: true });
+}
 
 test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字幕轨', async () =>
   withContinuousFixture(async (fixture) => {
@@ -38,9 +71,67 @@ test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字�
     try {
       const page = await app.firstWindow();
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      for (const name of ['自动生成字幕', '导出成片']) {
+        const group = page.locator('.split-button-group').filter({
+          has: page.getByRole('button', { name, exact: true }),
+        });
+        const buttons = group.getByRole('button');
+        await expect(buttons).toHaveCount(2);
+        const geometry = await buttons.evaluateAll(([action, trigger]) => {
+          const actionBounds = action.getBoundingClientRect();
+          const triggerBounds = trigger.getBoundingClientRect();
+          const actionStyle = getComputedStyle(action);
+          const triggerStyle = getComputedStyle(trigger);
+          return {
+            joined: Math.abs(triggerBounds.left - actionBounds.right) < 1,
+            triggerWidth: triggerBounds.width,
+            triggerHeight: triggerBounds.height,
+            aligned:
+              actionBounds.top === triggerBounds.top &&
+              actionBounds.height === triggerBounds.height,
+            sameColor: actionStyle.backgroundColor === triggerStyle.backgroundColor,
+            innerRadii: [
+              actionStyle.borderTopRightRadius,
+              actionStyle.borderBottomRightRadius,
+              triggerStyle.borderTopLeftRadius,
+              triggerStyle.borderBottomLeftRadius,
+            ],
+            outerRounded:
+              parseFloat(actionStyle.borderTopLeftRadius) > 0 &&
+              parseFloat(triggerStyle.borderBottomRightRadius) > 0,
+            divider: triggerStyle.borderLeftWidth,
+          };
+        });
+        await expect(buttons.first()).toHaveAttribute('data-variant', 'default');
+        await expect(buttons.last()).toHaveAttribute('data-variant', 'default');
+        expect(geometry).toEqual({
+          joined: true,
+          triggerWidth: 32,
+          triggerHeight: 32,
+          aligned: true,
+          sameColor: true,
+          innerRadii: ['0px', '0px', '0px', '0px'],
+          outerRounded: true,
+          divider: '1px',
+        });
+      }
+      await openAlignedMenu(page, '更多字幕选项', 'bottom');
+      await page.getByRole('menuitem', { name: '双语字幕' }).click();
+      const bilingualDialog = page.getByRole('dialog', { name: '双语字幕' });
+      await expect(bilingualDialog.getByRole('combobox', { name: '第二行语言' })).toBeVisible();
+      await bilingualDialog.getByRole('button', { name: '取消' }).click();
+      // 小窗口里将字幕按钮滚到可视区底边，菜单应向上展开。
+      const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
+      await page.setViewportSize({ width: viewport.width, height: 420 });
+      const moreSubtitles = page.getByRole('button', { name: '更多字幕选项' });
+      await moreSubtitles.evaluate((button) => button.scrollIntoView({ block: 'end' }));
+      await openAlignedMenu(page, '更多字幕选项', 'top');
+      await page.keyboard.press('Escape');
+      await expect(moreSubtitles).toBeFocused();
+      await page.setViewportSize(viewport);
       const subtitlePath = join(fixture.root, 'subtitles.srt');
       await queueSaveDialog(app, { path: subtitlePath });
-      await page.getByRole('button', { name: '更多导出', exact: true }).click();
+      await openAlignedMenu(page, '更多导出', 'bottom');
       await page.getByRole('menuitem', { name: '导出字幕（SRT）', exact: true }).click();
       await expect.poll(() => existsSync(subtitlePath)).toBe(true);
       expect(readFileSync(subtitlePath, 'utf8')).toContain(

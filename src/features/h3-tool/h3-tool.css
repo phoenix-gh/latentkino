@@ -1534,9 +1534,9 @@
   width: 14px;
   height: 14px;
 }
-.h3-generate-button-group {
-  display: inline-flex;
-  flex-shrink: 0;
+.h3-generate-button-group > .split-button-trigger {
+  min-width: 28px;
+  padding: 0 6px;
 }
 
 .h3-history-comparison-actions,
@@ -1731,17 +1731,6 @@
 .tool-image-comparison > p {
   margin: 0;
   font-size: 12px;
-}
-.h3-generate-button-group > button:first-child {
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
-}
-.h3-generate-button-group > .h3-generate-menu {
-  min-width: 28px;
-  padding: 0 6px;
-  border-left: 1px solid var(--background);
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
 }
 
 /* 记录项复用 Button，需要覆盖按钮工具类的固定高度和不换行，因此放在 layer 之外。 */

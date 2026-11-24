@@ -159,6 +159,10 @@ export function buildPromptExampleValues(
       },
     });
   }
+  if (operation === 'subtitleTranslation') {
+    values.target_language = '简体中文（zh-Hans）';
+    values.subtitle_lines = JSON.stringify([{ id: 1, text: 'Do you want to sit here?' }]);
+  }
   if (operation === 'translate') {
     values.context_json = JSON.stringify({
       sourcePrompt: values.source_prompt,

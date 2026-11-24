@@ -189,7 +189,7 @@ test('旧版本和空字幕缓存不再阻止重新识别', async () =>
     const clip = state.document.clips[0];
     const source = state.sources.find((source) => source.id === clip.sourceId)!;
     const oldKey = createHash('sha256')
-      .update(JSON.stringify([source.fileId, clip.inUs, clip.outUs, 'local:test', 6]))
+      .update(JSON.stringify([source.fileId, clip.inUs, clip.outUs, 'local:test', 7]))
       .digest('hex');
     fixture.db.put('subtitle_transcript', oldKey, {
       cues: [{ startMs: 0, endMs: 9540, text: 'Old inaccurate timing' }],
@@ -373,6 +373,100 @@ test('自动字幕：按设置的毫秒数提前显示、延后消失，改设�
     ]);
     expect(calls).toBe(1);
   }));
+
+test(
+  '旧双语字幕拆轨后可独立计时和着色，重新打开、SRT 和成片一致',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptedClipFixture(fixture);
+      const video = fixture.projects.workspace(fixture.video.id).video;
+      fixture.db.put(
+        'video',
+        video.id,
+        { ...video, spec: { ...video.spec, width: 640, height: 360 } },
+        video.revision,
+      );
+      const editor = new EditingService(
+        fixture.db,
+        fixture.projects,
+        fixture.assets.media,
+        () => {},
+      );
+      const initial = editor.get(video.id).document;
+      fixture.db.put(
+        'edit',
+        initial.id,
+        {
+          ...initial,
+          subtitleStyle: { background: '#00FF00', backgroundOpacity: 1 },
+          subtitles: [
+            {
+              id: 'first',
+              startUs: 0,
+              endUs: 600000,
+              text: 'UP',
+              style: { color: '#FFFF00' },
+              translation: { language: 'zh-Hans', text: '下' },
+            },
+          ],
+        },
+        initial.revision,
+      );
+      const migrated = editor.get(video.id).document;
+      expect(editor.get(video.id).document).toEqual(migrated);
+      const [source, translation] = migrated.subtitles!;
+      expect(source).not.toHaveProperty('translation');
+      expect(translation).toMatchObject({
+        track: 'translation',
+        text: '下',
+        startUs: 0,
+        endUs: 600000,
+        style: source.style,
+      });
+      expect(migrated.translationTrack).toEqual({
+        language: 'zh-Hans',
+        style: migrated.subtitleStyle,
+      });
+      const saved = editor.save({
+        ...migrated,
+        translationTrack: {
+          language: 'zh-Hans',
+          style: { background: '#FF00FF', backgroundOpacity: 1, positionX: 0.75, positionY: 0.4 },
+        },
+        subtitles: [source, { ...translation, startUs: 300000, endUs: 900000 }],
+      });
+      expect(editor.get(video.id).document).toEqual(saved);
+      const request = { videoId: video.id, expectedRevision: saved.revision };
+      const srt = await editor.exportSubtitles(request);
+      expect(readFileSync(fixture.assets.media.resolve(srt.fileId), 'utf8')).toBe(
+        '1\n00:00:00,000 --> 00:00:00,300\nUP\n\n2\n00:00:00,300 --> 00:00:00,600\nUP\n下\n\n3\n00:00:00,600 --> 00:00:00,900\n下\n',
+      );
+      const rendered = editor.render({
+        ...request,
+        purpose: 'export',
+        subtitleLayouts: {
+          [source.id]: { rows: ['UP'], width: 100 },
+          [translation.id]: { rows: ['下'], width: 100 },
+        },
+      });
+      const output = () => editor.get(video.id).outputs.find((item) => item.id === rendered.id);
+      await expect.poll(() => output()?.status, { timeout: 30000 }).toBe('succeeded');
+      const file = fixture.assets.media.resolve(output()!.fileId!);
+      for (const [seconds, upperVisible, lowerVisible] of [
+        [0.15, true, false],
+        [0.45, true, true],
+        [0.75, false, true],
+      ] as const) {
+        const rgb = await rgbFrame(file, fixture.root, seconds);
+        // 原文仍在自动位置；译文移到画面右上方。取各自背景的左侧内边距避开文字。
+        const upper = (290 * 640 + 268) * 3;
+        const lower = (132 * 640 + 428) * 3;
+        expect(rgb[upper + 1] > 180 && rgb[upper] < 90 && rgb[upper + 2] < 90).toBe(upperVisible);
+        expect(rgb[lower] > 180 && rgb[lower + 1] < 90 && rgb[lower + 2] > 180).toBe(lowerVisible);
+      }
+    }),
+  30000,
+);
 
 test('字幕样式：本视频默认和单条覆盖随工程保存，无效值拒绝，清空后不写字段', async () =>
   withContinuousFixture(async (f) => {

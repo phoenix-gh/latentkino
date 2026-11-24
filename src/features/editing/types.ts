@@ -1,5 +1,5 @@
 import type { Entity, VideoSpec } from '../../shared/domain';
-import type { EditSubtitle } from './subtitles';
+import type { EditSubtitle, TranslationTrack } from './subtitles';
 import type { SubtitleStyle } from './subtitle-style';
 import type { EditGraphic, GraphicAsset } from './graphics';
 import type { ClipMask } from './clip-mask';
@@ -123,8 +123,10 @@ export interface EditDocument extends Entity {
   audioTracks?: AudioTrack[];
   // 字幕轨（成片时间轴上的时间）；没有字幕时不写这个字段，保持旧数据形态。
   subtitles?: EditSubtitle[];
-  // 本视频的默认字幕样式（最大宽度、文字颜色、背景）；单条字幕的 style 覆盖其中的项。没设时不写。
+  // 原声字幕轨的默认样式；单条字幕的 style 覆盖其中的项。
   subtitleStyle?: SubtitleStyle;
+  // 译文轨独立保存语言和默认样式，即使删空也可继续手动补录。
+  translationTrack?: TranslationTrack;
   // 图文轨（词汇卡、角标、标题等）；没有图文时不写这个字段。
   graphics?: EditGraphic[];
   // 图文轨数量（1–3），用于记住空的上层图文轨；缺省为 1。
@@ -186,6 +188,7 @@ export function editContent(
     | 'graphicLibrary'
     | 'notes'
     | 'subtitleStyle'
+    | 'translationTrack'
   >,
 ) {
   const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
@@ -199,6 +202,7 @@ export function editContent(
   if (doc.graphicLibrary?.length) content.graphicLibrary = doc.graphicLibrary;
   if (doc.notes?.length) content.notes = doc.notes;
   if (doc.subtitleStyle) content.subtitleStyle = doc.subtitleStyle;
+  if (doc.translationTrack) content.translationTrack = doc.translationTrack;
   return JSON.stringify(content);
 }
 // 保留素材入点（含可变帧率时间戳），把视频片段在时间轴上的长度取整到输出帧，拼接与声音才能对齐；

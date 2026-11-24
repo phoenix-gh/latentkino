@@ -25,6 +25,7 @@ const TOOL_OPERATIONS = [
   'coverBrief',
   'coverDescription',
   'coverTranslation',
+  'subtitleTranslation',
   'coverStyle',
 ];
 

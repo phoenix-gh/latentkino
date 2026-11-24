@@ -5,9 +5,36 @@ import {
   resolveSubtitleStyle,
   subtitleBackgroundCss,
 } from '../../src/features/editing/subtitle-style';
-import { buildAss } from '../../src/features/editing/subtitles';
+import { buildAss, subtitleAnchor } from '../../src/features/editing/subtitles';
 
 const frame = { width: 1920, height: 1080 };
+
+test('竖屏字幕可按轴覆盖位置，文字和背景在成片边缘仍完整可见', () => {
+  const portrait = { width: 1080, height: 1920 };
+  const look = resolveSubtitleStyle(
+    { positionX: 0.8, positionY: 0.7, background: '#000000' },
+    { positionY: 0.1 },
+  );
+  const layout = { rows: ['A', 'B'], width: 300 };
+  expect(subtitleAnchor(portrait, look, layout, 80)).toEqual({ x: 864, y: 192 });
+  expect(subtitleAnchor(portrait, { ...look, positionX: 0, positionY: 0 }, layout, 0)).toEqual({
+    x: 166,
+    y: 146,
+  });
+  expect(subtitleAnchor(portrait, { ...look, positionX: 1, positionY: 1 }, layout, 0)).toEqual({
+    x: 914,
+    y: 1904,
+  });
+  const ass = buildAss(
+    [{ id: 'cue', text: 'A\nB', startUs: 0, endUs: 1000000, style: { positionY: 0.1 } }],
+    portrait,
+    [],
+    look,
+    { cue: layout },
+  );
+  expect(ass).toContain('\\pos(864,192)\\q2}A\\NB');
+  expect(ass).toContain('\\an2\\pos(864,208)\\1c');
+});
 
 describe('resolveSubtitleStyle', () => {
   test('a subtitle overrides only the fields it sets; the rest follow the video default', () => {

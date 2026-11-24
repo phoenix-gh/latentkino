@@ -5927,6 +5927,57 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       },
     ],
   },
+  "subtitleTranslation": {
+    "allowed": [
+      "target_language",
+      "subtitle_lines",
+      "output_requirements",
+    ],
+    "descriptors": [
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "本次翻译要输出的语言，例如英文。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "简体中文（zh-Hans）",
+        "format": "纯文字",
+        "key": "target_language",
+        "label": "目标语言",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前翻译操作的语言选择",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "按时间排列的字幕数组，每项包含编号 id 和原声台词 text。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "[{"id":1,"text":"Do you want to sit here?"}]",
+        "format": "JSON",
+        "key": "subtitle_lines",
+        "label": "待翻译字幕",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "成片剪辑中本批已识别的台词",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "当前操作固定的输出格式约定。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "只返回 JSON 数组，每项包含输入的 id（数字）和 text（该句译文）。每个 id 必须恰好出现一次。",
+        "format": "纯文字",
+        "key": "output_requirements",
+        "label": "输出格式要求",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前环节的格式契约",
+        "variants": undefined,
+      },
+    ],
+  },
   "translate": {
     "allowed": [
       "project_name",
@@ -6724,6 +6775,7 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
     "adopted_seconds",
     "previous_prompt",
     "source_frame",
+    "subtitle_lines",
     "source_prompt",
     "source_language",
     "target_language",
@@ -7494,6 +7546,20 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
       "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
       "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
       "source": "当前段明确选择的续接来源帧",
+      "variants": undefined,
+    },
+    {
+      "availability": "unavailable",
+      "currentValue": undefined,
+      "description": "按时间排列的字幕数组，每项包含编号 id 和原声台词 text。",
+      "exampleUnavailableReason": "当前示例场景未提供此值，请切换到适用的示例场景。",
+      "exampleValue": "",
+      "format": "JSON",
+      "key": "subtitle_lines",
+      "label": "待翻译字幕",
+      "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+      "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
+      "source": "成片剪辑中本批已识别的台词",
       "variants": undefined,
     },
     {
@@ -8273,6 +8339,31 @@ description 写本段故事的一两句简述。shots 是本段按时间顺序�
       "source": "builtin",
     },
   },
+  "subtitleTranslation": {
+    "messages": [
+      {
+        "content": "你为视频翻译对白字幕。原文可能使用不同语言。结合相邻台词理解语境，逐条翻译成指定的目标语言，保留原意、语气和人名。每条译文简洁自然，单行显示，不合并、拆分台词或添加解释。
+
+只返回 JSON 数组，每项包含输入的 id（数字）和 text（该句译文）。每个 id 必须恰好出现一次。",
+        "role": "system",
+      },
+      {
+        "content": "目标语言：简体中文（zh-Hans）
+
+原声字幕（id 和原文）：
+[{"id":1,"text":"Do you want to sit here?"}]",
+        "role": "user",
+      },
+    ],
+    "template": {
+      "customized": false,
+      "key": "subtitleTranslation",
+      "label": "字幕翻译",
+      "path": "tools/subtitle-translation.md",
+      "revision": 0,
+      "source": "builtin",
+    },
+  },
   "translate": {
     "messages": [
       {
@@ -8458,6 +8549,7 @@ exports[`环节定义数据 > 变量清单与环节名称查询 > promptOperatio
   "storyboardGrid": "宫格故事板提示词",
   "storyboardImage": "分镜图片提示词",
   "storyboardRewrite": "按简述重写镜头",
+  "subtitleTranslation": "字幕翻译",
   "translate": "提示词翻译",
   "unknown": "当前编辑环节",
   "workflowBinding": "AI 工作流绑定",
@@ -8877,6 +8969,11 @@ exports[`环节定义数据 > 变量清单与环节名称查询 > promptVariable
     "neighbor_shots",
     "board_outline",
   ],
+  "subtitleTranslation": [
+    "target_language",
+    "subtitle_lines",
+    "output_requirements",
+  ],
   "translate": [
     "project_name",
     "video_title",
@@ -9034,6 +9131,7 @@ exports[`环节定义数据 > 环节清单、变量与标签 > PROMPT_KEYS 1`] =
   "coverBrief",
   "coverDescription",
   "coverTranslation",
+  "subtitleTranslation",
   "coverStyle",
 ]
 `;
@@ -10008,6 +10106,33 @@ description 写本段故事的一两句简述。shots 是本段按时间顺序�
       ],
     ],
   },
+  "subtitleTranslation": {
+    "defaults": {
+      "systemPrompt": "你为视频翻译对白字幕。原文可能使用不同语言。结合相邻台词理解语境，逐条翻译成指定的目标语言，保留原意、语气和人名。每条译文简洁自然，单行显示，不合并、拆分台词或添加解释。
+
+{{output_requirements}}",
+      "taskPrompt": "目标语言：{{target_language}}
+
+原声字幕（id 和原文）：
+{{subtitle_lines}}",
+    },
+    "label": "字幕翻译",
+    "outputRequirements": "只返回 JSON 数组，每项包含输入的 id（数字）和 text（该句译文）。每个 id 必须恰好出现一次。",
+    "variables": [
+      [
+        "target_language",
+        "目标语言",
+      ],
+      [
+        "subtitle_lines",
+        "待翻译字幕",
+      ],
+      [
+        "output_requirements",
+        "该环节输出格式要求",
+      ],
+    ],
+  },
   "translate": {
     "defaults": {
       "systemPrompt": "将视频提示词翻译为{{target_language}}，保留镜头、动作、音效、参考图编号和约束，只返回译文。引号里的台词保留原文语言和用词，不翻译。",
@@ -10185,6 +10310,7 @@ exports[`环节定义数据 > 默认模板与输出约定 > outputRequirements 1
   "storyboardGrid": "只返回 JSON 对象，包含 zh、en 两个非空字符串。为当前分镜段编写一张宫格故事板的图片提示词：按给定行列与格数排版，每格对应 storyboard_grid 中的一格并在左上角标序号；黑白铅笔素描、背景简洁、除序号外不写文字；依据参考图顺序保持角色、场景与道具身份。",
   "storyboardImage": "只返回 JSON 对象，包含 zh、en 两个非空字符串。起始关键帧是本镜头第一个新动作发生前的边界状态：只画出手、举起、移动或闪避之前已经成立的站位、关节姿态、持物位置与重心；不能画成这些动作刚开始或已经进行的姿态。总述中的快速节奏、开场交手、没有铺垫等要求不改变这个取帧位置；前面镜头已经造成的状态应当保留。只有 shot.frame 为 end 或 target.kind 为 last_frame 时使用尾帧规则：尾帧画本段最后一个镜头结束时、动作完成后的静态状态，保留已经形成的动作结果，不回退到起始姿态。前后镜头只用于理解衔接，不画进图里。使用所提供的参考图顺序和角色/场景/道具设定，描述构图、景别、人物位置、光线和风格。不画成多格，不改变素材身份。",
   "storyboardRewrite": "只返回 JSON 对象：{"shots":[{"start":0,"end":2,"text":"镜头内容"}],"ambience":"环境声"}。shots 是本段的镜头数组，从 0 开始首尾相接，最后一个 end 等于本段时长，声音写进 text 的动作里；ambience 是整段持续的环境声。不输出标题、简述、时长、衔接和素材名称。",
+  "subtitleTranslation": "只返回 JSON 数组，每项包含输入的 id（数字）和 text（该句译文）。每个 id 必须恰好出现一次。",
   "translate": "只返回翻译后的提示词正文。",
   "workflowBinding": "只返回 JSON 对象：bindings 为绑定数组，warnings 为中文提示数组。每项绑定包含 source、nodeId、input，可附带 required、transform、referenceIndex、multiplier、offset、reason。",
 }
@@ -10619,6 +10745,10 @@ exports[`环节定义数据 > 默认模板与输出约定 > templateCatalog 1`] 
     {
       "label": "简介翻译",
       "path": "tools/cover-translation.md",
+    },
+    {
+      "label": "字幕翻译",
+      "path": "tools/subtitle-translation.md",
     },
     {
       "label": "提示词翻译",

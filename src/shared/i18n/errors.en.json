@@ -1,4 +1,8 @@
 {
+  "下载的文件不是多语言字幕模型，请重试。": "The download did not contain a multilingual subtitle model. Try again.",
+  "字幕翻译结果不完整，请重新生成。": "The subtitle translation is incomplete. Generate it again.",
+  "请选择第二行字幕的语言。": "Select a language for the second subtitle line.",
+  "双语字幕需要文本模型，请在设置中配置。": "Bilingual subtitles need a text model. Configure one in Settings.",
   "后台任务进程尚未启动。": "Background task runner has not started.",
   "成片画布设置无效。": "The output canvas settings are invalid.",
   "系统凭据加密暂不可用，请重新登录 Windows 后再试。": "System credential encryption is unavailable. Sign in to Windows again and retry.",

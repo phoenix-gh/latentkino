@@ -6,7 +6,7 @@
  * 识别方式也在这里登记：本地 whisper，或 LLM 提供商里标为“语音识别”的模型（API）。
  */
 import { createWriteStream, existsSync, statSync } from 'node:fs';
-import { mkdir, open, rename, unlink } from 'node:fs/promises';
+import { mkdir, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -20,14 +20,15 @@ import {
 import type { StudioDb } from '../../storage/database';
 import { apiTranscribe, type ClipAudio } from './subtitle-api-transcriber';
 import { whisperTranscribe } from './subtitle-transcriber';
+import { readWhisperModelHeader } from './whisper-model-header';
 import type { TranscriptCue } from './subtitles';
 import type { LlmLogger } from '../logs/console';
 
-/** 默认下载的英文 base 模型：英语情景剧的台词识别准确，单段识别不到 2 秒。 */
+/** 自动识别原声语言需要多语言词表。 */
 export const DEFAULT_SUBTITLE_MODEL = {
-  fileName: 'ggml-base.en.bin',
-  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin',
-  label: 'Whisper base.en（英文，约 148 MB）',
+  fileName: 'ggml-base.bin',
+  url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
+  label: 'Whisper base（多语言，约 148 MB）',
 };
 
 export type SubtitleEngine = 'local' | 'api';
@@ -67,14 +68,13 @@ const PREFERENCE_ID = 'subtitle-model';
 /** 字幕提前 / 延后的默认值和上限（毫秒）。 */
 export const DEFAULT_SUBTITLE_PADDING_MS = 200;
 export const MAX_SUBTITLE_PADDING_MS = 2000;
-// whisper.cpp 模型文件头：小端 0x67676d6c，按字节读是 "lmgg"。
-const GGML_MAGIC = Buffer.from('lmgg', 'latin1');
 // 进度事件最多每 300 毫秒推送一次，避免下载时频繁重绘设置页。
 const PROGRESS_INTERVAL_MS = 300;
 
 export class SubtitleModelService {
   private download_?: {
     controller: AbortController;
+    result: Promise<string>;
     receivedBytes: number;
     totalBytes?: number;
   };
@@ -132,20 +132,10 @@ export class SubtitleModelService {
   /** 登记本地模型文件：只接受 whisper.cpp 的 ggml 模型，避免选错文件后识别时才报错。 */
   async choose(input: { path?: string }) {
     assert(input?.path, 'INVALID_PATH');
-    const handle = await open(input.path, 'r').catch(() => {
+    const header = await readWhisperModelHeader(input.path).catch(() => {
       throw new StudioError('INVALID_MODEL', '无法读取所选文件。');
     });
-    const header = Buffer.alloc(GGML_MAGIC.length);
-    try {
-      await handle.read(header, 0, header.length, 0);
-    } finally {
-      await handle.close();
-    }
-    assert(
-      header.equals(GGML_MAGIC),
-      'INVALID_MODEL',
-      '所选文件不是 whisper.cpp 模型（ggml-*.bin）。',
-    );
+    assert(header, 'INVALID_MODEL', '所选文件不是 whisper.cpp 模型（ggml-*.bin）。');
     this.save({ path: input.path });
     this.lastError = undefined;
     return this.publish();
@@ -188,7 +178,7 @@ export class SubtitleModelService {
   }
 
   /** 识别时取当前识别方式；模型未配置或不可用时提示去设置。 */
-  recognizer(): SubtitleRecognizer {
+  async recognizer(onPrepare?: () => void): Promise<SubtitleRecognizer> {
     const status = this.status();
     if (status.engine === 'api') {
       assert(
@@ -202,9 +192,22 @@ export class SubtitleModelService {
         transcribe: (input) => apiTranscribe(provider, model, input, this.options.logs),
       };
     }
-    const modelPath = this.requirePath();
+    let modelPath = this.requirePath();
+    const header = await readWhisperModelHeader(modelPath);
+    assert(header, 'INVALID_MODEL', '所选文件不是 whisper.cpp 模型（ggml-*.bin）。');
+    if (!header.multilingual) {
+      // 老版本默认安装英文模型。原文件保留，首次识别复用或下载多语言模型。
+      onPrepare?.();
+      const target = await this.downloadPath();
+      if (existsSync(target) && (await readWhisperModelHeader(target))?.multilingual) {
+        if (this.saved().path === modelPath) this.save({ path: target });
+        modelPath = target;
+      } else {
+        modelPath = await this.startDownload();
+      }
+    }
     return {
-      cacheKey: `local:${modelPath}:${status.sizeBytes ?? 0}`,
+      cacheKey: `local:${modelPath}:${statSync(modelPath).size}`,
       transcribe: (input) => whisperTranscribe({ ...input, modelPath }),
     };
   }
@@ -220,12 +223,32 @@ export class SubtitleModelService {
 
   /** 开始后台下载默认 whisper 模型；已在下载时直接返回当前状态。 */
   download() {
-    if (this.download_) return this.status();
+    void this.startDownload().catch(() => {});
+    return this.status();
+  }
+
+  private async downloadPath() {
+    const name = this.options.source?.fileName ?? DEFAULT_SUBTITLE_MODEL.fileName;
+    let target = join(this.modelDir, name);
+    // 用户可以重命名本地文件，升级时不能覆盖恰好用了默认文件名的英文模型。
+    for (
+      let index = 1;
+      existsSync(target) && !(await readWhisperModelHeader(target))?.multilingual;
+      index++
+    ) {
+      target = join(this.modelDir, `multilingual-${index}-${name}`);
+    }
+    return target;
+  }
+
+  private startDownload() {
+    if (this.download_) return this.download_.result;
     const controller = new AbortController();
-    this.download_ = { controller, receivedBytes: 0 };
+    const result = this.run(controller, this.saved().path);
+    this.download_ = { controller, receivedBytes: 0, result };
     this.lastError = undefined;
-    void this.run(controller).catch(() => {});
-    return this.publish();
+    this.publish();
+    return result;
   }
 
   cancelDownload() {
@@ -243,19 +266,21 @@ export class SubtitleModelService {
     return status;
   }
 
-  private async run(controller: AbortController) {
+  private async run(controller: AbortController, previousPath: string | undefined) {
     try {
       await mkdir(this.modelDir, { recursive: true });
       const source = this.options.source ?? DEFAULT_SUBTITLE_MODEL;
-      const target = join(this.modelDir, source.fileName ?? DEFAULT_SUBTITLE_MODEL.fileName);
+      const target = await this.downloadPath();
       await this.fetchFile(controller, source.url, target);
-      this.save({ path: target });
+      if (this.saved().path === previousPath) this.save({ path: target });
+      return target;
     } catch (error) {
       this.lastError = controller.signal.aborted
         ? undefined
         : error instanceof StudioError
           ? error.message
           : '模型下载中断，请重试。';
+      throw new StudioError('MODEL_DOWNLOAD_FAILED', this.lastError ?? '已取消下载。');
     } finally {
       this.download_ = undefined;
       this.publish();
@@ -287,6 +312,11 @@ export class SubtitleModelService {
         this.publish();
       });
       await pipeline(body, createWriteStream(partial), { signal: controller.signal });
+      assert(
+        (await readWhisperModelHeader(partial))?.multilingual,
+        'INVALID_MODEL',
+        '下载的文件不是多语言字幕模型，请重试。',
+      );
       await rename(partial, target);
     } catch (error) {
       await unlink(partial).catch(() => {});

@@ -1,31 +1,24 @@
 /** 本地单词对齐保留原识别文字，仅校正能匹配的句子；临时音频由调用方统一清理。 */
 import { existsSync } from 'node:fs';
-import { open, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveToolPath, runMediaTool } from '../media/process';
 import { alignTranscriptCues } from './subtitle-alignment';
 import type { TranscribeInput } from './subtitle-transcriber';
 import type { TranscriptCue } from './subtitles';
+import { readWhisperModelHeader } from './whisper-model-header';
 
 async function alignmentPreset(modelPath: string): Promise<string | undefined> {
-  const file = await open(modelPath, 'r');
-  try {
-    const header = Buffer.alloc(44);
-    const { bytesRead } = await file.read(header, 0, header.length, 0);
-    if (bytesRead !== header.length || header.toString('latin1', 0, 4) !== 'lmgg') return undefined;
-    // 按模型结构选择注意力头，不能依赖用户可改名的模型文件名。
-    const layers = header.readInt32LE(20);
-    const size = new Map([
-      [4, 'tiny'],
-      [6, 'base'],
-      [12, 'small'],
-      [24, 'medium'],
-    ]).get(layers);
-    if (!size) return undefined;
-    return size + (header.readInt32LE(4) === 51864 ? '.en' : '');
-  } finally {
-    await file.close();
-  }
+  const header = await readWhisperModelHeader(modelPath);
+  if (!header) return undefined;
+  const size = new Map([
+    [4, 'tiny'],
+    [6, 'base'],
+    [12, 'small'],
+    [24, 'medium'],
+  ]).get(header.layers);
+  if (!size) return undefined;
+  return header.multilingual ? size : size + '.en';
 }
 
 export async function alignLocalTranscript(
@@ -69,7 +62,7 @@ export async function alignLocalTranscript(
     '-f',
     audioPath,
     '-l',
-    'en',
+    'auto',
     '-dtw',
     preset,
     '-nfa',

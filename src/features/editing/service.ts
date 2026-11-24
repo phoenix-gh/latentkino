@@ -28,6 +28,7 @@ import {
   assert,
   StudioError,
   type GenerationResult,
+  type Project,
   type StageRevision,
 } from '../../shared/domain';
 import { ffmpegFilterPath, probeMedia, resolveToolPath, runMediaTool } from '../media/process';
@@ -59,6 +60,8 @@ import {
   buildAss,
   buildSrt,
   placeTranscript,
+  SUBTITLE_TRANSLATION_LANGUAGES,
+  upgradeSubtitleTracks,
   type EditSubtitle,
   type TranscriptCue,
 } from './subtitles';
@@ -69,6 +72,7 @@ import {
   type SubtitleLayout,
 } from './subtitle-style';
 import type { SubtitleRecognizer } from './subtitle-model';
+import { translateSubtitles, type TranslateSubtitleBatch } from './subtitle-translation';
 import {
   editContent,
   editDuration,
@@ -171,6 +175,8 @@ const noteSchema = z.object({
 // 字幕样式：每项可选；颜色 #RRGGBB，背景还可以是 'none'（单条字幕去掉默认背景）。
 const subtitleStyleSchema = z
   .object({
+    positionX: z.number().min(0).max(1).optional(),
+    positionY: z.number().min(0).max(1).optional(),
     maxWidth: z.number().min(MIN_SUBTITLE_WIDTH).max(1).optional(),
     color: z
       .string()
@@ -194,11 +200,18 @@ const subtitleLayoutsSchema = z
     }),
   )
   .optional();
+const translationLanguageSchema = z
+  .string()
+  .refine((code) => SUBTITLE_TRANSLATION_LANGUAGES.some((language) => language.code === code));
 const subtitleSchema = z.object({
   id: z.string().min(1),
   startUs: micros,
   endUs: micros,
   text: z.string().max(500),
+  track: z.literal('translation').optional(),
+  translation: z
+    .object({ language: translationLanguageSchema, text: z.string().trim().min(1).max(500) })
+    .optional(),
   style: subtitleStyleSchema.optional(),
 });
 // 图文的外观（素材和时间轴上的图文共用）：文字图文至少一行，图片图文必须带图片。
@@ -257,11 +270,12 @@ const graphicAssetSchema = z.object({
   hint: z.string().max(200).optional(),
   ...graphicContentShape,
 });
-// 识别结果缓存的版本：时间修正规则变化后旧缓存不再使用。
-const TRANSCRIPT_CACHE_VERSION = 7;
+// 语言检测与时间修正都会影响结果，自动检测不能复用旧版强制英语的缓存。
+const TRANSCRIPT_CACHE_VERSION = 8;
 /** 字幕识别：每次识别前按设置取当前识别方式（本地 whisper 或 API）；测试可替换成假的识别。 */
 export interface SubtitleRecognition {
-  recognizer: () => SubtitleRecognizer;
+  recognizer: (onPrepare: () => void) => SubtitleRecognizer | Promise<SubtitleRecognizer>;
+  translator?: (project: Project, videoId: string, language: string) => TranslateSubtitleBatch;
   /** 字幕前后留出的毫秒数；识别缓存不含它，改设置后重新生成即可生效。 */
   paddingMs?: () => number;
 }
@@ -435,8 +449,8 @@ export class EditingService {
       sources,
     ).filter((c) => c.outUs > c.inUs);
     const existing = this.db.list<EditDocument>('edit', videoId)[0];
-    const document =
-      existing ??
+    const document: EditDocument =
+      (existing && upgradeSubtitleTracks(existing)) ??
       this.db.put(
         'edit',
         randomUUID(),
@@ -557,7 +571,24 @@ export class EditingService {
       'INVALID_DURATION',
       '剪辑时长超出支持范围。',
     );
-    const subtitles = this.validSubtitles(input.subtitles);
+    const parsedTrack = z
+      .object({ language: translationLanguageSchema, style: subtitleStyleSchema.optional() })
+      .optional()
+      .safeParse(input.translationTrack);
+    assert(parsedTrack.success, 'INVALID_SUBTITLE_STYLE', '字幕样式无效。');
+    const { subtitles, translationTrack } = upgradeSubtitleTracks({
+      subtitles: this.validSubtitles(input.subtitles),
+      subtitleStyle: input.subtitleStyle,
+      translationTrack: parsedTrack.data,
+    });
+    const translatedCount = subtitles.filter((item) => item.track === 'translation').length;
+    assert(
+      (!translatedCount || translationTrack) &&
+        translatedCount <= 5000 &&
+        subtitles.length - translatedCount <= 5000,
+      'INVALID_SUBTITLE',
+      '字幕内容无效。',
+    );
     const subtitleStyleParsed = subtitleStyleSchema.optional().safeParse(input.subtitleStyle);
     assert(subtitleStyleParsed.success, 'INVALID_SUBTITLE_STYLE', '字幕样式无效。');
     const subtitleStyle = normalizeSubtitleStyle(subtitleStyleParsed.data);
@@ -595,6 +626,7 @@ export class EditingService {
       graphicLibrary: _previousGraphicLibrary,
       notes: _previousNotes,
       subtitleStyle: _previousSubtitleStyle,
+      translationTrack: _previousTranslationTrack,
       canvas: _previousCanvas,
       ...oldFields
     } = old;
@@ -612,6 +644,14 @@ export class EditingService {
         ...(graphicLibrary.length ? { graphicLibrary } : {}),
         ...(notes.length ? { notes } : {}),
         ...(subtitleStyle ? { subtitleStyle } : {}),
+        ...(translationTrack
+          ? {
+              translationTrack: {
+                language: translationTrack.language,
+                style: normalizeSubtitleStyle(translationTrack.style),
+              },
+            }
+          : {}),
         spec: input.spec,
         clips: normalized,
         sourceSignature:
@@ -733,9 +773,9 @@ export class EditingService {
       );
   }
   /** 字幕必须有正向时长、id 不重复，时间不超过剪辑支持的最长时长。 */
-  private validSubtitles(input: unknown): EditSubtitle[] {
+  private validSubtitles(input: unknown) {
     if (input === undefined) return [];
-    const parsed = z.array(subtitleSchema).max(5000).safeParse(input);
+    const parsed = z.array(subtitleSchema).max(10000).safeParse(input);
     assert(parsed.success, 'INVALID_SUBTITLE', '字幕内容无效。');
     const ids = new Set<string>();
     for (const subtitle of parsed.data) {
@@ -759,20 +799,36 @@ export class EditingService {
    * 识别结果按「素材文件 + 裁剪范围 + 识别模型」缓存；某一段失败时跳过它，最后汇总。
    * 上层视频轨和音轨不参与识别：配乐和音效不是台词。
    */
-  async transcribe(input: { videoId: string; clips: EditClip[] }) {
+  async transcribe(input: { videoId: string; clips: EditClip[]; secondLanguage?: string }) {
     const workspace = this.projects.workspace(input.videoId);
     assert(
       this.recognition,
       'SUBTITLE_MODEL_MISSING',
       '还没有字幕识别模型，请先在“设置 → 字幕识别”中下载或选择模型文件。',
     );
-    const recognizer = this.recognition.recognizer();
+    const language = translationLanguageSchema.optional().safeParse(input.secondLanguage);
+    assert(language.success, 'INVALID_LANGUAGE', '请选择第二行字幕的语言。');
+    const secondLanguage = language.data;
+    const translate =
+      secondLanguage &&
+      this.recognition.translator?.(workspace.project, input.videoId, secondLanguage);
+    assert(
+      !secondLanguage || translate,
+      'MODEL_NOT_CONFIGURED',
+      '双语字幕需要文本模型，请在设置中配置。',
+    );
     const paddingMs = this.recognition.paddingMs?.() ?? 0;
     const clips = z.array(clipSchema).max(1000).parse(input.clips);
     const sources = this.db.list<EditSource>('edit_source', input.videoId);
     // 占位块没有声音，跳过；按含占位块的时间轴定位，字幕时间才与画面一致。
     const mainClips = positionedClips(clips).filter(
       (clip) => clip.track === 'video' && !isNoteClip(clip),
+    );
+    const recognizer = await this.recognition.recognizer(() =>
+      this.notify({
+        type: 'editing.subtitles',
+        payload: { videoId: input.videoId, phase: 'model', done: 0, total: mainClips.length },
+      }),
     );
     const subtitles: EditSubtitle[] = [];
     const failures: { title: string; message: string }[] = [];
@@ -825,6 +881,15 @@ export class EditingService {
           subtitles.push({ id: randomUUID(), ...placed });
       }
       progress(index + 1);
+    }
+    if (secondLanguage && translate && subtitles.length) {
+      const translated = await translateSubtitles(subtitles, translate, (done) =>
+        this.notify({
+          type: 'editing.subtitles',
+          payload: { videoId: input.videoId, phase: 'translation', done, total: subtitles.length },
+        }),
+      );
+      return { subtitles: translated, translationTrack: { language: secondLanguage }, failures };
     }
     return { subtitles, failures };
   }
@@ -1401,6 +1466,7 @@ export class EditingService {
             doc.graphics ?? [],
             doc.subtitleStyle,
             subtitleLayouts,
+            doc.translationTrack,
           ),
           'utf8',
         );

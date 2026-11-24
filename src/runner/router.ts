@@ -49,6 +49,8 @@ import { EncryptedSecretStore } from '../storage/secret-store';
 import type { Project, Video, Segment, Asset, Provider, ComfyService } from '../shared/domain';
 import { assert, type Workflow, type Stage, type Job } from '../shared/domain';
 import { LlmClient } from '../features/authoring/llm-client';
+import { resolvePrompt } from '../features/prompts/prompt-resolver';
+import { publishLanguageLabel } from '../shared/cover/publish';
 import { AuthoringService } from '../features/authoring/service';
 import { createTextProgress } from '../features/authoring/text-progress';
 import { WorkflowService } from '../features/workflows/service';
@@ -159,8 +161,27 @@ export function createRouter(
     logs,
   });
   const editing = new EditingService(db, projects, assets.media, notify, {
-    recognizer: () => subtitleModel.recognizer(),
+    recognizer: (onPrepare) => subtitleModel.recognizer(onPrepare),
     paddingMs: () => subtitleModel.status().paddingMs,
+    translator: (project, videoId, language) => {
+      const { provider, model } = settings.resolveModel(project.defaultModelRef);
+      return (lines) => {
+        const request = resolvePrompt(db, {
+          operation: 'subtitleTranslation',
+          videoId,
+          values: {
+            target_language: `${publishLanguageLabel(language)}（${language}）`,
+            subtitle_lines: JSON.stringify(lines),
+          },
+        });
+        return llm.generate(provider, model, request.messages, {
+          projectId: project.id,
+          videoId,
+          stage: request.template.label,
+          template: request.template,
+        });
+      };
+    },
   });
   const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
   const h3Tool = new H3ToolService(db, assets.media, settings, jobs, llm, notify);

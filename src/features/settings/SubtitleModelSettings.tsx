@@ -229,7 +229,7 @@ export function SubtitleModelSettings({
                   ? uiText('已就绪 · {0}', megabytes(status.sizeBytes ?? 0))
                   : uiText(
                       '尚未配置。可一键下载 {0}，或选择本地已有的 ggml 模型文件。',
-                      uiText(status?.label ?? '默认英文模型'),
+                      uiText(status?.label ?? '默认多语言模型'),
                     )}
             </p>
             <div className="settings-subtitle-actions">
@@ -251,7 +251,7 @@ export function SubtitleModelSettings({
             </div>
             <p className="muted">
               {uiText(
-                '模型从 Hugging Face 下载到应用数据目录。想要更准的识别，可另行下载 ggml-small.en.bin 等更大的模型后选择它。',
+                '多语言模型会自动识别原声语言。使用旧英文模型时，首次生成会从 Hugging Face 下载多语言模型，也可选择已有的多语言 ggml 文件。',
               )}
             </p>
           </>

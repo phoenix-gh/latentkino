@@ -44,6 +44,8 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
     '每种语言一段，段首单独一行写 === 语言代码 ===（如 === en ===），按要写的语言顺序排列；段内第一行只写视频标题，空一行后写简介正文。不返回 JSON，不用代码块，不添加解释或“标题：”之类的标签。',
   coverTranslation:
     '每种语言一段，段首单独一行写 === 语言代码 ===（如 === en ===），按要翻译的语言顺序排列；段内第一行只写视频标题，空一行后写简介正文。不返回 JSON，不用代码块，不添加解释或“标题：”之类的标签。',
+  subtitleTranslation:
+    '只返回 JSON 数组，每项包含输入的 id（数字）和 text（该句译文）。每个 id 必须恰好出现一次。',
   coverStyle: '只返回中文的画面风格描述正文，一段话，不返回 JSON，不添加解释。',
   workflowBinding:
     '只返回 JSON 对象：bindings 为绑定数组，warnings 为中文提示数组。每项绑定包含 source、nodeId、input，可附带 required、transform、referenceIndex、multiplier、offset、reason。',

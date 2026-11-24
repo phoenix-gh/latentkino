@@ -65,7 +65,7 @@ async function runWhisper(input: TranscribeInput, output: string, useGpu: boolea
     'aresample=16000',
     [
       `whisper=model=${ffmpegFilterPath(input.modelPath)}`,
-      'language=en',
+      'language=auto',
       'format=json',
       `destination=${ffmpegFilterPath(output)}`,
       'queue=30',

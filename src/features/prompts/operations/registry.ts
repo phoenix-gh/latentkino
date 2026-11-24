@@ -41,6 +41,7 @@ export const STORYBOARD_OPERATION_KEYS = [
   'coverBrief',
   'coverDescription',
   'coverTranslation',
+  'subtitleTranslation',
   'coverStyle',
 ] as const;
 
@@ -276,6 +277,15 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
     ]),
     outputContract: STORYBOARD_OUTPUT_CONTRACTS.coverTranslation,
     defaults: builtinOperationTemplate(TOOLS_DIRECTORY, 'coverTranslation'),
+  },
+  subtitleTranslation: {
+    key: 'subtitleTranslation',
+    label: '字幕翻译',
+    family: 'tool',
+    produces: 'text',
+    variables: variableList(['target_language', 'subtitle_lines', 'output_requirements']),
+    outputContract: STORYBOARD_OUTPUT_CONTRACTS.subtitleTranslation,
+    defaults: builtinOperationTemplate(TOOLS_DIRECTORY, 'subtitleTranslation'),
   },
   coverStyle: {
     key: 'coverStyle',

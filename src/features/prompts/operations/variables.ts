@@ -422,6 +422,12 @@ export const VARIABLES = {
     source: '当前段明确选择的续接来源帧',
     format: 'json',
   },
+  subtitle_lines: {
+    label: '待翻译字幕',
+    description: '按时间排列的字幕数组，每项包含编号 id 和原声台词 text。',
+    source: '成片剪辑中本批已识别的台词',
+    format: 'json',
+  },
   source_prompt: {
     label: '待翻译提示词',
     description: '需要翻译的原始提示词，保留动作、镜头和引用关系。',

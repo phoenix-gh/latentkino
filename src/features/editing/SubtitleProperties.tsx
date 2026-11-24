@@ -2,12 +2,57 @@ import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from 'lucide-react';
 import { TimeRangeBar } from './TimeRangeBar';
-import { MIN_SUBTITLE_US, type EditSubtitle } from './subtitles';
+import { MIN_SUBTITLE_US, type EditSubtitle, type TranslationTrack } from './subtitles';
 import { SubtitleStyleFields } from './SubtitleStyleFields';
-import type { SubtitleStyle } from './subtitle-style';
+import type { SubtitleStyle, SubtitleStyleScope } from './subtitle-style';
+import { publishLanguageLabel } from '../../shared/cover/publish';
 
 // 每秒超过这么多个词，观众（尤其是学英语的观众）读不完，提示偏快。
 const FAST_WORDS_PER_SECOND = 3;
+
+function SubtitleTextField({
+  label,
+  text,
+  draft,
+  onDraft,
+  onCommit,
+  busy,
+  field,
+}: {
+  label: string;
+  text: string;
+  draft: string;
+  onDraft: (draft: string) => void;
+  onCommit: (text: string) => void;
+  busy: boolean;
+  field?: React.Ref<HTMLTextAreaElement>;
+}) {
+  function commitText() {
+    const trimmed = draft.trim();
+    if (!trimmed) onDraft(text);
+    else if (trimmed !== text) onCommit(trimmed);
+  }
+  return (
+    <textarea
+      ref={field}
+      className="subtitle-text"
+      aria-label={label}
+      rows={2}
+      maxLength={500}
+      disabled={busy}
+      value={draft}
+      onChange={(event) => onDraft(event.target.value)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && !event.shiftKey) {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+        if (event.key === 'Escape') onDraft(text);
+      }}
+      onBlur={commitText}
+    />
+  );
+}
 
 /**
  * 属性面板里的字幕：上面是按成片里的样子显示的文字（深色底、白色粗体描边、居中），
@@ -20,9 +65,12 @@ export function SubtitleProperties({
   onTextFocused,
   busy,
   playheadUs,
-  videoStyle,
+  trackStyle,
+  translationTrack,
   onChange,
-  onVideoStyleChange,
+  scope,
+  onScopeChange,
+  onStyleChange,
   onRemove,
 }: {
   subtitle: EditSubtitle;
@@ -31,10 +79,12 @@ export function SubtitleProperties({
   onTextFocused?: () => void;
   busy: boolean;
   playheadUs?: number;
-  /** 本视频的默认字幕样式。 */
-  videoStyle?: SubtitleStyle;
+  trackStyle?: SubtitleStyle;
+  translationTrack?: TranslationTrack;
   onChange: (patch: Partial<EditSubtitle>) => void;
-  onVideoStyleChange: (style: SubtitleStyle | undefined) => void;
+  scope: SubtitleStyleScope;
+  onScopeChange: (scope: SubtitleStyleScope) => void;
+  onStyleChange: (style: SubtitleStyle | undefined) => void;
   onRemove: () => void;
 }) {
   const [draft, setDraft] = useState(subtitle.text);
@@ -48,15 +98,6 @@ export function SubtitleProperties({
     onTextFocused?.();
   }, [focusText, onTextFocused]);
 
-  function commitText() {
-    const text = draft.trim();
-    if (!text) {
-      setDraft(subtitle.text);
-      return;
-    }
-    if (text !== subtitle.text) onChange({ text });
-  }
-
   // 语速按正在编辑的文字算，改字时立刻看到变化。
   const words = draft.trim() ? draft.trim().split(/\s+/).length : 0;
   const seconds = (subtitle.endUs - subtitle.startUs) / 1e6;
@@ -65,23 +106,18 @@ export function SubtitleProperties({
 
   return (
     <div className="graphic-editor subtitle-editor">
-      <textarea
-        ref={field}
-        className="subtitle-text"
-        aria-label={uiText('字幕文字')}
-        rows={2}
-        disabled={busy}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) => {
-          // 回车提交，Shift+回车换行（字幕可以分两行）；Esc 放弃这次输入。
-          if (event.key === 'Enter' && !event.shiftKey) {
-            event.preventDefault();
-            field.current?.blur();
-          }
-          if (event.key === 'Escape') setDraft(subtitle.text);
-        }}
-        onBlur={commitText}
+      <SubtitleTextField
+        field={field}
+        label={
+          subtitle.track === 'translation' && translationTrack
+            ? uiText('字幕译文（{0}）', uiText(publishLanguageLabel(translationTrack.language)))
+            : uiText('字幕文字')
+        }
+        text={subtitle.text}
+        draft={draft}
+        onDraft={setDraft}
+        onCommit={(text) => onChange({ text })}
+        busy={busy}
       />
       <div className={`subtitle-pace ${fast ? 'fast' : ''}`}>
         <span>{uiText('{0} 词', words)}</span>
@@ -99,10 +135,12 @@ export function SubtitleProperties({
       </div>
       <SubtitleStyleFields
         subtitle={subtitle}
-        videoDefault={videoStyle}
+        trackDefault={trackStyle}
+        bilingual={!!translationTrack}
         busy={busy}
-        onChangeOwn={(style) => onChange({ style })}
-        onChangeDefault={onVideoStyleChange}
+        scope={scope}
+        onScopeChange={onScopeChange}
+        onStyleChange={onStyleChange}
       />
       <TimeRangeBar
         startUs={subtitle.startUs}

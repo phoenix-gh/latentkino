@@ -6,6 +6,9 @@
 
 /** 一份字幕样式；每一项都可以不写，表示沿用上一级（单条 → 本视频默认 → 内置）。 */
 export interface SubtitleStyle {
+  /** 成片画布中的水平中心和文字下沿，按宽高比例保存。未指定的轴沿用自动排版。 */
+  positionX?: number;
+  positionY?: number;
   /** 字幕区域最大宽度，占画面宽度的比例（0.3–1），居中；文字超过时换行。 */
   maxWidth?: number;
   /** 文字颜色 #RRGGBB。 */
@@ -20,6 +23,8 @@ export interface SubtitleStyle {
 
 /** 解析后的完整样式，每项都有值。 */
 export interface ResolvedSubtitleStyle {
+  positionX?: number;
+  positionY?: number;
   maxWidth: number;
   color: string;
   background: string | 'none';
@@ -29,6 +34,8 @@ export interface ResolvedSubtitleStyle {
 
 export const MIN_SUBTITLE_WIDTH = 0.3;
 export const MIN_SUBTITLE_BACKGROUND_OPACITY = 0.1;
+export type SubtitleStyleScope = 'track' | 'subtitle';
+export type SubtitlePosition = Pick<SubtitleStyle, 'positionX' | 'positionY'>;
 
 // 内置样式：白字黑描边、无背景，左右各留 6%（与改版前的字幕一致）。
 export const BUILTIN_SUBTITLE_STYLE: ResolvedSubtitleStyle = {
@@ -65,6 +72,11 @@ const HEX = /^#[0-9A-F]{6}$/;
 export function normalizeSubtitleStyle(style: SubtitleStyle | undefined) {
   if (!style) return undefined;
   const result: SubtitleStyle = {};
+  for (const axis of ['positionX', 'positionY'] as const) {
+    const value = style[axis];
+    if (value !== undefined && Number.isFinite(value))
+      result[axis] = Math.min(1, Math.max(0, Number(value.toFixed(3))));
+  }
   if (Number.isFinite(style.maxWidth))
     result.maxWidth = Math.min(1, Math.max(MIN_SUBTITLE_WIDTH, Number(style.maxWidth!.toFixed(3))));
   const color = style.color?.toUpperCase();

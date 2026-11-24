@@ -105,7 +105,6 @@ export async function apiTranscribe(
     const request = async (format: 'verbose_json' | 'json') => {
       const parameters = {
         model: model.model,
-        language: 'en',
         response_format: format,
         ...(format === 'verbose_json' ? { timestamp_granularities: ['segment' as const] } : {}),
       };

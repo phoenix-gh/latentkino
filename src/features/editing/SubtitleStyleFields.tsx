@@ -1,5 +1,5 @@
 import { uiText } from '../../renderer/i18n/text';
-import { useState } from 'react';
+import { PercentField, PropertySection } from './PropertyFields';
 import { ColorPicker, SliderField } from './GraphicProperties';
 import type { EditSubtitle } from './subtitles';
 import {
@@ -10,13 +10,14 @@ import {
   normalizeSubtitleStyle,
   resolveSubtitleStyle,
   type SubtitleStyle,
+  type SubtitleStyleScope,
 } from './subtitle-style';
-
-type Scope = 'video' | 'subtitle';
 
 // 单条字幕覆盖了哪些项，用于提示“这条不随默认变化”。
 const STYLE_FIELD_LABELS: Record<keyof SubtitleStyle, string> = {
   maxWidth: '最大宽度',
+  positionX: '水平位置',
+  positionY: '垂直位置',
   color: '文字颜色',
   background: '背景',
   backgroundOpacity: '背景不透明度',
@@ -25,32 +26,34 @@ const STYLE_FIELD_LABELS: Record<keyof SubtitleStyle, string> = {
 
 /**
  * 字幕外观：最大宽度、文字颜色、背景和背景不透明度。
- * 「本视频默认」改的是整个视频所有字幕的默认样式；「只改这条」把改动记在这条字幕上，
- * 覆盖默认里的对应项（没改的项继续跟随默认）。选中的字幕已有单独设置时默认打开「只改这条」。
+ * 默认设置应用于所选轨道；「只改这条」覆盖其中的对应项。已有单独设置的字幕优先打开该范围。
  */
 export function SubtitleStyleFields({
   subtitle,
-  videoDefault,
+  trackDefault,
+  bilingual,
   busy,
-  onChangeOwn,
-  onChangeDefault,
+  scope,
+  onScopeChange,
+  onStyleChange,
 }: {
   subtitle: EditSubtitle;
-  videoDefault?: SubtitleStyle;
+  trackDefault?: SubtitleStyle;
+  bilingual: boolean;
   busy: boolean;
-  onChangeOwn: (style: SubtitleStyle | undefined) => void;
-  onChangeDefault: (style: SubtitleStyle | undefined) => void;
+  scope: SubtitleStyleScope;
+  onScopeChange: (scope: SubtitleStyleScope) => void;
+  onStyleChange: (style: SubtitleStyle | undefined) => void;
 }) {
   const own = normalizeSubtitleStyle(subtitle.style);
-  const [scope, setScope] = useState<Scope>(own ? 'subtitle' : 'video');
-  const look = resolveSubtitleStyle(videoDefault, scope === 'subtitle' ? own : undefined);
+  const editable = scope === 'track' ? trackDefault : own;
+  const look = resolveSubtitleStyle(trackDefault, scope === 'subtitle' ? own : undefined);
   const overridden = Object.keys(own ?? {}) as (keyof SubtitleStyle)[];
   const hasBackground = look.background !== 'none';
 
-  // 把一项改动写到当前范围：本视频默认或这条字幕自己的样式。
+  // 把改动写到当前轨道或选中的这一句。
   function patch(change: SubtitleStyle) {
-    if (scope === 'subtitle') onChangeOwn(normalizeSubtitleStyle({ ...own, ...change }));
-    else onChangeDefault(normalizeSubtitleStyle({ ...videoDefault, ...change }));
+    onStyleChange(normalizeSubtitleStyle({ ...editable, ...change }));
   }
 
   return (
@@ -59,31 +62,66 @@ export function SubtitleStyleFields({
         <button
           type="button"
           role="radio"
-          aria-checked={scope === 'video'}
+          aria-checked={scope === 'track'}
           disabled={busy}
-          onClick={() => setScope('video')}
+          onClick={() => onScopeChange('track')}
         >
-          {uiText('本视频默认')}
+          {bilingual ? uiText('本轨默认') : uiText('本视频默认')}
         </button>
         <button
           type="button"
           role="radio"
           aria-checked={scope === 'subtitle'}
           disabled={busy}
-          onClick={() => setScope('subtitle')}
+          onClick={() => onScopeChange('subtitle')}
         >
           {uiText('只改这条')}
         </button>
       </div>
-      {scope === 'video' && overridden.length > 0 && (
+      {scope === 'track' && overridden.length > 0 && (
         <span className="graphic-background-hint">
           {uiText(
             '这条字幕单独设置了{0}，这些项不随默认变化。',
-            overridden.map((field) => STYLE_FIELD_LABELS[field]).join('、'),
+            overridden.map((field) => uiText(STYLE_FIELD_LABELS[field])).join('、'),
           )}
         </span>
       )}
 
+      <PropertySection title={uiText('字幕位置')}>
+        <div
+          className="edit-property-grid"
+          title={uiText('相对于成片画布的水平中心和文字下沿，可在预览中拖动选中的字幕。')}
+        >
+          <PercentField
+            label={uiText('水平位置（%）')}
+            value={look.positionX}
+            min={0}
+            max={100}
+            disabled={busy}
+            onChange={(positionX) => patch({ positionX })}
+            onClear={() => patch({ positionX: undefined })}
+          />
+          <PercentField
+            label={uiText('垂直位置（%）')}
+            value={look.positionY}
+            min={0}
+            max={100}
+            disabled={busy}
+            onChange={(positionY) => patch({ positionY })}
+            onClear={() => patch({ positionY: undefined })}
+          />
+        </div>
+        <button
+          type="button"
+          className="graphic-text-auto"
+          disabled={
+            busy || (editable?.positionX === undefined && editable?.positionY === undefined)
+          }
+          onClick={() => patch({ positionX: undefined, positionY: undefined })}
+        >
+          {uiText('重置位置')}
+        </button>
+      </PropertySection>
       <SliderField
         label={uiText('最大宽度')}
         ariaLabel={uiText('字幕最大宽度')}
@@ -204,9 +242,9 @@ export function SubtitleStyleFields({
           type="button"
           className="graphic-text-auto"
           disabled={busy}
-          onClick={() => onChangeOwn(undefined)}
+          onClick={() => onStyleChange(undefined)}
         >
-          {uiText('恢复为本视频默认')}
+          {bilingual ? uiText('恢复为本轨默认') : uiText('恢复为本视频默认')}
         </button>
       )}
     </div>

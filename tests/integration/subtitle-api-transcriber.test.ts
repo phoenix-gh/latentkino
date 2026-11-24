@@ -103,6 +103,7 @@ test('上传片段裁剪范围内的音频，按 verbose_json 的分句时间生
   expect(requests[0].body).toContain('whisper-1');
   expect(requests[0].body).toContain('name="file"; filename="audio.mp3"');
   expect(requests[0].body).toContain('segment');
+  expect(requests[0].body).not.toContain('name="language"');
 });
 
 test('模型不支持分句时间时退回纯文字，整段作为一条字幕', async () => {
@@ -115,6 +116,7 @@ test('模型不支持分句时间时退回纯文字，整段作为一条字幕',
   expect(cues[0].endMs).toBeLessThan(5500);
   expect(requests).toHaveLength(2);
   expect(requests[1].body).not.toContain('verbose_json');
+  expect(requests[1].body).not.toContain('name="language"');
 });
 
 test('识别请求失败时说明 HTTP 状态', async () => {

@@ -699,7 +699,7 @@ export function H3ToolPage({
                 />
                 <span>{uiText('自动 H3')}</span>
               </label>
-              <div className="h3-generate-button-group">
+              <div className="h3-generate-button-group split-button-group">
                 <Button
                   primary
                   disabled={pending ? cancelling : controlsBusy || importing}
@@ -725,7 +725,7 @@ export function H3ToolPage({
                     render={
                       <Button
                         primary
-                        className="h3-generate-menu"
+                        className="split-button-trigger"
                         aria-label={uiText('更多视频生成操作')}
                       />
                     }

@@ -1,10 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { uiText } from '../../renderer/i18n/text';
 import { Button } from '../../renderer/ui';
 import type { VideoSpec } from '../../shared/domain';
-import { PropertyFact, PropertySection } from './PropertyFields';
+import { PercentField, PropertyFact, PropertySection } from './PropertyFields';
 import {
   CANVAS_RATIOS,
   DEFAULT_CANVAS,
@@ -15,56 +13,6 @@ import {
   videoRect,
   type OutputCanvas,
 } from './output-canvas';
-
-/** 百分比输入在离开或回车时提交一次，保留输入中间态和单步撤销。 */
-function PercentField({
-  label,
-  value,
-  min,
-  max,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  disabled: boolean;
-  onChange: (value: number) => void;
-}) {
-  const formatted = String(Math.round(value * 100));
-  const [draft, setDraft] = useState(formatted);
-  useEffect(() => setDraft(formatted), [formatted]);
-  function commit() {
-    const percent = Number(draft);
-    if (!draft.trim() || !Number.isInteger(percent) || percent < min || percent > max) {
-      setDraft(formatted);
-      return;
-    }
-    setDraft(String(percent));
-    if (percent !== Number(formatted)) onChange(percent / 100);
-  }
-  return (
-    <label className="edit-property-field">
-      <span>{label}</span>
-      <Input
-        type="number"
-        min={min}
-        max={max}
-        step={1}
-        disabled={disabled}
-        aria-label={label}
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => {
-          if (event.key === 'Enter') event.currentTarget.blur();
-          if (event.key === 'Escape') setDraft(formatted);
-        }}
-      />
-    </label>
-  );
-}
 
 export function CanvasProperties({
   spec,
