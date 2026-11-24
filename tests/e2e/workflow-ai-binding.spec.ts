@@ -1,3 +1,4 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
 import { closeDesktop } from './helpers/desktop';
 import { selectOption } from './helpers/select';
 import { openDatabase } from '../../src/storage/database';
@@ -75,6 +76,7 @@ test('AI analyzes an imported draft through the configured model and fills edita
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '新增工作流', exact: true }).first().click();
     await page.getByLabel('工作流名称', { exact: true }).fill('AI绑定验证');
+    await openWorkflowSection(page, '工作流');
     await page.getByLabel('工作流 API JSON').fill(
       JSON.stringify({
         '1': { class_type: 'Text', inputs: { text: 'sample' } },
@@ -82,6 +84,7 @@ test('AI analyzes an imported draft through the configured model and fills edita
         '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } },
       }),
     );
+    await openWorkflowSection(page, '参数设置');
     await page.getByRole('button', { name: '设置宽度绑定', exact: true }).click();
     await widthDialog.getByRole('button', { name: '添加目标', exact: true }).click();
     await selectOption(page.getByLabel('宽度 目标 1 节点'), '2');
@@ -120,6 +123,7 @@ test('AI analyzes an imported draft through the configured model and fills edita
     await selectOption(page.getByLabel('提示词 目标 1 节点'), '1');
     await selectOption(page.getByLabel('提示词 目标 1 输入'), 'text');
     await promptDialog.getByRole('button', { name: '完成', exact: true }).click();
+    await openWorkflowSection(page, '工作流');
     await page.getByLabel('3 · SaveVideo', { exact: true }).check();
     await page.getByRole('button', { name: '保存工作流', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);

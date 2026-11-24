@@ -1,3 +1,4 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
 import { expect, test } from '@playwright/test';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { launchDesktop } from './helpers/desktop';
@@ -44,9 +45,26 @@ test('未连接 Colab 时工作流可核对模型、补录到共享列表并保�
       await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();
       await page.getByRole('button', { name: '新增工作流', exact: true }).first().click();
+      const navigation = page.getByRole('tablist', { name: '工作流编辑分类' });
+      await expect(navigation).toHaveAttribute('aria-orientation', 'vertical');
+      await expect(navigation.getByRole('tab')).toHaveText([
+        '常规设置',
+        '工作流',
+        '依赖模型',
+        '参数设置',
+      ]);
+      await expect(navigation.getByRole('tab', { selected: true })).toHaveText('常规设置');
       await page.getByLabel('工作流名称', { exact: true }).fill('模型目录验证');
       const known = 'minimax_h3_audio_vae_fp32.safetensors';
       const missing = 'project/extra.safetensors';
+      await navigation.getByRole('tab', { name: '常规设置' }).focus();
+      await page.keyboard.press('ArrowDown');
+      await expect(navigation.getByRole('tab', { selected: true })).toHaveText('工作流');
+      await page.getByLabel('工作流 API JSON').fill('{');
+      await openWorkflowSection(page, '依赖模型');
+      await page.getByRole('button', { name: '保存工作流', exact: true }).click();
+      await expect(navigation.getByRole('tab', { selected: true })).toHaveText('工作流');
+      await expect(page.getByLabel('工作流 API JSON')).toHaveValue('{');
       await page.getByLabel('工作流 API JSON').fill(
         JSON.stringify({
           output: { class_type: 'SaveVideo', inputs: { vae: ['vae', 0], lora: ['lora', 0] } },
@@ -54,6 +72,7 @@ test('未连接 Colab 时工作流可核对模型、补录到共享列表并保�
           lora: { class_type: 'LoraLoader', inputs: { lora_name: missing } },
         }),
       );
+      await openWorkflowSection(page, '依赖模型');
       const section = page.getByRole('region', { name: '依赖模型' });
       await expect(section.getByRole('group', { name: known })).toContainText('已收录');
       const custom = section.getByRole('group', { name: missing });
@@ -69,11 +88,14 @@ test('未连接 Colab 时工作流可核对模型、补录到共享列表并保�
       await section.getByRole('button', { name: '手动添加' }).click();
       await page.getByLabel('模型文件名').fill('custom.gguf');
       await page.getByRole('button', { name: '添加依赖', exact: true }).click();
+      await openWorkflowSection(page, '常规设置');
+      await expect(page.getByLabel('工作流名称', { exact: true })).toHaveValue('模型目录验证');
       await page.getByRole('button', { name: '保存工作流', exact: true }).click();
       await page
         .getByRole('region', { name: '工作流：模型目录验证' })
         .getByRole('button', { name: '编辑' })
         .click();
+      await openWorkflowSection(page, '依赖模型');
       await expect(custom).toContainText('已收录');
       await expect(section.getByRole('group', { name: known })).toHaveCount(0);
       await expect(section.getByRole('group', { name: 'custom.gguf' })).toContainText('未收录');
@@ -106,6 +128,7 @@ test('未连接 Colab 时工作流可核对模型、补录到共享列表并保�
         .getByRole('region', { name: '工作流：模型目录验证' })
         .getByRole('button', { name: '编辑' })
         .click();
+      await openWorkflowSection(page, '依赖模型');
       await expect(section.getByRole('group', { name: 'custom.gguf' })).toContainText('已收录');
     } finally {
       await app.close();

@@ -1,11 +1,19 @@
 /**
- * 工作流编辑弹窗：维护草稿和保存，界面分为基本信息、工作流文件、参数绑定、
- * 参考素材列表、生成能力和成品输出几段，各段的交互放在 editor/ 下的子组件中。
+ * 工作流编辑弹窗：四个分页共享一份草稿，导入、模型识别和参数绑定的结果随工作流一起保存。
  */
 import React, { useMemo, useRef, useState } from 'react';
-import { Download, Sparkles, Upload } from 'lucide-react';
+import {
+  Boxes,
+  Download,
+  Settings2,
+  SlidersHorizontal,
+  Sparkles,
+  Upload,
+  Workflow as WorkflowIcon,
+} from 'lucide-react';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
 import { Textarea } from '../../components/ui/textarea';
 import type { ApiWorkflow, ListBinding, Mapping, Settings, Workflow } from '../../shared/domain';
 import { availableModelChoices } from '../../shared/model-selection';
@@ -29,6 +37,28 @@ type WorkflowDraft = Omit<Workflow, 'id' | 'revision' | 'createdAt' | 'updatedAt
   Partial<Pick<Workflow, 'id' | 'revision'>>;
 
 type BindingAnalysis = { modelName: string; warnings: string[]; notes: string[] };
+
+const editorSections = [
+  { id: 'general', label: '常规设置', icon: Settings2 },
+  { id: 'workflow', label: '工作流', icon: WorkflowIcon },
+  { id: 'models', label: '依赖模型', icon: Boxes },
+  { id: 'parameters', label: '参数设置', icon: SlidersHorizontal },
+] as const;
+
+type EditorSection = (typeof editorSections)[number]['id'];
+
+const validationSections: Partial<Record<string, EditorSection>> = {
+  INVALID_NAME: 'general',
+  SERVICE_REMOVED: 'general',
+  INVALID_DURATION: 'general',
+  INVALID_SPEC: 'general',
+  REFERENCE_LIMIT: 'general',
+  ADAPTER_NOT_FOUND: 'general',
+  INVALID_WORKFLOW: 'workflow',
+  INVALID_WORKFLOW_ID: 'workflow',
+  INVALID_OUTPUT: 'workflow',
+  INVALID_MAPPING: 'parameters',
+};
 
 function newWorkflowDraft(): WorkflowDraft {
   return {
@@ -74,7 +104,7 @@ export function WorkflowEditor({
   const [durationOptionsText, setDurationOptionsText] = useState(
     workflow?.durationOptions.join(', ') ?? '',
   );
-  const [error, setError] = useState('');
+  const [section, setSection] = useState('general');
   const [analysisModel, setAnalysisModel] = useState(() => defaultAnalysisModel(settings));
   const [analysis, setAnalysis] = useState<BindingAnalysis | null>(null);
 
@@ -163,7 +193,6 @@ export function WorkflowEditor({
    */
   function fetchRunningHubWorkflow() {
     return view.run(async () => {
-      setError('');
       const fetched = await unwrap(
         window.studio.cloud.runningHubWorkflow({ workflowId: runningHubId }),
       );
@@ -178,11 +207,10 @@ export function WorkflowEditor({
 
   function autoBind() {
     return view.run(async () => {
-      setError('');
       setAnalysis(null);
       if (!nodeCount) {
-        setError('请先导入有效的 API 格式工作流。');
-        return;
+        setSection('workflow');
+        throw new Error('请先导入有效的 API 格式工作流。');
       }
       const before = fingerprint.current;
       const [providerId, modelId] = analysisModel.split('/');
@@ -194,8 +222,7 @@ export function WorkflowEditor({
         }),
       );
       if (before !== fingerprint.current) {
-        setError('分析期间工作流内容已改变，未应用旧建议，请重新分析。');
-        return;
+        throw new Error('分析期间工作流内容已改变，未应用旧建议，请重新分析。');
       }
       const suggestions = withoutListTargets(template, result.mappings, listBindings);
       setDraft((current) => ({
@@ -208,29 +235,36 @@ export function WorkflowEditor({
 
   function save() {
     return view.run(async () => {
+      if (!draft.name.trim()) {
+        setSection('general');
+        throw new Error('请填写工作流名称。');
+      }
       const parsed = parseApiWorkflow(json);
       if (!parsed) {
-        setError('JSON 格式不正确，请检查导出内容。');
-        return;
+        setSection('workflow');
+        throw new Error('请导入或粘贴有效的 API 格式工作流 JSON。');
       }
       if (draft.mappings.some((mapping) => !!mapping.nodeId !== !!mapping.input)) {
-        setError('请为已选择的节点填写对应输入，或移除该目标。');
-        return;
+        setSection('parameters');
+        throw new Error('请为已选择的节点填写对应输入，或移除该目标。');
       }
       const mappings = draft.mappings.filter((mapping) => mapping.nodeId && mapping.input);
       const durationOptions = durationOptionsText
         .split(/[,，\s]+/)
         .filter(Boolean)
         .map(Number);
-      await unwrap(
-        window.studio.workflows.save({
-          ...draft,
-          template: parsed,
-          mappings,
-          modelDependencies: dependencies,
-          durationOptions,
-        } as Workflow),
-      );
+      const result = await window.studio.workflows.save({
+        ...draft,
+        template: parsed,
+        mappings,
+        modelDependencies: dependencies,
+        durationOptions,
+      } as Workflow);
+      if (!result.ok) {
+        const invalidSection = validationSections[result.error.code];
+        if (invalidSection) setSection(invalidSection);
+        throw new Error(result.error.message);
+      }
       await view.refresh();
       onClose();
     });
@@ -265,121 +299,148 @@ export function WorkflowEditor({
 
   return (
     <Modal title={workflow ? '编辑工作流' : '新增 ComfyUI 工作流'} wide onClose={onClose}>
-      <div className="workflow-editor">
-        <section className="workflow-editor-section" aria-label="基本信息">
-          <div className="form-grid">
-            <Field label="工作流名称">
-              <Input value={draft.name} onChange={(event) => patch({ name: event.target.value })} />
-            </Field>
-            <Field label="ComfyUI 服务">
-              <ServiceSelect
-                settings={settings}
-                serviceId={draft.serviceId}
-                onChange={(serviceId) => patch({ serviceId })}
-              />
-            </Field>
-            <Field label="输出类型">
-              <NativeSelect
-                value={draft.outputType}
-                onChange={(event) =>
-                  patch({ outputType: event.target.value as Workflow['outputType'] })
-                }
-              >
-                <option value="video">视频</option>
-                <option value="image">图片</option>
-                <option value="audio">语音 / 音频</option>
-              </NativeSelect>
-            </Field>
-          </div>
-        </section>
-        <section className="workflow-editor-section" aria-label="API 格式工作流">
-          <div className="workflow-editor-section-heading">
-            <h3>API 格式工作流</h3>
-            <span className="muted">{nodeCount ? `已识别 ${nodeCount} 个节点` : '尚未导入'}</span>
-            {!usesRunningHub && (
-              <Button small onClick={importJson}>
-                <Upload size={14} />
-                选择 JSON 文件
-              </Button>
-            )}
-          </div>
-          {usesRunningHub && (
-            <div className="row">
-              <Input
-                aria-label="RunningHub 工作流 ID"
-                inputMode="numeric"
-                placeholder="RunningHub 工作流 ID（工作流页面地址末尾的数字）"
-                value={runningHubId}
-                onChange={(event) => setRunningHubId(event.target.value)}
-              />
-              <Button
-                small
-                disabled={view.busy || !runningHubId.trim()}
-                onClick={fetchRunningHubWorkflow}
-              >
-                <Download size={14} />
-                {draft.runningHubWorkflowId ? '重新获取' : '获取工作流'}
-              </Button>
+      <Tabs
+        className="workflow-editor"
+        orientation="vertical"
+        value={section}
+        onValueChange={setSection}
+      >
+        <TabsList className="workflow-editor-nav" aria-label="工作流编辑分类">
+          {editorSections.map(({ id, label, icon: Icon }) => (
+            <TabsTrigger key={id} value={id}>
+              <Icon aria-hidden="true" />
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <TabsContent className="workflow-editor-page" value="general">
+          <section className="workflow-editor-section" aria-label="基本信息">
+            <div className="workflow-editor-section-heading">
+              <h3>基本信息</h3>
             </div>
-          )}
-          {usesRunningHub && draft.runningHubWorkflowId && (
-            <p className="muted">
-              已获取 RunningHub 工作流 {draft.runningHubWorkflowId}
-              ，任务会提交到这个工作流；该工作流需在 RunningHub 上保存并手动运行过一次。
-            </p>
-          )}
-          <Textarea
-            className="code-input"
-            aria-label="工作流 API JSON"
-            rows={5}
-            value={json}
-            onChange={(event) => applyJson(event.target.value)}
-            placeholder={
-              usesRunningHub
-                ? '填写 RunningHub 工作流 ID 后点“获取工作流”'
-                : '粘贴 ComfyUI 导出的 API 格式工作流 JSON'
-            }
+            <div className="form-grid">
+              <Field label="工作流名称">
+                <Input
+                  value={draft.name}
+                  onChange={(event) => patch({ name: event.target.value })}
+                />
+              </Field>
+              <Field label="ComfyUI 服务">
+                <ServiceSelect
+                  settings={settings}
+                  serviceId={draft.serviceId}
+                  onChange={(serviceId) => patch({ serviceId })}
+                />
+              </Field>
+              <Field label="输出类型">
+                <NativeSelect
+                  value={draft.outputType}
+                  onChange={(event) =>
+                    patch({ outputType: event.target.value as Workflow['outputType'] })
+                  }
+                >
+                  <option value="video">视频</option>
+                  <option value="image">图片</option>
+                  <option value="audio">语音 / 音频</option>
+                </NativeSelect>
+              </Field>
+            </div>
+          </section>
+          <CapabilitySection
+            draft={{ ...draft, template }}
+            durationOptionsText={durationOptionsText}
+            onChange={patch}
+            onDurationOptionsChange={setDurationOptionsText}
           />
-        </section>
-        <ModelDependencySection
-          dependencies={dependencies}
-          registeredModels={settings.registeredModels ?? []}
-          refresh={view.refresh}
-          onChange={(items) => setModelEdits(dependencyEdits(detectedModels, items))}
-          run={view.run}
-        />
-        <ParameterBindingSection
-          template={template}
-          draft={draft}
-          onMappingsChange={(mappings) => patch({ mappings })}
-          toolbar={autoBindToolbar}
-        >
-          {(fixedReferenceSettings) => (
-            <ListBindingSection
-              fixedReferenceSettings={fixedReferenceSettings}
-              fixedMappings={draft.mappings.filter(
-                (mapping) => mapping.source === 'referenceImages',
+        </TabsContent>
+        <TabsContent className="workflow-editor-page" value="workflow" keepMounted>
+          <section className="workflow-editor-section" aria-label="API 格式工作流">
+            <div className="workflow-editor-section-heading">
+              <h3>API 格式工作流</h3>
+              <span className="muted">{nodeCount ? `已识别 ${nodeCount} 个节点` : '尚未导入'}</span>
+              {!usesRunningHub && (
+                <Button small onClick={importJson}>
+                  <Upload size={14} />
+                  选择 JSON 文件
+                </Button>
               )}
-              template={template}
-              listBindings={listBindings}
-              detected={detectedLists}
-              onChange={changeListBindings}
+            </div>
+            {usesRunningHub && (
+              <div className="row">
+                <Input
+                  aria-label="RunningHub 工作流 ID"
+                  inputMode="numeric"
+                  placeholder="RunningHub 工作流 ID（工作流页面地址末尾的数字）"
+                  value={runningHubId}
+                  onChange={(event) => setRunningHubId(event.target.value)}
+                />
+                <Button
+                  small
+                  disabled={view.busy || !runningHubId.trim()}
+                  onClick={fetchRunningHubWorkflow}
+                >
+                  <Download size={14} />
+                  {draft.runningHubWorkflowId ? '重新获取' : '获取工作流'}
+                </Button>
+              </div>
+            )}
+            {usesRunningHub && draft.runningHubWorkflowId && (
+              <p className="muted">
+                已获取 RunningHub 工作流 {draft.runningHubWorkflowId}
+                ，任务会提交到这个工作流；该工作流需在 RunningHub 上保存并手动运行过一次。
+              </p>
+            )}
+            <Textarea
+              className="code-input"
+              aria-label="工作流 API JSON"
+              rows={5}
+              value={json}
+              onChange={(event) => applyJson(event.target.value)}
+              placeholder={
+                usesRunningHub
+                  ? '填写 RunningHub 工作流 ID 后点“获取工作流”'
+                  : '粘贴 ComfyUI 导出的 API 格式工作流 JSON'
+              }
             />
-          )}
-        </ParameterBindingSection>
-        {analysis && <BindingAnalysisDetails analysis={analysis} />}
-        <CapabilitySection
-          draft={draft}
-          durationOptionsText={durationOptionsText}
-          onChange={patch}
-          onDurationOptionsChange={setDurationOptionsText}
-        />
-        <OutputNodeSection
-          template={template}
-          outputNodes={draft.outputNodes}
-          onChange={(outputNodes) => patch({ outputNodes })}
-        />
-      </div>
+          </section>
+          <OutputNodeSection
+            template={template}
+            outputNodes={draft.outputNodes}
+            onChange={(outputNodes) => patch({ outputNodes })}
+          />
+        </TabsContent>
+        <TabsContent className="workflow-editor-page" value="models">
+          <ModelDependencySection
+            dependencies={dependencies}
+            registeredModels={settings.registeredModels ?? []}
+            refresh={view.refresh}
+            onChange={(items) => setModelEdits(dependencyEdits(detectedModels, items))}
+            run={view.run}
+          />
+        </TabsContent>
+        <TabsContent className="workflow-editor-page" value="parameters">
+          <ParameterBindingSection
+            template={template}
+            draft={draft}
+            onMappingsChange={(mappings) => patch({ mappings })}
+            toolbar={autoBindToolbar}
+          >
+            {(fixedReferenceSettings) => (
+              <ListBindingSection
+                fixedReferenceSettings={fixedReferenceSettings}
+                fixedMappings={draft.mappings.filter(
+                  (mapping) => mapping.source === 'referenceImages',
+                )}
+                template={template}
+                listBindings={listBindings}
+                detected={detectedLists}
+                onChange={changeListBindings}
+              />
+            )}
+          </ParameterBindingSection>
+          {analysis && <BindingAnalysisDetails analysis={analysis} />}
+        </TabsContent>
+      </Tabs>
       <div className="modal-actions workflow-editor-actions">
         <span
           className={gaps.length ? 'workflow-editor-gaps is-warning' : 'workflow-editor-gaps muted'}
@@ -387,7 +448,6 @@ export function WorkflowEditor({
         >
           {gaps.length ? `${gaps.length} 项绑定待补充（悬停查看）` : '当前生成方式所需参数均已绑定'}
         </span>
-        {error && <span className="inline-error">{error}</span>}
         <Button onClick={onClose}>取消</Button>
         <Button primary disabled={view.busy} onClick={save}>
           {workflow ? '保存修改' : '保存工作流'}

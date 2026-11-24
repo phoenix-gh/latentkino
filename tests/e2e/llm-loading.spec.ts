@@ -1,3 +1,5 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
+import { seedStoryboard } from './helpers/storyboard';
 import { closeDesktop } from './helpers/desktop';
 import { test, expect, _electron as electron, type Locator } from '@playwright/test';
 import { createServer } from 'node:http';
@@ -5,6 +7,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openDatabase } from '../../src/storage/database';
+import { AssetService } from '../../src/features/assets/service';
 import { ProjectService } from '../../src/features/projects/service';
 import { SettingsService } from '../../src/features/settings/service';
 import { WorkflowService } from '../../src/features/workflows/service';
@@ -30,12 +33,11 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
       ),
     );
   };
-  const db = openDatabase(join(data, 'studio.sqlite')),
-    ps = new ProjectService(db),
-    settings = new SettingsService(db, join(data, 'media'), { get: () => '', set: () => {} }),
-    p = ps.create({ name: 'Loading' }),
-    v = ps.createVideo({ projectId: p.id, title: 'Loading', brief: 'brief' }),
-    s = ps.workspace(v.id).segments[0];
+  const db = openDatabase(join(data, 'studio.sqlite'));
+  const projects = new ProjectService(db);
+  const settings = new SettingsService(db, join(data, 'media'), { get: () => '', set: () => {} });
+  const project = projects.create({ name: 'Loading' });
+  const video = projects.createVideo({ projectId: project.id, title: 'Loading', brief: 'brief' });
   settings.saveProvider({
     name: 'mock',
     baseUrl: `http://127.0.0.1:${(server.address() as any).port}/v1`,
@@ -57,20 +59,22 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
       template: { '1': { class_type: 'SaveVideo', inputs: { text: '' } } },
       mappings: [],
     });
-  ps.save({ ...p, videoWorkflowId: workflow.id });
+  projects.save({ ...project, videoWorkflowId: workflow.id });
   db.put(
     'video',
-    v.id,
-    { ...v, stageStates: { brief: 'confirmed', assets: 'confirmed' } },
-    v.revision,
+    video.id,
+    { ...video, stageStates: { brief: 'confirmed', assets: 'confirmed' } },
+    video.revision,
   );
-  db.put('segment', s.id, { ...s, description: 'shot' }, s.revision);
+  seedStoryboard(db, projects, new AssetService(db, join(data, 'media')), video.id, [
+    { title: 'shot', description: 'shot', seconds: 5, shots: [{ start: 0, end: 5, text: 'shot' }] },
+  ]);
   db.put(
     'stage',
     'script',
-    { videoId: v.id, stage: 'script', content: 'script', status: 'confirmed' },
+    { videoId: video.id, stage: 'script', content: 'script', status: 'confirmed' },
     0,
-    v.id,
+    video.id,
   );
   db.close();
   const env = Object.fromEntries(
@@ -83,33 +87,37 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
       env: { ...env, MK_STUDIO_DATA: data, MK_STUDIO_TEST: '1' },
     });
   try {
-    const page = await app.firstWindow(),
-      start = async (button: Locator, count: number, confirmation = false) => {
-        await button.click();
-        if (confirmation) {
-          await page
-            .getByRole('alertdialog')
-            .getByRole('button', { name: '确认', exact: true })
-            .click();
-        }
-        await expect(button).toHaveAttribute('aria-busy', 'true');
-        await expect(button.locator('.button-spinner')).toBeVisible();
-        if (button === write) await expect(button).toBeEnabled();
-        else await expect(button).toBeDisabled();
-        await expect.poll(() => requests.length).toBe(count);
-        if (button !== write) await button.evaluate((el: HTMLButtonElement) => el.click());
-        expect(requests).toHaveLength(count);
-      },
-      done = async (button: Locator) => {
-        await expect(button).toBeEnabled();
-        await expect(button).not.toHaveAttribute('aria-busy', 'true');
-        await expect(button.locator('.button-spinner')).toHaveCount(0);
-      };
+    const page = await app.firstWindow();
+    const start = async (
+      button: Locator,
+      count: number,
+      { confirmation = false, cancelable = false } = {},
+    ) => {
+      await button.click();
+      if (confirmation) {
+        await page
+          .getByRole('alertdialog')
+          .getByRole('button', { name: '确认', exact: true })
+          .click();
+      }
+      await expect(button).toHaveAttribute('aria-busy', 'true');
+      await expect(button.locator('.button-spinner')).toBeVisible();
+      if (cancelable) await expect(button).toBeEnabled();
+      else await expect(button).toBeDisabled();
+      await expect.poll(() => requests.length).toBe(count);
+      if (!cancelable) await button.evaluate((el: HTMLButtonElement) => el.click());
+      expect(requests).toHaveLength(count);
+    };
+    const done = async (button: Locator) => {
+      await expect(button).toBeEnabled();
+      await expect(button).not.toHaveAttribute('aria-busy', 'true');
+      await expect(button.locator('.button-spinner')).toHaveCount(0);
+    };
     await page.getByRole('button', { name: '视频创作', exact: true }).click();
     await expect(page.getByRole('button', { name: '编辑翻译模板', exact: true })).toHaveCount(0);
     // 编写最终提示词时按钮保持加载。
     const write = page.getByRole('button', { name: '编写最终提示词', exact: true });
-    await start(write, 1);
+    await start(write, 1, { cancelable: true });
     await expect(page.getByRole('button', { name: '保存修改', exact: true })).not.toHaveAttribute(
       'aria-busy',
       'true',
@@ -117,7 +125,7 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
     reply(JSON.stringify({ zh: '中文', en: 'English' }));
     await done(write);
     await expect(page.getByLabel('最终提示词 · English')).toHaveText('English');
-    await start(write, 2, true);
+    await start(write, 2, { confirmation: true, cancelable: true });
     await write.click();
     await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
     await expect(write).toHaveAttribute('aria-busy', 'true');
@@ -132,20 +140,20 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
     await done(translation);
     await page.getByRole('tab', { name: /^中文/ }).click();
     await expect(page.getByLabel('最终提示词 · 中文')).toHaveText('翻译完成');
-    await start(write, 4, true);
+    await start(write, 4, { confirmation: true, cancelable: true });
     reply('', 500);
     await done(write);
     await expect(page.getByText(/模型服务返回 HTTP 500/)).toBeVisible();
     const plan = page.getByRole('button', { name: '重新规划', exact: true });
-    await start(plan, 5, true);
+    await start(plan, 5, { confirmation: true });
     reply(JSON.stringify([{ title: 'planned', description: 'planned shot', seconds: 5 }]));
     await done(plan);
     await expect(
       page.getByRole('button', { name: '编辑分镜 1：planned', exact: true }),
     ).toBeVisible();
     await page.getByRole('button', { name: '创意与脚本', exact: true }).click();
-    const generate = page.getByRole('button', { name: 'LLM 生成', exact: true });
-    await start(generate, 6);
+    const generate = page.getByRole('button', { name: /^(LLM 生成|取消生成)$/ });
+    await start(generate, 6, { cancelable: true });
     reply('script');
     await done(generate);
     await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -156,6 +164,7 @@ test('LLM trigger buttons spin only while their own request runs and recover aft
     await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await openWorkflowSection(page, '参数设置');
     const binding = page.getByRole('button', { name: 'AI 自动绑定', exact: true });
     await start(binding, 8);
     reply(JSON.stringify({ bindings: [], warnings: [] }));

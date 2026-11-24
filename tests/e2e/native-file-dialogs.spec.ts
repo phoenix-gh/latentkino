@@ -1,3 +1,4 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
 import { expect, test } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -116,6 +117,7 @@ test('workflow JSON imports through a native file dialog and cancellation keeps 
       await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();
       await page.getByRole('button', { name: '新增工作流', exact: true }).first().click();
+      await openWorkflowSection(page, '工作流');
       await queueOpenDialog(application, { paths: [source] });
       await page.getByRole('button', { name: '选择 JSON 文件', exact: true }).click();
       await expect(page.getByLabel('工作流 API JSON', { exact: true })).toHaveValue(workflowJson);

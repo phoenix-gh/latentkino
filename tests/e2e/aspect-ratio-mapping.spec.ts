@@ -1,3 +1,4 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
 import { closeDesktop, launchDesktop } from './helpers/desktop';
 import { selectOption } from './helpers/select';
 import { test, expect, type Locator } from '@playwright/test';
@@ -32,6 +33,7 @@ test('aspect ratio defaults fill eight compact rows and preserve edits through r
     await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await openWorkflowSection(page, '参数设置');
     await page.getByRole('button', { name: '设置画面比例绑定', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '画面比例绑定设置', exact: true });
     await selectOption(dialog.getByLabel('画面比例 目标 1 转换'), 'aspectRatioMap');
@@ -69,6 +71,7 @@ test('aspect ratio defaults fill eight compact rows and preserve edits through r
     await page.getByRole('button', { name: '保存修改', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await page.getByRole('button', { name: '编辑', exact: true }).first().click();
+    await openWorkflowSection(page, '参数设置');
     await page.getByRole('button', { name: '设置画面比例绑定', exact: true }).click();
     expect(await readAspectRows(dialog)).toEqual(refilledRows);
     await dialog.getByRole('button', { name: '完成', exact: true }).click();
@@ -112,6 +115,7 @@ test('numeric aspect inputs keep defaults empty and create numeric mapping rows'
     await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '编辑', exact: true }).click();
+    await openWorkflowSection(page, '参数设置');
     await page.getByRole('button', { name: '设置画面比例绑定', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '画面比例绑定设置', exact: true });
     await selectOption(dialog.getByLabel('画面比例 目标 1 转换'), 'aspectRatioMap');

@@ -1,3 +1,4 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
 import { expect, test } from '@playwright/test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +42,7 @@ test('resolution maps remain editable and trial parameters include the project t
       expect(parameters.resolution).toBe('480p');
       await trial.getByRole('button', { name: '关闭工作流试运行', exact: true }).click();
       await card.getByRole('button', { name: '编辑', exact: true }).click();
+      await openWorkflowSection(page, '参数设置');
       const resolution = page.getByLabel('参数：分辨率档位', { exact: true });
       const resolutionDialog = page.getByRole('dialog', {
         name: '分辨率档位绑定设置',
@@ -76,6 +78,7 @@ test('resolution maps remain editable and trial parameters include the project t
         }),
       ]);
       await card.getByRole('button', { name: '编辑', exact: true }).click();
+      await openWorkflowSection(page, '参数设置');
       await expect(page.getByLabel('分辨率档位 目标 1 720p 工作流值')).toHaveCount(0);
       await resolution.getByRole('button', { name: '设置分辨率档位绑定', exact: true }).click();
       await expect(page.getByLabel('分辨率档位 目标 1 720p 工作流值')).toHaveValue('1');

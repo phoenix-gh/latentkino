@@ -1,3 +1,4 @@
+import { openWorkflowSection } from './helpers/workflow-editor';
 import { closeDesktop, launchDesktop } from './helpers/desktop';
 import { selectOption } from './helpers/select';
 import { test, expect, _electron as electron, type Locator } from '@playwright/test';
@@ -16,6 +17,7 @@ test('parameter overview stays fixed around keyboard dialogs and remains readabl
     for (const mode of ['T2VA', 'I2VA', 'FL2VA', 'L2VA', 'Reference']) {
       await page.getByRole('checkbox', { name: mode, exact: true }).check();
     }
+    await openWorkflowSection(page, '参数设置');
     const bindings = page.getByRole('region', { name: '参数绑定', exact: true });
     const promptSettings = bindings.getByRole('button', { name: '设置提示词绑定', exact: true });
     const promptDialog = page.getByRole('dialog', { name: '提示词绑定设置', exact: true });
@@ -28,6 +30,18 @@ test('parameter overview stays fixed around keyboard dialogs and remains readabl
     // 两栏和单栏的临界宽度都检查真实几何位置，防止长状态遮住参数名或设置入口。
     for (const width of [960, 800]) {
       await page.setViewportSize({ width, height: 1000 });
+      const panel = page.getByRole('tabpanel', { name: '参数设置', exact: true });
+      const navigation = page.getByRole('tablist', { name: '工作流编辑分类' });
+      const save = page.getByRole('button', { name: '保存工作流', exact: true });
+      const panelBounds = (await panel.boundingBox())!;
+      const navigationBounds = (await navigation.boundingBox())!;
+      expect(navigationBounds.x + navigationBounds.width).toBeLessThanOrEqual(panelBounds.x + 1);
+      const saveBounds = await save.boundingBox();
+      expect(saveBounds!.y).toBeGreaterThanOrEqual(panelBounds.y + panelBounds.height);
+      await panel.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      expect(await save.boundingBox()).toEqual(saveBounds);
       await promptSettings.scrollIntoViewIfNeeded();
       const headings = await bindings
         .locator('.binding-parameter-heading')
@@ -120,6 +134,7 @@ test('parameter dialogs preserve the overview and draft until the workflow is sa
       '',
     );
     // 概览只显示参数和状态；导入前仍可查看说明，但不能添加目标。
+    await openWorkflowSection(page, '参数设置');
     const bindings = page.getByRole('region', { name: '参数绑定', exact: true });
     const promptParameter = page.getByLabel('参数：提示词', { exact: true });
     const aspectParameter = page.getByLabel('参数：画面比例', { exact: true });
@@ -144,7 +159,9 @@ test('parameter dialogs preserve the overview and draft until the workflow is sa
       promptDialog.getByRole('button', { name: '添加目标', exact: true }),
     ).toBeDisabled();
     await promptDialog.getByRole('button', { name: '完成', exact: true }).click();
+    await openWorkflowSection(page, '常规设置');
     await page.getByLabel('工作流名称', { exact: true }).fill('绑定验证');
+    await openWorkflowSection(page, '工作流');
     await page.getByLabel('工作流 API JSON').fill(
       JSON.stringify({
         '1': { class_type: 'Text', inputs: { text: 'sample' } },
@@ -152,6 +169,7 @@ test('parameter dialogs preserve the overview and draft until the workflow is sa
         '3': { class_type: 'SaveVideo', inputs: { video: ['2', 0] } },
       }),
     );
+    await openWorkflowSection(page, '参数设置');
     await promptSettings.scrollIntoViewIfNeeded();
     await promptSettings.focus();
     const beforeBinding = await readOverviewPosition(promptSettings);
@@ -187,6 +205,7 @@ test('parameter dialogs preserve the overview and draft until the workflow is sa
     await expect(promptDialog).toHaveCount(0);
     await expect(promptParameter.getByText('已绑定 1 项', { exact: true })).toBeVisible();
     await expect(aspectParameter.getByText('已绑定 1 项', { exact: true })).toBeVisible();
+    await openWorkflowSection(page, '工作流');
     // 导入时自动勾选保存类输出节点。
     await expect(page.getByLabel('3 · SaveVideo', { exact: true })).toBeChecked();
     await page.getByRole('button', { name: '保存工作流', exact: true }).click();
@@ -213,6 +232,7 @@ test('parameter dialogs preserve the overview and draft until the workflow is sa
       .getByRole('region', { name: '工作流：绑定验证', exact: true })
       .getByRole('button', { name: '编辑', exact: true })
       .click();
+    await openWorkflowSection(page, '参数设置');
     await expect(page.getByRole('dialog', { name: /绑定设置$/ })).toHaveCount(0);
     await expect(page.getByLabel('提示词 目标 1 节点')).toHaveCount(0);
     await expect(promptParameter.getByText('已绑定 1 项', { exact: true })).toBeVisible();
@@ -235,6 +255,7 @@ test('parameter dialogs preserve the overview and draft until the workflow is sa
       .getByRole('region', { name: '工作流：绑定验证', exact: true })
       .getByRole('button', { name: '编辑', exact: true })
       .click();
+    await openWorkflowSection(page, '参数设置');
     await aspectSettings.click();
     await expect(page.getByLabel('画面比例 目标 1 输入')).toHaveAttribute(
       'data-value',
@@ -265,6 +286,7 @@ test('dynamic reference inputs are recognised as an enabled list binding and sav
     await page.getByRole('tab', { name: '工作流', exact: true }).click();
     await page.getByRole('button', { name: '新增工作流', exact: true }).first().click();
     await page.getByLabel('工作流名称', { exact: true }).fill('参考生视频');
+    await openWorkflowSection(page, '工作流');
     await page.getByLabel('工作流 API JSON').fill(
       JSON.stringify({
         '92': { class_type: 'SaveVideo', inputs: { video: ['136', 0] } },
@@ -283,6 +305,7 @@ test('dynamic reference inputs are recognised as an enabled list binding and sav
         '140': { class_type: 'LoadAudio', inputs: { audio: 'a.wav' } },
       }),
     );
+    await openWorkflowSection(page, '参数设置');
     const bindings = page.getByRole('region', { name: '参数绑定', exact: true });
     const imageSettings = bindings.getByRole('button', { name: '设置参考图绑定', exact: true });
     const referenceMaterials = bindings.getByLabel('参考素材', { exact: true });
@@ -343,6 +366,7 @@ test('dynamic reference inputs are recognised as an enabled list binding and sav
       .getByRole('dialog', { name: '提示词绑定设置', exact: true })
       .getByRole('button', { name: '完成', exact: true })
       .click();
+    await openWorkflowSection(page, '常规设置');
     await page.getByLabel('Reference', { exact: true }).check();
     await page.getByRole('button', { name: '保存工作流', exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -379,7 +403,7 @@ test('dynamic reference inputs are recognised as an enabled list binding and sav
 async function readOverviewPosition(settings: Locator) {
   return settings.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
-    const scroller = element.closest('.modal-body')!;
+    const scroller = element.closest('[role=tabpanel]')!;
     return {
       scrollTop: scroller.scrollTop,
       top: bounds.top,
