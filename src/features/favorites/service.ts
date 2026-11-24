@@ -1,10 +1,22 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { z } from 'zod';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import { assert, type GenerationResult, type Job, type MediaFile } from '../../shared/domain';
 import { removeRecordsAndOrphans, unlinkFiles } from '../projects/project-removal';
-import type { Favorite, FavoriteKind } from './types';
+import type { ToolSnapshot } from '../h3-tool/types';
+import type { Favorite, FavoriteKind, FavoriteReference } from './types';
+
+function submittedReferences(tool?: ToolSnapshot): FavoriteReference[] {
+  return (tool?.media ?? []).map((media, index) => {
+    if (tool?.kind !== 'h3-video') return media;
+    const mode = tool.input?.mode;
+    if (mode === 'I2VA' || (mode === 'FL2VA' && index === 0)) return { ...media, role: 'first' };
+    if (mode === 'L2VA' || mode === 'FL2VA') return { ...media, role: 'last' };
+    return media;
+  });
+}
 
 function favoriteSourceKey(resultId: string) {
   return createHash('sha256').update(resultId).digest('hex');
@@ -17,12 +29,14 @@ export class FavoritesService {
     private db: StudioDb,
     private media: MediaStore,
   ) {
-    this.restoreLegacyPrompts();
+    this.restoreLegacyFavorites();
   }
 
-  private restoreLegacyPrompts() {
+  private restoreLegacyFavorites() {
     this.db.transaction(() => {
-      const legacy = this.db.list<Favorite>('favorite').filter((item) => item.prompt === undefined);
+      const legacy = this.db
+        .list<Favorite>('favorite')
+        .filter((item) => item.prompt === undefined || item.references === undefined);
       if (!legacy.length) return;
       // 旧收藏只保存了结果 ID 的摘要。在生成历史被清理前匹配一次并保存正文。
       const results = this.db.listProjection<Pick<GenerationResult, 'id' | 'jobId'>>('result', {
@@ -34,11 +48,17 @@ export class FavoritesService {
       );
       for (const favorite of legacy) {
         const jobId = jobsBySource.get(favorite.sourceKey);
-        const prompt = jobId ? this.db.get<Job>('job', jobId)?.data.snapshot.prompt : undefined;
+        const snapshot = jobId ? this.db.get<Job>('job', jobId)?.data.snapshot : undefined;
+        // 已有收藏与历史共用仍存在的原参考文件，通用孤立文件回收会检查收藏记录。
+        const references =
+          favorite.references ??
+          submittedReferences(snapshot?.tool).filter((reference) =>
+            this.db.get('file', reference.fileId),
+          );
         this.db.put(
           'favorite',
           favorite.id,
-          { ...favorite, prompt: prompt ?? '' },
+          { ...favorite, prompt: favorite.prompt ?? snapshot?.prompt ?? '', references },
           favorite.revision,
         );
       }
@@ -87,14 +107,34 @@ export class FavoritesService {
       'INVALID_MEDIA',
       '仅支持收藏图片、视频和音频。',
     );
-    const file = await this.media.importFile(this.media.resolve(source.id), { category: '收藏' });
-    return this.db.put('favorite', randomUUID(), {
-      name: `${{ image: '图片', video: '视频', audio: '音频' }[kind]} · ${new Date().toLocaleString('zh-CN')}`,
-      kind,
-      fileId: file.id,
-      sourceKey: favoriteSourceKey(resultId),
-      prompt: job.snapshot.prompt,
-    }).data as Favorite;
+    const copies = new Map<string, MediaFile>();
+    const copy = async (fileId: string) => {
+      const existing = copies.get(fileId);
+      if (existing) return existing.id;
+      const file = await this.media.importFile(this.media.resolve(fileId), { category: '收藏' });
+      copies.set(fileId, file);
+      return file.id;
+    };
+    try {
+      const fileId = await copy(source.id);
+      const references: FavoriteReference[] = [];
+      for (const reference of submittedReferences(job.snapshot.tool)) {
+        references.push({ ...reference, fileId: await copy(reference.fileId) });
+      }
+      return this.db.put('favorite', randomUUID(), {
+        name: `${{ image: '图片', video: '视频', audio: '音频' }[kind]} · ${new Date().toLocaleString('zh-CN')}`,
+        kind,
+        fileId,
+        references,
+        sourceKey: favoriteSourceKey(resultId),
+        prompt: job.snapshot.prompt,
+      }).data as Favorite;
+    } catch (error) {
+      const files = [...copies.values()];
+      this.db.transaction(() => this.db.removeAll(files.map((file) => file.id)));
+      await unlinkFiles(files.map((file) => join(file.root, file.relativePath)));
+      throw error;
+    }
   }
 
   async remove(input: { favoriteId: string }) {

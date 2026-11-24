@@ -43,6 +43,8 @@ test('收藏预览并排显示作品和提示词，长文可滚动，窄窗口�
         kind: entry.kind,
         prompt: entry.prompt,
         fileId: file.id,
+        references:
+          entry.name === '森林' ? [{ fileId: file.id, name: '参考森林', kind: 'image' }] : [],
         sourceKey: randomUUID(),
       });
     }
@@ -67,6 +69,11 @@ test('收藏预览并排显示作品和提示词，长文可滚动，窄窗口�
         const right = await section.boundingBox();
         expect(left!.x + left!.width).toBeLessThanOrEqual(right!.x);
         if (entry.name === '森林') {
+          const references = dialog.getByRole('region', { name: '参考素材' });
+          await expect(references.getByRole('img', { name: '参考森林' })).toBeVisible();
+          await expect(
+            references.getByRole('button', { name: '保存参考素材 参考森林' }),
+          ).toBeEnabled();
           expect(await section.locator('p').evaluate((p) => p.scrollHeight > p.clientHeight)).toBe(
             true,
           );

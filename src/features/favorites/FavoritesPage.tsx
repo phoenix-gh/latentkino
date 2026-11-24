@@ -40,7 +40,7 @@ export function FavoritesPage() {
   function showNotice(message: string) {
     setNotice((current) => ({ message, sequence: current.sequence + 1 }));
   }
-  async function save(item: Favorite) {
+  async function save(item: Pick<Favorite, 'fileId'>) {
     try {
       await unwrap(window.studio.media.saveAs({ fileId: item.fileId }));
     } catch (error) {
@@ -158,6 +158,40 @@ export function FavoritesPage() {
               )}
             </section>
           </div>
+          {!!selected.references?.length && (
+            <section aria-label="参考素材" className="favorite-references">
+              <h3>参考素材</h3>
+              <ol>
+                {selected.references.map((reference, index) => (
+                  <li key={index}>
+                    {reference.kind === 'image' ? (
+                      <img src={mediaUrl(reference.fileId)} alt={reference.name} />
+                    ) : reference.kind === 'video' ? (
+                      <video src={mediaUrl(reference.fileId)} controls preload="metadata" />
+                    ) : (
+                      <audio src={mediaUrl(reference.fileId)} controls preload="metadata" />
+                    )}
+                    <span>
+                      {reference.role === 'first'
+                        ? '首帧 · '
+                        : reference.role === 'last'
+                          ? '尾帧 · '
+                          : ''}
+                      {reference.name}
+                    </span>
+                    <Button
+                      small
+                      title="保存参考素材"
+                      aria-label={`保存参考素材 ${reference.name}`}
+                      onClick={() => save(reference)}
+                    >
+                      <Download size={14} />
+                    </Button>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          )}
         </Modal>
       )}
       <NoticeToast key={notice.sequence} message={notice.message} />

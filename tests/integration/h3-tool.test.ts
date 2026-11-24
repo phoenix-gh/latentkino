@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -182,13 +182,117 @@ test.each(['png', 'mp4', 'wav'])(
   },
 );
 
-test('旧收藏按原结果补回实际提交的提示词，来源缺失时仍保留收藏', async () => {
+test.each(['h3-video', 'h3-image'] as const)(
+  '收藏 %s 独立保留实际提交的参考素材和顺序',
+  async (kind) => {
+    const { db, assets, tool } = fixture();
+    const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '复现作品' });
+    const first = await assets.media.writeBuffer(Buffer.from('reference one'), '.png');
+    const last = await assets.media.writeBuffer(Buffer.from('reference two'), '.jpg');
+    const output = await assets.media.writeBuffer(
+      Buffer.from('result'),
+      kind === 'h3-video' ? '.mp4' : '.png',
+    );
+    const media: ToolMedia[] = [first, last].map((file, index) => ({
+      fileId: file.id,
+      name: '参考' + index,
+      kind: 'image',
+    }));
+    db.put('job', job.id, {
+      ...job,
+      status: 'succeeded',
+      snapshot: {
+        ...job.snapshot,
+        tool: { kind, media, input: { ...DEFAULT_H3_INPUT, mode: 'FL2VA' } },
+      },
+    });
+    const result = db.put(
+      'result',
+      randomUUID(),
+      { jobId: job.id, fileId: output.id },
+      undefined,
+      job.id,
+    ).data;
+    const favorites = new FavoritesService(db, assets.media);
+    const saved = await favorites.add({ resultId: result.id });
+    expect(saved.references?.map((reference) => reference.name)).toEqual(
+      media.map((reference) => reference.name),
+    );
+    expect(saved.references?.map((reference) => reference.role)).toEqual(
+      kind === 'h3-video' ? ['first', 'last'] : [undefined, undefined],
+    );
+    const paths = saved.references!.map((reference, index) => {
+      expect(reference.fileId).not.toBe(media[index].fileId);
+      return assets.media.resolve(reference.fileId);
+    });
+    await tool.remove({ jobId: job.id });
+    expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual([
+      'reference one',
+      'reference two',
+    ]);
+    expect(new FavoritesService(db, assets.media).list()[0].references).toEqual(saved.references);
+    await favorites.remove({ favoriteId: saved.id });
+    expect(paths.some((path) => existsSync(path))).toBe(false);
+    expect(existsSync(join(first.root, first.relativePath))).toBe(true);
+  },
+);
+
+test('参考文件缺失时撤回收藏的所有副本，修复后可重试', async () => {
+  const { root, db, assets, tool } = fixture();
+  const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '复制失败' });
+  const output = await assets.media.writeBuffer(Buffer.from('result'), '.mp4');
+  const reference = await assets.media.writeBuffer(Buffer.from('reference'), '.png');
+  const fileRecord = db.require('file', reference.id);
+  db.remove('file', reference.id);
+  db.put('job', job.id, {
+    ...job,
+    status: 'succeeded',
+    snapshot: {
+      ...job.snapshot,
+      tool: {
+        ...job.snapshot.tool,
+        media: [{ fileId: reference.id, name: '参考', kind: 'image' }],
+      },
+    },
+  });
+  const result = db.put(
+    'result',
+    randomUUID(),
+    { jobId: job.id, fileId: output.id },
+    undefined,
+    job.id,
+  ).data;
+  const favorites = new FavoritesService(db, assets.media);
+  const files = db.list('file');
+  await expect(favorites.add({ resultId: result.id })).rejects.toThrow();
+  expect(favorites.list()).toEqual([]);
+  expect(db.list('file')).toEqual(files);
+  expect(
+    readdirSync(join(root, 'media'), { recursive: true, withFileTypes: true }).filter((entry) =>
+      entry.isFile(),
+    ),
+  ).toHaveLength(2);
+  db.put('file', reference.id, fileRecord);
+  expect((await favorites.add({ resultId: result.id })).references).toHaveLength(1);
+});
+
+test('旧收藏按原结果补回实际提交的提示词和参考素材，来源缺失时仍保留收藏', async () => {
   const { db, assets, tool } = fixture();
   const job = await tool.create({ ...DEFAULT_H3_INPUT, prompt: '原始草稿' });
   const prompt = '实际提交的第一行\n第二行';
-  db.put('job', job.id, { ...job, status: 'succeeded', snapshot: { ...job.snapshot, prompt } });
+  const reference = await assets.media.writeBuffer(Buffer.from('legacy reference'), '.png');
+  const media = [
+    { fileId: reference.id, name: '旧参考', kind: 'image' },
+    { fileId: randomUUID(), name: '已删除参考', kind: 'image' },
+  ];
+  db.put('job', job.id, {
+    ...job,
+    status: 'succeeded',
+    snapshot: { ...job.snapshot, prompt, tool: { ...job.snapshot.tool, media } },
+  });
   const resultId = randomUUID();
-  db.put('result', resultId, { jobId: job.id }, undefined, job.id);
+  const output = await assets.media.writeBuffer(Buffer.from('legacy output'), '.mp4');
+  db.put('result', resultId, { jobId: job.id, fileId: output.id }, undefined, job.id);
   const legacy = { name: '旧收藏', kind: 'video', fileId: randomUUID() };
   const recovered = db.put('favorite', randomUUID(), {
     ...legacy,
@@ -196,10 +300,13 @@ test('旧收藏按原结果补回实际提交的提示词，来源缺失时仍�
   }).data;
   const missing = db.put('favorite', randomUUID(), { ...legacy, sourceKey: 'missing' }).data;
   new FavoritesService(db, assets.media);
-  db.remove('result', resultId);
-  db.remove('job', job.id);
+  await tool.remove({ jobId: job.id });
   const favorites = new FavoritesService(db, assets.media).list();
-  expect(favorites.find((item) => item.id === recovered.id)?.prompt).toBe(prompt);
+  expect(favorites.find((item) => item.id === recovered.id)).toMatchObject({
+    prompt,
+    references: [media[0]],
+  });
+  expect(readFileSync(assets.media.resolve(reference.id), 'utf8')).toBe('legacy reference');
   expect(favorites.find((item) => item.id === missing.id)).toMatchObject({
     fileId: legacy.fileId,
     prompt: '',

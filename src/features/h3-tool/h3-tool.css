@@ -151,6 +151,29 @@
   .modal-body:has(> .favorite-detail) {
     padding: 14px;
   }
+  .favorite-references {
+    margin-top: 1rem;
+  }
+  .favorite-references ol {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  }
+  .favorite-references li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.35rem;
+    align-items: center;
+    overflow-wrap: anywhere;
+  }
+  .favorite-references :is(img, video, audio) {
+    grid-column: 1 / -1;
+    width: 100%;
+    max-height: 10rem;
+    object-fit: contain;
+  }
   .favorite-detail {
     --preview-height: min(56dvh, 460px);
     display: grid;
