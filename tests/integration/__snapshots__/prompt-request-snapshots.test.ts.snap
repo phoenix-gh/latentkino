@@ -3962,7 +3962,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
         "label": "简介语言",
         "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
         "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
-        "source": "当前视频封面页选的语言",
+        "source": "「发布视频」页选的语言",
         "variants": undefined,
       },
       {
@@ -4067,7 +4067,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
         "label": "简介语言",
         "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
         "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
-        "source": "当前视频封面页选的语言",
+        "source": "「发布视频」页选的语言",
         "variants": undefined,
       },
       {
@@ -4081,7 +4081,7 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
         "label": "原文语言",
         "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
         "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
-        "source": "封面页的主语言",
+        "source": "「发布视频」页的主语言",
         "variants": undefined,
       },
       {
@@ -7837,7 +7837,7 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
       "label": "简介语言",
       "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
       "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
-      "source": "当前视频封面页选的语言",
+      "source": "「发布视频」页选的语言",
       "variants": undefined,
     },
     {
@@ -7851,7 +7851,7 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
       "label": "原文语言",
       "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
       "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
-      "source": "封面页的主语言",
+      "source": "「发布视频」页的主语言",
       "variants": undefined,
     },
     {

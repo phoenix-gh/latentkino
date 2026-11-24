@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "MK Video Studio · 视频号发布",
+  "version": "1.0.0",
+  "minimum_chrome_version": "148",
+  "description": "在视频号助手中，从 MK Video Studio 剪贴板填写发布资料和选择本机媒体。",
+  "permissions": ["clipboardRead"],
+  "host_permissions": ["file:///*"],
+  "message_serialization": "structured_clone",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://channels.weixin.qq.com/*"],
+      "js": ["publish.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

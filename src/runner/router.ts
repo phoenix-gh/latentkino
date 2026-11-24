@@ -489,6 +489,8 @@ export function createRouter(
       transitionSounds: () => editing.transitionSounds(),
       maskImage: (input: Parameters<EditingService['maskImage']>[0]) => editing.maskImage(input),
       get: (input: { videoId: string }) => editing.get(id(input.videoId)),
+      wechatPublishInfo: (input: { videoId: string }) =>
+        editing.wechatPublishInfo(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
       setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>

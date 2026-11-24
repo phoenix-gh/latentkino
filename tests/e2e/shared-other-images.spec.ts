@@ -81,7 +81,7 @@ test('上传其他图片，在封面和剪辑图文轨复用同一个版本', as
         (version) => version.id === library.assets[0].adoptedVersionId,
       )!.fileId;
 
-      await page.getByRole('button', { name: '封面', exact: true }).click();
+      await page.getByRole('button', { name: '发布视频', exact: true }).click();
       await page.getByRole('tab', { name: '元素' }).click();
       await page.getByRole('button', { name: '添加图片' }).click();
       await page.getByRole('menuitem', { name: '项目素材' }).click();

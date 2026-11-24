@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>发表表单测试</title>
+  <wujie-app></wujie-app>
+  <template id="form">
+    <input type="file" accept="video/mp4" />
+    <video></video>
+    <section></section>
+    <button id="submit">发表</button>
+    <output id="submits">0</output>
+    <output id="early-confirms">0</output>
+  </template>
+  <template id="details">
+    <div contenteditable data-placeholder="添加描述"></div>
+    <input placeholder="填写短标题有机会获得更多流量" />
+    <div class="vertical-cover-wrap">
+      <button class="edit-btn">编辑个人主页卡片</button><img alt="个人主页封面" />
+    </div>
+    <div class="horizon-cover-wrap">
+      <button class="edit-btn">编辑分享卡片</button><img alt="分享封面" />
+    </div>
+  </template>
+  <template id="cover">
+    <div class="img-recommend-wrap" hidden>
+      <span class="btn-directly-edit"><button>直接编辑</button></span>
+    </div>
+    <div class="weui-desktop-dialog" hidden>
+      <h3 class="weui-desktop-dialog__title"></h3>
+      <div class="single-cover-uploader-wrap">
+        <input type="file" accept="image/*" /><img alt="新封面" />
+      </div>
+      <div class="weui-desktop-dialog__ft"><button>确认</button></div>
+    </div>
+  </template>
+  <script>
+    const form = document.querySelector('wujie-app').attachShadow({ mode: 'open' });
+    const portrait = new URLSearchParams(location.search).has('portrait');
+    form.append(document.querySelector('#form').content.cloneNode(true));
+    form.append(document.querySelector('#cover').content.cloneNode(true));
+    const dialog = form.querySelector('.weui-desktop-dialog');
+    const selectedCover = dialog.querySelector('img');
+    const recommendation = form.querySelector('.img-recommend-wrap');
+    let activeCard;
+    const videoInput = form.querySelector('input');
+    videoInput.addEventListener('change', () => {
+      form.querySelector('video').src = URL.createObjectURL(videoInput.files[0]);
+      // 模拟选择视频后才出现的描述、短标题和封面编辑入口。
+      setTimeout(() => {
+        form
+          .querySelector('section')
+          .replaceChildren(document.querySelector('#details').content.cloneNode(true));
+        if (portrait) form.querySelector('.horizon-cover-wrap').remove();
+      }, 100);
+    });
+    form.addEventListener('click', (event) => {
+      if (!event.target.matches('.edit-btn')) return;
+      activeCard = event.target.parentElement;
+      dialog.querySelector('h3').textContent = portrait ? '编辑封面' : event.target.textContent;
+      dialog.querySelector('input').value = '';
+      selectedCover.removeAttribute('src');
+      if (activeCard.matches('.horizon-cover-wrap')) {
+        recommendation.hidden = false;
+        return;
+      }
+      dialog.hidden = false;
+    });
+    recommendation.querySelector('button').addEventListener('click', () => {
+      recommendation.hidden = true;
+      dialog.hidden = false;
+    });
+    dialog.querySelector('input').addEventListener('change', (event) => {
+      selectedCover.src = URL.createObjectURL(event.target.files[0]);
+      if (portrait) {
+        // 竖屏编辑器先显示本地原图，裁切预览仍在生成，此时微信会忽略确认。
+        const mask = document.createElement('div');
+        mask.className = 'setting-cover-mask';
+        mask.textContent = '正在生成封面';
+        dialog.append(mask);
+        setTimeout(() => mask.remove(), 750);
+      }
+    });
+    dialog.querySelector('button').addEventListener('click', () => {
+      if (dialog.querySelector('.setting-cover-mask')) {
+        form.querySelector('#early-confirms').textContent = '1';
+        return;
+      }
+      activeCard.querySelector('img').src = selectedCover.src;
+      dialog.hidden = true;
+    });
+    form.querySelector('#submit').addEventListener('click', () => {
+      form.querySelector('#submits').textContent = '1';
+    });
+  </script>
+</html>

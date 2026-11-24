@@ -1,4 +1,11 @@
-import { assert, STAGES, STAGE_LABELS, type Video, type Stage } from './domain';
+import {
+  assert,
+  PUBLISH_VIDEO_LABEL,
+  STAGES,
+  STAGE_LABELS,
+  type Video,
+  type Stage,
+} from './domain';
 export type ProductionMode = 'continuous' | 'storyboard' | 'free' | 'cinematic';
 /** 项目级制作方式：新建项目时二选一，项目里新建的视频都用它（持续镜头不再新建）。 */
 export type ProjectProductionMode = 'free' | 'storyboard';
@@ -20,18 +27,18 @@ export function getProductionFlow(video: Pick<Video, 'productionMode'>) {
     'NOT_SUPPORTED',
     '此制作方式尚未开放。',
   );
-  // 自由创作不写脚本，只有素材、视频创作、成片剪辑、封面四步，页面复用故事创作的工作台。
+  // 自由创作复用故事创作的工作台，从素材直接进入视频创作。
   if (mode === 'free')
     return {
       mode,
       stages: ['assets', 'storyboard', 'export', 'cover'] as readonly Stage[],
-      labels: ['素材', '视频创作', '成片剪辑', '封面'],
+      labels: ['素材', '视频创作', '成片剪辑', PUBLISH_VIDEO_LABEL],
     };
   return mode === 'continuous'
     ? {
         mode,
         stages: ['brief', 'plan', 'export', 'cover'] as readonly Stage[],
-        labels: ['创意开发', '视频生成', '成片剪辑', '封面'],
+        labels: ['创意开发', '视频生成', '成片剪辑', PUBLISH_VIDEO_LABEL],
       }
     : {
         mode,

@@ -553,13 +553,13 @@ export const VARIABLES = {
   description_languages: {
     label: '简介语言',
     description: '要写或要翻译成的标题和简介语言，代码加名称，如 en（英语）、ja（日语）。',
-    source: '当前视频封面页选的语言',
+    source: '「发布视频」页选的语言',
     format: 'text',
   },
   main_language: {
     label: '原文语言',
     description: '翻译简介时的原文语言（主语言），代码加名称，如 zh-Hans（简体中文）。',
-    source: '封面页的主语言',
+    source: '「发布视频」页的主语言',
     format: 'text',
   },
   main_title: {

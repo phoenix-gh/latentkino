@@ -28,7 +28,7 @@ async function open(fixture: Fixture): Promise<{ app: ElectronApplication; page:
   fixture.db.put('video', old.id, { ...old, productionMode: 'storyboard' }, old.revision);
   const app = await launchDesktop(fixture.root);
   const page = await app.firstWindow();
-  await page.getByRole('button', { name: '封面', exact: true }).click();
+  await page.getByRole('button', { name: '发布视频', exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => !!(window as any).__coverStage?.findOne('#headline')))
     .toBe(true);

@@ -30,7 +30,7 @@ function coverService(fixture: Fixture) {
 }
 
 async function openCover(page: Page) {
-  await page.getByRole('button', { name: '封面', exact: true }).click();
+  await page.getByRole('button', { name: '发布视频', exact: true }).click();
   await expect(page.getByRole('img', { name: '封面预览' })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => !!(window as any).__coverStage?.findOne('#headline')))

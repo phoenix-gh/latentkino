@@ -9,9 +9,14 @@
  */
 import { uiText } from '../../renderer/i18n/text';
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Download, LayoutTemplate, Redo2, Undo2 } from 'lucide-react';
+import { Check, ChevronDown, Copy, Download, LayoutTemplate, Redo2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import type { Settings, Video, Workspace } from '../../shared/domain';
+import {
+  PUBLISH_VIDEO_LABEL,
+  type Settings,
+  type Video,
+  type Workspace,
+} from '../../shared/domain';
 import {
   applyLayoutPreset,
   COVER_EXPORTS,
@@ -304,7 +309,7 @@ function CoverEditor({
     // 离开前先保存；保存失败时让用户决定是否放弃修改离开，不把页面卡住。
     setGuard((next) => {
       flushSave().then(next, async () => {
-        if (await confirmAction(uiText('封面的修改没有保存成功。放弃修改并离开？'))) next();
+        if (await confirmAction(uiText('发布视频页的修改没有保存成功。放弃修改并离开？'))) next();
       });
     });
     return () => {
@@ -817,6 +822,18 @@ function CoverEditor({
     }
   }
 
+  function copyWechatPublishInfo() {
+    return runAction('copy-publish', async () => {
+      const info = await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
+      await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
+      const messages = [uiText('已复制视频号发布 JSON。')];
+      if (!info.videoPath)
+        messages.push(uiText('要带上成片路径，请先在「成片剪辑」导出当前版本。'));
+      if (!info.coverPath) messages.push(uiText('要带上封面路径，请先采用封面。'));
+      toast.success(messages.join(' '));
+    });
+  }
+
   // ---- 采用与导出 ----
 
   function renderFor(target: Platform) {
@@ -883,7 +900,7 @@ function CoverEditor({
     <div className="workbench cover-workbench">
       <div className="workbench-heading">
         <div className="cover-heading-title">
-          <h1>{uiText('封面')}</h1>
+          <h1>{uiText(PUBLISH_VIDEO_LABEL)}</h1>
           <p>
             {video.title} · {dirty ? uiText('保存中…') : uiText('已保存')}
             {cover.adoptedFileId ? uiText(' · 已采用') : ''}
@@ -948,6 +965,15 @@ function CoverEditor({
               </div>
             )}
           </span>
+          <Button
+            small
+            loading={pending === 'copy-publish'}
+            disabled={busy}
+            onClick={copyWechatPublishInfo}
+          >
+            <Copy size={15} />
+            {uiText('复制视频号发布 JSON')}
+          </Button>
         </div>
       </div>
 

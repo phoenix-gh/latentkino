@@ -21,6 +21,7 @@ export const STAGES = [
   'cover',
 ] as const;
 export type Stage = (typeof STAGES)[number];
+export const PUBLISH_VIDEO_LABEL = '发布视频';
 export const STAGE_LABELS = [
   '创意开发',
   '创意与脚本',
@@ -29,7 +30,7 @@ export const STAGE_LABELS = [
   '视频生成',
   '镜头验收',
   '成片剪辑',
-  '封面',
+  PUBLISH_VIDEO_LABEL,
 ];
 export type StageStatus = 'editing' | 'pending_confirmation' | 'confirmed' | 'needs_update';
 export interface Entity {

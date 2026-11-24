@@ -142,6 +142,7 @@ export const API_METHODS = {
     'ensureTail',
   ],
   editing: [
+    'wechatPublishInfo',
     'waveform',
     'transitionSounds',
     'maskImage',

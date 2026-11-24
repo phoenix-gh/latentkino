@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { basename, join } from 'node:path';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
+import { coverPublishTexts, MAIN_PUBLISH_LANGUAGE } from '../../shared/cover/publish';
 import type { StudioDb } from '../../storage/database';
 import type { MediaStore } from '../../storage/media-store';
 import { GraphicDraftMedia, type GraphicDraftUpdate } from './graphic-draft-media';
@@ -555,6 +556,66 @@ export class EditingService {
         ),
     };
   }
+  wechatPublishInfo(videoId: string) {
+    const video = this.db.require<Video>('video', videoId);
+    const cover = video.cover;
+    const publishText = cover && coverPublishTexts(cover)[MAIN_PUBLISH_LANGUAGE];
+    const description = publishText?.description ?? '';
+    const topics = Array.from(
+      description.matchAll(/(?:^|\s)#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*)/gu),
+      (match) => match[1],
+    );
+    // 发布页可以直接打开，只读取已保存的剪辑，不为尚未剪辑的视频创建时间轴。
+    const savedEdit = this.db.list<EditDocument>('edit', videoId)[0];
+    const signature = savedEdit && editSignature(upgradeSubtitleTracks(savedEdit));
+    const completedExports = savedEdit
+      ? this.db
+          .list<EditOutput>('edit_output', videoId)
+          .filter(
+            (output) =>
+              output.signature === signature &&
+              output.editId === savedEdit.id &&
+              output.purpose === 'export' &&
+              output.status === 'succeeded' &&
+              output.fileId,
+          )
+      : [];
+    let videoPath = '';
+    for (const output of completedExports) {
+      const path = this.publishFilePath(output.fileId);
+      if (!path) continue;
+      videoPath = path;
+      // 默认导出包含字幕。只有无字幕版本可用时，也可以直接拿来发布。
+      if (output.includeSubtitles !== false) break;
+    }
+    return {
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'wechat-channels',
+      shortTitle: publishText?.title.trim() || video.title,
+      description,
+      topics: [...new Set(topics)],
+      videoPath,
+      coverPath: this.publishFilePath(cover?.adoptedFileId),
+    };
+  }
+
+  private publishFilePath(fileId: string | undefined): string {
+    if (!fileId) return '';
+    try {
+      return this.media.resolve(fileId);
+    } catch (error) {
+      // 数据迁移或手工移走文件后仍可复制文案，但不能给插件一个失效的路径。
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        ['NOT_FOUND', 'ENOENT', 'ENOTDIR'].includes(String(error.code))
+      )
+        return '';
+      throw error;
+    }
+  }
+
   save(input: EditDocument): EditDocument {
     const old = this.db.require<EditDocument>('edit', input.id);
     assert(old.videoId === input.videoId, 'VIDEO_MISMATCH');

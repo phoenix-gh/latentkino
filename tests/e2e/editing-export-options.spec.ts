@@ -1,6 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { defaultCoverTemplate, emptyVideoCover } from '../../src/shared/cover';
 import {
   withContinuousFixture,
   createFrameFixture,
@@ -43,7 +44,7 @@ async function openAlignedMenu(page: Page, name: string, side: 'bottom' | 'top')
     .toEqual({ width: 160, rightAligned: true, gap: 4, insideWindow: true });
 }
 
-test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字幕轨', async () =>
+test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字幕轨并复制视频号发布 JSON', async () =>
   withContinuousFixture(async (fixture) => {
     const segment = fixture.projects.workspace(fixture.video.id).segments[0];
     const result = await seedResult(
@@ -67,10 +68,58 @@ test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字�
       ...editor.get(fixture.video.id).document,
       subtitles: [{ id: 'subtitle', startUs: 0, endUs: 500000, text: 'Hello world!' }],
     });
+    const coverImage = await fixture.assets.media.importFile(
+      resolve('tests/fixtures/visuals/forest.png'),
+    );
+    const cover = emptyVideoCover(defaultCoverTemplate(fixture.project.name), fixture.video.title);
+    const description = '小狐狸说：“到了！”\n#原创动画 #动画短片 #原创动画';
+    const shortTitle = '小狐狸第一次看海';
+    fixture.db.put(
+      'video',
+      fixture.video.id,
+      {
+        ...fixture.video,
+        cover: {
+          ...cover,
+          adoptedFileId: coverImage.id,
+        },
+      },
+      fixture.video.revision,
+    );
     const app = await launchDesktop(fixture.root);
     try {
       const page = await app.firstWindow();
+      const publishPage = page.getByRole('button', { name: '发布视频', exact: true });
+      await publishPage.click();
+      await expect(page.getByRole('heading', { name: '发布视频', exact: true })).toBeVisible();
+      // 捕获交给剪贴板的原文，让桌面测试不改动用户剪贴板里的内容。
+      const clipboard = await page.evaluateHandle(() => {
+        const capture = { text: '' };
+        navigator.clipboard.writeText = async (text) => {
+          capture.text = text;
+        };
+        return capture;
+      });
+      const copyButton = page.getByRole('button', { name: '复制视频号发布 JSON' });
+      await page.getByLabel('发布标题（简体中文）').fill(shortTitle);
+      await page.getByLabel('视频简介（简体中文）').fill(description);
+      await copyButton.click();
+      await expect(
+        page.getByText(/已复制视频号发布 JSON。.*在「成片剪辑」导出当前版本/),
+      ).toBeVisible();
+      const expectedInfo = {
+        source: 'mk-video-studio',
+        version: 1,
+        platform: 'wechat-channels',
+        shortTitle,
+        description,
+        topics: ['原创动画', '动画短片'],
+        videoPath: '',
+        coverPath: fixture.assets.media.resolve(coverImage.id),
+      };
+      expect(JSON.parse((await clipboard.jsonValue()).text)).toEqual(expectedInfo);
       await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      await expect(copyButton).toHaveCount(0);
       for (const name of ['自动生成字幕', '导出成片']) {
         const group = page.locator('.split-button-group').filter({
           has: page.getByRole('button', { name, exact: true }),
@@ -155,6 +204,13 @@ test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字�
       expect(state.document.subtitles).toHaveLength(1);
       expect(state.outputs.at(-1)?.includeSubtitles).toBe(false);
       await expect(page.getByRole('button', { name: '导出成片', exact: true })).toBeEnabled();
+      await publishPage.click();
+      await copyButton.click();
+      await expect(page.getByText('已复制视频号发布 JSON。', { exact: true })).toBeVisible();
+      expect(JSON.parse((await clipboard.jsonValue()).text)).toEqual({
+        ...expectedInfo,
+        videoPath: fixture.assets.media.resolve(state.outputs.at(-1)!.fileId!),
+      });
     } finally {
       await app.close();
     }
