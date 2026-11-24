@@ -22,7 +22,7 @@ export const LIST_SOURCE_BY_KIND: Record<ListBinding['mediaKind'], string> = {
 
 type NodeLink = [string, number];
 
-function isNodeLink(template: ApiWorkflow, value: unknown): value is NodeLink {
+export function isNodeLink(template: ApiWorkflow, value: unknown): value is NodeLink {
   return (
     Array.isArray(value) &&
     value.length === 2 &&

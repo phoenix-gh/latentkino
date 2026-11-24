@@ -1,3 +1,4 @@
+import { compactDefinitions, type NodeDefinitions } from '../features/workflows/canvas-conversion';
 import { supportsModelCapability } from '../shared/model-capabilities';
 import { resolveComfyServiceId } from '../shared/comfy-service-selection';
 import { colabScriptActions, type ColabScriptAction } from '../shared/colab-scripts';
@@ -810,6 +811,31 @@ export function createRouter(
       },
     },
     workflows: {
+      nodeDefinitions: async ({
+        serviceId,
+        refresh = false,
+      }: {
+        serviceId: string;
+        refresh?: boolean;
+      }) => {
+        const service = settings.resolveComfy(serviceId);
+        const cacheKey = 'workflow-node-definitions:' + service.id;
+        const cached = db.get<{ baseUrl: string; definitions: NodeDefinitions }>(
+          'preference',
+          cacheKey,
+        )?.data;
+        if (!refresh) return cached?.baseUrl === service.baseUrl ? cached.definitions : {};
+        assert(
+          !service.runningHub,
+          'RUNNINGHUB_UNVERIFIABLE',
+          'RunningHub 工作流请使用平台提供的 API 文件。',
+        );
+        const info = await new ComfyClient(service).json('/object_info');
+        const definitions = compactDefinitions(info);
+        assert(Object.keys(definitions).length, 'COMFY_INVALID_RESPONSE', '服务没有返回节点定义。');
+        db.put('preference', cacheKey, { baseUrl: service.baseUrl, definitions });
+        return definitions;
+      },
       remove: (input: { workflowId: string; revision: number }) => workflows.remove(input),
       autoBind: (input: Parameters<WorkflowAutoBinder['analyze']>[0]) =>
         new WorkflowAutoBinder(settings, llm, db).analyze(input),

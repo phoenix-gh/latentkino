@@ -352,6 +352,8 @@ export interface Workflow extends Entity {
   outputType: 'image' | 'video' | 'audio';
   modes: Mode[];
   template: ApiWorkflow;
+  /** 普通 JSON 的原始画布只用于显示布局；执行和参数修改以 template 为准。 */
+  sourceCanvas?: import('../features/workflows/canvas-workflow').CanvasWorkflow;
   mappings: Mapping[];
   listBindings?: ListBinding[];
   modelDependencies?: import('../features/workflows/model-dependencies').ModelDependency[];

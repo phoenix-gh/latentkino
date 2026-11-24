@@ -22,6 +22,9 @@ import { mergeSuggestedBindings } from './binding-merge';
 import { bindingGaps } from './binding-rules';
 import { detectListBindings, listBindingTargets } from './list-bindings';
 import { detectOutputNodes, parseApiWorkflow } from './template-nodes';
+import { pairedTemplateMatches, readWorkflowFile, type CanvasWorkflow } from './canvas-workflow';
+import { convertCanvas, type NodeDefinitions } from './canvas-conversion';
+import { WorkflowGraph } from './editor/WorkflowGraph';
 import { CapabilitySection, OutputNodeSection } from './editor/CapabilitySection';
 import { ListBindingSection } from './editor/ListBindingSection';
 import { ParameterBindingSection } from './editor/ParameterBindingSection';
@@ -101,10 +104,15 @@ export function WorkflowEditor({
     workflow ? { ...workflow, listBindings: workflow.listBindings ?? [] } : newWorkflowDraft(),
   );
   const [json, setJson] = useState(workflow ? JSON.stringify(workflow.template, null, 2) : '');
+  const [sourceCanvas, setSourceCanvas] = useState(workflow?.sourceCanvas);
+  const [conversionProblems, setConversionProblems] = useState<string[]>([]);
+  const [showJson, setShowJson] = useState(!workflow);
+  const [importRevision, setImportRevision] = useState(0);
   const [durationOptionsText, setDurationOptionsText] = useState(
     workflow?.durationOptions.join(', ') ?? '',
   );
   const [section, setSection] = useState('general');
+  const [activeBinding, setActiveBinding] = useState<string | null>(null);
   const [analysisModel, setAnalysisModel] = useState(() => defaultAnalysisModel(settings));
   const [analysis, setAnalysis] = useState<BindingAnalysis | null>(null);
 
@@ -127,6 +135,8 @@ export function WorkflowEditor({
   const usesRunningHub =
     settings.services.find((service) => service.id === effectiveServiceId)?.runningHub === true;
   const nodeCount = Object.keys(template).length;
+  const documentVersion = useRef({ json, sourceCanvas, effectiveServiceId });
+  documentVersion.current = { json, sourceCanvas, effectiveServiceId };
   const listBindings = draft.listBindings ?? [];
   const detectedLists = useMemo(() => detectListBindings(template), [template]);
   const gaps = bindingGaps(draft);
@@ -151,19 +161,32 @@ export function WorkflowEditor({
    * 载入新的工作流文本。首次得到有效模板时自动勾选保存类输出节点，
    * 并启用识别出的参考图列表，用户仍可在对应区域停用或调整。
    */
-  function applyJson(text: string) {
+  function applyJson(text: string, imported = false, outputs: string[] = []) {
     setJson(text);
     const parsed = parseApiWorkflow(text);
     if (!parsed || !Object.keys(parsed).length) return;
     setDraft((current) => {
       const next = { ...current };
-      if (!current.outputNodes.length) next.outputNodes = detectOutputNodes(parsed);
-      if (!current.listBindings?.length) {
+      if (imported) {
+        const sameNode = (id: string) =>
+          parsed[id] && parsed[id].class_type === template[id]?.class_type;
+        next.outputNodes = current.outputNodes.filter(sameNode);
+        next.mappings = current.mappings.filter(
+          (mapping) =>
+            sameNode(mapping.nodeId) && Object.hasOwn(parsed[mapping.nodeId].inputs, mapping.input),
+        );
+        next.listBindings = current.listBindings?.filter(
+          (binding) => sameNode(binding.nodeId) && sameNode(binding.loader.nodeId),
+        );
+      }
+      if (!next.outputNodes.length)
+        next.outputNodes = outputs.length ? outputs : detectOutputNodes(parsed);
+      if (!next.listBindings?.length) {
         const imageLists = detectListBindings(parsed).filter(
           (binding) => binding.mediaKind === 'image',
         );
         next.listBindings = imageLists;
-        next.mappings = withoutListTargets(parsed, current.mappings, imageLists);
+        next.mappings = withoutListTargets(parsed, next.mappings, imageLists);
       }
       return next;
     });
@@ -173,7 +196,17 @@ export function WorkflowEditor({
     patch({ listBindings: next, mappings: withoutListTargets(template, draft.mappings, next) });
   }
 
-  function importJson() {
+  function acceptCanvas(canvas: CanvasWorkflow, definitions: NodeDefinitions) {
+    const result = convertCanvas(canvas, definitions);
+    setSourceCanvas(canvas);
+    setConversionProblems(result.problems);
+    setShowJson(false);
+    if (result.template)
+      applyJson(JSON.stringify(result.template, null, 2), true, result.outputNodes);
+    else setJson('');
+  }
+
+  function importJson(companion = false) {
     return view.run(async () => {
       const selected = await unwrap(
         window.studio.desktop.chooseFiles({
@@ -182,9 +215,74 @@ export function WorkflowEditor({
           extensions: ['json'],
         }),
       );
-      if (selected)
-        applyJson(await unwrap(window.studio.desktop.readJson({ path: selected.paths[0] })));
+      if (!selected) return;
+      const text = await unwrap(window.studio.desktop.readJson({ path: selected.paths[0] }));
+      const file = readWorkflowFile(text);
+      if (
+        companion &&
+        (file.kind !== 'api' ||
+          !sourceCanvas ||
+          !pairedTemplateMatches(sourceCanvas, file.template))
+      )
+        throw new Error('请选择同一张画布的 API 导出文件，节点编号和类型需要对应。');
+      if (file.kind === 'api') {
+        if (!companion) setSourceCanvas(undefined);
+        setConversionProblems([]);
+        setShowJson(false);
+        applyJson(text, true);
+      } else {
+        let definitions: NodeDefinitions = {};
+        if (effectiveServiceId && !usesRunningHub && window.studio.workflows.nodeDefinitions) {
+          const cached = await window.studio.workflows
+            .nodeDefinitions({ serviceId: effectiveServiceId })
+            .catch(() => undefined);
+          if (cached?.ok) definitions = cached.value;
+        }
+        acceptCanvas(file.canvas, definitions);
+      }
+      setImportRevision((revision) => revision + 1);
     });
+  }
+
+  function syncDefinitions() {
+    return view.run(async () => {
+      if (!effectiveServiceId || !sourceCanvas) return;
+      const definitions = await unwrap(
+        window.studio.workflows.nodeDefinitions({ serviceId: effectiveServiceId, refresh: true }),
+      );
+      const current = documentVersion.current;
+      if (
+        current.sourceCanvas !== sourceCanvas ||
+        current.effectiveServiceId !== effectiveServiceId ||
+        current.json !== json
+      )
+        return;
+      acceptCanvas(sourceCanvas, definitions);
+    });
+  }
+
+  function editConstant(nodeId: string, input: string, value: string | number | boolean) {
+    const node = template[nodeId];
+    const changed = {
+      ...template,
+      [nodeId]: { ...node, inputs: { ...node.inputs, [input]: value } },
+    };
+    setJson(JSON.stringify(changed, null, 2));
+  }
+
+  function bindInput(nodeId: string, input: string, source: string) {
+    const mappings = draft.mappings.filter(
+      (mapping) => mapping.nodeId !== nodeId || mapping.input !== input,
+    );
+    if (source)
+      mappings.push({
+        nodeId,
+        input,
+        source,
+        transform: 'identity',
+        ...(source === 'referenceImages' ? { referenceIndex: 0 } : {}),
+      });
+    patch({ mappings });
   }
 
   /**
@@ -196,7 +294,11 @@ export function WorkflowEditor({
       const fetched = await unwrap(
         window.studio.cloud.runningHubWorkflow({ workflowId: runningHubId }),
       );
-      applyJson(JSON.stringify(fetched.template, null, 2));
+      setSourceCanvas(undefined);
+      setConversionProblems([]);
+      setShowJson(false);
+      setImportRevision((revision) => revision + 1);
+      applyJson(JSON.stringify(fetched.template, null, 2), true);
       setDraft((current) => ({
         ...current,
         runningHubWorkflowId: fetched.workflowId,
@@ -240,9 +342,13 @@ export function WorkflowEditor({
         throw new Error('请填写工作流名称。');
       }
       const parsed = parseApiWorkflow(json);
-      if (!parsed) {
+      if (conversionProblems.length || !parsed || !Object.keys(parsed).length) {
         setSection('workflow');
-        throw new Error('请导入或粘贴有效的 API 格式工作流 JSON。');
+        throw new Error(
+          conversionProblems.length
+            ? '画布可预览。请同步节点定义或补充同一工作流的 API 文件后保存。'
+            : '请导入或粘贴有效的 API 格式工作流 JSON。',
+        );
       }
       if (draft.mappings.some((mapping) => !!mapping.nodeId !== !!mapping.input)) {
         setSection('parameters');
@@ -256,6 +362,7 @@ export function WorkflowEditor({
       const result = await window.studio.workflows.save({
         ...draft,
         template: parsed,
+        sourceCanvas,
         mappings,
         modelDependencies: dependencies,
         durationOptions,
@@ -354,12 +461,18 @@ export function WorkflowEditor({
           />
         </TabsContent>
         <TabsContent className="workflow-editor-page" value="workflow" keepMounted>
-          <section className="workflow-editor-section" aria-label="API 格式工作流">
+          <section className="workflow-editor-section" aria-label="工作流文件">
             <div className="workflow-editor-section-heading">
-              <h3>API 格式工作流</h3>
-              <span className="muted">{nodeCount ? `已识别 ${nodeCount} 个节点` : '尚未导入'}</span>
+              <h3>工作流文件</h3>
+              <span className="muted">
+                {nodeCount
+                  ? `${nodeCount} 个执行节点`
+                  : sourceCanvas
+                    ? `${sourceCanvas.nodes.length} 个画布节点`
+                    : '尚未导入'}
+              </span>
               {!usesRunningHub && (
-                <Button small onClick={importJson}>
+                <Button small onClick={() => importJson()}>
                   <Upload size={14} />
                   选择 JSON 文件
                 </Button>
@@ -390,24 +503,82 @@ export function WorkflowEditor({
                 ，任务会提交到这个工作流；该工作流需在 RunningHub 上保存并手动运行过一次。
               </p>
             )}
-            <Textarea
-              className="code-input"
-              aria-label="工作流 API JSON"
-              rows={5}
-              value={json}
-              onChange={(event) => applyJson(event.target.value)}
-              placeholder={
-                usesRunningHub
-                  ? '填写 RunningHub 工作流 ID 后点“获取工作流”'
-                  : '粘贴 ComfyUI 导出的 API 格式工作流 JSON'
-              }
-            />
+            {conversionProblems.length > 0 && (
+              <div className="graph-source-status">
+                <details>
+                  <summary>待转换 · 查看 {conversionProblems.length} 项原因</summary>
+                  <ul>
+                    {conversionProblems.map((message) => (
+                      <li key={message}>{message}</li>
+                    ))}
+                  </ul>
+                </details>
+                <div className="row">
+                  <Button
+                    small
+                    disabled={!effectiveServiceId || usesRunningHub || view.busy}
+                    title="从已连接的 ComfyUI 获取节点定义"
+                    onClick={syncDefinitions}
+                  >
+                    同步节点定义
+                  </Button>
+                  <Button small disabled={view.busy} onClick={() => importJson(true)}>
+                    补充 API 文件
+                  </Button>
+                </div>
+              </div>
+            )}
+            {section === 'workflow' && (nodeCount > 0 || sourceCanvas) && (
+              <WorkflowGraph
+                key={importRevision}
+                template={template}
+                canvas={sourceCanvas}
+                outputNodes={draft.outputNodes}
+                mappings={draft.mappings}
+                lists={listBindings}
+                onConstant={editConstant}
+                onBinding={bindInput}
+                onParameters={(source) => {
+                  setSection('parameters');
+                  setActiveBinding(source);
+                }}
+              />
+            )}
+            {!conversionProblems.length && (
+              <details
+                className="graph-json"
+                open={showJson}
+                onToggle={(event) => setShowJson(event.currentTarget.open)}
+              >
+                <summary>API JSON</summary>
+                <Textarea
+                  className="code-input"
+                  aria-label="工作流 API JSON"
+                  rows={5}
+                  value={json}
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    const parsed = parseApiWorkflow(text);
+                    if (sourceCanvas && parsed && !pairedTemplateMatches(sourceCanvas, parsed))
+                      setSourceCanvas(undefined);
+                    applyJson(text);
+                  }}
+                  placeholder={
+                    usesRunningHub
+                      ? '填写 RunningHub 工作流 ID 后点“获取工作流”'
+                      : '粘贴 ComfyUI 导出的 API 格式工作流 JSON'
+                  }
+                />
+              </details>
+            )}
           </section>
-          <OutputNodeSection
-            template={template}
-            outputNodes={draft.outputNodes}
-            onChange={(outputNodes) => patch({ outputNodes })}
-          />
+          {!conversionProblems.length && (
+            <OutputNodeSection
+              template={template}
+              outputNodes={draft.outputNodes}
+              onChange={(outputNodes) => patch({ outputNodes })}
+            />
+          )}
         </TabsContent>
         <TabsContent className="workflow-editor-page" value="models">
           <ModelDependencySection
@@ -420,6 +591,8 @@ export function WorkflowEditor({
         </TabsContent>
         <TabsContent className="workflow-editor-page" value="parameters">
           <ParameterBindingSection
+            activeSource={activeBinding}
+            setActiveSource={setActiveBinding}
             template={template}
             draft={draft}
             onMappingsChange={(mappings) => patch({ mappings })}
@@ -427,6 +600,8 @@ export function WorkflowEditor({
           >
             {(fixedReferenceSettings) => (
               <ListBindingSection
+                activeSource={activeBinding}
+                setActiveSource={setActiveBinding}
                 fixedReferenceSettings={fixedReferenceSettings}
                 fixedMappings={draft.mappings.filter(
                   (mapping) => mapping.source === 'referenceImages',

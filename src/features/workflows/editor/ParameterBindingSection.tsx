@@ -25,6 +25,8 @@ const GROUPS: { key: BindingSourceInfo['group']; title: string }[] = [
 ];
 
 type ParameterBindingSectionProps = {
+  activeSource: string | null;
+  setActiveSource: (source: string | null) => void;
   template: ApiWorkflow;
   draft: Pick<Workflow, 'outputType' | 'modes' | 'mappings' | 'listBindings'>;
   onMappingsChange: (mappings: Mapping[]) => void;
@@ -33,14 +35,14 @@ type ParameterBindingSectionProps = {
 };
 
 export function ParameterBindingSection({
+  activeSource,
+  setActiveSource,
   template,
   draft,
   onMappingsChange,
   toolbar,
   children,
 }: ParameterBindingSectionProps) {
-  const [activeSource, setActiveSource] = React.useState<string | null>(null);
-
   // 只有含标量输入的节点可作为目标；连线输入由其他节点提供，写入会破坏工作流结构。
   const bindableNodes = Object.entries(template).filter(([, node]) =>
     Object.values(node.inputs ?? {}).some((value) => !isNodeLink(value)),

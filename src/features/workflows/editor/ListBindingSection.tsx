@@ -7,7 +7,7 @@ import { Badge } from '../../../components/ui/badge';
 import { Settings2 } from 'lucide-react';
 import { Button, Modal } from '../../../renderer/ui';
 import type { ApiWorkflow, ListBinding, Mapping } from '../../../shared/domain';
-import { existingSlots, slotInputName } from '../list-bindings';
+import { existingSlots, slotInputName, LIST_SOURCE_BY_KIND } from '../list-bindings';
 import { nodeDisplayName } from '../template-nodes';
 
 const MEDIA_LABELS: Record<ListBinding['mediaKind'], string> = {
@@ -21,6 +21,8 @@ function sameGroup(left: ListBinding, right: ListBinding) {
 }
 
 export function ListBindingSection({
+  activeSource,
+  setActiveSource,
   template,
   listBindings,
   detected,
@@ -28,6 +30,8 @@ export function ListBindingSection({
   fixedReferenceSettings,
   fixedMappings,
 }: {
+  activeSource: string | null;
+  setActiveSource: (source: string | null) => void;
   template: ApiWorkflow;
   listBindings: ListBinding[];
   detected: ListBinding[];
@@ -35,7 +39,9 @@ export function ListBindingSection({
   fixedReferenceSettings: React.ReactNode;
   fixedMappings: Mapping[];
 }) {
-  const [activeKind, setActiveKind] = React.useState<ListBinding['mediaKind'] | null>(null);
+  const activeKind = (Object.keys(MEDIA_LABELS) as ListBinding['mediaKind'][]).find(
+    (kind) => LIST_SOURCE_BY_KIND[kind] === activeSource,
+  );
   const statusId = React.useId();
   const suggestions = detected.filter(
     (candidate) => !listBindings.some((binding) => sameGroup(binding, candidate)),
@@ -73,7 +79,7 @@ export function ListBindingSection({
               aria-label={`设置${label}绑定`}
               aria-haspopup="dialog"
               aria-describedby={`${statusId}-${mediaKind}`}
-              onClick={() => setActiveKind(mediaKind)}
+              onClick={() => setActiveSource(LIST_SOURCE_BY_KIND[mediaKind])}
             >
               <strong>{label}</strong>
               <span className="binding-parameter-status" id={`${statusId}-${mediaKind}`}>
@@ -113,7 +119,7 @@ export function ListBindingSection({
         <Modal
           title={`${MEDIA_LABELS[activeKind]}${activeKind === 'image' ? '' : '列表'}绑定设置`}
           wide
-          onClose={() => setActiveKind(null)}
+          onClose={() => setActiveSource(null)}
         >
           <div className="binding-parameter-dialog">
             {activeKind === 'image' && <h4>列表输入（数量可变）</h4>}
@@ -176,7 +182,7 @@ export function ListBindingSection({
           </div>
           <div className="modal-actions binding-parameter-dialog-actions">
             <span className="muted">更改将随工作流一并保存</span>
-            <Button primary onClick={() => setActiveKind(null)}>
+            <Button primary onClick={() => setActiveSource(null)}>
               完成
             </Button>
           </div>

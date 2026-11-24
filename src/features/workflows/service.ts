@@ -12,12 +12,19 @@ import type { StudioDb } from '../../storage/database';
 import { adapterOptions } from '../prompts/adapter-templates';
 import { assert, type Workflow, type ComfyService } from '../../shared/domain';
 import { deleteWorkflowConfiguration } from './deletion';
+import { canvasSchema } from './canvas-workflow';
 export class WorkflowService {
   constructor(private db: StudioDb) {}
   save(
     input: Partial<Workflow> & Pick<Workflow, 'name' | 'outputType' | 'template' | 'mappings'>,
   ): Workflow {
     assert(input.name.trim(), 'INVALID_NAME');
+    if (input.sourceCanvas)
+      assert(
+        canvasSchema.safeParse(input.sourceCanvas).success,
+        'INVALID_WORKFLOW',
+        '工作流画布格式无效。',
+      );
     const serviceId = input.serviceId || undefined;
     if (serviceId) {
       const service = this.db.require<ComfyService>('comfy_service', serviceId);

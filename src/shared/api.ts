@@ -227,7 +227,7 @@ export const API_METHODS = {
     'testModel',
     'testComfy',
   ],
-  workflows: ['save', 'remove', 'check', 'autoBind'],
+  workflows: ['save', 'remove', 'check', 'autoBind', 'nodeDefinitions'],
   authoring: [
     'cancel',
     'generateImageCreationStage',

@@ -169,9 +169,14 @@ const SEED_INPUT = /^(noise_)?seed$/i;
 function applyUnboundSeed(output: ApiWorkflow, mappings: Mapping[], seed: unknown) {
   if (typeof seed !== 'number' || !Number.isFinite(seed)) return;
   if (mappings.some((mapping) => mapping.source === 'seed')) return;
-  for (const node of Object.values(output)) {
+  for (const [nodeId, node] of Object.entries(output)) {
     for (const [input, value] of Object.entries(node.inputs)) {
-      if (SEED_INPUT.test(input) && typeof value === 'number') node.inputs[input] = seed;
+      if (
+        SEED_INPUT.test(input) &&
+        typeof value === 'number' &&
+        !mappings.some((mapping) => mapping.nodeId === nodeId && mapping.input === input)
+      )
+        node.inputs[input] = seed;
     }
   }
 }
