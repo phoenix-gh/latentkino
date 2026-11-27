@@ -481,8 +481,12 @@ export function ColabPanel({
                       </p>
                       {state?.email && <div className="row colab-machine">{machineControls}</div>}
                     </div>
-                    {powerControl}
-                    {removeConnection}
+                    {(powerControl || removeConnection) && (
+                      <div className="colab-section-actions">
+                        {powerControl}
+                        {removeConnection}
+                      </div>
+                    )}
                   </section>
                   <ColabTunnelSettings
                     port={state?.tunnelPort ?? null}
