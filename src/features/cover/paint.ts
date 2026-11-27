@@ -15,7 +15,12 @@ import {
   type VideoCover,
 } from '../../shared/cover';
 import { coverFont } from './cover-fonts';
-import { elementNodeAttrs, type CoverNodeAttrs } from './node-attrs';
+import {
+  collectTitleGroupIds,
+  elementNodeAttrs,
+  type CoverFrameContext,
+  type CoverNodeAttrs,
+} from './node-attrs';
 
 type Frame = { width: number; height: number };
 
@@ -47,6 +52,10 @@ export function prepareCoverElements(input: {
 }): PreparedCoverElement[] {
   const { frame, measure, images } = input;
   const scale = coverFrameScale(frame);
+  const frameContext: CoverFrameContext = {
+    layout: input.cover.layout,
+    titleGroupIds: collectTitleGroupIds(input.template, input.cover),
+  };
   return resolveCoverElements(input.template, input.cover).map(({ element, scope, overridden }) => {
     if (element.kind === 'image') {
       const image = images.get(element.fileId);
@@ -57,7 +66,7 @@ export function prepareCoverElements(input: {
         scope,
         overridden,
         image,
-        attrs: elementNodeAttrs({ width, height }, element, frame),
+        attrs: elementNodeAttrs({ width, height }, element, frame, frameContext),
       };
     }
     const layout = layoutCoverText({ element, headline: input.cover.headline, frame, measure });
@@ -70,6 +79,7 @@ export function prepareCoverElements(input: {
         { width: Math.max(layout.width, 1), height: Math.max(layout.height, 1) },
         element,
         frame,
+        frameContext,
       ),
     };
   });

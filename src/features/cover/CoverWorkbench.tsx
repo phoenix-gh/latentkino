@@ -72,6 +72,7 @@ import {
 } from './cover-editor-state';
 import { EditHistory } from './edit-history';
 import { LayersPanel, type LayerItem } from './LayersPanel';
+import { collectTitleGroupIds, nudgeElementPosition } from './node-attrs';
 import { createCanvasMeasure } from './paint';
 import { PropertiesPanel, type SelectedItem } from './PropertiesPanel';
 import { PublishPanel } from './PublishPanel';
@@ -620,10 +621,14 @@ function CoverEditor({
     const frame = COVER_EXPORTS[platform];
     const dx = key === 'ArrowLeft' ? -pixels : key === 'ArrowRight' ? pixels : 0;
     const dy = key === 'ArrowUp' ? -pixels : key === 'ArrowDown' ? pixels : 0;
+    const frameContext = {
+      layout: latestCover.current.layout,
+      titleGroupIds: collectTitleGroupIds(template, latestCover.current),
+    };
     const patches = Object.fromEntries(
       selectedItems.map(({ element }) => [
         element.id,
-        { x: element.x + dx / frame.width, y: element.y + dy / frame.height },
+        nudgeElementPosition(element, { dx, dy }, frame, frameContext),
       ]),
     );
     let next = latestCover.current;

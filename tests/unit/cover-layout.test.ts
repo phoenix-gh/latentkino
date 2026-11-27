@@ -113,10 +113,8 @@ describe('封面版式', () => {
     expect(COVER_EXPORTS.bilibili.width / COVER_EXPORTS.bilibili.height).toBeCloseTo(4 / 3);
   });
 
-  test('微信视频号封面包含 4:3 和 3:4 两种规格且排版不越界', () => {
-    expect(COVER_EXPORTS.wechatLandscape.width / COVER_EXPORTS.wechatLandscape.height).toBeCloseTo(
-      4 / 3,
-    );
+  test('微信视频号封面仅保留 3:4 竖版规格且排版不越界', () => {
+    expect(Object.keys(COVER_EXPORTS)).toEqual(['youtube', 'bilibili', 'wechatPortrait']);
     expect(COVER_EXPORTS.wechatPortrait.width / COVER_EXPORTS.wechatPortrait.height).toBeCloseTo(
       3 / 4,
     );
@@ -125,17 +123,18 @@ describe('封面版式', () => {
       ...emptyVideoCover(template, 'Leo'),
       headline: { text: 'LEO REFUSES TO EAT VEGGIES!', emphasis: [0] },
     };
-    for (const target of ['wechatLandscape', 'wechatPortrait'] as const) {
-      const frame = { width: COVER_EXPORTS[target].width, height: COVER_EXPORTS[target].height };
-      const layout = coverLayout({ template, cover, frame, measure });
-      for (const text of layout.texts) {
-        const box = textBox(text);
-        expect(box.left).toBeGreaterThanOrEqual(0);
-        expect(box.right).toBeLessThanOrEqual(frame.width);
-      }
-      expect(1920 * layout.background.scale).toBeGreaterThanOrEqual(frame.width - 0.5);
-      expect(1080 * layout.background.scale).toBeGreaterThanOrEqual(frame.height - 0.5);
+    const frame = {
+      width: COVER_EXPORTS.wechatPortrait.width,
+      height: COVER_EXPORTS.wechatPortrait.height,
+    };
+    const layout = coverLayout({ template, cover, frame, measure });
+    for (const text of layout.texts) {
+      const box = textBox(text);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(frame.width);
     }
+    expect(1920 * layout.background.scale).toBeGreaterThanOrEqual(frame.width - 0.5);
+    expect(1080 * layout.background.scale).toBeGreaterThanOrEqual(frame.height - 0.5);
   });
 
   test('B 站比例重新排版', () => {
@@ -169,7 +168,7 @@ describe('封面版式', () => {
   });
 
   test('导出文件名不含 Windows 非法字符', () => {
-    for (const platform of ['youtube', 'bilibili', 'wechatLandscape', 'wechatPortrait'] as const) {
+    for (const platform of ['youtube', 'bilibili', 'wechatPortrait'] as const) {
       const name = coverFileName('Leo: Who/Is "Behind" You?', platform);
       expect(name).not.toMatch(/[\\/:*?"<>|]/);
       expect(name).toContain('Leo');

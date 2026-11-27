@@ -24,7 +24,12 @@ import {
 } from '../../shared/cover';
 import { coverFont, ensureCoverFonts } from './cover-fonts';
 import { useCoverImages } from './cover-images';
-import { nodeAttrsToElement } from './node-attrs';
+import {
+  collectTitleGroupIds,
+  isPortraitCoverFrame,
+  nodeAttrsToElement,
+  type CoverFrameContext,
+} from './node-attrs';
 import {
   backgroundRect,
   createCanvasMeasure,
@@ -123,6 +128,10 @@ export function CoverStage(props: CoverStageProps) {
   ]);
   const background = props.backgroundFileId ? images.get(props.backgroundFileId) : undefined;
   const prepared = prepareCoverElements({ template, cover, frame, measure, images });
+  const frameContext: CoverFrameContext = {
+    layout: cover.layout,
+    titleGroupIds: collectTitleGroupIds(template, cover),
+  };
   const frameScale = coverFrameScale(frame);
   const viewScale = props.zoom === 'fit' ? fitScale(room, frame) : props.zoom;
   const multi = selected.length > 1;
@@ -326,10 +335,13 @@ export function CoverStage(props: CoverStageProps) {
     const patches: Record<string, CoverElementPatch> = {};
     for (const member of dragStart.current.keys()) {
       const node = stage.findOne(`#${member}`);
+      const item = prepared.find((entry) => entry.element.id === member);
       if (!node) continue;
       const { x, y } = nodeAttrsToElement(
         { x: node.x(), y: node.y(), rotation: 0, scaleX: 1, scaleY: 1 },
         frame,
+        item?.element,
+        frameContext,
       );
       patches[member] = { x, y };
     }
@@ -341,6 +353,7 @@ export function CoverStage(props: CoverStageProps) {
   function transformEnd() {
     const patches: Record<string, CoverElementPatch> = {};
     for (const node of transformerRef.current?.nodes() ?? []) {
+      const item = prepared.find((entry) => entry.element.id === node.id());
       patches[node.id()] = nodeAttrsToElement(
         {
           x: node.x(),
@@ -350,6 +363,8 @@ export function CoverStage(props: CoverStageProps) {
           scaleY: node.scaleY(),
         },
         frame,
+        item?.element,
+        frameContext,
       );
     }
     onCommit(patches);
@@ -447,16 +462,18 @@ export function CoverStage(props: CoverStageProps) {
                 fillLinearGradientColorStops={[0, '#1f2a44', 1, '#3b1f4a']}
               />
             )}
-            <Rect
-              x={frame.width * RESERVED.left}
-              y={frame.height * RESERVED.top}
-              width={frame.width * (1 - RESERVED.left)}
-              height={frame.height * (1 - RESERVED.top)}
-              stroke="rgba(255,255,255,0.45)"
-              strokeWidth={1 / viewScale}
-              dash={[6 / viewScale, 4 / viewScale]}
-              listening={false}
-            />
+            {!isPortraitCoverFrame(frame) && (
+              <Rect
+                x={frame.width * RESERVED.left}
+                y={frame.height * RESERVED.top}
+                width={frame.width * (1 - RESERVED.left)}
+                height={frame.height * (1 - RESERVED.top)}
+                stroke="rgba(255,255,255,0.45)"
+                strokeWidth={1 / viewScale}
+                dash={[6 / viewScale, 4 / viewScale]}
+                listening={false}
+              />
+            )}
             {prepared.map((item) => (
               <Shape
                 key={item.element.id}

@@ -572,3 +572,54 @@ test('切到 B 站 4:3 时画布不比 16:9 更高，不挤占标题与简介', 
       await app.close();
     }
   }));
+
+test('不提供视频号 4:3，切到视频号 3:4 后文字紧凑居中且拖动不跳位', async () =>
+  withContinuousFixture(async (fixture) => {
+    test.setTimeout(90000);
+    const { app, page } = await open(fixture);
+    try {
+      await expect(page.getByRole('tab', { name: '视频号 4:3' })).toHaveCount(0);
+      await page.getByRole('button', { name: '导出', exact: true }).click();
+      await expect(page.getByRole('menuitem', { name: /视频号 4:3/ })).toHaveCount(0);
+      await expect(page.getByRole('menuitem', { name: /视频号 3:4/ })).toBeVisible();
+      await page.keyboard.press('Escape');
+
+      await page.getByRole('tab', { name: '视频号 3:4' }).click();
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const canvas = document.querySelector('.cover-stage canvas')!.getBoundingClientRect();
+            return Math.round((canvas.width / canvas.height) * 100);
+          }),
+        )
+        .toBe(75);
+
+      const layout = await page.evaluate(() => {
+        const stage = (window as any).__coverStage;
+        const badge = stage.findOne('#badge');
+        const brand = stage.findOne('#brand');
+        const headline = stage.findOne('#headline');
+        return {
+          badgeTop: badge.y() - badge.offsetY(),
+          brandX: brand.x(),
+          brandY: brand.y(),
+          headlineX: headline.x(),
+          headlineY: headline.y(),
+        };
+      });
+      // 3:4 画布为 1080×1440：底部横排居中、文字块在下半区紧凑排布、角标靠近顶部。
+      expect(Math.abs(layout.headlineX - 540)).toBeLessThan(20);
+      expect(layout.brandY).toBeGreaterThan(1000);
+      expect(layout.headlineY - layout.brandY).toBeLessThan(200);
+      expect(layout.badgeTop).toBeLessThan(70);
+
+      // 拖动本集标题后稳定停留在新位置，不因坐标映射不一致产生跳位。
+      const beforeX = layout.headlineX;
+      await dragFrom(page, await elementCenter(page, 'headline'), 40, 0);
+      await expect
+        .poll(() => page.evaluate(() => (window as any).__coverStage.findOne('#headline').x()))
+        .toBeGreaterThan(beforeX + 30);
+    } finally {
+      await app.close();
+    }
+  }));

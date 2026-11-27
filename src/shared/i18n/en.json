@@ -3477,7 +3477,6 @@
   "默认参考方式（保存中…）": "Default reference mode (saving…)",
   "默认参考描述": "Default reference description",
   "被引用为参考图时默认采用此模式与描述，分镜中仍可单独调整；不影响出图。": "Used as the default reference mode and note when this asset is referenced. Can still be overridden per shot; does not affect image generation.",
-  "视频号 4:3": "WeChat Channels 4:3",
   "视频号 3:4": "WeChat Channels 3:4",
   "默认参考方式：{0}": "Default reference mode: {0}",
   "默认参考范围说明": "Default reference scope note",
