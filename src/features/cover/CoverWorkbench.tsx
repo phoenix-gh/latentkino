@@ -847,7 +847,7 @@ function CoverEditor({
 
   function adopt() {
     return runAction('adopt', async () => {
-      const dataUrl = await renderFor('youtube');
+      const dataUrl = await renderFor(platform);
       const { fileId } = await unwrap(
         window.studio.covers.saveRender({ videoId: video.id, dataUrl }),
       );
