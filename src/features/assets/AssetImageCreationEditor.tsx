@@ -337,9 +337,6 @@ export function AssetImageCreationEditor({
           <CharacterVoiceField asset={asset} disabled={!ready} onSaved={onRefresh} />
         </>
       )}
-      {supportsDefaultReferenceRetention(asset.type) && (
-        <AssetReferenceRetentionField asset={asset} disabled={!ready} onSaved={onRefresh} />
-      )}
       <ImageCreationDraftNote />
     </>
   );
@@ -392,6 +389,13 @@ export function AssetImageCreationEditor({
               asset={draft}
               disabled={busy || !ready}
             />
+            {supportsDefaultReferenceRetention(asset.type) && (
+              <AssetReferenceRetentionField
+                asset={asset}
+                disabled={busy || !ready}
+                onSaved={onRefresh}
+              />
+            )}
           </>
         }
       >

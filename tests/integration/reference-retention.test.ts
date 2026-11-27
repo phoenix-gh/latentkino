@@ -138,14 +138,16 @@ test('参考方式保存在分镜段上，改了以后段落内容算作已改',
   expect(segment().planSource?.boardSignature).not.toBe(before);
 });
 
-test('固定转换按参考方式写 retention_analysis，没设置的场景用默认说明', async () => {
+test('固定转换按参考方式写 retention_analysis，没设置的场景用系统默认部分保留', async () => {
   const { saveRetention, write } = await setup(false);
   let written = await write();
-  expect(written.prompts.zh).toContain('fully_preserved - 保留参考图中的环境');
+  expect(written.prompts.zh).toContain('partially_preserved - 保留参考图中环境的主要空间布局');
   saveRetention();
   written = await write();
   expect(written.prompts.zh).toContain('weak_reference - 只参考草地的色调和氛围。');
-  expect(written.prompts.zh).toContain('fully_preserved - 保留参考图中的外形、配色和标志性特征。');
+  expect(written.prompts.zh).toContain(
+    'fully_preserved - 保留角色的外貌、体型、配色、服装和标志性特征',
+  );
 });
 
 test('LLM 编写 H3 时，引用图片清单带上每张图的参考方式和说明', async () => {

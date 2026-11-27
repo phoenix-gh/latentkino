@@ -1,29 +1,29 @@
 /**
- * 角色、场景、道具的默认参考方式与保留说明设置：
- * 引入分镜或参考生视频时默认沿用，免去每次重复说明。不影响出图，修改后自动保存到正式素材。
+ * 素材默认参考方式入口：以标题栏紧凑按钮呈现，不占用主编辑区空间；
+ * 点击后弹窗修改该素材被引用时的默认参考方式与范围说明，或恢复系统按类型定义的默认值。
  */
 import { uiText } from '../../renderer/i18n/text';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import { SlidersHorizontal } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Asset } from '../../shared/domain';
-import { Field, unwrap } from '../../renderer/ui';
-import { NativeSelect } from '../../components/ui/native-select';
+import { Button, Field, Modal, unwrap } from '../../renderer/ui';
 import { Textarea } from '../../components/ui/textarea';
 import {
   RETENTION_LABELS,
   RETENTION_LEVELS,
+  defaultRetentionLevel,
   defaultRetentionNote,
   normalizeReferenceRetention,
   resolveReferenceRetention,
-  type ReferenceRetention,
   type RetentionLevel,
 } from '../../shared/reference-retention';
 
-const SAVE_DELAY_MS = 800;
-
-function serializeRetention(retention?: ReferenceRetention): string {
-  return JSON.stringify(retention ?? null);
-}
+const LEVEL_HINTS: Record<RetentionLevel, string> = {
+  fully_preserved: '参考图里的主体特征原样保留，姿态或视角按说明融入镜头。',
+  partially_preserved: '保留参考图的核心结构或特征，其余部分按镜头描述变化。',
+  weak_reference: '只参考大致的风格、色调或氛围，不照搬参考图的主体与细节。',
+};
 
 export function AssetReferenceRetentionField({
   asset,
@@ -34,117 +34,159 @@ export function AssetReferenceRetentionField({
   disabled?: boolean;
   onSaved: () => Promise<void> | void;
 }) {
-  const initial = resolveReferenceRetention(undefined, asset.type, asset.defaultReferenceRetention);
-  const [level, setLevel] = useState<RetentionLevel>(initial.level);
-  const [note, setNote] = useState(initial.note);
+  const systemLevel = defaultRetentionLevel(asset.type);
+  const current = resolveReferenceRetention(undefined, asset.type, asset.defaultReferenceRetention);
+  const isCustomized = !!normalizeReferenceRetention(asset.defaultReferenceRetention, asset.type);
+
+  const [open, setOpen] = useState(false);
+  const [level, setLevel] = useState<RetentionLevel>(current.level);
+  const [note, setNote] = useState(current.note);
   const [saving, setSaving] = useState(false);
 
-  const saved = useRef({
-    serialized: serializeRetention(
-      normalizeReferenceRetention(asset.defaultReferenceRetention, asset.type),
-    ),
-    revision: asset.revision,
-  });
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  function openDialog() {
+    const resolved = resolveReferenceRetention(
+      undefined,
+      asset.type,
+      asset.defaultReferenceRetention,
+    );
+    setLevel(resolved.level);
+    setNote(resolved.note);
+    setOpen(true);
+  }
 
-  useEffect(() => {
-    if (asset.revision <= saved.current.revision) return;
-    const currentNormalized = normalizeReferenceRetention({ level, note }, asset.type);
-    const unchanged = serializeRetention(currentNormalized) === saved.current.serialized;
-    const nextNormalized = normalizeReferenceRetention(asset.defaultReferenceRetention, asset.type);
-    saved.current = {
-      serialized: serializeRetention(nextNormalized),
-      revision: asset.revision,
-    };
-    if (unchanged) {
-      const resolved = resolveReferenceRetention(undefined, asset.type, nextNormalized);
-      setLevel(resolved.level);
-      setNote(resolved.note);
+  function changeLevel(nextLevel: RetentionLevel) {
+    const trimmed = note.trim();
+    const isDefaultNoteForCurrent = !trimmed || trimmed === defaultRetentionNote(level, asset.type);
+    if (isDefaultNoteForCurrent) {
+      setNote(defaultRetentionNote(nextLevel, asset.type));
     }
-  }, [asset.revision, asset.defaultReferenceRetention, asset.type]);
+    setLevel(nextLevel);
+  }
 
-  useEffect(() => () => clearTimeout(timer.current), []);
-
-  function commit(nextLevel: RetentionLevel, nextNote: string) {
-    clearTimeout(timer.current);
+  async function save(nextLevel: RetentionLevel, nextNote: string, notice: string) {
     const normalized = normalizeReferenceRetention(
       { level: nextLevel, note: nextNote },
       asset.type,
     );
-    const nextSerialized = serializeRetention(normalized);
-    queue.current = queue.current.then(async () => {
-      if (nextSerialized === saved.current.serialized) return;
-      setSaving(true);
-      try {
-        const result = await unwrap(
-          window.studio.assets.setDefaultReferenceRetention({
-            assetId: asset.id,
-            expectedRevision: saved.current.revision,
-            retention: normalized,
-          }),
-        );
-        const resultNormalized = normalizeReferenceRetention(
-          result.defaultReferenceRetention,
-          asset.type,
-        );
-        saved.current = {
-          serialized: serializeRetention(resultNormalized),
-          revision: result.revision,
-        };
-        await onSaved();
-      } catch (error) {
-        toast.error(error instanceof Error ? error.message : String(error), { duration: 3500 });
-      } finally {
-        setSaving(false);
-      }
-    });
+    setSaving(true);
+    try {
+      await unwrap(
+        window.studio.assets.setDefaultReferenceRetention({
+          assetId: asset.id,
+          expectedRevision: asset.revision,
+          retention: normalized,
+        }),
+      );
+      await onSaved();
+      setOpen(false);
+      toast.success(uiText(notice), { duration: 3500 });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : String(error), { duration: 3500 });
+    } finally {
+      setSaving(false);
+    }
   }
 
-  function handleLevelChange(nextLevel: RetentionLevel) {
-    const trimmed = note.trim();
-    const nextNote =
-      !trimmed || trimmed === defaultRetentionNote(level, asset.type)
-        ? defaultRetentionNote(nextLevel, asset.type)
-        : note;
-    setLevel(nextLevel);
-    setNote(nextNote);
-    commit(nextLevel, nextNote);
-  }
+  const label = uiText(RETENTION_LABELS[current.level]);
+  const tooltip = [
+    isCustomized
+      ? uiText('默认参考：{0}（已自定义）', label)
+      : uiText('默认参考：{0}（系统默认）', label),
+    current.note,
+    uiText('点击可调整该素材被引用时的默认参考方式与范围。'),
+  ].join('\n');
 
-  function handleNoteChange(nextNote: string) {
-    setNote(nextNote);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => commit(level, nextNote), SAVE_DELAY_MS);
-  }
+  const isEditingSystemDefault =
+    level === systemLevel &&
+    (!note.trim() || note.trim() === defaultRetentionNote(systemLevel, asset.type));
 
   return (
-    <Field
-      label={saving ? uiText('默认参考方式（保存中…）') : uiText('默认参考方式')}
-      hint={uiText('被引用为参考图时默认采用此模式与描述，分镜中仍可单独调整；不影响出图。')}
-    >
-      <NativeSelect
+    <>
+      <Button
+        small
+        disabled={disabled}
         aria-label={uiText('默认参考方式')}
-        disabled={disabled}
-        value={level}
-        onChange={(event) => handleLevelChange(event.target.value as RetentionLevel)}
+        title={tooltip}
+        onClick={openDialog}
       >
-        {RETENTION_LEVELS.map((option) => (
-          <option key={option} value={option}>
-            {uiText(RETENTION_LABELS[option])}
-          </option>
-        ))}
-      </NativeSelect>
-      <Textarea
-        aria-label={uiText('默认参考描述')}
-        rows={3}
-        maxLength={500}
-        disabled={disabled}
-        placeholder={defaultRetentionNote(level, asset.type)}
-        value={note}
-        onChange={(event) => handleNoteChange(event.target.value)}
-        onBlur={() => commit(level, note)}
-      />
-    </Field>
+        <SlidersHorizontal size={15} />
+        {uiText('参考：{0}', label)}
+      </Button>
+      {open && (
+        <Modal
+          title={uiText('默认参考方式：{0}', asset.name)}
+          onClose={() => {
+            if (!saving) setOpen(false);
+          }}
+        >
+          <div className="asset-retention-form">
+            <div
+              className="asset-retention-options"
+              role="radiogroup"
+              aria-label={uiText('默认参考方式')}
+            >
+              {RETENTION_LEVELS.map((option) => (
+                <label key={option} className={level === option ? 'is-checked' : ''}>
+                  <input
+                    type="radio"
+                    name="asset-default-reference-retention"
+                    disabled={saving}
+                    checked={level === option}
+                    onChange={() => changeLevel(option)}
+                  />
+                  {option === systemLevel
+                    ? uiText('{0}（默认）', uiText(RETENTION_LABELS[option]))
+                    : uiText(RETENTION_LABELS[option])}
+                </label>
+              ))}
+            </div>
+            <p className="muted">{uiText(LEVEL_HINTS[level])}</p>
+            <Field
+              label={uiText('默认参考范围说明')}
+              hint={uiText(
+                '被引用为参考图时默认采用此方式与说明，分镜中仍可单独调整；不影响出图。',
+              )}
+            >
+              <Textarea
+                aria-label={uiText('默认参考描述')}
+                rows={3}
+                maxLength={500}
+                disabled={saving}
+                placeholder={defaultRetentionNote(level, asset.type)}
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
+            </Field>
+            <div className="modal-actions">
+              {(isCustomized || !isEditingSystemDefault) && (
+                <Button
+                  disabled={saving}
+                  onClick={() =>
+                    void save(
+                      systemLevel,
+                      defaultRetentionNote(systemLevel, asset.type),
+                      '已恢复系统默认参考方式。',
+                    )
+                  }
+                >
+                  {uiText('恢复系统默认')}
+                </Button>
+              )}
+              <Button disabled={saving} onClick={() => setOpen(false)}>
+                {uiText('取消')}
+              </Button>
+              <Button
+                primary
+                loading={saving}
+                disabled={saving}
+                onClick={() => void save(level, note, '已保存默认参考方式。')}
+              >
+                {uiText('保存')}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

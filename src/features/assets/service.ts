@@ -288,7 +288,7 @@ export class AssetService {
       assert(
         supportsDefaultReferenceRetention(asset.type),
         'INVALID_ASSET_TYPE',
-        '只有角色、场景和道具可以设置默认参考方式。',
+        '只有图片素材（角色、场景、道具、其他）可以设置默认参考方式。',
       );
       assert(
         asset.revision === input.expectedRevision,

@@ -50,12 +50,12 @@ test('reference mode defines subjects from pictures and keeps the storyboard tex
   expect(prompt).toContain(
     'summary:\n[reference generation] 生成 7.00 秒、3 个镜头的视频。栗栗缩成刺球撞岩反弹，又落回<Subject 2>的喉囊。',
   );
-  // 照 H3 指引：括号里逐个列出镜头，标记后写“ - ”和保留的内容；场景列出全部镜头。
+  // 照 H3 指引：括号里逐个列出镜头，标记后写“ - ”和保留的内容；场景默认部分保留并列出全部镜头。
   expect(prompt).toContain(
-    '<Subject 3> (appears in [Shot 1], [Shot 2], [Shot 3]): fully_preserved - 保留参考图中的环境、地貌、材质和光线；机位、构图和景别按各镜头的描述。',
+    '<Subject 3> (appears in [Shot 1], [Shot 2], [Shot 3]): partially_preserved - 保留参考图中环境的主要空间布局、建筑陈设和材质风格；机位、构图、景别、光影和天气按各镜头描述变化。',
   );
   expect(prompt).toContain(
-    '<Subject 2> (appears in [Shot 2], [Shot 3]): fully_preserved - 保留参考图中的外形、配色和标志性特征。',
+    '<Subject 2> (appears in [Shot 2], [Shot 3]): fully_preserved - 保留角色的外貌、体型、配色、服装和标志性特征；姿态、表情、动作和受光按镜头描述变化，不照搬参考图的站姿和背景。',
   );
   expect(prompt).not.toContain('贯穿全部镜头');
   expect(prompt).toContain(

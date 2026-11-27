@@ -36,7 +36,7 @@ test('forest is explicitly defined as a scene with consistent references across 
   expect(prompt).toContain('<Subject 1>走进<Subject 2>。');
   expect(prompt).toContain('[Shot 1] <Subject 1>沿<Subject 2>的小路前进。');
   expect(prompt).toContain(
-    '<Subject 2> (appears in [Shot 1]): fully_preserved - 保留参考图中的环境、地貌、材质和光线；机位、构图和景别按各镜头的描述。',
+    '<Subject 2> (appears in [Shot 1]): partially_preserved - 保留参考图中环境的主要空间布局、建筑陈设和材质风格；机位、构图、景别、光影和天气按各镜头描述变化。',
   );
 });
 

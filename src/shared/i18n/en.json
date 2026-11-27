@@ -3478,5 +3478,19 @@
   "默认参考描述": "Default reference description",
   "被引用为参考图时默认采用此模式与描述，分镜中仍可单独调整；不影响出图。": "Used as the default reference mode and note when this asset is referenced. Can still be overridden per shot; does not affect image generation.",
   "视频号 4:3": "WeChat Channels 4:3",
-  "视频号 3:4": "WeChat Channels 3:4"
+  "视频号 3:4": "WeChat Channels 3:4",
+  "默认参考方式：{0}": "Default reference mode: {0}",
+  "默认参考范围说明": "Default reference scope note",
+  "参考：{0}": "Ref: {0}",
+  "默认参考：{0}（系统默认）": "Default reference: {0} (system default)",
+  "默认参考：{0}（已自定义）": "Default reference: {0} (customized)",
+  "点击可调整该素材被引用时的默认参考方式与范围。": "Click to adjust default reference mode and scope when referenced.",
+  "{0}（默认）": "{0} (Default)",
+  "恢复系统默认": "Reset to default",
+  "已保存默认参考方式。": "Default reference mode saved.",
+  "已恢复系统默认参考方式。": "Reset to system default reference mode.",
+  "参考图里的主体特征原样保留，姿态或视角按说明融入镜头。": "Keep subject appearance intact; pose or angle adapts to the shot as noted.",
+  "保留参考图的核心结构或特征，其余部分按镜头描述变化。": "Keep core structure or traits while letting other aspects follow the shot description.",
+  "只参考大致的风格、色调或氛围，不照搬参考图的主体与细节。": "Use only for general style, tone, or mood without copying subjects or details.",
+  "被引用为参考图时默认采用此方式与说明，分镜中仍可单独调整；不影响出图。": "Used as the default reference mode and note when this asset is referenced. Can still be overridden per shot; does not affect image generation."
 }

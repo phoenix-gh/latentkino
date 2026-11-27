@@ -113,3 +113,38 @@
   object-fit: cover;
   border-radius: 4px;
 }
+.asset-retention-form {
+  display: grid;
+  gap: 12px;
+}
+.asset-retention-form > p {
+  margin: 0;
+  font-size: 12px;
+}
+.asset-retention-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.asset-retention-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.asset-retention-options label.is-checked {
+  border-color: color-mix(in srgb, var(--primary) 55%, transparent);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.asset-retention-options label:has(input:disabled) {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.asset-retention-options input {
+  margin: 0;
+}

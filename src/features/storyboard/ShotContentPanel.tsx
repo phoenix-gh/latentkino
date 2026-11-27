@@ -49,6 +49,7 @@ import { ActionMenu } from '../../components/action-menu/ActionMenu';
 import {
   RETENTION_LABELS,
   RETENTION_LEVELS,
+  defaultRetentionLevel,
   resolveReferenceRetention,
   type ReferenceRetention,
 } from '../../shared/reference-retention';
@@ -626,7 +627,8 @@ function ReferenceStrip({
                 {name}
                 {reference.versionNumber > 0 && <small> v{reference.versionNumber}</small>}
               </span>
-              {retention.level !== 'fully_preserved' && (
+              {(retention.level !== 'fully_preserved' ||
+                retention.level !== defaultRetentionLevel(reference.asset?.type ?? '')) && (
                 <span
                   className="board-reference-retention"
                   aria-label={uiText(
