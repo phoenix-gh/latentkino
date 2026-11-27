@@ -204,6 +204,7 @@ export const API_METHODS = {
     'save',
     'updateTraits',
     'setDefaultVoice',
+    'setDefaultReferenceRetention',
     'getDraft',
     'saveDraft',
     'adopt',

@@ -729,6 +729,17 @@ export function createRouter(
         notify({ type: 'asset.updated', entityId: result.id });
         return result;
       },
+      setDefaultReferenceRetention: (
+        input: Parameters<AssetService['setDefaultReferenceRetention']>[0],
+      ) => {
+        const result = assets.setDefaultReferenceRetention({
+          assetId: id(input.assetId),
+          expectedRevision: input.expectedRevision,
+          retention: input.retention,
+        });
+        notify({ type: 'asset.updated', entityId: result.id });
+        return result;
+      },
       getDraft: (input: Parameters<AssetDraftService['get']>[0]) =>
         assetDrafts.get({ ...input, assetId: id(input.assetId) }),
       saveDraft: (input: Parameters<AssetDraftService['save']>[0]) =>

@@ -25,32 +25,57 @@ export function ReferenceRetentionDialog({
   name,
   assetType,
   value,
+  defaultRetention,
   onSave,
   onClose,
 }: {
   name: string;
   assetType: string;
   value: ReferenceRetention | undefined;
-  /** 保存后的参考方式；undefined 表示恢复为默认的完整保留。 */
+  /** 素材自身的默认参考方式；分镜未单独覆盖时沿用它，保存为相同值时清除分镜覆盖。 */
+  defaultRetention?: ReferenceRetention;
+  /** 保存后的参考方式；undefined 表示跟随素材默认（或系统默认完整保留）。 */
   onSave: (retention: ReferenceRetention | undefined) => void;
   onClose: () => void;
 }) {
-  const initial = resolveReferenceRetention(value, assetType);
+  const effectiveDefault = resolveReferenceRetention(undefined, assetType, defaultRetention);
+  const initial = resolveReferenceRetention(value, assetType, defaultRetention);
   const [level, setLevel] = useState<RetentionLevel>(initial.level);
   const [note, setNote] = useState(initial.note);
 
+  function fallbackNote(targetLevel: RetentionLevel): string {
+    if (
+      defaultRetention &&
+      defaultRetention.level === targetLevel &&
+      defaultRetention.note?.trim()
+    ) {
+      return defaultRetention.note.trim();
+    }
+    return defaultRetentionNote(targetLevel, assetType);
+  }
+
   /** 换等级时，说明还是上一个等级的默认说明就换成新等级的默认说明；用户改写过的保留。 */
   function changeLevel(next: RetentionLevel) {
-    if (!note.trim() || note.trim() === defaultRetentionNote(level, assetType))
-      setNote(defaultRetentionNote(next, assetType));
+    const trimmed = note.trim();
+    if (
+      !trimmed ||
+      trimmed === defaultRetentionNote(level, assetType) ||
+      trimmed === fallbackNote(level)
+    ) {
+      setNote(fallbackNote(next));
+    }
     setLevel(next);
   }
 
   function save() {
     const trimmed = note.trim();
-    const customNote = trimmed && trimmed !== defaultRetentionNote(level, assetType);
-    if (level === 'fully_preserved' && !customNote) onSave(undefined);
-    else onSave(customNote ? { level, note: trimmed } : { level });
+    const resolvedNote = trimmed || fallbackNote(level);
+    if (level === effectiveDefault.level && resolvedNote === effectiveDefault.note) {
+      onSave(undefined);
+    } else {
+      const customNote = trimmed && trimmed !== defaultRetentionNote(level, assetType);
+      onSave(customNote ? { level, note: trimmed } : { level });
+    }
     onClose();
   }
 

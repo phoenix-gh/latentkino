@@ -213,6 +213,8 @@ export interface Asset extends Entity {
   voiceLanguage?: string;
   /** 角色的默认音色（音色素材 id）；提交时取该音色当前采用的版本，换音色版本不影响角色版本。 */
   defaultVoiceAssetId?: Id;
+  /** 角色、场景、道具作为参考图时的默认参考方式与保留说明；不影响出图，直接保存。 */
+  defaultReferenceRetention?: import('./reference-retention').ReferenceRetention;
 }
 export type AssetEditableContent = Pick<
   Asset,

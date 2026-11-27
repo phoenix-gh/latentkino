@@ -1,5 +1,11 @@
 import { isLibraryAsset, isVoiceAsset } from '../../shared/asset-content';
 import { randomUUID } from 'node:crypto';
+import {
+  RETENTION_LEVELS,
+  normalizeReferenceRetention,
+  supportsDefaultReferenceRetention,
+  type ReferenceRetention,
+} from '../../shared/reference-retention';
 import { join } from 'node:path';
 import { unlink } from 'node:fs/promises';
 import { probeMedia, resolveToolPath, runMediaTool } from '../media/process';
@@ -264,6 +270,41 @@ export class AssetService {
         { ...character, defaultVoiceAssetId: input.voiceAssetId || undefined },
         character.revision,
       ).data;
+    });
+  }
+
+  /**
+   * 设置角色、场景、道具的默认参考方式与保留说明：
+   * 引入为参考图时自动沿用，免去每次重复说明；不影响出图，直接写入正式素材。
+   */
+  setDefaultReferenceRetention(input: {
+    assetId: string;
+    expectedRevision: number;
+    retention?: ReferenceRetention;
+  }): Asset {
+    return this.db.transaction(() => {
+      const asset = this.db.require<Asset>('asset', input.assetId);
+      assert(!asset.deletedAt, 'ASSET_DELETED', '资产已删除。');
+      assert(
+        supportsDefaultReferenceRetention(asset.type),
+        'INVALID_ASSET_TYPE',
+        '只有角色、场景和道具可以设置默认参考方式。',
+      );
+      assert(
+        asset.revision === input.expectedRevision,
+        'REVISION_CONFLICT',
+        '素材已更新，请刷新后再保存默认参考方式。',
+      );
+      if (input.retention) {
+        assert(
+          (RETENTION_LEVELS as readonly string[]).includes(input.retention.level),
+          'INVALID_INPUT',
+          '无效的参考方式。',
+        );
+      }
+      const defaultReferenceRetention = normalizeReferenceRetention(input.retention, asset.type);
+      return this.db.put('asset', asset.id, { ...asset, defaultReferenceRetention }, asset.revision)
+        .data;
     });
   }
 

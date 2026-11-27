@@ -916,12 +916,13 @@ export class AuthoringService {
         // 关键帧标明所属镜头（从 1 起），提示词只在那个镜头引用它。
         ...(ref.shotIndex === undefined ? {} : { shot: ref.shotIndex + 1 }),
         ...videoReferenceText(asset),
-        // 参考生视频里作为主体的素材，带上分镜段设置的参考方式（H3 保留等级和说明）。
+        // 参考生视频里作为主体的素材，优先用分镜段单独设置的参考方式，未设置时沿用素材默认参考方式。
         ...(mode === 'Reference' && ref.shotIndex === undefined
           ? {
               retention: resolveReferenceRetention(
                 boardShot?.referenceRetention?.[ref.assetVersionId],
                 asset.type,
+                asset.defaultReferenceRetention,
               ),
             }
           : {}),

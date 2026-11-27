@@ -508,16 +508,24 @@ function ReferenceStrip({
     if (image && reference.version?.fileId)
       actions.push({ label: uiText('复制图片'), onSelect: () => void copyImage(image) });
     if (busy || !reference.asset) return actions;
+    const assetDefault = reference.asset.defaultReferenceRetention;
+    const effectiveDefault = resolveReferenceRetention(
+      undefined,
+      reference.asset.type,
+      assetDefault,
+    );
     const current = resolveReferenceRetention(
       shot.referenceRetention?.[reference.versionId],
       reference.asset.type,
+      assetDefault,
     ).level;
     const levels = RETENTION_LEVELS.map((level) => ({
       label: RETENTION_LABELS[level],
       checked: level === current,
       onSelect: () => {
-        if (level !== current)
-          saveRetention(reference.versionId, level === 'fully_preserved' ? undefined : { level });
+        if (level === current) return;
+        const next = level === effectiveDefault.level ? undefined : { level };
+        saveRetention(reference.versionId, next);
       },
     }));
     actions.push({
@@ -567,6 +575,7 @@ function ReferenceStrip({
           const retention = resolveReferenceRetention(
             shot.referenceRetention?.[reference.versionId],
             reference.asset?.type ?? '',
+            reference.asset?.defaultReferenceRetention,
           );
           // 音色覆盖按参考图版本的所属素材记录，与段落音色推导一致。
           const voiceOwnerId = reference.version?.assetId;
@@ -675,6 +684,7 @@ function ReferenceStrip({
           name={editingRetention.asset.name}
           assetType={editingRetention.asset.type}
           value={shot.referenceRetention?.[editingRetention.versionId]}
+          defaultRetention={editingRetention.asset.defaultReferenceRetention}
           onSave={(retention) => saveRetention(editingRetention.versionId, retention)}
           onClose={() => setRetentionVersionId('')}
         />

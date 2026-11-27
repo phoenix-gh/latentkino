@@ -36,6 +36,8 @@ import { ImageDescriptionComposer } from './ImageDescriptionComposer';
 import { ImageTemplateTools } from './ImageTemplateTools';
 import { CharacterTraitsField } from './CharacterTraitsField';
 import { CharacterVoiceField } from './CharacterVoiceField';
+import { AssetReferenceRetentionField } from './AssetReferenceRetentionField';
+import { supportsDefaultReferenceRetention } from '../../shared/reference-retention';
 import './asset-image-creation.css';
 import { ImageViewer } from '../../renderer/ImageViewer';
 
@@ -334,6 +336,9 @@ export function AssetImageCreationEditor({
           <CharacterTraitsField asset={asset} disabled={!ready} onSaved={onRefresh} />
           <CharacterVoiceField asset={asset} disabled={!ready} onSaved={onRefresh} />
         </>
+      )}
+      {supportsDefaultReferenceRetention(asset.type) && (
+        <AssetReferenceRetentionField asset={asset} disabled={!ready} onSaved={onRefresh} />
       )}
       <ImageCreationDraftNote />
     </>

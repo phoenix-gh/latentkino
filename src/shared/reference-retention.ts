@@ -17,6 +17,13 @@ export const RETENTION_LABELS: Record<RetentionLevel, string> = {
   weak_reference: '弱参考',
 };
 
+/** 允许配置默认参考方式与说明的素材类型（角色、场景、道具）。 */
+export const REFERENCE_RETENTION_ASSET_TYPES = ['character', 'scene', 'prop'] as const;
+
+export function supportsDefaultReferenceRetention(assetType: string): boolean {
+  return (REFERENCE_RETENTION_ASSET_TYPES as readonly string[]).includes(assetType);
+}
+
 export interface ReferenceRetention {
   level: RetentionLevel;
   /** 保留什么、不保留什么；为空时用默认说明。 */
@@ -45,11 +52,39 @@ export function defaultRetentionNote(level: RetentionLevel, assetType: string): 
   return DEFAULT_NOTES[level][assetType] ?? DEFAULT_NOTES[level].default;
 }
 
-/** 实际使用的参考方式：没设置时完整保留，说明为空时用默认说明。 */
+/** 规范化参考方式：去除多余空白，与系统默认（完整保留+默认说明）一致时返回 undefined。 */
+export function normalizeReferenceRetention(
+  setting: ReferenceRetention | undefined,
+  assetType: string,
+): ReferenceRetention | undefined {
+  if (!setting) return undefined;
+  const trimmed = setting.note?.trim() ?? '';
+  const customNote = trimmed && trimmed !== defaultRetentionNote(setting.level, assetType);
+  if (setting.level === 'fully_preserved' && !customNote) return undefined;
+  return customNote ? { level: setting.level, note: trimmed } : { level: setting.level };
+}
+
+/**
+ * 实际使用的参考方式：
+ * 优先级为「分镜单独设置 > 素材默认设置 > 系统默认（完整保留 + 按素材类型默认说明）」。
+ */
 export function resolveReferenceRetention(
   setting: ReferenceRetention | undefined,
   assetType: string,
+  assetDefault?: ReferenceRetention,
 ): Required<ReferenceRetention> {
-  const level = setting?.level ?? 'fully_preserved';
-  return { level, note: setting?.note?.trim() || defaultRetentionNote(level, assetType) };
+  if (setting) {
+    const trimmed = setting.note?.trim();
+    const inheritedNote =
+      !trimmed && assetDefault?.level === setting.level ? assetDefault.note?.trim() : undefined;
+    return {
+      level: setting.level,
+      note: trimmed || inheritedNote || defaultRetentionNote(setting.level, assetType),
+    };
+  }
+  const level = assetDefault?.level ?? 'fully_preserved';
+  return {
+    level,
+    note: assetDefault?.note?.trim() || defaultRetentionNote(level, assetType),
+  };
 }
