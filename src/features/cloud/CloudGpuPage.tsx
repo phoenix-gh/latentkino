@@ -14,6 +14,7 @@ import { Button as MenuButton } from '../../components/ui/button';
 import { RemoveComfyConnectionDialog } from '../settings/RemoveComfyConnectionDialog';
 import { HeaderEditor } from '../settings/ProviderEditor';
 import { CloudPowerButton } from './CloudPowerButton';
+import { CloudSessionFacts, CloudSessionHistory } from './CloudSessionStats';
 import { ColabPanel } from './ColabPanel';
 import { RunningHubPanel } from './RunningHubPanel';
 import React, { useEffect, useState, useRef } from 'react';
@@ -275,6 +276,9 @@ export function CloudGpuPage({
                       <dd>¥{state.instance.pricePerHour}</dd>
                     </div>
                   )}
+                  <CloudSessionFacts
+                    session={data.sessions?.find((item) => item.targetKey === cloudKey(binding))}
+                  />
                 </dl>
                 {(settings.activeComfyServiceId === service.id ||
                   binding.autoShutdown ||
@@ -572,6 +576,12 @@ export function CloudGpuPage({
               <p key={w.id}>{w.name}</p>
             ))}
           <Button onClick={() => onComfy('workflow')}>{uiText('前往工作流设置')}</Button>
+          <h3>{uiText('运行与消耗记录')}</h3>
+          <CloudSessionHistory
+            sessions={
+              data?.sessions?.filter((item) => item.targetKey === cloudKey(selected.cloud!)) ?? []
+            }
+          />
           <h3>{uiText('操作记录')}</h3>
           {runtime?.events
             .slice()

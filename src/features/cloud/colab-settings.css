@@ -142,6 +142,32 @@
   align-items: flex-end;
   gap: 8px;
 }
+.cloud-session-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cloud-session-item {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: var(--surface-subtle, var(--muted));
+  font-size: 12px;
+}
+.cloud-session-time {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.cloud-session-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
 .colab-config h4 {
   margin-bottom: 4px;
 }

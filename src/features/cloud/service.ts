@@ -18,6 +18,11 @@ import {
   type CloudRuntime,
   type CloudHealth,
 } from './types';
+import {
+  listCloudSessions,
+  recordCloudSessionEnd,
+  recordCloudSessionStart,
+} from './session-tracker';
 
 const terminal = (job: Job) => ['succeeded', 'failed', 'interrupted'].includes(job.status);
 export class CloudService {
@@ -168,6 +173,7 @@ export class CloudService {
       runtimes: this.db.list<CloudRuntime>('cloud_runtime'),
       health: this.db.list<CloudHealth>('cloud_health'),
       services: this.settings.list().services.filter((s) => s.cloud),
+      sessions: listCloudSessions(this.db, { provider: 'xiangong', limit: 50 }),
       jobs: this.db
         .list<Job>('job')
         .filter(
@@ -206,6 +212,17 @@ export class CloudService {
       cloud,
     });
     this.update(cloud, { instance: remote, checkedAt: new Date().toISOString() });
+    if (remote.status === 'running') {
+      recordCloudSessionStart(this.db, {
+        provider: 'xiangong',
+        targetKey: cloudKey(cloud),
+        instanceId: remote.id,
+        serviceId: saved.id,
+        label: remote.gpuModel ?? remote.name,
+        unitPricePerHour: remote.pricePerHour,
+        priceUnit: 'CNY',
+      });
+    }
     return saved;
   }
   async updateConnection(input: {
@@ -274,6 +291,22 @@ export class CloudService {
           ? instance.status === 'running'
           : instance.status === 'shutdown' &&
             (old.operation.kind !== 'release' || instance.gpuReleased === true));
+      if (instance.status === 'running') {
+        recordCloudSessionStart(this.db, {
+          provider: 'xiangong',
+          targetKey: cloudKey(binding),
+          instanceId: instance.id,
+          serviceId: this.services(binding)[0]?.id,
+          label: instance.gpuModel ?? instance.name,
+          unitPricePerHour: instance.pricePerHour,
+          priceUnit: 'CNY',
+        });
+      } else if (['shutdown', 'destroyed', 'freeze'].includes(instance.status)) {
+        recordCloudSessionEnd(this.db, cloudKey(binding), {
+          unitPricePerHour: instance.pricePerHour,
+          priceUnit: 'CNY',
+        });
+      }
       return this.update(
         binding,
         {
@@ -339,6 +372,22 @@ export class CloudService {
       else await client.shutdown(binding.instanceId, kind === 'release');
       if (this.disposed) return;
       const current = this.state(binding);
+      if (kind === 'boot') {
+        recordCloudSessionStart(this.db, {
+          provider: 'xiangong',
+          targetKey: cloudKey(binding),
+          instanceId: binding.instanceId,
+          serviceId: this.services(binding)[0]?.id,
+          label: current.instance?.gpuModel ?? current.instance?.name,
+          unitPricePerHour: current.instance?.pricePerHour,
+          priceUnit: 'CNY',
+        });
+      } else {
+        recordCloudSessionEnd(this.db, cloudKey(binding), {
+          unitPricePerHour: current.instance?.pricePerHour,
+          priceUnit: 'CNY',
+        });
+      }
       this.update(binding, {
         operation: { ...current.operation!, uncertain: false },
         ...(kind === 'boot' ? {} : { shutdownRequested: false }),

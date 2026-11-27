@@ -365,11 +365,14 @@ export function createRouter(
       colabWorkflow: (
         input:
           | { action: ColabScriptAction | 'tunnel' }
-          | { action: 'setTunnelPort'; port: number | null },
+          | { action: 'setTunnelPort'; port: number | null }
+          | { action: 'setPricing'; hourlyCredits: number | null },
       ) =>
         input.action === 'setTunnelPort'
           ? colab.setTunnelPort(input.port)
-          : colab.workflow(z.enum([...colabScriptActions, 'tunnel']).parse(input.action)),
+          : input.action === 'setPricing'
+            ? colab.setHourlyCredits(input.hourlyCredits)
+            : colab.workflow(z.enum([...colabScriptActions, 'tunnel']).parse(input.action)),
       colabOpenLocal: () => ({ url: colab.state().localUrl }),
       colabSelect: (input: ColabSpec) => colab.select(input),
       colabSpecs: () => colab.specs(),

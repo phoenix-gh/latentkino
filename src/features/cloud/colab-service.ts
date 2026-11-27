@@ -31,6 +31,11 @@ import {
   changeSource,
 } from '../comfy/source-catalog';
 import { matchDependency, type ModelDependency } from '../workflows/model-dependencies';
+import {
+  listCloudSessions,
+  recordCloudSessionEnd,
+  recordCloudSessionStart,
+} from './session-tracker';
 
 const colabServiceId = '6bcb9eda-412a-420a-964b-b8b26157542d';
 const allocationRetryMs = 60_000;
@@ -202,6 +207,32 @@ export class ColabService {
       this.db.get<{ port: number | null }>('preference', 'colab-tunnel-port')?.data.port ?? null
     );
   }
+  private configuredHourlyCredits(): number | undefined {
+    const value = this.db.get<{ hourlyCredits: number | null }>('preference', 'colab-pricing')?.data
+      .hourlyCredits;
+    return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  }
+  setHourlyCredits(hourlyCredits: number | null) {
+    if (
+      hourlyCredits !== null &&
+      (typeof hourlyCredits !== 'number' || !Number.isFinite(hourlyCredits) || hourlyCredits < 0)
+    ) {
+      throw new StudioError('INVALID_INPUT', '每小时积分单价不能为负数。');
+    }
+    this.db.put('preference', 'colab-pricing', { hourlyCredits });
+    const machine = this.config().machine;
+    if (machine && machine.phase === 'running') {
+      recordCloudSessionStart(this.db, {
+        provider: 'colab',
+        targetKey: 'colab',
+        instanceId: machine.id,
+        label: this.config().spec ? colabSpecLabel(this.config().spec!) : undefined,
+        unitPricePerHour: hourlyCredits ?? undefined,
+        priceUnit: 'credits',
+      });
+    }
+    return this.state();
+  }
   private account() {
     const value = this.secrets.get('colab-account');
     return value ? credentials.parse(JSON.parse(value)) : undefined;
@@ -228,6 +259,8 @@ export class ColabService {
         active?.kind === 'downloadModel' ? active.category + '/' + active.name : undefined,
       progress: this.currentTask ? this.ssh?.progress : undefined,
       tunnelPort: this.configuredTunnelPort(),
+      hourlyCredits: this.configuredHourlyCredits(),
+      sessions: listCloudSessions(this.db, { provider: 'colab', limit: 30 }),
       localUrl: this.endpoint(),
       phase: config.machine?.phase ?? ('off' as const),
     };
@@ -1151,6 +1184,10 @@ export class ColabService {
           if (!(error instanceof GoogleError && error.status === 404)) throw error;
           this.ssh?.close();
           this.localUrl = undefined;
+          recordCloudSessionEnd(this.db, 'colab', {
+            unitPricePerHour: this.configuredHourlyCredits(),
+            priceUnit: 'credits',
+          });
           this.save({ ...config, machine: undefined });
           return this.state();
         }
@@ -1164,6 +1201,10 @@ export class ColabService {
       this.ssh?.close();
       this.localUrl = undefined;
       await this.request(path + '?allowMissing=true', 'DELETE');
+      recordCloudSessionEnd(this.db, 'colab', {
+        unitPricePerHour: this.configuredHourlyCredits(),
+        priceUnit: 'credits',
+      });
       this.save({ ...config, machine: undefined });
     } else if (machine.phase === 'starting') {
       let result;
@@ -1181,8 +1222,20 @@ export class ColabService {
           try {
             await this.request(path);
             this.save({ ...config, machine: { ...machine, phase: 'running' } });
+            recordCloudSessionStart(this.db, {
+              provider: 'colab',
+              targetKey: 'colab',
+              instanceId: machine.id,
+              label: config.spec ? colabSpecLabel(config.spec) : undefined,
+              unitPricePerHour: this.configuredHourlyCredits(),
+              priceUnit: 'credits',
+            });
           } catch (check) {
             if (!(check instanceof GoogleError && check.status === 404)) throw check;
+            recordCloudSessionEnd(this.db, 'colab', {
+              unitPricePerHour: this.configuredHourlyCredits(),
+              priceUnit: 'credits',
+            });
             this.save({ ...config, machine: undefined });
           }
           return this.state();
@@ -1221,12 +1274,26 @@ export class ColabService {
           phase: operation.done ? 'running' : 'starting',
         },
       });
+      if (operation.done) {
+        recordCloudSessionStart(this.db, {
+          provider: 'colab',
+          targetKey: 'colab',
+          instanceId: machine.id,
+          label: config.spec ? colabSpecLabel(config.spec) : undefined,
+          unitPricePerHour: this.configuredHourlyCredits(),
+          priceUnit: 'credits',
+        });
+      }
     } else {
       try {
         await this.request(path);
       } catch (error) {
         if (!(error instanceof GoogleError && error.status === 404)) throw error;
         this.ssh?.close();
+        recordCloudSessionEnd(this.db, 'colab', {
+          unitPricePerHour: this.configuredHourlyCredits(),
+          priceUnit: 'credits',
+        });
         this.save({ ...config, machine: undefined });
         return this.state();
       }

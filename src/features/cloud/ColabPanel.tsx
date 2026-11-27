@@ -1,6 +1,7 @@
 import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState, useRef } from 'react';
 import { ColabLibraryPanel } from './ColabLibraryPanel';
+import { CloudSessionFacts, CloudSessionHistory } from './CloudSessionStats';
 import { ColabTunnelSettings } from './ColabTunnelSettings';
 import {
   colabScriptActions,
@@ -10,6 +11,7 @@ import {
 import type { CatalogModel, LibraryChange, SourceTab } from '../../shared/colab-library';
 import {
   Cable,
+  Clock,
   Cloud,
   Cpu,
   FolderOpen,
@@ -511,6 +513,21 @@ export function ColabPanel({
                       })
                     }
                   />
+                  <ColabPricingSection
+                    hourlyCredits={state?.hourlyCredits}
+                    sessions={state?.sessions ?? []}
+                    busy={busy || !state}
+                    onSave={(hourlyCredits) =>
+                      act(async () => {
+                        await unwrap(api.colabWorkflow({ action: 'setPricing', hourlyCredits }));
+                        setNotice(
+                          hourlyCredits === null
+                            ? uiText('已清除单价配置')
+                            : uiText('每小时积分单价已保存'),
+                        );
+                      })
+                    }
+                  />
                 </div>
               ) : view !== 'scripts' ? (
                 <>
@@ -658,6 +675,7 @@ export function ColabPanel({
                 <dd>{state.runtimeId}</dd>
               </div>
             )}
+            <CloudSessionFacts session={state.sessions?.[0]} />
           </dl>
           <footer className="cloud-card-footer">
             {powerControl}
@@ -670,5 +688,64 @@ export function ColabPanel({
         </section>
       )}
     </>
+  );
+}
+
+function ColabPricingSection({
+  hourlyCredits,
+  sessions,
+  busy,
+  onSave,
+}: {
+  hourlyCredits?: number;
+  sessions: NonNullable<ReturnType<ColabService['state']>['sessions']>;
+  busy: boolean;
+  onSave: (hourlyCredits: number | null) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(hourlyCredits !== undefined ? String(hourlyCredits) : '');
+
+  useEffect(() => {
+    setDraft(hourlyCredits !== undefined ? String(hourlyCredits) : '');
+  }, [hourlyCredits]);
+
+  function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      void onSave(null);
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed) || parsed < 0) return;
+    void onSave(parsed);
+  }
+
+  return (
+    <section className="colab-tunnel">
+      <Clock />
+      <div className="colab-tunnel-body">
+        <div className="colab-tunnel-heading">
+          <h4>{uiText('计费单价与运行统计')}</h4>
+        </div>
+        <p>{uiText('可选填写每小时消耗的计算单元（积分），用于按开机时长估算每次开机消耗。')}</p>
+        <form className="colab-port-form" onSubmit={handleSubmit}>
+          <label htmlFor="colab-hourly-credits">{uiText('每小时积分')}</label>
+          <Input
+            id="colab-hourly-credits"
+            type="number"
+            min="0"
+            step="0.01"
+            placeholder={uiText('留空不估算')}
+            value={draft}
+            disabled={busy}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <Button small type="submit" disabled={busy}>
+            {uiText('保存单价')}
+          </Button>
+        </form>
+        <CloudSessionHistory sessions={sessions} />
+      </div>
+    </section>
   );
 }
