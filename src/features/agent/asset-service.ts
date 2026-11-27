@@ -120,9 +120,11 @@ export class AgentAssetService {
       description: project.description,
       style: project.style,
       creativeSchemeId: project.creativeSchemeId,
-      productionMode: project.productionMode ?? 'story',
+      productionMode: project.productionMode ?? 'storyboard',
+      ratioLocked: project.ratioLocked,
       aspectRatio: project.defaultSpec.aspectRatio,
       resolution: project.defaultSpec.resolution,
+      revision: project.revision,
       updatedAt: project.updatedAt,
     }));
   }
@@ -132,6 +134,7 @@ export class AgentAssetService {
     this.db.require<Project>('project', projectId);
     return this.projects.listVideos(projectId).map((video) => ({
       id: video.id,
+      revision: video.revision,
       projectId: video.projectId,
       title: video.title,
       brief: video.brief,
@@ -177,12 +180,14 @@ export class AgentAssetService {
     return {
       project: {
         id: project.id,
+        revision: project.revision,
         name: project.name,
         style: project.style,
         description: project.description,
       },
       video: {
         id: video.id,
+        revision: video.revision,
         title: video.title,
         brief: video.brief,
         creativeSchemeId: videoSchemeId(this.db, video.id),

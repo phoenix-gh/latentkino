@@ -69,6 +69,7 @@ import { AgentToolboxService } from '../features/agent/toolbox-service';
 import { AgentDraftService } from '../features/agent/draft-service';
 import { AgentTemplateService } from '../features/agent/template-service';
 import { AgentAssetService } from '../features/agent/asset-service';
+import { AgentProjectService } from '../features/agent/project-service';
 import { AgentScriptService } from '../features/agent/script-service';
 import { AgentVideoCreationService } from '../features/agent/video-creation-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
@@ -193,6 +194,7 @@ export function createRouter(
   const agentDrafts = new AgentDraftService(db, notify);
   const agentTemplates = new AgentTemplateService(db, promptOverrides, creativeSchemes);
   const agentAssets = new AgentAssetService(db, projects, assets, assetDrafts, notify);
+  const agentProjects = new AgentProjectService(db, projects, notify);
   const agentScripts = new AgentScriptService(db, projects, authoring, notify);
   const agentVideoCreation = new AgentVideoCreationService(
     db,
@@ -229,8 +231,15 @@ export function createRouter(
       updateSchemeInfo: (input: Parameters<AgentTemplateService['updateSchemeInfo']>[0]) =>
         agentTemplates.updateSchemeInfo(input),
       listProjects: () => agentAssets.listProjects(),
+      getProject: (input: unknown) => agentProjects.getProject(input),
+      createProject: (input: unknown) => agentProjects.createProject(input),
+      updateProject: (input: unknown) => agentProjects.updateProject(input),
+      deleteProject: (input: unknown) => agentProjects.deleteProject(input),
       listVideos: (input: Parameters<AgentAssetService['listVideos']>[0]) =>
         agentAssets.listVideos(input),
+      createVideo: (input: unknown) => agentProjects.createVideo(input),
+      updateVideo: (input: unknown) => agentProjects.updateVideo(input),
+      deleteVideo: (input: unknown) => agentProjects.deleteVideo(input),
       getVideoContext: (input: Parameters<AgentAssetService['getVideoContext']>[0]) =>
         agentAssets.getVideoContext(input),
       listAssets: (input: Parameters<AgentAssetService['listAssets']>[0]) =>

@@ -21,6 +21,7 @@ import {
 } from './mcp-tools';
 import { registerTemplateTools } from './mcp-template-tools';
 import { registerAssetTools } from './mcp-asset-tools';
+import { registerProjectTools } from './mcp-project-tools';
 import { registerVideoCreationTools } from './mcp-video-creation-tools';
 import { registerStudioPrompts } from './mcp-prompts';
 import usageGuide from '../features/agent/usage-guide.md?raw';
@@ -123,6 +124,7 @@ export function startMcpServer(options: {
     );
     registerToolboxTools(server, options.tools);
     registerTemplateTools(server, options.tools);
+    registerProjectTools(server, options.tools);
     registerAssetTools(server, options.tools);
     registerVideoCreationTools(server, options.tools);
     registerStudioPrompts(server);

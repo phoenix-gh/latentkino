@@ -97,9 +97,14 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
     'create_asset',
+    'create_project',
     'create_scheme',
+    'create_video',
+    'delete_project',
+    'delete_video',
     'generate_video_script',
     'get_asset',
+    'get_project',
     'get_scheme',
     'get_script_generation_status',
     'get_segment_video_job',
@@ -129,14 +134,23 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'toolbox_import_reference',
     'toolbox_prompt_guide',
     'update_character_profile',
+    'update_project',
     'update_scheme_info',
+    'update_video',
   ]);
   // 只读工具标注为只读，便于 agent 决定是否需要用户确认。
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name);
+  expect(readOnly).toContain('get_project');
   expect(readOnly).toContain('get_template');
   expect(readOnly).toContain('get_asset');
   expect(readOnly).toContain('get_video_storyboard');
   expect(readOnly).toContain('get_segment_video_job');
+  expect(tools.find((tool) => tool.name === 'delete_project')?.annotations?.destructiveHint).toBe(
+    true,
+  );
+  expect(tools.find((tool) => tool.name === 'delete_video')?.annotations?.destructiveHint).toBe(
+    true,
+  );
   expect(tools.find((tool) => tool.name === 'submit_segment_video')?.annotations).toMatchObject({
     readOnlyHint: false,
     idempotentHint: false,
