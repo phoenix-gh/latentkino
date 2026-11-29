@@ -18,14 +18,29 @@ import { resolvePrompt } from '../prompts/prompt-resolver';
 import type { PromptValues } from '../prompts/template-runtime';
 import { promptAssetSummary } from '../prompts/context';
 import { acceptsReferenceSlot } from '../workflows/binding-rules';
+import { replaceMentions } from '../assets/reference-description';
+import { removeRecordsAndOrphans, unlinkFiles } from '../projects/project-removal';
+import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { resolveApiImageSize } from '../../shared/image-generation';
 import {
+  activeCoverForAspect,
+  COVER_ASPECT_FRAMES,
+  COVER_PLATFORM_IDS,
+  COVER_PLATFORMS,
   COVER_SIZE,
   COVER_LAYOUTS,
   coverImagePrompt,
+  coverPosterPrompt,
+  coverRefinePrompt,
   defaultCoverTemplate,
+  defaultPresetIdForPlatform,
   emptyVideoCover,
   normalizeHeadline,
+  patchPlatformPlan,
+  platformSpecJson,
+  resolveCoverDesignPresets,
+  resolveHeadlineEmphasis,
+  resolvePlatformPlan,
   setCoverScene,
   coverTemplateInputSchema,
   coverPublishTexts,
@@ -33,9 +48,13 @@ import {
   PUBLISH_LANGUAGES,
   publishLanguageLabel,
   videoCoverInputSchema,
+  type CoverAiDesign,
+  type CoverAspectRatio,
   type CoverElement,
   type CoverLayoutId,
   type CoverElementPatch,
+  type CoverPlatformId,
+  type CoverPlatformPlan,
   type CoverTemplate,
   type PublishText,
   type VideoCover,
@@ -45,9 +64,11 @@ import {
   type Asset,
   type AssetRef,
   type AssetVersion,
+  type ImageGenerationTarget,
   type Job,
   type MediaFile,
   type Project,
+  type ReferenceImage,
   type StageRevision,
   type Video,
 } from '../../shared/domain';
@@ -64,6 +85,55 @@ const FONT_SIGNATURES = [Buffer.from([0, 1, 0, 0]), Buffer.from('true'), Buffer.
 const SAMPLE_EXTENSIONS = ['.png', '.jpg', '.jpeg', '.webp'];
 /** 封面图片元素允许的格式。 */
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+
+const designHeadlineSchema = z.object({
+  text: z.string().trim().min(1),
+  emphasis: z.array(z.number()).optional(),
+  emphasisTexts: z.array(z.string()).optional(),
+});
+
+const designReplySchema = z
+  .object({
+    imagePrompt: z.string().trim().min(1).optional(),
+    scene: z.string().trim().optional(),
+    characters: z.array(z.string().trim().min(1)).default([]),
+    layout: z.enum(['bottom', 'left', 'right', 'top']).optional(),
+    style: z.enum(['poster', 'impact', 'minimal']).optional(),
+    visualStyle: z.string().trim().optional(),
+    scrim: z
+      .object({
+        position: z.enum(['none', 'top', 'bottom', 'both']),
+        strength: z.number().finite().min(0).max(1).optional(),
+        coverage: z.number().finite().min(0.15).max(0.7).optional(),
+      })
+      .optional(),
+    typography: z
+      .object({
+        brandText: z.string().optional(),
+        subtitleText: z.string().optional(),
+        badgeText: z.string().optional(),
+        headline: designHeadlineSchema,
+        headlines: z.array(designHeadlineSchema).default([]),
+        palette: z
+          .object({
+            headlineFill: z.string().optional(),
+            emphasisFill: z.string().optional(),
+            subtitleFill: z.string().optional(),
+            badgeFill: z.string().optional(),
+            badgeText: z.string().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+    publish: z.object({
+      title: z.string().trim().min(1),
+      description: z.string().trim().min(1),
+    }),
+    rationale: z.string().optional(),
+  })
+  .refine((value) => Boolean(value.imagePrompt?.trim() || value.scene?.trim()), {
+    message: '模型没有返回封面生图提示词。',
+  });
 
 const briefReplySchema = z.object({
   scene: z.string().trim().min(1),
@@ -139,12 +209,49 @@ export class CoverService {
     const video = this.video(input.videoId);
     const parsed = videoCoverInputSchema.safeParse(input.cover);
     assert(parsed.success, 'INVALID_COVER', '封面数据不正确。');
-    this.assertImageFiles(input.cover.elements ?? [], Object.values(input.cover.overrides ?? {}));
+    const platformPlans = Object.values(input.cover.platforms ?? {}).filter(
+      (plan): plan is CoverPlatformPlan => !!plan,
+    );
+    this.assertImageFiles(
+      [
+        ...(input.cover.elements ?? []),
+        ...(input.cover.portrait?.elements ?? []),
+        ...platformPlans.flatMap((plan) => plan.elements ?? []),
+      ],
+      [
+        ...Object.values(input.cover.overrides ?? {}),
+        ...Object.values(input.cover.portrait?.overrides ?? {}),
+        ...platformPlans.flatMap((plan) => Object.values(plan.overrides ?? {})),
+      ],
+    );
     const current = video.cover;
+    const mergedPlatforms: Partial<Record<CoverPlatformId, CoverPlatformPlan>> = {};
+    for (const platformId of COVER_PLATFORM_IDS) {
+      const clientPlan = input.cover.platforms?.[platformId];
+      const serverPlan = current?.platforms?.[platformId];
+      if (clientPlan) {
+        mergedPlatforms[platformId] = {
+          ...clientPlan,
+          assetId: serverPlan?.assetId,
+          backgroundVersionId: serverPlan?.backgroundVersionId,
+          adoptedFileId: serverPlan?.adoptedFileId,
+        };
+      } else if (
+        serverPlan &&
+        (serverPlan.assetId || serverPlan.backgroundVersionId || serverPlan.adoptedFileId)
+      ) {
+        // 避免旧版或并发请求缺少其他平台键时抹掉服务端已生成的图片与采用状态。
+        mergedPlatforms[platformId] = serverPlan;
+      }
+    }
+    const nextPlatforms = Object.keys(mergedPlatforms).length ? mergedPlatforms : undefined;
     return this.writeCover(video, input.expectedRevision, {
       ...input.cover,
+      platforms: nextPlatforms,
       assetId: current?.assetId,
       backgroundVersionId: current?.backgroundVersionId,
+      portraitAssetId: current?.portraitAssetId,
+      portraitBackgroundVersionId: current?.portraitBackgroundVersionId,
       adoptedFileId: current?.adoptedFileId,
     });
   }
@@ -169,12 +276,185 @@ export class CoverService {
   }
 
   private writeCover(video: Video, expectedRevision: number, input: VideoCover): Video {
+    const normalizedPortrait = input.portrait
+      ? {
+          ...input.portrait,
+          ...setCoverScene(input.portrait as unknown as VideoCover, input.portrait.scene),
+          headline: normalizeHeadline(input.portrait.headline),
+          headlines: input.portrait.headlines.map(normalizeHeadline),
+        }
+      : undefined;
+    const normalizedPlatforms = input.platforms
+      ? (Object.fromEntries(
+          Object.entries(input.platforms)
+            .filter(([, plan]) => !!plan)
+            .map(([key, plan]) => {
+              const target = plan!;
+              const withScene = setCoverScene(target as unknown as VideoCover, target.scene);
+              return [
+                key,
+                {
+                  ...target,
+                  scene: withScene.scene,
+                  scenesByLayout: withScene.scenesByLayout,
+                  headline: normalizeHeadline(target.headline),
+                  headlines: target.headlines.map(normalizeHeadline),
+                },
+              ];
+            }),
+        ) as Partial<Record<CoverPlatformId, CoverPlatformPlan>>)
+      : undefined;
     const cover: VideoCover = {
       ...setCoverScene(input, input.scene),
       headline: normalizeHeadline(input.headline),
       headlines: input.headlines.map(normalizeHeadline),
+      ...(normalizedPlatforms ? { platforms: normalizedPlatforms } : {}),
+      ...(normalizedPortrait
+        ? {
+            portrait: {
+              scene: normalizedPortrait.scene,
+              scenesByLayout: normalizedPortrait.scenesByLayout,
+              characterNames: normalizedPortrait.characterNames,
+              headlines: normalizedPortrait.headlines,
+              headline: normalizedPortrait.headline,
+              layout: normalizedPortrait.layout,
+              elements: normalizedPortrait.elements,
+              overrides: normalizedPortrait.overrides,
+              groups: normalizedPortrait.groups,
+              scrim: normalizedPortrait.scrim,
+            },
+          }
+        : {}),
     };
     return this.db.put('video', video.id, { ...video, cover }, expectedRevision).data;
+  }
+
+  /** 按目标发布平台与所选封面设计预设，由 LLM 直接生成完整封面生图提示词与合规发布标题/简介。 */
+  async designPlatform(input: {
+    videoId: string;
+    platform: CoverPlatformId;
+    aspectRatio?: CoverAspectRatio;
+    presetId?: string;
+    presetPrompt?: string;
+    instruction?: string;
+  }): Promise<CoverAiDesign> {
+    const spec = COVER_PLATFORMS[input.platform];
+    assert(!!spec, 'INVALID_COVER', '不支持的发布平台。');
+    const workspace = this.projects.workspace(input.videoId);
+    const template = this.getTemplate({ projectId: workspace.project.id });
+    const characters = this.episodeCharacters(workspace.video.id);
+    const script = String(this.latestStage(workspace.video.id, 'script')?.content ?? '');
+    assert(
+      script.trim() || workspace.video.brief.trim(),
+      'SCRIPT_MISSING',
+      '这个视频还没有剧本或创意简介，无法设计平台封面。',
+    );
+    const ratio =
+      input.aspectRatio && spec.aspectRatios.includes(input.aspectRatio)
+        ? input.aspectRatio
+        : spec.defaultAspectRatio;
+    const presets = resolveCoverDesignPresets(template);
+    const presetId = input.presetId ?? defaultPresetIdForPlatform(input.platform);
+    const chosenPreset = presets.find((item) => item.id === presetId) ?? presets[0];
+    const presetPrompt = input.presetPrompt?.trim() || chosenPreset?.prompt || '';
+    const values: PromptValues = {
+      project_name: workspace.project.name,
+      video_title: workspace.video.title,
+      platform_spec: platformSpecJson(input.platform, ratio),
+      design_preset_prompt: presetPrompt,
+      user_instruction: input.instruction?.trim() || '无',
+      brief: workspace.video.brief,
+      script,
+      cover_template: coverTemplateJson(template),
+      description_guide: template.descriptionGuide?.trim() || '（无，按目标平台默认规范写）',
+      episode_characters: JSON.stringify(characters.map(promptAssetSummary)),
+    };
+    const request = resolvePrompt(this.db, {
+      operation: 'coverDesign',
+      videoId: workspace.video.id,
+      values,
+    });
+    const text = await this.generate(
+      workspace.project,
+      request.template,
+      request.messages,
+      workspace.video.id,
+    );
+    const parsed = designReplySchema.safeParse(parseJsonReply(text));
+    assert(parsed.success, 'INVALID_COVER_BRIEF', '模型返回的内容不是完整的平台封面方案，请重试。');
+    const raw = parsed.data;
+    const resolveHeadlineItem = (item: z.infer<typeof designHeadlineSchema>) =>
+      resolveHeadlineEmphasis(
+        input.platform === 'youtube' ? item.text.toUpperCase() : item.text,
+        item.emphasis,
+        item.emphasisTexts,
+      );
+    const headline = raw.typography
+      ? resolveHeadlineItem(raw.typography.headline)
+      : { text: raw.publish.title, emphasis: [] };
+    const headlines = raw.typography
+      ? (raw.typography.headlines.length
+          ? raw.typography.headlines
+          : [raw.typography.headline]
+        ).map(resolveHeadlineItem)
+      : [headline];
+    const layout = raw.layout ?? spec.defaultLayout;
+    const style = raw.style ?? spec.defaultStyle;
+    const scene = raw.scene?.trim() ?? '';
+    const directImagePrompt =
+      raw.imagePrompt?.trim() ||
+      coverPosterPrompt({
+        template,
+        plan: {
+          scene,
+          layout,
+          style,
+          aspectRatio: ratio,
+          visualStyle: raw.visualStyle,
+          headline,
+          posterTexts: raw.typography
+            ? {
+                brand: raw.typography.brandText,
+                subtitle: raw.typography.subtitleText,
+                badge: raw.typography.badgeText,
+                headline: headline.text,
+              }
+            : undefined,
+        },
+        aspectRatio: ratio,
+      });
+    return {
+      imagePrompt: directImagePrompt,
+      scene: scene || directImagePrompt,
+      characters: raw.characters.slice(0, MAX_COVER_CHARACTERS),
+      layout,
+      style,
+      visualStyle: raw.visualStyle,
+      scrim: raw.scrim
+        ? {
+            position: raw.scrim.position,
+            strength: raw.scrim.strength ?? (raw.scrim.position === 'none' ? 0 : 0.55),
+            coverage: raw.scrim.coverage ?? 0.42,
+          }
+        : {
+            position: style === 'impact' ? 'none' : 'top',
+            strength: style === 'impact' ? 0 : 0.55,
+            coverage: 0.42,
+          },
+      typography: {
+        brandText: raw.typography?.brandText,
+        subtitleText: raw.typography?.subtitleText,
+        badgeText: raw.typography?.badgeText,
+        headline,
+        headlines,
+        palette: raw.typography?.palette,
+      },
+      publish: {
+        title: raw.publish.title,
+        description: raw.publish.description,
+      },
+      rationale: raw.rationale,
+    };
   }
 
   /** 按剧本写封面画面、出场角色与标题备选；没有剧本时用创意简介。 */
@@ -381,10 +661,22 @@ export class CoverService {
   }
 
   /**
-   * 生成封面底图：确保有承载版本的 frame 素材，按模板风格、画面描述和布局写好提示词，
-   * 带上出场角色的图片作参考，固定 1920×1080 出图，与视频画幅无关。
+   * 生成封面图片：
+   * - 传入 platform 时走纯 AI 全绘制成品封面流程：合并画面描述、引号精确文字、字体视觉指导与平台安全区，
+   *   支持按次切换生图模型（GPT-Image / Nano Banana / Seedream / ComfyUI）、附带系列示例封面参考，
+   *   以及基于当前封面图的局部微调重绘（refineInstruction）。
+   * - 未传 platform 时保留旧版无字底图接口，兼容历史调用与集成测试。
    */
-  generateImage(input: { videoId: string; expectedRevision: number }): Job {
+  generateImage(input: {
+    videoId: string;
+    expectedRevision: number;
+    platform?: CoverPlatformId;
+    aspectRatio?: CoverAspectRatio;
+    imageGeneration?: ImageGenerationTarget;
+    refineInstruction?: string;
+    baseVersionId?: string;
+    useSampleReference?: boolean;
+  }): Job {
     return this.db.transaction(() => {
       const video = this.video(input.videoId);
       assert(
@@ -395,8 +687,180 @@ export class CoverService {
       const project = this.db.require<Project>('project', video.projectId);
       const template = this.getTemplate({ projectId: project.id });
       const cover = this.get({ videoId: video.id });
-      assert(cover.scene.trim(), 'EMPTY_PROMPT', '请先填写封面画面描述。');
-      const old = cover.assetId ? this.db.get<Asset>('asset', cover.assetId)?.data : undefined;
+      const platform = input.platform;
+      const plan = platform ? resolvePlatformPlan(cover, platform).plan : undefined;
+      const aspectRatio: CoverAspectRatio = input.aspectRatio ?? plan?.aspectRatio ?? '16:9';
+      const isLegacyPortrait = !platform && aspectRatio === '3:4';
+      const refineInstruction = input.refineInstruction?.trim() || '';
+      const effectiveCover = plan
+        ? { scene: plan.scene, layout: plan.layout, characterNames: plan.characterNames }
+        : activeCoverForAspect(cover, aspectRatio).cover;
+      const directPlanPrompt = plan?.imagePrompt?.trim() || '';
+      if (!refineInstruction) {
+        assert(
+          directPlanPrompt || effectiveCover.scene.trim(),
+          'EMPTY_PROMPT',
+          '请先填写封面生图提示词。',
+        );
+      }
+      const existingAssetId = platform
+        ? (cover.platforms?.[platform]?.assetId ??
+          (platform === 'youtube'
+            ? cover.assetId
+            : platform === 'wechat'
+              ? cover.portraitAssetId
+              : undefined))
+        : isLegacyPortrait
+          ? cover.portraitAssetId
+          : cover.assetId;
+      const old = existingAssetId ? this.db.get<Asset>('asset', existingAssetId)?.data : undefined;
+      const target = this.settings.resolveImageGeneration(project, input.imageGeneration);
+      const limit = referenceLimit(target);
+
+      const sampleRef =
+        platform &&
+        !refineInstruction &&
+        (input.useSampleReference ?? plan?.useSampleReference ?? template.sampleFileIds.length > 0)
+          ? this.ensureSampleReferenceImage(project.id, template.sampleFileIds)
+          : undefined;
+      const sampleReferenceId = sampleRef?.referenceImageId;
+
+      const references: AssetRef[] = [];
+      const referenceImageIds: string[] = [];
+      const orderedRefMeta: { id: string; label: string }[] = [];
+
+      const appendAssetReferences = (maxCount: number) => {
+        const seenVersionIds = new Set(references.map((item) => item.assetVersionId));
+        const seenAssetIds = new Set<string>();
+        const pushVersion = (version: AssetVersion, asset: Asset) => {
+          if (references.length >= maxCount || seenVersionIds.has(version.id)) return;
+          seenVersionIds.add(version.id);
+          seenAssetIds.add(asset.id);
+          references.push({
+            assetVersionId: version.id,
+            role: asset.type,
+            slot: references.length,
+          });
+          orderedRefMeta.push({ id: version.id, label: asset.name.trim() || '素材' });
+        };
+
+        // 1) 优先使用用户通过「+ 素材」明确挑选的项目素材版本（支持角色、道具、场景等）。
+        for (const versionId of plan?.referenceAssetVersionIds ?? []) {
+          if (references.length >= maxCount) break;
+          const version = this.imageVersion(versionId);
+          if (!version || version.projectId !== project.id) continue;
+          const refAsset = this.db.get<Asset>('asset', version.assetId)?.data;
+          if (
+            !refAsset ||
+            refAsset.deletedAt ||
+            (refAsset.videoId && refAsset.videoId !== video.id)
+          )
+            continue;
+          pushVersion(version, refAsset);
+        }
+
+        // 2) 仅当尚未显式维护 referenceAssetVersionIds 时，才按角色名回退兼容旧数据。
+        if (plan?.referenceAssetVersionIds === undefined) {
+          for (const ref of this.characterReferences(video.id, effectiveCover.characterNames)) {
+            if (references.length >= maxCount) break;
+            const version = this.imageVersion(ref.assetVersionId);
+            if (!version) continue;
+            const refAsset = this.db.get<Asset>('asset', version.assetId)?.data;
+            if (!refAsset || seenAssetIds.has(refAsset.id)) continue;
+            pushVersion(version, refAsset);
+          }
+        }
+      };
+
+      const appendUploadedReferences = (maxTotal: number) => {
+        for (const item of plan?.referenceImages ?? []) {
+          if (references.length + referenceImageIds.length >= maxTotal) break;
+          const record = this.db.get<ReferenceImage>('reference_image', item.id)?.data;
+          if (!record || record.projectId !== project.id) continue;
+          if (referenceImageIds.includes(record.id)) continue;
+          referenceImageIds.push(record.id);
+          orderedRefMeta.push({
+            id: record.id,
+            label: item.name.trim() || `图${orderedRefMeta.length + 1}`,
+          });
+        }
+      };
+
+      if (refineInstruction) {
+        const baseVersion = this.resolveRefineBaseVersion(
+          old?.id,
+          input.baseVersionId ?? plan?.backgroundVersionId,
+        );
+        assert(baseVersion, 'MISSING_INPUT', '请先生成或导入一张封面图，再进行微调重绘。');
+        if (limit > 0) {
+          references.push({ assetVersionId: baseVersion.id, role: 'frame', slot: 0 });
+          orderedRefMeta.push({ id: baseVersion.id, label: '当前封面' });
+        }
+        appendAssetReferences(limit);
+        appendUploadedReferences(limit);
+      } else {
+        const reserveForSample = sampleReferenceId && limit > 0 ? 1 : 0;
+        appendAssetReferences(Math.max(0, limit - reserveForSample));
+        appendUploadedReferences(Math.max(0, limit - reserveForSample));
+        if (sampleRef && references.length + referenceImageIds.length < limit) {
+          referenceImageIds.push(sampleRef.referenceImageId);
+          orderedRefMeta.push({ id: `sample-${sampleRef.fileId}`, label: '示例封面' });
+        }
+      }
+
+      // 将提示词里的 @[名称](id) 引用解析为与实际提交顺序一致的“第 N 张参考图：@名称”，对齐图片生成工具。
+      const resolvePromptMentions = (rawPrompt: string) => {
+        let hadMention = false;
+        const replaced = replaceMentions(rawPrompt, (label, id) => {
+          hadMention = true;
+          const index = orderedRefMeta.findIndex((item) => item.id === id);
+          if (index >= 0) return `@图${index + 1}（${orderedRefMeta[index].label}）`;
+          return `@${label}`;
+        });
+        if (!hadMention || !orderedRefMeta.length) return replaced;
+        const mapping = orderedRefMeta
+          .map((item, index) => `第 ${index + 1} 张参考图：@图${index + 1}（${item.label}）`)
+          .join('；');
+        return `${mapping}\n\n${replaced}`;
+      };
+
+      let prompt: string;
+      if (plan) {
+        if (refineInstruction) {
+          prompt = directPlanPrompt
+            ? coverRefinePrompt(resolvePromptMentions(directPlanPrompt), refineInstruction)
+            : coverPosterPrompt({
+                template,
+                plan,
+                aspectRatio,
+                refineInstruction,
+              });
+        } else if (directPlanPrompt) {
+          const resolvedDirect = resolvePromptMentions(directPlanPrompt);
+          prompt =
+            sampleReferenceId &&
+            referenceImageIds.includes(sampleReferenceId) &&
+            !directPlanPrompt.includes('示例封面')
+              ? `${resolvedDirect}\n\n系列视觉参考：参考附带的系列示例封面的整体排版质感、字体气质与色调氛围，但画面内容与文字必须完全按上述提示词绘制。`
+              : resolvedDirect;
+        } else {
+          prompt = coverPosterPrompt({
+            template,
+            plan,
+            aspectRatio,
+            useSampleReference:
+              !!sampleReferenceId && referenceImageIds.includes(sampleReferenceId),
+          });
+        }
+      } else {
+        prompt = coverImagePrompt(template, effectiveCover, aspectRatio);
+      }
+
+      const assetLabel = platform
+        ? `${video.title} · ${COVER_PLATFORMS[platform].label}封面`
+        : isLegacyPortrait
+          ? `${video.title} · 3:4 封面`
+          : `${video.title} · 封面`;
       const asset = this.db.put(
         'asset',
         old?.id ?? randomUUID(),
@@ -405,56 +869,340 @@ export class CoverService {
           projectId: project.id,
           videoId: video.id,
           type: 'frame' as const,
-          name: `${video.title} · 封面`,
-          description: cover.scene,
-          prompt: coverImagePrompt(template, cover),
+          name: assetLabel,
+          description: effectiveCover.scene,
+          prompt,
         },
         old?.revision ?? 0,
         project.id,
       ).data as Asset;
-      if (!old)
-        this.db.put(
-          'video',
-          video.id,
-          { ...video, cover: { ...cover, assetId: asset.id } },
-          video.revision,
-        );
-      const target = this.settings.resolveImageGeneration(project);
-      const references = this.characterReferences(video.id, cover.characterNames).slice(
-        0,
-        referenceLimit(target),
-      );
+      if (!old) {
+        let updatedCover: VideoCover = cover;
+        if (platform) {
+          updatedCover = patchPlatformPlan(cover, platform, { assetId: asset.id });
+          if (platform === 'youtube') updatedCover.assetId = asset.id;
+          if (platform === 'wechat') updatedCover.portraitAssetId = asset.id;
+        } else {
+          updatedCover = {
+            ...cover,
+            ...(isLegacyPortrait ? { portraitAssetId: asset.id } : { assetId: asset.id }),
+          };
+        }
+        this.db.put('video', video.id, { ...video, cover: updatedCover }, video.revision);
+      }
+      const targetSize = COVER_ASPECT_FRAMES[aspectRatio] ?? COVER_SIZE;
       return this.jobs.generateAsset({
         assetId: asset.id,
         videoId: video.id,
         references,
+        ...(referenceImageIds.length ? { referenceImageIds } : {}),
+        ...(input.imageGeneration ? { imageGeneration: input.imageGeneration } : {}),
         parameters: {
-          width: COVER_SIZE.width,
-          height: COVER_SIZE.height,
-          aspectRatio: '16:9',
+          width: targetSize.width,
+          height: targetSize.height,
+          aspectRatio,
           coverVideoId: video.id,
-          // API 模型可能在生图设置里固定了竖版尺寸；封面始终取模型支持的最接近 16:9 的尺寸。
           ...(target.source === 'workflow'
             ? {}
-            : { size: resolveApiImageSize(target.model, COVER_SIZE) }),
+            : { size: resolveApiImageSize(target.model, targetSize) }),
         },
       });
     });
   }
 
-  /** 选一个生成结果作为底图；只能选本封面素材的版本。 */
-  pickBackground(input: { videoId: string; expectedRevision: number; versionId: string }): Video {
+  /** 将模板中的第一张有效参考封面映射为项目 reference_image，供生图接口作为风格参考传入。 */
+  private ensureSampleReferenceImage(
+    projectId: string,
+    sampleFileIds: string[],
+  ): { referenceImageId: string; fileId: string } | undefined {
+    for (const fileId of sampleFileIds) {
+      const file = this.db.get<MediaFile>('file', fileId)?.data;
+      if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.mime)) continue;
+      const existing = this.db
+        .list<ReferenceImage>('reference_image', projectId)
+        .find((item) => item.fileId === fileId);
+      if (existing) return { referenceImageId: existing.id, fileId };
+      const created = this.db.put(
+        'reference_image',
+        randomUUID(),
+        { projectId, fileId, name: '系列参考封面' },
+        0,
+        projectId,
+      ).data as ReferenceImage;
+      return { referenceImageId: created.id, fileId };
+    }
+    return undefined;
+  }
+
+  private resolveRefineBaseVersion(
+    assetId: string | undefined,
+    preferredVersionId: string | undefined,
+  ): AssetVersion | undefined {
+    const preferred = this.imageVersion(preferredVersionId);
+    if (preferred && (!assetId || preferred.assetId === assetId)) return preferred;
+    if (!assetId) return undefined;
+    const versions = this.db
+      .list<AssetVersion>('asset_version', assetId)
+      .filter((version) => !!this.imageVersion(version.id));
+    return versions.at(-1);
+  }
+
+  /** 导入本地图片作为当前平台或画幅的封面底图版本并立即选用。 */
+  async importBackground(input: {
+    videoId: string;
+    expectedRevision: number;
+    platform?: CoverPlatformId;
+    aspectRatio?: CoverAspectRatio;
+    /** 由主进程系统打开对话框填入。 */
+    path?: string;
+  }): Promise<Video> {
+    assert(input.path, 'INVALID_PATH');
+    const extension = extname(input.path).toLowerCase();
+    assert(
+      SAMPLE_EXTENSIONS.includes(extension),
+      'INVALID_MEDIA',
+      '请选择 PNG、JPEG 或 WebP 图片。',
+    );
+    const data = await readFile(input.path);
+    const format = imageFormat(data);
+    assert(
+      format && EXTENSION_FORMATS[extension] === format,
+      'INVALID_MEDIA',
+      '这个文件不是有效的 PNG、JPEG 或 WebP 图片。',
+    );
+    const video = this.video(input.videoId);
+    assert(
+      video.revision === input.expectedRevision,
+      'REVISION_CONFLICT',
+      '内容已在其他位置更新，请重新载入后修改。',
+    );
+    const cover = this.get({ videoId: video.id });
+    const platform = input.platform;
+    const isLegacyPortrait = !platform && input.aspectRatio === '3:4';
+    const existingAssetId = platform
+      ? (cover.platforms?.[platform]?.assetId ??
+        (platform === 'youtube'
+          ? cover.assetId
+          : platform === 'wechat'
+            ? cover.portraitAssetId
+            : undefined))
+      : isLegacyPortrait
+        ? cover.portraitAssetId
+        : cover.assetId;
+    const old = existingAssetId ? this.db.get<Asset>('asset', existingAssetId)?.data : undefined;
+    const assetLabel = platform
+      ? `${video.title} · ${COVER_PLATFORMS[platform].label}封面`
+      : isLegacyPortrait
+        ? `${video.title} · 3:4 封面`
+        : `${video.title} · 封面`;
+    const asset =
+      old ??
+      (this.db.put(
+        'asset',
+        randomUUID(),
+        {
+          projectId: video.projectId,
+          videoId: video.id,
+          type: 'frame' as const,
+          name: assetLabel,
+          description: '',
+          prompt: '',
+        },
+        0,
+        video.projectId,
+      ).data as Asset);
+    const version = await this.assets.addVersion(asset.id, input.path);
+    if (platform) {
+      const updated = patchPlatformPlan(cover, platform, {
+        assetId: asset.id,
+        backgroundVersionId: version.id,
+      });
+      if (platform === 'youtube') {
+        updated.assetId = asset.id;
+        updated.backgroundVersionId = version.id;
+      }
+      if (platform === 'wechat') {
+        updated.portraitAssetId = asset.id;
+        updated.portraitBackgroundVersionId = version.id;
+      }
+      return this.writeCover(video, input.expectedRevision, updated);
+    }
+    return this.writeCover(video, input.expectedRevision, {
+      ...cover,
+      ...(isLegacyPortrait
+        ? { portraitAssetId: asset.id, portraitBackgroundVersionId: version.id }
+        : { assetId: asset.id, backgroundVersionId: version.id }),
+    });
+  }
+
+  /** 选一个生成/导入的底图版本；传空 versionId 时清除当前平台独立底图，回退通用底图。 */
+  pickBackground(input: {
+    videoId: string;
+    expectedRevision: number;
+    versionId: string;
+    platform?: CoverPlatformId;
+    aspectRatio?: CoverAspectRatio;
+  }): Video {
     const cover = this.get({ videoId: input.videoId });
+    const platform = input.platform;
+    if (platform) {
+      if (!input.versionId) {
+        const cleared = patchPlatformPlan(cover, platform, { backgroundVersionId: undefined });
+        if (platform === 'wechat') cleared.portraitBackgroundVersionId = undefined;
+        return this.writeCover(this.video(input.videoId), input.expectedRevision, cleared);
+      }
+      const allowedAssetIds = new Set(
+        [
+          cover.platforms?.[platform]?.assetId,
+          platform === 'youtube' ? cover.assetId : undefined,
+          platform === 'wechat' ? cover.portraitAssetId : undefined,
+        ].filter(Boolean),
+      );
+      const version = this.db.get<AssetVersion>('asset_version', input.versionId)?.data;
+      assert(
+        !!version && allowedAssetIds.has(version.assetId),
+        'INVALID_IMAGE_VERSION',
+        '只能选择本集封面生成的图片。',
+      );
+      const updated = patchPlatformPlan(cover, platform, {
+        assetId: version.assetId,
+        backgroundVersionId: version.id,
+      });
+      if (platform === 'youtube') updated.backgroundVersionId = version.id;
+      if (platform === 'wechat') updated.portraitBackgroundVersionId = version.id;
+      return this.writeCover(this.video(input.videoId), input.expectedRevision, updated);
+    }
+    const isPortrait = input.aspectRatio === '3:4';
+    if (isPortrait && !input.versionId) {
+      return this.writeCover(this.video(input.videoId), input.expectedRevision, {
+        ...cover,
+        portraitBackgroundVersionId: undefined,
+      });
+    }
+    const targetAssetId = isPortrait ? cover.portraitAssetId : cover.assetId;
     const version = this.db.get<AssetVersion>('asset_version', input.versionId)?.data;
     assert(
-      !!version && !!cover.assetId && version.assetId === cover.assetId,
+      !!version && !!targetAssetId && version.assetId === targetAssetId,
       'INVALID_IMAGE_VERSION',
       '只能选择本集封面生成的图片。',
     );
     return this.writeCover(this.video(input.videoId), input.expectedRevision, {
       ...cover,
-      backgroundVersionId: version.id,
+      ...(isPortrait
+        ? { portraitBackgroundVersionId: version.id }
+        : { backgroundVersionId: version.id }),
     });
+  }
+
+  /**
+   * 删除一条历史生成的封面版本：
+   * - 同步清理所有指向该版本/文件的平台或顶层采用与预览引用，必要时回退到剩余最新一版；
+   * - 移除版本记录及不再被其他记录引用的本地图片文件。
+   */
+  async removeVersion(input: {
+    videoId: string;
+    expectedRevision: number;
+    versionId: string;
+    platform?: CoverPlatformId;
+  }): Promise<Video> {
+    const { saved, paths } = this.db.transaction(() => {
+      const video = this.video(input.videoId);
+      assert(
+        video.revision === input.expectedRevision,
+        'REVISION_CONFLICT',
+        '内容已在其他位置更新，请重新载入后修改。',
+      );
+      const cover = this.get({ videoId: video.id });
+      const version = this.db.get<AssetVersion>('asset_version', input.versionId)?.data;
+      assert(version, 'NOT_FOUND', '这张历史封面不存在或已删除。');
+      const allowedAssetIds = new Set(
+        [
+          cover.assetId,
+          cover.portraitAssetId,
+          ...Object.values(cover.platforms ?? {}).map((plan) => plan?.assetId),
+        ].filter(Boolean),
+      );
+      assert(
+        allowedAssetIds.has(version.assetId),
+        'INVALID_IMAGE_VERSION',
+        '只能删除本集封面生成的图片。',
+      );
+      if (version.sourceJobId) {
+        const job = this.db.get<Job>('job', version.sourceJobId)?.data;
+        assert(
+          !job || !isJobFollowUpActive(job),
+          'BUSY',
+          '这个版本的生成任务还在进行，等任务结束后再删除。',
+        );
+      }
+      const hasActiveCoverJob = this.db
+        .list<Job>('job')
+        .some(
+          (job) =>
+            isJobFollowUpActive(job) &&
+            (job.assetId === version.assetId ||
+              job.snapshot.references.some((ref) => ref.assetVersionId === version.id)),
+        );
+      assert(!hasActiveCoverJob, 'BUSY', '封面生成或微调任务还在进行，等任务结束后再删除。');
+      const remaining = this.db
+        .list<AssetVersion>('asset_version', version.assetId)
+        .filter((item) => item.id !== version.id);
+      const nextVersionId = remaining.at(-1)?.id;
+      const fileStillUsedBySibling = remaining.some((item) => item.fileId === version.fileId);
+
+      const nextPlatforms: Partial<Record<CoverPlatformId, CoverPlatformPlan>> | undefined =
+        cover.platforms
+          ? (Object.fromEntries(
+              Object.entries(cover.platforms).map(([key, plan]) => {
+                if (!plan) return [key, plan];
+                const nextBackgroundVersionId =
+                  plan.backgroundVersionId === version.id
+                    ? nextVersionId
+                    : plan.backgroundVersionId;
+                const nextAdoptedFileId =
+                  !fileStillUsedBySibling && plan.adoptedFileId === version.fileId
+                    ? undefined
+                    : plan.adoptedFileId;
+                return [
+                  key,
+                  {
+                    ...plan,
+                    backgroundVersionId: nextBackgroundVersionId,
+                    adoptedFileId: nextAdoptedFileId,
+                  },
+                ];
+              }),
+            ) as Partial<Record<CoverPlatformId, CoverPlatformPlan>>)
+          : undefined;
+
+      const fallbackAdoptedFileId =
+        nextPlatforms?.youtube?.adoptedFileId ??
+        Object.values(nextPlatforms ?? {}).find((item) => item?.adoptedFileId)?.adoptedFileId;
+
+      const updatedCover: VideoCover = {
+        ...cover,
+        ...(nextPlatforms ? { platforms: nextPlatforms } : {}),
+        backgroundVersionId:
+          cover.backgroundVersionId === version.id ? nextVersionId : cover.backgroundVersionId,
+        portraitBackgroundVersionId:
+          cover.portraitBackgroundVersionId === version.id
+            ? nextVersionId
+            : cover.portraitBackgroundVersionId,
+        adoptedFileId:
+          !fileStillUsedBySibling && cover.adoptedFileId === version.fileId
+            ? fallbackAdoptedFileId
+            : cover.adoptedFileId,
+      };
+      const updatedVideo = this.writeCover(video, input.expectedRevision, updatedCover);
+      const removedPaths = removeRecordsAndOrphans(
+        this.db,
+        this.db.subtree(version.id),
+        '这个版本的生成任务还在进行，等任务结束后再删除。',
+      );
+      return { saved: updatedVideo, paths: removedPaths };
+    });
+    await unlinkFiles(paths);
+    return saved;
   }
 
   /**
@@ -508,12 +1256,20 @@ export class CoverService {
     return { fileId: file.id };
   }
 
-  /** 采用封面：项目列表里这一集改用这张图。之后改模板不会改动这个文件。 */
-  adopt(input: { videoId: string; expectedRevision: number; fileId: string }): Video {
+  /** 采用封面：同时记录为视频主封面与对应平台的采用封面（供视频号 JSON 等读取）。 */
+  adopt(input: {
+    videoId: string;
+    expectedRevision: number;
+    fileId: string;
+    platform?: CoverPlatformId;
+  }): Video {
     this.db.require('file', input.fileId);
     const cover = this.get({ videoId: input.videoId });
+    const nextCover = input.platform
+      ? patchPlatformPlan(cover, input.platform, { adoptedFileId: input.fileId })
+      : cover;
     return this.writeCover(this.video(input.videoId), input.expectedRevision, {
-      ...cover,
+      ...nextCover,
       adoptedFileId: input.fileId,
     });
   }

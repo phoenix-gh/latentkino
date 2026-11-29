@@ -23,6 +23,7 @@ const TOOL_OPERATIONS = [
   'translate',
   'workflowBinding',
   'coverBrief',
+  'coverDesign',
   'coverDescription',
   'coverTranslation',
   'subtitleTranslation',

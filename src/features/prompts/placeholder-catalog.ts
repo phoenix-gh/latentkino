@@ -125,6 +125,16 @@ export function buildPromptExampleValues(
     fixedTexts: ['SLOW ENGLISH', 'for beginners', 'A2 LEVEL'],
     imageStyle: '3D 卡通动画风格，表情夸张',
   });
+  values.platform_spec = JSON.stringify({
+    platform: 'wechat',
+    platformName: '视频号',
+    aspectRatio: '3:4',
+    titleLimit: { min: 6, max: 16, unit: '字' },
+    descriptionLimit: { max: 1000, unit: '字' },
+  });
+  values.design_preset_prompt =
+    '采用动画电影海报构图：上方 1/3 深色虚化留白放小品牌、右上半透明细金边胶囊角标、引题与大号无描边双色主标题，下方 2/3 展现主角与核心道具。';
+  values.user_instruction = '突出悬念，右上角标写第10集。';
   values.cover_headline = 'WHAT HAPPENED TO THE CAKE?';
   values.description_languages = 'en（英语）、zh-Hans（简体中文）';
   values.main_language = 'zh-Hans（简体中文）';

@@ -4,13 +4,17 @@
  */
 import { describe, expect, test } from 'vitest';
 import {
+  activeCoverForAspect,
   COVER_EXPORTS,
   coverFrameScale,
+  coverImagePrompt,
+  createPortraitPosterVariant,
   defaultCoverTemplate,
   emptyVideoCover,
   migrateCoverTemplate,
   migrateVideoCover,
   newTextElement,
+  patchPortraitCover,
   type CoverMeasure,
 } from '../../src/shared/cover';
 import {
@@ -177,5 +181,55 @@ describe('节点属性', () => {
     // 非内置独立元素保持在画幅中央。
     expect(customItem.attrs.x).toBeCloseTo(portraitFrame.width * 0.5, 1);
     expect(customItem.attrs.y).toBeCloseTo(portraitFrame.height * 0.5, 1);
+  });
+
+  test('3:4 电影海报预设与独立方案：直接按 3:4 坐标定位且不改 16:9，生图提示词带竖版构图', () => {
+    const rawTemplate = defaultCoverTemplate('Hello, Wonder!');
+    const template = migrateCoverTemplate(rawTemplate, measure);
+    const baseCover = migrateVideoCover(
+      {
+        ...emptyVideoCover(rawTemplate, 'IS THAT RICE RAIN?'),
+        scene: '木摊前两个小伙伴展示木雕小鸟',
+        layout: 'bottom',
+      },
+      rawTemplate,
+      measure,
+    );
+    const poster = createPortraitPosterVariant(template, baseCover);
+    const withPortrait = patchPortraitCover(
+      { ...baseCover, portrait: poster },
+      { headline: { text: '请帮我留一会儿', emphasis: [3, 4, 5, 6] } },
+    );
+
+    // 16:9 保持原样，3:4 解析到独立海报方案。
+    expect(activeCoverForAspect(withPortrait, '16:9').cover.headline.text).toBe(
+      'IS THAT RICE RAIN?',
+    );
+    const portraitResolved = activeCoverForAspect(withPortrait, '3:4');
+    expect(portraitResolved.isNativePortrait).toBe(true);
+    expect(portraitResolved.cover.layout).toBe('top');
+    expect(portraitResolved.cover.scrim?.position).toBe('top');
+    expect(portraitResolved.cover.headline.text).toBe('请帮我留一会儿');
+
+    const portraitFrame = COVER_EXPORTS.wechatPortrait;
+    const prepared = prepareCoverElements({
+      template,
+      cover: portraitResolved.cover,
+      frame: portraitFrame,
+      measure,
+      images: new Map(),
+      nativePortrait: portraitResolved.isNativePortrait,
+    });
+    const headline = prepared.find((item) => item.element.id === 'headline')!;
+    const badge = prepared.find((item) => item.element.id === 'badge')!;
+    // 独立 3:4 坐标直接乘 1080×1440，居中在顶部海报区，胶囊角标半透明带边框。
+    expect(headline.attrs.x).toBeCloseTo(portraitFrame.width * 0.5, 1);
+    expect(headline.attrs.y).toBeCloseTo(portraitFrame.height * 0.215, 1);
+    expect(badge.element.kind === 'text' && badge.element.background?.opacity).toBeCloseTo(0.45);
+    expect(badge.element.kind === 'text' && badge.element.background?.borderWidth).toBe(2);
+
+    const prompt = coverImagePrompt(template, portraitResolved.cover, '3:4');
+    expect(prompt).toContain('竖版 3:4 海报构图');
+    expect(prompt).toContain('木摊前两个小伙伴展示木雕小鸟');
   });
 });

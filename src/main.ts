@@ -502,6 +502,21 @@ const startup = app
         if (!selection) return { ok: true, value: null };
         input = { projectId: input.projectId, path: selection.paths[0] };
       }
+      if (method === 'covers.importBackground') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: '导入封面底图',
+          kind: 'open',
+          extensions: ['png', 'jpg', 'jpeg', 'webp'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = {
+          videoId: input.videoId,
+          expectedRevision: input.expectedRevision,
+          platform: input.platform,
+          aspectRatio: input.aspectRatio,
+          path: selection.paths[0],
+        };
+      }
       if (method === 'covers.importSample') {
         const selection = await desktopDialogs!.chooseFiles({
           title: '添加参考封面',

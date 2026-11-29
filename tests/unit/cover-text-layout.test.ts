@@ -4,8 +4,11 @@
 import { describe, expect, test } from 'vitest';
 import {
   coverFrameScale,
+  coverRowText,
+  headlineWords,
   layoutCoverText,
   newTextElement,
+  PILL_BADGE_BACKGROUND,
   type CoverMeasure,
   type CoverTextElement,
 } from '../../src/shared/cover';
@@ -129,5 +132,55 @@ describe('文字排版', () => {
     // 有底块时描边落在内边距里；与不含描边的文字尺寸相比正好多出两侧内边距。
     expect(boxed.width - (plain.width - 2 * plain.inset)).toBeCloseTo(40);
     expect(boxed.height - (plain.height - 2 * plain.inset)).toBeCloseTo(40);
+  });
+
+  test('中文标题按单字局部换色且字间不插空格，超宽时自动折行', () => {
+    expect(headlineWords('请帮我留一会儿')).toEqual(['请', '帮', '我', '留', '一', '会', '儿']);
+    const element = text({
+      role: 'headline',
+      emphasisFill: '#FFE45E',
+      maxWidth: 0.9,
+      style: { ...text().style, fill: '#FFFDF5', strokeWidth: 0 },
+    });
+    const layout = layoutCoverText({
+      element,
+      headline: { text: '请帮我留一会儿', emphasis: [3, 4, 5, 6] },
+      frame: FRAME,
+      measure,
+    });
+    expect(layout.rows.length).toBe(1);
+    expect(coverRowText(layout.rows[0])).toBe('请帮我留一会儿');
+    expect(layout.rows[0].slice(0, 3).every((run) => run.color === '#FFFDF5')).toBe(true);
+    expect(layout.rows[0].slice(3).every((run) => run.color === '#FFE45E')).toBe(true);
+
+    const wrapped = layoutCoverText({
+      element: { ...element, maxWidth: 0.15 },
+      headline: { text: '请帮我留一会儿', emphasis: [] },
+      frame: FRAME,
+      measure,
+    });
+    expect(wrapped.rows.length).toBe(2);
+    expect(wrapped.rows.map(coverRowText).join('')).toBe('请帮我留一会儿');
+  });
+
+  test('胶囊底块的水平边距与边框粗细计入尺寸', () => {
+    const plain = layoutCoverText({
+      element: text({ text: '第10集', style: { ...text().style, strokeWidth: 0 } }),
+      frame: FRAME,
+      measure,
+    });
+    const pill = layoutCoverText({
+      element: text({
+        text: '第10集',
+        style: { ...text().style, strokeWidth: 0 },
+        background: { ...PILL_BADGE_BACKGROUND },
+      }),
+      frame: FRAME,
+      measure,
+    });
+    expect(pill.padding).toBe(12);
+    expect(pill.paddingX).toBe(30);
+    expect(pill.width - plain.width).toBeCloseTo((30 + 2) * 2);
+    expect(pill.height - plain.height).toBeCloseTo((12 + 2) * 2);
   });
 });

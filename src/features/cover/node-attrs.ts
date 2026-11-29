@@ -25,6 +25,8 @@ export interface CoverFrameContext {
   layout?: CoverLayoutId;
   /** 与内置文字块同组的元素 id，竖版下共用同一套锚点与水平补偿，避免组合错位。 */
   titleGroupIds?: ReadonlySet<string>;
+  /** 独立 3:4 竖版方案：坐标本身已按 3:4 画幅记录，直接按画幅宽高映射，不做 16:9 适配补偿。 */
+  nativePortrait?: boolean;
 }
 
 export interface CoverNodeAttrs {
@@ -100,7 +102,7 @@ function frameAxisTransform(
   context?: CoverFrameContext,
 ): FrameAxisTransform {
   const scaledHeight = COVER_SIZE.height * coverFrameScale(frame);
-  if (!isPortraitCoverFrame(frame) || !element) {
+  if (!isPortraitCoverFrame(frame) || !element || context?.nativePortrait) {
     return { offsetX: 0, anchorY: 'stretch', scaledHeight, insetY: 0 };
   }
   const insetY = frame.height * PORTRAIT_EDGE_INSET_RATIO;

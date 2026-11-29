@@ -269,4 +269,199 @@ test('API 生图设了固定竖版尺寸时封面仍取横版', async () =>
     saveCover(fixture, covers, []);
     covers.generateImage({ videoId: fixture.video.id, expectedRevision: videoRevision(fixture) });
     expect(requests[0].parameters?.size).toBe('1536x1024');
+    covers.generateImage({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      aspectRatio: '3:4',
+    });
+    expect(requests[1].parameters?.size).toBe('1024x1536');
+    expect(requests[1].parameters?.width).toBe(1080);
+    expect(requests[1].parameters?.height).toBe(1440);
+  }));
+
+test('生成 3:4 竖版独立底图与导入本地 3:4 底图，不覆盖 16:9 底图且不混入分镜参考', async () =>
+  withContinuousFixture(async (fixture) => {
+    const covers = setup(fixture);
+    await character(fixture, 'Maya');
+    saveCover(fixture, covers, ['Maya']);
+    const wideJob = covers.generateImage({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+    });
+    const portraitJob = covers.generateImage({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      aspectRatio: '3:4',
+    });
+    expect(portraitJob.assetId).not.toBe(wideJob.assetId);
+    expect(portraitJob.snapshot.parameters?.width).toBe(1080);
+    expect(portraitJob.snapshot.parameters?.height).toBe(1440);
+    expect(portraitJob.snapshot.prompt).toContain('竖版 3:4 海报构图');
+    expect(covers.get({ videoId: fixture.video.id }).portraitAssetId).toBe(portraitJob.assetId);
+
+    const workspace = fixture.projects.workspace(fixture.video.id);
+    expect(capturedFrames(workspace).map((asset) => asset.id)).not.toContain(portraitJob.assetId);
+
+    const imported = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      aspectRatio: '3:4',
+      path: resolve('tests/fixtures/visuals/forest.png'),
+    });
+    expect(imported.cover?.portraitBackgroundVersionId).toBeTruthy();
+    expect(imported.cover?.backgroundVersionId).toBeUndefined();
+  }));
+
+test('纯 AI 平台封面生图：合并画面文字、附带系列参考封面、转发自定义模型并支持局部微调重绘', async () =>
+  withContinuousFixture(async (fixture) => {
+    const requests: {
+      assetId: string;
+      references?: { assetVersionId: string; role: string }[];
+      referenceImageIds?: string[];
+      imageGeneration?: unknown;
+      parameters?: Record<string, unknown>;
+    }[] = [];
+    const settings = {
+      resolveImageGeneration: () => ({
+        source: 'openai',
+        provider: { id: 'p1', name: 'OpenAI' },
+        model: {
+          id: 'm1',
+          model: 'gpt-image-1',
+          imageOptions: {
+            supportsReferences: true,
+            maxReferences: 4,
+            sizes: ['1024x1536', '1536x1024', '1024x1024'],
+          },
+        },
+      }),
+    } as never;
+    const jobs = {
+      generateAsset: (input: (typeof requests)[number]) => {
+        requests.push(input);
+        return { id: `job-${requests.length}`, assetId: input.assetId };
+      },
+    } as never;
+    const covers = new CoverService(
+      fixture.db,
+      fixture.projects,
+      fixture.assets,
+      settings,
+      {} as never,
+      jobs,
+    );
+    await character(fixture, 'Maya');
+    const mayaAsset = fixture.projects
+      .workspace(fixture.video.id)
+      .assets.find((item) => item.name === 'Maya')!;
+    const mayaVersion = fixture.projects
+      .workspace(fixture.video.id)
+      .assetVersions.find((item) => item.assetId === mayaAsset.id)!;
+    const sample = await covers.importSample({
+      projectId: fixture.project.id,
+      path: resolve('tests/fixtures/visuals/forest.png'),
+    });
+    const template = covers.getTemplate({ projectId: fixture.project.id });
+    covers.saveTemplate({
+      projectId: fixture.project.id,
+      expectedRevision: fixture.projects.workspace(fixture.video.id).project.revision,
+      template: { ...template, sampleFileIds: [sample.fileId] },
+    });
+    const cover = covers.get({ videoId: fixture.video.id });
+    covers.save({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      cover: {
+        ...cover,
+        platforms: {
+          wechat: {
+            aspectRatio: '3:4',
+            style: 'poster',
+            presetId: 'movie-poster',
+            referenceAssetVersionIds: [mayaVersion.id],
+            imagePrompt: `3:4 竖版电影海报：参考 @[示例封面](sample-${sample.fileId}) 的排版，上方深绿树荫留白，右上半透明金边胶囊 "第10集"，大号双色主标题 "请帮我留一会儿"，下方 @[Maya](${mayaVersion.id}) 在集市摊位前露出惊喜表情。`,
+            scene: '',
+            characterNames: ['Maya'],
+            headline: { text: '请帮我留一会儿', emphasis: [3, 4, 5, 6] },
+            headlines: [],
+            layout: 'top',
+            publishTitle: '周末集市开张啦！',
+            publishDescription: '摊位刚开张 #你好奇遇',
+          },
+        },
+      },
+    });
+
+    const customModel = {
+      source: 'openai' as const,
+      modelRef: { providerId: 'p1', modelId: 'm1' },
+    };
+    const job = covers.generateImage({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      imageGeneration: customModel,
+    });
+    const asset = fixture.db.require<{ prompt: string }>('asset', job.assetId!);
+    expect(asset.prompt).toContain('第 1 张参考图：@图1（Maya）；第 2 张参考图：@图2（示例封面）');
+    expect(asset.prompt).toContain('参考 @图2（示例封面） 的排版');
+    expect(asset.prompt).toContain('@图1（Maya） 在集市摊位前露出惊喜表情');
+    expect(asset.prompt).toContain('"请帮我留一会儿"');
+    expect(asset.prompt).toContain('"第10集"');
+    expect(requests[0].references?.map((item) => item.role)).toEqual(['character']);
+    expect(requests[0].referenceImageIds).toHaveLength(1);
+    expect(requests[0].imageGeneration).toEqual(customModel);
+
+    // 显式清空 referenceAssetVersionIds 为 [] 时，不应再从旧 characterNames 回退塞入角色图。
+    const latestCover = covers.get({ videoId: fixture.video.id });
+    covers.save({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      cover: {
+        ...latestCover,
+        platforms: {
+          ...latestCover.platforms,
+          wechat: {
+            ...latestCover.platforms!.wechat!,
+            referenceAssetVersionIds: [],
+            useSampleReference: false,
+            imagePrompt: '纯风景 3:4 封面，不带角色。',
+          },
+        },
+      },
+    });
+    covers.generateImage({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      platform: 'wechat',
+      aspectRatio: '3:4',
+    });
+    expect(requests[1].references).toEqual([]);
+    expect(requests[1].referenceImageIds).toBeUndefined();
+
+    // 导入一张成品封面作为基准，再发局部微调重绘请求。
+    const imported = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      path: resolve('tests/fixtures/visuals/forest.png'),
+    });
+    const baseVersionId = imported.cover?.platforms?.wechat?.backgroundVersionId!;
+    covers.generateImage({
+      videoId: fixture.video.id,
+      expectedRevision: videoRevision(fixture),
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      refineInstruction: '把右上角标改成第11集',
+      baseVersionId,
+    });
+    const refinedAsset = fixture.db.require<{ prompt: string }>('asset', job.assetId!);
+    expect(refinedAsset.prompt).toContain('基于第一张参考封面图进行局部微调重绘');
+    expect(refinedAsset.prompt).toContain('把右上角标改成第11集');
+    expect(requests[2].references?.[0]).toMatchObject({
+      assetVersionId: baseVersionId,
+      role: 'frame',
+    });
   }));

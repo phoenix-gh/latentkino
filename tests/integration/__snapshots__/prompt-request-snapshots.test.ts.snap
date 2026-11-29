@@ -3995,6 +3995,177 @@ exports[`占位符说明 > 各环节编辑器上下文 > buildTemplateEditorCont
       },
     ],
   },
+  "coverDesign": {
+    "allowed": [
+      "project_name",
+      "video_title",
+      "platform_spec",
+      "design_preset_prompt",
+      "user_instruction",
+      "brief",
+      "script",
+      "cover_template",
+      "description_guide",
+      "episode_characters",
+      "output_requirements",
+    ],
+    "descriptors": [
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "当前对象所属项目的名称。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "示例项目",
+        "format": "纯文字",
+        "key": "project_name",
+        "label": "项目名称",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "所属项目",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "当前正在制作的视频名称，可作为创作背景或标题。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "发光的门",
+        "format": "纯文字",
+        "key": "video_title",
+        "label": "视频名称",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前视频的名称",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "目标发布平台的画幅、构图留白、标题/简介字数限制与文风要求。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "{"platform":"wechat","platformName":"视频号","aspectRatio":"3:4","titleLimit":{"min":6,"max":16,"unit":"字"},"descriptionLimit":{"max":1000,"unit":"字"}}",
+        "format": "JSON",
+        "key": "platform_spec",
+        "label": "目标平台规范",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "封面页当前选择的发布平台",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "用户在封面页选择的封面设计风格预设（可编辑自定义），指导 LLM 撰写完整生图提示词。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "采用动画电影海报构图：上方 1/3 深色虚化留白放小品牌、右上半透明细金边胶囊角标、引题与大号无描边双色主标题，下方 2/3 展现主角与核心道具。",
+        "format": "纯文字",
+        "key": "design_preset_prompt",
+        "label": "封面设计预设提示词",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "封面页当前选用的封面设计预设",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "用户在封面页临时输入的风格、构图或文案偏好；未填时为“无”。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "突出悬念，右上角标写第10集。",
+        "format": "纯文字",
+        "key": "user_instruction",
+        "label": "用户补充要求",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "封面页 AI 策划补充要求输入框",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "整条视频的创意描述；当前段请使用 shot_description 或 source_description。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "一个女孩推开木门，发现门后是一片发光的森林。",
+        "format": "纯文字",
+        "key": "brief",
+        "label": "创意描述",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前视频的创意描述",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "当前视频已保存的脚本文字；尚无脚本时为空文字。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "女孩发现木门，推开门并走进森林。",
+        "format": "纯文字",
+        "key": "script",
+        "label": "已有故事脚本",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前视频的故事脚本阶段",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "本项目封面的固定文字（品牌标题、副标题、等级角标）与画面风格描述。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "{"fixedTexts":["SLOW ENGLISH","for beginners","A2 LEVEL"],"imageStyle":"3D 卡通动画风格，表情夸张"}",
+        "format": "JSON",
+        "key": "cover_template",
+        "label": "封面系列模板",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "项目的封面系列模板",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "封面系列模板里填写的简介要求：频道名、标题格式、固定句子或一段以前的简介范例。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "频道名 Grace Daily English，标题以 | Slow English (A2) 结尾。",
+        "format": "纯文字",
+        "key": "description_guide",
+        "label": "系列简介要求",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "项目的封面系列模板",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "本集可用角色的名称与简述，封面方案只能从这里选出场角色。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "[{"name":"小夏","type":"character","brief":"穿黄色雨衣的女孩"}]",
+        "format": "JSON",
+        "key": "episode_characters",
+        "label": "本集角色",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前视频工作区中的角色素材",
+        "variants": undefined,
+      },
+      {
+        "availability": "unavailable",
+        "currentValue": undefined,
+        "description": "当前操作固定的输出格式约定。",
+        "exampleUnavailableReason": undefined,
+        "exampleValue": "只返回 JSON 对象：{"imagePrompt":"完整可直接发送给 AI 生图模型（GPT-Image / Nano Banana / Seedream 等）的成品海报中文生图提示词：包含画幅与安全区、系列画风、人物动作表情与道具构图、精确用双引号标出的画面文字（含品牌/角标/引题/4-9字大主标题及高亮关键词）、字体配色与光影融合细节","characters":["出场角色名"],"publish":{"title":"严格符合当前平台字数上限的发布标题","description":"严格符合当前平台字数与话题规范的简介正文"},"rationale":"一句话说明本平台设计思路"}。characters 最多 3 个；严格遵守 platform_spec 中的标题与简介字数上限。",
+        "format": "纯文字",
+        "key": "output_requirements",
+        "label": "输出格式要求",
+        "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+        "reason": "请从具体资产或视频任务入口打开，才能查看真实当前值。",
+        "source": "当前环节的格式契约",
+        "variants": undefined,
+      },
+    ],
+  },
   "coverStyle": {
     "allowed": [
       "project_name",
@@ -6792,6 +6963,9 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
     "board_outline",
     "source_description",
     "cover_template",
+    "platform_spec",
+    "design_preset_prompt",
+    "user_instruction",
     "cover_headline",
     "description_guide",
     "description_languages",
@@ -7801,6 +7975,48 @@ exports[`占位符说明 > 片段编辑器上下文 > buildFragmentEditorContext
     {
       "availability": "unavailable",
       "currentValue": undefined,
+      "description": "目标发布平台的画幅、构图留白、标题/简介字数限制与文风要求。",
+      "exampleUnavailableReason": undefined,
+      "exampleValue": "{"platform":"wechat","platformName":"视频号","aspectRatio":"3:4","titleLimit":{"min":6,"max":16,"unit":"字"},"descriptionLimit":{"max":1000,"unit":"字"}}",
+      "format": "JSON",
+      "key": "platform_spec",
+      "label": "目标平台规范",
+      "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+      "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
+      "source": "封面页当前选择的发布平台",
+      "variants": undefined,
+    },
+    {
+      "availability": "unavailable",
+      "currentValue": undefined,
+      "description": "用户在封面页选择的封面设计风格预设（可编辑自定义），指导 LLM 撰写完整生图提示词。",
+      "exampleUnavailableReason": undefined,
+      "exampleValue": "采用动画电影海报构图：上方 1/3 深色虚化留白放小品牌、右上半透明细金边胶囊角标、引题与大号无描边双色主标题，下方 2/3 展现主角与核心道具。",
+      "format": "纯文字",
+      "key": "design_preset_prompt",
+      "label": "封面设计预设提示词",
+      "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+      "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
+      "source": "封面页当前选用的封面设计预设",
+      "variants": undefined,
+    },
+    {
+      "availability": "unavailable",
+      "currentValue": undefined,
+      "description": "用户在封面页临时输入的风格、构图或文案偏好；未填时为“无”。",
+      "exampleUnavailableReason": undefined,
+      "exampleValue": "突出悬念，右上角标写第10集。",
+      "format": "纯文字",
+      "key": "user_instruction",
+      "label": "用户补充要求",
+      "missingBehavior": "执行时缺少该值会阻止请求；空字符串与 JSON null 按实际上下文原样展开。",
+      "reason": "片段库不绑定实际任务；请在目标模板中查看真实当前值。",
+      "source": "封面页 AI 策划补充要求输入框",
+      "variants": undefined,
+    },
+    {
+      "availability": "unavailable",
+      "currentValue": undefined,
       "description": "封面上当前的本集标题文字（全大写），写视频标题时可参考它的角度。",
       "exampleUnavailableReason": undefined,
       "exampleValue": "WHAT HAPPENED TO THE CAKE?",
@@ -8068,6 +8284,76 @@ exports[`实际请求 > 分镜与工具环节使用代码默认值 > PromptTempl
       "key": "coverDescription",
       "label": "视频简介",
       "path": "tools/cover-description.md",
+      "revision": 0,
+      "source": "builtin",
+    },
+  },
+  "coverDesign": {
+    "messages": [
+      {
+        "content": "你是短视频与中长视频的资深封面美术指导兼多平台发布运营。本项目使用现代 AI 生图模型（如 GPT-Image、Nano Banana / Gemini Image、Seedream 等），**由你直接撰写一条完整的成品封面生图提示词（\`imagePrompt\`）**，一次性绘制包含画面构图与文字排版在内的完整海报；同时撰写**严格符合目标平台字数与文风规范的发布标题与简介（\`publish\`）**。
+
+### 核心要求
+
+1. **严格遵循所选的「封面设计预设提示词」（\`design_preset_prompt\`）与系列画风（\`cover_template.imageStyle\`）**：
+   - 将预设中的构图比例、文字区域、字体气质、双色高亮、胶囊角标/分割线细节和光影氛围，与本集剧本中的具体角色、表情、道具和情绪自然融合，写出一条层次清晰、可直接交付生图模型的完整中文提示词 \`imagePrompt\`。
+   - 如果用户提供了 \`user_instruction\`（补充要求），优先满足用户要求。
+2. **严格遵守目标平台画幅与安全区（\`platform_spec\`）**：
+   - 明确写清画幅（如 \`3:4 竖版电影海报\`、\`16:9 横版缩略图\`、\`4:3 横版封面\`、\`9:16 竖屏封面\`）。
+   - YouTube / B 站横版需在提示词中要求避开右下角平台时长角标；B 站 16:9 注意核心主体居中兼顾 4:3 裁切；抖音 9:16 需在提示词中要求画面最底部 22% 与右侧边缘保持简洁留白，避开字幕与互动按钮。
+3. **画面文字设计兼顾点击欲与 AI 生图准确率**：
+   - 在 \`imagePrompt\` 中用**明确的双引号**逐项写清需要绘制在画面上的文字及位置、字号层级与配色（例如顶部小品牌、右上角标如 \`"第10集"\`、引题、超大主标题及高亮关键词），并明确要求生图模型严格按引号内容精准渲染、不要出现错别字、乱码或多余水印。
+   - 文字语言贴合目标平台：视频号 / 小红书 / 抖音 / B 站用自然吸睛的中文（品牌可保留中英双语），主标题控制在 **4–9 个常用汉字**，避免生僻复杂字；YouTube 按系列定位用英语或目标语（3–6 个核心词）。
+4. **出场角色（\`characters\`）**：
+   - 只从 \`episode_characters\` 中选原名，最多 3 个（用于自动附带角色参考图）。
+5. **发布标题与简介（\`publish\`）严格卡死平台字数规范**：
+   - 视频号：短标题严格 **6–16 字**；描述前两行抓人并附 3–5 个 \`#话题\`，≤ 1000 字。
+   - 小红书：笔记标题严格 **≤ 20 字**；正文亲切分段并附 4–6 个 \`#话题\`，≤ 1000 字。
+   - 抖音：作品标题严格 **≤ 30 字**；描述精炼并附 3–5 个 \`#话题\`，≤ 1000 字。
+   - B 站：稿件标题严格 **≤ 80 字**（建议 20–45 字）；简介 ≤ 2000 字。
+   - YouTube：视频标题严格 **≤ 100 字符**（核心钩子放在前 60 字符内）；简介 ≤ 5000 字符，参考 \`description_guide\`。
+
+- 只写剧本或简介里有的人物与情节，不剧透结局，不编造不存在的角色。
+
+只返回 JSON 对象：{"imagePrompt":"完整可直接发送给 AI 生图模型（GPT-Image / Nano Banana / Seedream 等）的成品海报中文生图提示词：包含画幅与安全区、系列画风、人物动作表情与道具构图、精确用双引号标出的画面文字（含品牌/角标/引题/4-9字大主标题及高亮关键词）、字体配色与光影融合细节","characters":["出场角色名"],"publish":{"title":"严格符合当前平台字数上限的发布标题","description":"严格符合当前平台字数与话题规范的简介正文"},"rationale":"一句话说明本平台设计思路"}。characters 最多 3 个；严格遵守 platform_spec 中的标题与简介字数上限。",
+        "role": "system",
+      },
+      {
+        "content": "项目：示例项目
+
+视频标题：发光的门
+
+目标平台规范：
+{"platform":"wechat","platformName":"视频号","aspectRatio":"3:4","titleLimit":{"min":6,"max":16,"unit":"字"},"descriptionLimit":{"max":1000,"unit":"字"}}
+
+封面设计预设提示词：
+采用动画电影海报构图：上方 1/3 深色虚化留白放小品牌、右上半透明细金边胶囊角标、引题与大号无描边双色主标题，下方 2/3 展现主角与核心道具。
+
+用户补充要求：
+突出悬念，右上角标写第10集。
+
+创意简介：
+一个女孩推开木门，发现门后是一片发光的森林。
+
+系列模板：
+{"fixedTexts":["SLOW ENGLISH","for beginners","A2 LEVEL"],"imageStyle":"3D 卡通动画风格，表情夸张"}
+
+系列简介要求：
+频道名 Grace Daily English，标题以 | Slow English (A2) 结尾。
+
+本集角色：
+[{"name":"小夏","type":"character","brief":"穿黄色雨衣的女孩"}]
+
+本集剧本：
+女孩发现木门，推开门并走进森林。",
+        "role": "user",
+      },
+    ],
+    "template": {
+      "customized": false,
+      "key": "coverDesign",
+      "label": "平台封面与文案设计",
+      "path": "tools/cover-design.md",
       "revision": 0,
       "source": "builtin",
     },
@@ -8541,6 +8827,7 @@ exports[`环节定义数据 > 变量清单与环节名称查询 > promptOperatio
   "continuous:plan": "持续镜头 · 拆分生成计划",
   "coverBrief": "封面方案",
   "coverDescription": "视频简介",
+  "coverDesign": "平台封面与文案设计",
   "coverStyle": "封面风格分析",
   "coverTranslation": "简介翻译",
   "editNotes": "剪辑要点分析",
@@ -8837,6 +9124,19 @@ exports[`环节定义数据 > 变量清单与环节名称查询 > promptVariable
     "episode_characters",
     "output_requirements",
   ],
+  "coverDesign": [
+    "project_name",
+    "video_title",
+    "platform_spec",
+    "design_preset_prompt",
+    "user_instruction",
+    "brief",
+    "script",
+    "cover_template",
+    "description_guide",
+    "episode_characters",
+    "output_requirements",
+  ],
   "coverStyle": [
     "project_name",
     "cover_template",
@@ -9129,6 +9429,7 @@ exports[`环节定义数据 > 环节清单、变量与标签 > PROMPT_KEYS 1`] =
   "storyboardImage",
   "storyboardGrid",
   "coverBrief",
+  "coverDesign",
   "coverDescription",
   "coverTranslation",
   "subtitleTranslation",
@@ -9458,6 +9759,110 @@ exports[`环节定义数据 > 默认模板与输出约定 > PROMPT_DEFINITIONS 1
       [
         "description_languages",
         "简介语言",
+      ],
+      [
+        "episode_characters",
+        "本集角色 JSON",
+      ],
+      [
+        "output_requirements",
+        "该环节输出格式要求",
+      ],
+    ],
+  },
+  "coverDesign": {
+    "defaults": {
+      "systemPrompt": "你是短视频与中长视频的资深封面美术指导兼多平台发布运营。本项目使用现代 AI 生图模型（如 GPT-Image、Nano Banana / Gemini Image、Seedream 等），**由你直接撰写一条完整的成品封面生图提示词（\`imagePrompt\`）**，一次性绘制包含画面构图与文字排版在内的完整海报；同时撰写**严格符合目标平台字数与文风规范的发布标题与简介（\`publish\`）**。
+
+### 核心要求
+
+1. **严格遵循所选的「封面设计预设提示词」（\`design_preset_prompt\`）与系列画风（\`cover_template.imageStyle\`）**：
+   - 将预设中的构图比例、文字区域、字体气质、双色高亮、胶囊角标/分割线细节和光影氛围，与本集剧本中的具体角色、表情、道具和情绪自然融合，写出一条层次清晰、可直接交付生图模型的完整中文提示词 \`imagePrompt\`。
+   - 如果用户提供了 \`user_instruction\`（补充要求），优先满足用户要求。
+2. **严格遵守目标平台画幅与安全区（\`platform_spec\`）**：
+   - 明确写清画幅（如 \`3:4 竖版电影海报\`、\`16:9 横版缩略图\`、\`4:3 横版封面\`、\`9:16 竖屏封面\`）。
+   - YouTube / B 站横版需在提示词中要求避开右下角平台时长角标；B 站 16:9 注意核心主体居中兼顾 4:3 裁切；抖音 9:16 需在提示词中要求画面最底部 22% 与右侧边缘保持简洁留白，避开字幕与互动按钮。
+3. **画面文字设计兼顾点击欲与 AI 生图准确率**：
+   - 在 \`imagePrompt\` 中用**明确的双引号**逐项写清需要绘制在画面上的文字及位置、字号层级与配色（例如顶部小品牌、右上角标如 \`"第10集"\`、引题、超大主标题及高亮关键词），并明确要求生图模型严格按引号内容精准渲染、不要出现错别字、乱码或多余水印。
+   - 文字语言贴合目标平台：视频号 / 小红书 / 抖音 / B 站用自然吸睛的中文（品牌可保留中英双语），主标题控制在 **4–9 个常用汉字**，避免生僻复杂字；YouTube 按系列定位用英语或目标语（3–6 个核心词）。
+4. **出场角色（\`characters\`）**：
+   - 只从 \`episode_characters\` 中选原名，最多 3 个（用于自动附带角色参考图）。
+5. **发布标题与简介（\`publish\`）严格卡死平台字数规范**：
+   - 视频号：短标题严格 **6–16 字**；描述前两行抓人并附 3–5 个 \`#话题\`，≤ 1000 字。
+   - 小红书：笔记标题严格 **≤ 20 字**；正文亲切分段并附 4–6 个 \`#话题\`，≤ 1000 字。
+   - 抖音：作品标题严格 **≤ 30 字**；描述精炼并附 3–5 个 \`#话题\`，≤ 1000 字。
+   - B 站：稿件标题严格 **≤ 80 字**（建议 20–45 字）；简介 ≤ 2000 字。
+   - YouTube：视频标题严格 **≤ 100 字符**（核心钩子放在前 60 字符内）；简介 ≤ 5000 字符，参考 \`description_guide\`。
+
+- 只写剧本或简介里有的人物与情节，不剧透结局，不编造不存在的角色。
+
+{{output_requirements}}",
+      "taskPrompt": "项目：{{project_name}}
+
+视频标题：{{video_title}}
+
+目标平台规范：
+{{platform_spec}}
+
+封面设计预设提示词：
+{{design_preset_prompt}}
+
+用户补充要求：
+{{user_instruction}}
+
+创意简介：
+{{brief}}
+
+系列模板：
+{{cover_template}}
+
+系列简介要求：
+{{description_guide}}
+
+本集角色：
+{{episode_characters}}
+
+本集剧本：
+{{script}}",
+    },
+    "label": "平台封面与文案设计",
+    "outputRequirements": "只返回 JSON 对象：{"imagePrompt":"完整可直接发送给 AI 生图模型（GPT-Image / Nano Banana / Seedream 等）的成品海报中文生图提示词：包含画幅与安全区、系列画风、人物动作表情与道具构图、精确用双引号标出的画面文字（含品牌/角标/引题/4-9字大主标题及高亮关键词）、字体配色与光影融合细节","characters":["出场角色名"],"publish":{"title":"严格符合当前平台字数上限的发布标题","description":"严格符合当前平台字数与话题规范的简介正文"},"rationale":"一句话说明本平台设计思路"}。characters 最多 3 个；严格遵守 platform_spec 中的标题与简介字数上限。",
+    "variables": [
+      [
+        "project_name",
+        "项目名称",
+      ],
+      [
+        "video_title",
+        "视频名称",
+      ],
+      [
+        "platform_spec",
+        "发布平台规范 JSON",
+      ],
+      [
+        "design_preset_prompt",
+        "封面设计预设提示词",
+      ],
+      [
+        "user_instruction",
+        "用户补充要求",
+      ],
+      [
+        "brief",
+        "创意描述",
+      ],
+      [
+        "script",
+        "已有故事脚本",
+      ],
+      [
+        "cover_template",
+        "封面系列模板 JSON",
+      ],
+      [
+        "description_guide",
+        "系列简介要求",
       ],
       [
         "episode_characters",
@@ -10302,6 +10707,7 @@ exports[`环节定义数据 > 默认模板与输出约定 > outputRequirements 1
   "continuous:plan": "只返回 JSON 对象：{"segments":[{"title":"段落名称","description":"本段具体画面、动作、运镜及与前后段衔接","seconds":8}]}。至少一个段落，第一段 seconds 必须符合 workflow_limits 的最短、最长及可选时长；第二段起均为 I2VA 首帧续接，seconds 必须符合 continuation_workflow_limits 的限制，不能沿用首段时长。continuation_workflow_limits 为 null 时只能规划一段。有 target_seconds 时所有段落时长之和必须等于该目标。",
   "coverBrief": "只返回 JSON 对象：{"scene":"中文画面描述","characters":["角色名"],"headlines":[{"text":"LEO NEEDS OUT NOW!","emphasis":[3]}]}。characters 最多 3 个，只用本集角色清单里的原名；headlines 3–5 个；emphasis 为需要换强调色的词下标（按空格切分，从 0 开始）。",
   "coverDescription": "每种语言一段，段首单独一行写 === 语言代码 ===（如 === en ===），按要写的语言顺序排列；段内第一行只写视频标题，空一行后写简介正文。不返回 JSON，不用代码块，不添加解释或“标题：”之类的标签。",
+  "coverDesign": "只返回 JSON 对象：{"imagePrompt":"完整可直接发送给 AI 生图模型（GPT-Image / Nano Banana / Seedream 等）的成品海报中文生图提示词：包含画幅与安全区、系列画风、人物动作表情与道具构图、精确用双引号标出的画面文字（含品牌/角标/引题/4-9字大主标题及高亮关键词）、字体配色与光影融合细节","characters":["出场角色名"],"publish":{"title":"严格符合当前平台字数上限的发布标题","description":"严格符合当前平台字数与话题规范的简介正文"},"rationale":"一句话说明本平台设计思路"}。characters 最多 3 个；严格遵守 platform_spec 中的标题与简介字数上限。",
   "coverStyle": "只返回中文的画面风格描述正文，一段话，不返回 JSON，不添加解释。",
   "coverTranslation": "每种语言一段，段首单独一行写 === 语言代码 ===（如 === en ===），按要翻译的语言顺序排列；段内第一行只写视频标题，空一行后写简介正文。不返回 JSON，不用代码块，不添加解释或“标题：”之类的标签。",
   "editNotes": "只返回 JSON 数组，每项一个剪辑占位：kind（环节名称，如冷开场）、title（一句话说明这里要什么画面）、hint（给剪辑的提示，取自剧本的动作或台词）、placement（start 放片头、end 放片尾、none 由剪辑决定）、seconds（建议时长）、suggestions（推荐素材 0–3 项，每项 segment（edit_segments 的 index）、start、end，单位秒，在该段视频内）。没有需要剪辑处理的设计时返回 []。",
@@ -10737,6 +11143,10 @@ exports[`环节定义数据 > 默认模板与输出约定 > templateCatalog 1`] 
     {
       "label": "视频简介",
       "path": "tools/cover-description.md",
+    },
+    {
+      "label": "平台封面与文案设计",
+      "path": "tools/cover-design.md",
     },
     {
       "label": "封面风格分析",

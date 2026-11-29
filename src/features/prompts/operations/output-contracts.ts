@@ -40,6 +40,8 @@ export const STORYBOARD_OUTPUT_CONTRACTS = {
   translate: '只返回翻译后的提示词正文。',
   coverBrief:
     '只返回 JSON 对象：{"scene":"中文画面描述","characters":["角色名"],"headlines":[{"text":"LEO NEEDS OUT NOW!","emphasis":[3]}]}。characters 最多 3 个，只用本集角色清单里的原名；headlines 3–5 个；emphasis 为需要换强调色的词下标（按空格切分，从 0 开始）。',
+  coverDesign:
+    '只返回 JSON 对象：{"imagePrompt":"完整可直接发送给 AI 生图模型（GPT-Image / Nano Banana / Seedream 等）的成品海报中文生图提示词：包含画幅与安全区、系列画风、人物动作表情与道具构图、精确用双引号标出的画面文字（含品牌/角标/引题/4-9字大主标题及高亮关键词）、字体配色与光影融合细节","characters":["出场角色名"],"publish":{"title":"严格符合当前平台字数上限的发布标题","description":"严格符合当前平台字数与话题规范的简介正文"},"rationale":"一句话说明本平台设计思路"}。characters 最多 3 个；严格遵守 platform_spec 中的标题与简介字数上限。',
   coverDescription:
     '每种语言一段，段首单独一行写 === 语言代码 ===（如 === en ===），按要写的语言顺序排列；段内第一行只写视频标题，空一行后写简介正文。不返回 JSON，不用代码块，不添加解释或“标题：”之类的标签。',
   coverTranslation:

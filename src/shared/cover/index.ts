@@ -15,6 +15,9 @@ export * from './frame';
 export * from './headline';
 export * from './publish';
 export * from './presets';
+export * from './portrait';
+export * from './platforms';
+export * from './design-engine';
 export * from './scenes';
 export type { LegacyTextStyle, LegacyTransforms } from './legacy-layout';
 

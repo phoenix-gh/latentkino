@@ -559,8 +559,12 @@ export class EditingService {
   wechatPublishInfo(videoId: string) {
     const video = this.db.require<Video>('video', videoId);
     const cover = video.cover;
+    const wechatPlan = cover?.platforms?.wechat;
     const publishText = cover && coverPublishTexts(cover)[MAIN_PUBLISH_LANGUAGE];
-    const description = publishText?.description ?? '';
+    const description = wechatPlan?.publishDescription.trim()
+      ? wechatPlan.publishDescription
+      : (publishText?.description ?? '');
+    const shortTitle = wechatPlan?.publishTitle.trim() || publishText?.title.trim() || video.title;
     const topics = Array.from(
       description.matchAll(/(?:^|\s)#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*)/gu),
       (match) => match[1],
@@ -592,11 +596,11 @@ export class EditingService {
       source: 'mk-video-studio',
       version: 1,
       platform: 'wechat-channels',
-      shortTitle: publishText?.title.trim() || video.title,
+      shortTitle,
       description,
       topics: [...new Set(topics)],
       videoPath,
-      coverPath: this.publishFilePath(cover?.adoptedFileId),
+      coverPath: this.publishFilePath(wechatPlan?.adoptedFileId ?? cover?.adoptedFileId),
     };
   }
 

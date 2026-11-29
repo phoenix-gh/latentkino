@@ -1,7 +1,6 @@
 /**
- * 封面系列模板：整个项目共用的画面风格、参考封面、简介要求和新建文字的默认字体。
- * 系列元素（品牌标题、Logo 等）直接在画布上编辑，不在这里。
- * 在弹窗里编辑草稿，点“保存模板”才写入项目；已采用的各集封面图片不受影响。
+ * 封面系列风格模板：整个项目共用的画面风格、参考封面和简介要求。
+ * 参考封面既供 AI 总结画面风格，也可在 AI 绘制本集封面时作为视觉参考图保持系列一致。
  */
 import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
@@ -9,10 +8,8 @@ import { Sparkles, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { Project } from '../../shared/domain';
 import type { CoverTemplate } from '../../shared/cover';
-import { installedGraphicFonts } from '../editing/graphics-fonts';
 import { Button, Field, MediaImage, Modal, unwrap } from '../../renderer/ui';
 import { Textarea } from '../../components/ui/textarea';
-import { NativeSelect } from '../../components/ui/native-select';
 
 function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
@@ -150,19 +147,6 @@ export function CoverTemplatePanel({
           )}
           onChange={(event) => change({ descriptionGuide: event.target.value })}
         />
-      </Field>
-
-      <Field label={uiText('新建文字的字体')}>
-        <NativeSelect
-          value={draft.defaultFont ?? 'Arial Black'}
-          onChange={(event) => change({ defaultFont: event.target.value })}
-        >
-          {installedGraphicFonts().map((font) => (
-            <option key={font.family} value={font.family}>
-              {uiText(font.label)}
-            </option>
-          ))}
-        </NativeSelect>
       </Field>
 
       <div className="modal-actions">

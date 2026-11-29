@@ -33,6 +33,13 @@ export function keyframeAt(shot: BoardShot, beatId: string): ShotKeyframe | unde
  */
 export function keyframeSourceAssets(workspace: Workspace, shot: BoardShot, beatId: string) {
   const own = keyframeAt(shot, beatId)?.assetId;
+  const coverAssetIds = new Set(
+    [
+      workspace.video.cover?.assetId,
+      workspace.video.cover?.portraitAssetId,
+      ...Object.values(workspace.video.cover?.platforms ?? {}).map((plan) => plan?.assetId),
+    ].filter(Boolean),
+  );
   const frames = workspace.assets.filter(
     (asset) =>
       asset.type === 'frame' &&
@@ -40,8 +47,8 @@ export function keyframeSourceAssets(workspace: Workspace, shot: BoardShot, beat
       !asset.deletedAt &&
       asset.id !== own &&
       asset.id !== shot.gridAssetId &&
-      // 视频封面的底图不是画面素材，不能选作关键帧。
-      asset.id !== workspace.video.cover?.assetId &&
+      // 视频封面的底图（横版与各平台独立封面）不是画面素材，不能选作关键帧。
+      !coverAssetIds.has(asset.id) &&
       workspace.assetVersions.some((version) => version.assetId === asset.id),
   );
   return [...frames, ...boardAssets(workspace).filter((asset) => !asset.deletedAt)];

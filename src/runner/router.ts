@@ -425,6 +425,8 @@ export function createRouter(
       get: (input: Parameters<CoverService['get']>[0]) => covers.get(input),
       save: (input: Parameters<CoverService['save']>[0]) => covers.save(input),
       writeBrief: (input: Parameters<CoverService['writeBrief']>[0]) => covers.writeBrief(input),
+      designPlatform: (input: Parameters<CoverService['designPlatform']>[0]) =>
+        covers.designPlatform(input),
       importImage: (input: Parameters<CoverService['importImage']>[0]) => covers.importImage(input),
       assetImage: (input: Parameters<CoverService['assetImage']>[0]) => covers.assetImage(input),
       writeDescription: (input: Parameters<CoverService['writeDescription']>[0]) =>
@@ -435,8 +437,12 @@ export function createRouter(
         covers.analyzeStyle(input),
       generateImage: (input: Parameters<CoverService['generateImage']>[0]) =>
         covers.generateImage(input),
+      importBackground: (input: Parameters<CoverService['importBackground']>[0]) =>
+        covers.importBackground(input),
       pickBackground: (input: Parameters<CoverService['pickBackground']>[0]) =>
         covers.pickBackground(input),
+      removeVersion: (input: Parameters<CoverService['removeVersion']>[0]) =>
+        media.withExclusiveAccess(() => covers.removeVersion(input)),
       saveRender: (input: Parameters<CoverService['saveRender']>[0]) => covers.saveRender(input),
       adopt: (input: Parameters<CoverService['adopt']>[0]) => covers.adopt(input),
       importFont: (input: Parameters<CoverService['importFont']>[0]) => covers.importFont(input),

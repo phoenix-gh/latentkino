@@ -2,7 +2,7 @@
  * 封面采用与导入：渲染结果存成 PNG 媒体文件、采用后项目列表用它作封面、导入字体与参考封面。
  */
 import { expect, test } from 'vitest';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { withContinuousFixture } from '../helpers/continuous-fixture';
 import { CoverService } from '../../src/features/cover/service';
@@ -95,4 +95,188 @@ test('导入参考封面', async () =>
       path: resolve('tests/fixtures/visuals/forest.png'),
     });
     expect(fixture.db.require<MediaFile>('file', sample.fileId).mime).toBe('image/png');
+  }));
+
+test('删除历史封面版本会清理磁盘文件、回退预览并清除已采用状态', async () =>
+  withContinuousFixture(async (fixture) => {
+    const covers = coverService(fixture);
+    const samplePath = resolve('tests/fixtures/visuals/forest.png');
+    const first = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: fixture.db.require<Video>('video', fixture.video.id).revision,
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      path: samplePath,
+    });
+    const firstVersionId = first.cover?.platforms?.wechat?.backgroundVersionId!;
+    const second = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: first.revision,
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      path: samplePath,
+    });
+    const secondVersionId = second.cover?.platforms?.wechat?.backgroundVersionId!;
+    const secondVersion = fixture.db.require<{ fileId: string }>('asset_version', secondVersionId);
+    const secondFilePath = fixture.assets.media.resolve(secondVersion.fileId);
+
+    const adopted = covers.adopt({
+      videoId: fixture.video.id,
+      expectedRevision: second.revision,
+      fileId: secondVersion.fileId,
+      platform: 'wechat',
+    });
+    expect(adopted.cover?.platforms?.wechat?.adoptedFileId).toBe(secondVersion.fileId);
+
+    // 删除当前已采用的最新版，应自动回退预览到上一版并清空视频号采用标记与孤立文件。
+    const afterDelete = await covers.removeVersion({
+      videoId: fixture.video.id,
+      expectedRevision: adopted.revision,
+      versionId: secondVersionId,
+      platform: 'wechat',
+    });
+    expect(afterDelete.cover?.platforms?.wechat?.backgroundVersionId).toBe(firstVersionId);
+    expect(afterDelete.cover?.platforms?.wechat?.adoptedFileId).toBeUndefined();
+    expect(afterDelete.cover?.adoptedFileId).toBeUndefined();
+    expect(fixture.db.get('asset_version', secondVersionId)).toBeUndefined();
+    expect(existsSync(secondFilePath)).toBe(false);
+
+    // 若 YouTube 仍有已采用封面，删除视频号采用封面后顶层缩略图应回退保留 YouTube 封面。
+    const ytImported = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: afterDelete.revision,
+      platform: 'youtube',
+      aspectRatio: '16:9',
+      path: samplePath,
+    });
+    const ytVersionId = ytImported.cover?.platforms?.youtube?.backgroundVersionId!;
+    const ytFileId = fixture.db.require<{ fileId: string }>('asset_version', ytVersionId).fileId;
+    const ytAdopted = covers.adopt({
+      videoId: fixture.video.id,
+      expectedRevision: ytImported.revision,
+      fileId: ytFileId,
+      platform: 'youtube',
+    });
+    const firstFileId = fixture.db.require<{ fileId: string }>(
+      'asset_version',
+      firstVersionId,
+    ).fileId;
+    const wxAdopted = covers.adopt({
+      videoId: fixture.video.id,
+      expectedRevision: ytAdopted.revision,
+      fileId: firstFileId,
+      platform: 'wechat',
+    });
+    const afterWxDelete = await covers.removeVersion({
+      videoId: fixture.video.id,
+      expectedRevision: wxAdopted.revision,
+      versionId: firstVersionId,
+      platform: 'wechat',
+    });
+    expect(afterWxDelete.cover?.platforms?.wechat?.adoptedFileId).toBeUndefined();
+    expect(afterWxDelete.cover?.adoptedFileId).toBe(ytFileId);
+  }));
+
+test('存在进行中的封面生成或重绘任务时拒绝删除历史封面版本', async () =>
+  withContinuousFixture(async (fixture) => {
+    const covers = coverService(fixture);
+    const samplePath = resolve('tests/fixtures/visuals/forest.png');
+    const imported = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: fixture.db.require<Video>('video', fixture.video.id).revision,
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      path: samplePath,
+    });
+    const versionId = imported.cover?.platforms?.wechat?.backgroundVersionId!;
+    const assetId = imported.cover?.platforms?.wechat?.assetId!;
+    fixture.db.put(
+      'job',
+      'active-refine-job',
+      {
+        projectId: fixture.project.id,
+        videoId: fixture.video.id,
+        assetId,
+        status: 'running',
+        correlationId: 'corr-1',
+        sourceRevision: 0,
+        resultIds: [],
+        snapshot: {
+          prompt: '微调重绘',
+          references: [{ assetVersionId: versionId, role: 'frame', slot: 0 }],
+          parameters: {},
+        },
+      },
+      0,
+      fixture.video.id,
+    );
+    await expect(
+      covers.removeVersion({
+        videoId: fixture.video.id,
+        expectedRevision: imported.revision,
+        versionId,
+        platform: 'wechat',
+      }),
+    ).rejects.toMatchObject({ code: 'BUSY' });
+  }));
+
+test('保存封面时保留其他平台的服务端图片与采用记录，但允许清空未生图平台', async () =>
+  withContinuousFixture(async (fixture) => {
+    const covers = coverService(fixture);
+    const samplePath = resolve('tests/fixtures/visuals/forest.png');
+    const imported = await covers.importBackground({
+      videoId: fixture.video.id,
+      expectedRevision: fixture.db.require<Video>('video', fixture.video.id).revision,
+      platform: 'wechat',
+      aspectRatio: '3:4',
+      path: samplePath,
+    });
+    const wechatVersionId = imported.cover?.platforms?.wechat?.backgroundVersionId!;
+    const wechatFileId = fixture.db.require<{ fileId: string }>(
+      'asset_version',
+      wechatVersionId,
+    ).fileId;
+    const adopted = covers.adopt({
+      videoId: fixture.video.id,
+      expectedRevision: imported.revision,
+      fileId: wechatFileId,
+      platform: 'wechat',
+    });
+
+    // 模拟只携带 B 站未生图草稿的保存请求（未带 wechat 键）：服务端已生图/采用的 wechat 仍应保留。
+    const withBilibili = covers.save({
+      videoId: fixture.video.id,
+      expectedRevision: adopted.revision,
+      cover: {
+        ...adopted.cover!,
+        platforms: {
+          bilibili: {
+            aspectRatio: '16:9',
+            style: 'impact',
+            scene: '',
+            characterNames: [],
+            headline: { text: '', emphasis: [] },
+            headlines: [],
+            layout: 'bottom',
+            imagePrompt: 'B 站测试提示词',
+            publishTitle: '',
+            publishDescription: '',
+          },
+        },
+      },
+    });
+    expect(withBilibili.cover?.platforms?.wechat?.adoptedFileId).toBe(wechatFileId);
+    expect(withBilibili.cover?.platforms?.bilibili?.imagePrompt).toBe('B 站测试提示词');
+
+    // 撤销清空未生图的 B 站后再次保存：B 站应被清除，而已有封面的 wechat 仍保留。
+    const afterUndoBilibili = covers.save({
+      videoId: fixture.video.id,
+      expectedRevision: withBilibili.revision,
+      cover: {
+        ...withBilibili.cover!,
+        platforms: undefined,
+      },
+    });
+    expect(afterUndoBilibili.cover?.platforms?.bilibili).toBeUndefined();
+    expect(afterUndoBilibili.cover?.platforms?.wechat?.adoptedFileId).toBe(wechatFileId);
   }));

@@ -94,8 +94,11 @@ function NativeSelect({
   const selectedOption = options.find((option) => option.value === requestedValue) ?? options[0];
   const selectedValue = selectedOption?.value ?? '';
 
-  function changeValue(nextValue: string | null) {
+  function changeValue(nextValue: string | null, eventDetails?: { reason?: string }) {
     if (nextValue === null) return;
+    // Base UI 在当前选中的选项被移除时会以 reason === 'none' 触发内部回退到初始值；
+    // 受控下拉框的回退值由业务状态决定，不能把它当作用户主动选择。
+    if (value !== undefined && eventDetails?.reason === 'none') return;
     if (value === undefined) setUncontrolledValue(nextValue);
     // 事件值使用独立快照，异步离开确认期间不会因控件重渲染而改变。
     const target = { value: nextValue, name: name ?? '' };

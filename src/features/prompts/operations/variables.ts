@@ -538,6 +538,28 @@ export const VARIABLES = {
     shortLabel: '封面系列模板 JSON',
     format: 'json',
   },
+  platform_spec: {
+    label: '目标平台规范',
+    description: '目标发布平台的画幅、构图留白、标题/简介字数限制与文风要求。',
+    source: '封面页当前选择的发布平台',
+    shortLabel: '发布平台规范 JSON',
+    format: 'json',
+  },
+  design_preset_prompt: {
+    label: '封面设计预设提示词',
+    description:
+      '用户在封面页选择的封面设计风格预设（可编辑自定义），指导 LLM 撰写完整生图提示词。',
+    source: '封面页当前选用的封面设计预设',
+    shortLabel: '封面设计预设提示词',
+    format: 'text',
+  },
+  user_instruction: {
+    label: '用户补充要求',
+    description: '用户在封面页临时输入的风格、构图或文案偏好；未填时为“无”。',
+    source: '封面页 AI 策划补充要求输入框',
+    shortLabel: '用户补充要求',
+    format: 'text',
+  },
   cover_headline: {
     label: '本集封面标题',
     description: '封面上当前的本集标题文字（全大写），写视频标题时可参考它的角度。',

@@ -9,6 +9,7 @@ const STRUCTURED_OUTPUT_OPERATIONS = new Set([
   'storyboardGrid',
   'workflowBinding',
   'coverBrief',
+  'coverDesign',
   'coverDescription',
   'coverTranslation',
   'subtitleTranslation',

@@ -5,7 +5,7 @@
  * - 本集标题最多两行，超出最大宽度或两行时从设定字号每次缩小一成直到放下；
  *   其他文字只按换行符和最大宽度换行，不缩小。
  */
-import { headlineWords } from './headline';
+import { tokenizeCoverText } from './headline';
 import type { CoverElement, CoverHeadline, CoverTextElement, CoverTextStyle } from './types';
 
 export type CoverMeasure = (text: string, fontSize: number, style: CoverTextStyle) => number;
@@ -13,6 +13,8 @@ export type CoverMeasure = (text: string, fontSize: number, style: CoverTextStyl
 export interface CoverTextRun {
   text: string;
   color: string;
+  /** 当前段与同行下一段之间是否插入空格（英文词间为 true，中文字间为 false）。 */
+  spaceAfter?: boolean;
 }
 
 /** 文字块的排版结果（画面像素，未含旋转缩放）；宽高含底块内边距和露在字外的描边。 */
@@ -21,11 +23,13 @@ export interface CoverTextLayout {
   fontSize: number;
   width: number;
   height: number;
-  /** 底块内边距（画面像素）。 */
+  /** 底块垂直内边距（画面像素）。 */
   padding: number;
+  /** 底块水平内边距（画面像素）；未单独设 paddingX 时与 padding 相等。 */
+  paddingX: number;
   /**
    * 描边露在内边距外的宽度（画面像素）：描边一半画在字形外，没有底块盖住时要算进尺寸，
-   * 否则选中框比看到的文字小。文字从 padding + inset 处开始画。
+   * 否则选中框比看到的文字小。文字从 paddingX + inset / padding + inset 处开始画。
    */
   inset: number;
 }
@@ -41,11 +45,14 @@ export function coverFrameScale(frame: Frame): number {
   return Math.min(frame.width / 1920, frame.height / 1080);
 }
 
-function rowText(row: CoverTextRun[]) {
-  return row.map((run) => run.text).join(' ');
+/** 将同行各段拼成用于宽度测量的完整字符串，只在带空白标记的段后加空格。 */
+export function coverRowText(row: CoverTextRun[]): string {
+  return row
+    .map((run, index) => (index < row.length - 1 && run.spaceAfter ? `${run.text} ` : run.text))
+    .join('');
 }
 
-/** 按词贪心折行；单个词超宽时也占一行。 */
+/** 按词/字贪心折行；单个超宽词也占一行。 */
 function wrapWords(
   words: CoverTextRun[],
   fontSize: number,
@@ -57,7 +64,7 @@ function wrapWords(
   let current: CoverTextRun[] = [];
   for (const word of words) {
     const candidate = [...current, word];
-    if (current.length && measure(rowText(candidate), fontSize, style) > maxWidth) {
+    if (current.length && measure(coverRowText(candidate), fontSize, style) > maxWidth) {
       rows.push(current);
       current = [word];
     } else {
@@ -74,10 +81,10 @@ function textWidth(
   style: CoverTextStyle,
   measure: CoverMeasure,
 ) {
-  return Math.max(0, ...rows.map((row) => measure(rowText(row), fontSize, style)));
+  return Math.max(0, ...rows.map((row) => measure(coverRowText(row), fontSize, style)));
 }
 
-/** 本集标题：按词上色，两行放不下就缩小。 */
+/** 本集标题：按词/字上色，两行放不下就缩小。 */
 function headlineRows(
   element: CoverTextElement,
   headline: CoverHeadline,
@@ -86,8 +93,9 @@ function headlineRows(
   minSize: number,
   measure: CoverMeasure,
 ) {
-  const words = headlineWords(headline.text).map((word, index) => ({
-    text: word,
+  const words = tokenizeCoverText(headline.text).map((token, index) => ({
+    text: token.text,
+    spaceAfter: token.spaceAfter,
     color: headline.emphasis.includes(index)
       ? (element.emphasisFill ?? element.style.fill)
       : element.style.fill,
@@ -103,7 +111,7 @@ function headlineRows(
   }
 }
 
-/** 普通文字：按换行符分段，每段在最大宽度内折行。 */
+/** 普通文字：按换行符分段，每段在最大宽度内按词/字折行。 */
 function plainRows(
   element: CoverTextElement,
   fontSize: number,
@@ -116,10 +124,11 @@ function plainRows(
     .filter(Boolean)
     .flatMap((line) =>
       wrapWords(
-        line
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((word) => ({ text: word, color: element.style.fill })),
+        tokenizeCoverText(line).map((token) => ({
+          text: token.text,
+          spaceAfter: token.spaceAfter,
+          color: element.style.fill,
+        })),
         fontSize,
         maxWidth,
         element.style,
@@ -150,21 +159,37 @@ export function layoutCoverText(input: {
         )
       : { rows: plainRows(element, initialSize, maxWidth, measure), fontSize: initialSize };
   if (!fitted.rows.length)
-    return { rows: [], fontSize: fitted.fontSize, width: 0, height: 0, padding: 0, inset: 0 };
+    return {
+      rows: [],
+      fontSize: fitted.fontSize,
+      width: 0,
+      height: 0,
+      padding: 0,
+      paddingX: 0,
+      inset: 0,
+    };
   const padding = (element.background?.padding ?? 0) * scale;
-  const inset = Math.max(0, fitted.fontSize * element.style.strokeWidth - padding);
+  const paddingX = (element.background?.paddingX ?? element.background?.padding ?? 0) * scale;
+  const borderWidth = (element.background?.borderWidth ?? 0) * scale;
+  const inset = Math.max(
+    0,
+    fitted.fontSize * element.style.strokeWidth - Math.min(padding, paddingX),
+  );
   return {
     rows: fitted.rows,
     fontSize: fitted.fontSize,
     width: Math.max(
-      textWidth(fitted.rows, fitted.fontSize, element.style, measure) + (padding + inset) * 2,
+      textWidth(fitted.rows, fitted.fontSize, element.style, measure) +
+        (paddingX + inset + borderWidth) * 2,
       (element.background?.minWidth ?? 0) * scale,
     ),
     height: Math.max(
-      fitted.rows.length * fitted.fontSize * element.style.lineHeight + (padding + inset) * 2,
+      fitted.rows.length * fitted.fontSize * element.style.lineHeight +
+        (padding + inset + borderWidth) * 2,
       (element.background?.minHeight ?? 0) * scale,
     ),
     padding,
+    paddingX,
     inset,
   };
 }

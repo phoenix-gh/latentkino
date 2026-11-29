@@ -113,7 +113,7 @@ describe('封面版式', () => {
     expect(COVER_EXPORTS.bilibili.width / COVER_EXPORTS.bilibili.height).toBeCloseTo(4 / 3);
   });
 
-  test('微信视频号封面仅保留 3:4 竖版规格且排版不越界', () => {
+  test('视频号封面仅保留 3:4 竖版规格且排版不越界', () => {
     expect(Object.keys(COVER_EXPORTS)).toEqual(['youtube', 'bilibili', 'wechatPortrait']);
     expect(COVER_EXPORTS.wechatPortrait.width / COVER_EXPORTS.wechatPortrait.height).toBeCloseTo(
       3 / 4,
