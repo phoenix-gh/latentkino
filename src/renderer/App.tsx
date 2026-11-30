@@ -23,7 +23,6 @@ import { toast as notify } from 'sonner';
 import {
   flowPageStage,
   getProductionFlow,
-  videoCreationStage,
   PRODUCTION_MODE_LABELS,
   type ProjectProductionMode,
 } from '../shared/production-flows';
@@ -118,12 +117,13 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function openVideo(id: string, nextStage: Stage = 'brief') {
+  async function openVideo(id: string, nextStage?: Stage) {
     const w = await unwrap(window.studio.videos.get({ videoId: id }));
     currentVideo.current = id;
     setWorkspace(w);
     setPage('workspace');
-    setStage(nextStage);
+    // 切换视频时保持当前制作步骤不变；若目标视频的流程不含该步骤，则按其流程映射或回退。
+    setStage((current) => restoredStage(w.video, nextStage ?? current));
     return w;
   }
   async function openProject(id: string, preferredVideoId?: string) {
@@ -132,7 +132,10 @@ export default function App() {
     const list = await unwrap(window.studio.videos.list({ projectId: id }));
     setVideos(list);
     if (list.length)
-      await openVideo(list.find((video) => video.id === preferredVideoId)?.id ?? list[0].id);
+      await openVideo(
+        list.find((video) => video.id === preferredVideoId)?.id ?? list[0].id,
+        'brief',
+      );
     else {
       setWorkspace(undefined);
       currentVideo.current = '';
@@ -260,7 +263,7 @@ export default function App() {
         );
         await refresh();
         setModal(null);
-        await openVideo(v.id);
+        await openVideo(v.id, 'brief');
       }
     });
   const props = { busy, run, refresh };
@@ -392,10 +395,8 @@ export default function App() {
                   <button
                     key={v.id}
                     className={workspace?.video.id === v.id ? 'active' : ''}
-                    // 切换视频直接进入该视频的“视频创作”页，不再跳回“创意与脚本”。
-                    onClick={() =>
-                      navigate(() => void run(() => openVideo(v.id, videoCreationStage(v))))
-                    }
+                    // 切换视频时不改变当前制作步骤，保持在当前页面。
+                    onClick={() => navigate(() => void run(() => openVideo(v.id)))}
                     aria-label={v.title}
                   >
                     <Film size={18} />

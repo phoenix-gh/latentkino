@@ -76,7 +76,11 @@ test('重启后恢复最后的视频、制作步骤和选中的分镜段', async
   try {
     let page = await app.firstWindow();
     await page.getByRole('button', { name: '继续编辑的视频', exact: true }).click();
-    // 切换视频直接进入视频创作页，不再跳回创意与脚本。
+    await page.getByRole('button', { name: '视频创作', exact: true }).click();
+    // 切换到其他视频再切回，制作步骤保持在视频创作，不跳回创意与脚本。
+    await page.getByRole('button', { name: '第一个视频', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '视频创作', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '继续编辑的视频', exact: true }).click();
     await expect(page.getByRole('heading', { name: '视频创作', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '编辑分镜 2：第二段', exact: true }).click();
     await page.getByRole('tab', { name: /分镜图/ }).click();
@@ -116,7 +120,7 @@ test('重启后恢复最后的视频、制作步骤和选中的分镜段', async
       'true',
     );
     await page.getByRole('button', { name: '持续镜头', exact: true }).click();
-    await expect(page.getByRole('heading', { name: '视频生成', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '视频生成', exact: true }).click();
     await page.getByRole('button', { name: '选择段落：持续第二段' }).click();
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close());
     await app.close();

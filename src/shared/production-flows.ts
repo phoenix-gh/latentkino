@@ -64,12 +64,12 @@ export function flowPageStage(video: Pick<Video, 'productionMode'>, stage: Stage
   // 自由创作没有创意和脚本页，这些阶段（包括打开视频时的默认阶段）都落到视频创作。
   if (mode === 'free')
     return stage === 'assets' || stage === 'export' || stage === 'cover' ? stage : 'storyboard';
-  if (mode !== 'storyboard') return stage;
+  if (mode === 'continuous') {
+    if (stage === 'script') return 'brief';
+    if (stage === 'storyboard') return 'plan';
+    return stage;
+  }
   if (stage === 'brief') return 'script';
   if (stage === 'plan' || stage === 'review') return 'storyboard';
   return stage;
-}
-/** 切换视频时默认打开的创作页：故事/自由创作进入“视频创作”，持续镜头进入“视频生成”。 */
-export function videoCreationStage(video: Pick<Video, 'productionMode'>): Stage {
-  return getProductionFlow(video).mode === 'continuous' ? 'plan' : 'storyboard';
 }
