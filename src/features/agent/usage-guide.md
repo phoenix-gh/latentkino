@@ -40,10 +40,11 @@
 1. **看时间轴。** `get_edit_timeline` 返回各轨片段（单位秒）、成片时长、字幕条数和最近的预览/成片。所有写操作都由应用读取最新修订号，不需要传 revision；用户在界面上同时编辑时，未保存的改动可能需要重新打开剪辑页。
 2. **配乐。** `import_edit_media` 导入本机素材；音频传 `placeAsMusic: true` 会从 0 秒铺到配乐轨、裁到成片时长，并替换原有配乐。
 3. **字幕。** `generate_subtitles` 在后台识别视频轨原声，可选第二行语言生成双语字幕。它立即返回，进度和失败段落在 `get_edit_timeline` 的 `subtitles.job` 中；完成后字幕轨被整体替换并保存，规则与界面上的“生成字幕”相同。
-4. **预览与成片。** `render_video` 以 `preview` 或 `export` 合成，默认在有字幕时烧录，字幕折行和圆角背景由应用排版，与界面导出一致。用 `get_edit_timeline` 轮询 `outputs` 的进度，完成后 `path` 是本机文件；`matchesCurrentEdit` 为 false 表示剪辑之后又改过。处理中可用 `cancel_render` 取消。
-5. **字幕文件。** 需要单独的 SRT 时调用 `export_subtitles`，返回本机路径，不修改剪辑工程。
+4. **剪辑规格、字幕样式与图文。** `get_edit_timeline` 同时返回原视频规格 `spec`、输出画布 `canvas`、原声/译文字幕样式，以及当前时间轴上的图文列表 `graphics` 与项目共享图文 `sharedGraphics`。调整输出画幅或字幕外观调用 `update_edit_settings`；为多集套用统一的顶部标题栏/角标等子画布图文时，调用 `save_edit_graphic`（可用 `copyFrom` 直接复制同项目另一集已做好的图文，再通过 `layerUpdates` 按 `matchText` 或 `layerId` 替换本集标题，应用会自动重渲染透明 PNG 并默认铺满整集），移除图文调用 `remove_edit_graphic`。
+5. **预览与成片。** `render_video` 以 `preview` 或 `export` 合成，默认在有字幕时烧录，字幕折行和圆角背景由应用排版，与界面导出一致。用 `get_edit_timeline` 轮询 `outputs` 的进度，完成后 `path` 是本机文件；`matchesCurrentEdit` 为 false 表示剪辑之后又改过。处理中可用 `cancel_render` 取消。
+6. **字幕文件。** 需要单独的 SRT 时调用 `export_subtitles`，返回本机路径，不修改剪辑工程。
 
-时间轴的细节调整（换片段、转场、图文、字幕样式）仍在应用的剪辑页完成。
+时间轴的细节调整（换片段、转场）仍在应用的剪辑页完成。
 
 ## 从剪辑到预发布 · 预发布部分
 

@@ -1,5 +1,7 @@
 import { expect, test, vi } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import type { GenerationResult } from '../../src/shared/domain';
 import {
   createFrameFixture,
   seedResult,
@@ -264,6 +266,240 @@ test(
       editing.save({ ...latest, clips: [] });
       const cleared = openTimeline(agent, fixture.video.id);
       expect(cleared.tracks).toEqual([]);
+    }),
+  60000,
+);
+
+test(
+  '读取与修改剪辑输出画布规格及原声/译文字幕样式',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptFirstSegment(fixture);
+      const { agent, editing } = createServices(fixture);
+
+      const initial = openTimeline(agent, fixture.video.id);
+      expect(initial.spec).toMatchObject({ aspectRatio: '16:9', width: 160, height: 90, fps: 24 });
+      expect(initial.canvas).toMatchObject({
+        ratio: 'source',
+        scale: 1,
+        x: 0.5,
+        y: 0.5,
+        outputWidth: 160,
+        outputHeight: 90,
+      });
+      expect(initial.subtitles.style).toBeNull();
+      expect(initial.subtitles.resolvedStyle).toMatchObject({
+        color: '#FFFFFF',
+        background: 'none',
+        maxWidth: 0.88,
+      });
+
+      // 修改画布为 9:16 并设置字幕样式，验证局部合并与结果。
+      const updated = agent.updateSettings({
+        videoId: fixture.video.id,
+        canvas: { ratio: '9:16', scale: 1.2, y: 0.3 },
+        subtitleStyle: {
+          color: '#ffe14d',
+          background: '#000000',
+          backgroundOpacity: 0.75,
+          backgroundRadius: 0.5,
+          maxWidth: 0.72,
+        },
+      });
+      expect(updated.canvas).toMatchObject({ ratio: '9:16', scale: 1.2, x: 0.5, y: 0.3 });
+      expect(updated.canvas.outputHeight).toBeGreaterThan(updated.canvas.outputWidth);
+      expect(updated.subtitleStyle).toEqual({
+        color: '#FFE14D',
+        background: '#000000',
+        backgroundOpacity: 0.75,
+        backgroundRadius: 0.5,
+        maxWidth: 0.72,
+      });
+
+      // 局部更新：只清除 color 覆盖，其余字幕样式保留。
+      const patched = agent.updateSettings({
+        videoId: fixture.video.id,
+        subtitleStyle: { color: null, positionY: 0.85 },
+      });
+      expect(patched.subtitleStyle).toEqual({
+        background: '#000000',
+        backgroundOpacity: 0.75,
+        backgroundRadius: 0.5,
+        maxWidth: 0.72,
+        positionY: 0.85,
+      });
+
+      // 没有译文轨时修改译文样式报错；有译文轨后可正常修改。
+      expect(() =>
+        agent.updateSettings({
+          videoId: fixture.video.id,
+          translationSubtitleStyle: { color: '#FFE14D' },
+        }),
+      ).toThrow(expect.objectContaining({ code: 'NO_TRANSLATION_TRACK' }));
+
+      const doc = editing.get(fixture.video.id).document;
+      editing.save({ ...doc, translationTrack: { language: 'en' } });
+      const withTranslation = agent.updateSettings({
+        videoId: fixture.video.id,
+        translationSubtitleStyle: { color: '#FFE14D', background: '#000000' },
+      });
+      expect(withTranslation.translationStyle).toEqual({ color: '#FFE14D', background: '#000000' });
+
+      // 传 null 重置画布和字幕样式。
+      const reset = agent.updateSettings({
+        videoId: fixture.video.id,
+        canvas: null,
+        subtitleStyle: null,
+      });
+      expect(reset.canvas).toMatchObject({ ratio: 'source', scale: 1, x: 0.5, y: 0.5 });
+      expect(reset.subtitleStyle).toBeNull();
+    }),
+  60000,
+);
+
+/** 构造带合法 PNG 签名和指定宽高 IHDR 头的 dataUrl，供无浏览器环境的集成测试验证。 */
+function fakePngDataUrl(width: number, height: number) {
+  const bytes = Buffer.alloc(33);
+  Buffer.from('89504e470d0a1a0a', 'hex').copy(bytes, 0);
+  bytes.writeUInt32BE(13, 8);
+  bytes.write('IHDR', 12, 'ascii');
+  bytes.writeUInt32BE(width, 16);
+  bytes.writeUInt32BE(height, 20);
+  return 'data:image/png;base64,' + bytes.toString('base64');
+}
+
+test(
+  '从同项目其他集复制顶部标题栏图文并替换文字图层，保存与移除均生效',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptFirstSegment(fixture);
+      const { agent, editing } = createServices(fixture);
+      const sourceCanvas = {
+        name: 'Title',
+        width: 1080,
+        height: 280,
+        layers: [
+          {
+            id: randomUUID(),
+            kind: 'line' as const,
+            x: 386,
+            y: 42,
+            width: 3,
+            height: 196,
+            fill: '#999999',
+          },
+          {
+            id: randomUUID(),
+            kind: 'text' as const,
+            x: 420,
+            y: 137,
+            width: 589,
+            text: "It's upside down",
+            size: 50,
+            fill: '#f3aa44',
+            font: 'Microsoft YaHei',
+            bold: true,
+            align: 'center' as const,
+          },
+          {
+            id: randomUUID(),
+            kind: 'text' as const,
+            x: 571,
+            y: 55,
+            width: 287,
+            text: 'A1 Level',
+            size: 50,
+            fill: '#ffffff',
+            font: 'Microsoft YaHei',
+            bold: true,
+            align: 'center' as const,
+          },
+        ],
+      };
+
+      // 先在 EP1 上放好顶部标题栏图文。
+      const savedOnEp1 = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        canvas: sourceCanvas,
+        center: { x: 0.5065, y: 0.2753 },
+        canvasScale: 0.8,
+        dataUrl: fakePngDataUrl(1080, 280),
+      });
+      const ep1Timeline = openTimeline(agent, fixture.video.id);
+      expect(ep1Timeline.graphics).toHaveLength(1);
+      expect(ep1Timeline.graphics[0]).toMatchObject({
+        id: savedOnEp1.graphic.id,
+        name: 'Title',
+        canvasScale: 0.8,
+      });
+
+      // 新建同项目 EP2 并采用片段，从 EP1 复制标题栏并把英文标题换成 EP2 的标题。
+      const ep2 = fixture.projects.createVideo({
+        projectId: fixture.project.id,
+        title: 'EP2',
+        brief: '门打不开了',
+        productionMode: 'continuous',
+      });
+      const ep2Segment = fixture.projects.workspace(ep2.id).segments[0];
+      const ep1Segment = fixture.projects.workspace(fixture.video.id).segments[0];
+      const ep1Result = fixture.db.require<GenerationResult>('result', ep1Segment.adoptedResultId!);
+      const ep2Result = fixture.db.put(
+        'result',
+        randomUUID(),
+        {
+          jobId: randomUUID(),
+          videoId: ep2.id,
+          segmentId: ep2Segment.id,
+          projectId: fixture.project.id,
+          fileId: ep1Result.fileId,
+          info: ep1Result.info,
+        },
+        0,
+        ep2.id,
+      ).data as GenerationResult;
+      fixture.db.put(
+        'segment',
+        ep2Segment.id,
+        {
+          ...ep2Segment,
+          adoptedResultId: ep2Result.id,
+          adoptedSelection: ep1Segment.adoptedSelection
+            ? { ...ep1Segment.adoptedSelection, resultId: ep2Result.id }
+            : undefined,
+          continuityState: 'confirmed',
+        },
+        ep2Segment.revision,
+        ep2.id,
+      );
+
+      const prepared = agent.prepareGraphic({
+        videoId: ep2.id,
+        copyFrom: { videoId: fixture.video.id, graphicId: savedOnEp1.graphic.id },
+        layerUpdates: [{ matchText: "It's upside down", text: "The door won't open" }],
+      });
+      const textLayer = prepared.canvas.layers.find(
+        (layer) => layer.kind === 'text' && layer.text === "The door won't open",
+      );
+      expect(textLayer).toBeDefined();
+
+      const savedOnEp2 = await agent.saveGraphic({
+        videoId: ep2.id,
+        copyFrom: { videoId: fixture.video.id, graphicId: savedOnEp1.graphic.id },
+        layerUpdates: [{ matchText: "It's upside down", text: "The door won't open" }],
+        dataUrl: fakePngDataUrl(prepared.canvas.width, prepared.canvas.height),
+      });
+      expect(savedOnEp2.graphic.center).toEqual({ x: 0.5065, y: 0.2753 });
+      expect(savedOnEp2.graphic.canvasScale).toBe(0.8);
+      expect(savedOnEp2.graphic.startSeconds).toBe(0);
+      expect(savedOnEp2.graphic.endSeconds).toBeGreaterThan(0);
+
+      // 移除后时间轴图文清空。
+      const removed = agent.removeGraphic({
+        videoId: ep2.id,
+        graphicId: savedOnEp2.graphic.id,
+      });
+      expect(removed.graphicCount).toBe(0);
+      expect(editing.get(ep2.id).document.graphics ?? []).toHaveLength(0);
     }),
   60000,
 );

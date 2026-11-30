@@ -16,6 +16,7 @@ import {
   type StudioMcpServer,
 } from './mcp-server';
 import { createPreviewLoader } from './mcp-previews';
+import { createGraphicCanvasRenderer } from './mcp-canvas-renderer';
 
 type StudioRequest = (method: string, input?: unknown) => Promise<Result<any>>;
 
@@ -71,6 +72,7 @@ export function createMcpHost(options: {
         tools: {
           callStudio: options.request,
           loadPreview: createPreviewLoader(options.request),
+          renderGraphicCanvas: createGraphicCanvasRenderer(options.request),
         },
       });
       state = 'running';

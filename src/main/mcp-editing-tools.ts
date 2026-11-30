@@ -9,7 +9,10 @@ import {
   editVideoInput,
   generateSubtitlesInput,
   importEditMediaInput,
+  removeEditGraphicInput,
   renderVideoInput,
+  saveEditGraphicInput,
+  updateEditSettingsInput,
 } from '../features/agent/editing-inputs';
 import {
   EDITS_CONTENT,
@@ -57,7 +60,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '读取剪辑时间轴与进度',
       description:
-        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：各轨片段（秒）、成片时长、字幕条数与后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
+        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：视频原规格（spec）、输出画布规格（canvas，含实际输出像素宽高）、各轨片段（秒）、成片时长、字幕条数与样式（subtitles.style / resolvedStyle / translationStyle）、后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
       inputSchema: editVideoInput.shape,
       annotations: READ_ONLY,
     },
@@ -117,5 +120,54 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
       annotations: EDITS_CONTENT,
     },
     (input) => callWithOutputPaths(dependencies, 'agent.exportSubtitles', input),
+  );
+  server.registerTool(
+    'update_edit_settings',
+    {
+      title: '修改剪辑规格与字幕样式',
+      description:
+        '修改剪辑工程的输出画布规格（canvas：画幅比例 ratio、缩放 scale、对齐位置 x/y）和字幕默认样式（subtitleStyle：原声字幕，translationSubtitleStyle：双语译文轨；支持颜色 color、背景色 background、背景不透明度 backgroundOpacity、圆角 backgroundRadius、最大宽度 maxWidth、位置 positionX/positionY）。采用局部合并：只覆盖传入字段，字段或整项传 null 可重置为默认。先用 get_edit_timeline 读取当前 spec、canvas 与字幕样式。\nUpdate output canvas spec and default subtitle/translation styles.',
+      inputSchema: updateEditSettingsInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.updateEditSettings', input),
+  );
+  server.registerTool(
+    'save_edit_graphic',
+    {
+      title: '新增或修改剪辑图文（标题栏 / 子画布）',
+      description:
+        '在剪辑时间轴上新增或更新图文叠加（如顶部标题栏、Logo + 分集标题等子画布图文）。支持直接从同项目另一集复制（copyFrom: { videoId, graphicId }）、从项目共享图文库复制（sharedGraphicId）或修改当前集已有图文（graphicId），再通过 layerUpdates 按 layerId 或 matchText 替换其中文字/颜色/字号。应用会自动用系统字体将子画布重新渲染为透明 PNG 并保存，新建时默认从 0 秒铺满整集时长。先用 get_edit_timeline 查看 graphics 与 sharedGraphics。\nAdd or update a canvas graphic overlay (e.g. episode header banner), copying from another episode or shared library and updating text layers.',
+      inputSchema: saveEditGraphicInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    async (input) => {
+      if (!dependencies.renderGraphicCanvas) {
+        return errorResult('UNSUPPORTED', '当前环境不支持渲染图文子画布。');
+      }
+      const prepared = await dependencies.callStudio('agent.prepareEditGraphic', input);
+      if (!prepared.ok) return errorResult(prepared.error.code, prepared.error.message);
+      let dataUrl: string;
+      try {
+        dataUrl = await dependencies.renderGraphicCanvas(prepared.value.canvas);
+      } catch (error) {
+        return errorResult(
+          'GRAPHIC_RENDER_FAILED',
+          error instanceof Error ? error.message : '图文子画布渲染失败。',
+        );
+      }
+      return callAsJson(dependencies, 'agent.saveEditGraphic', { ...input, dataUrl });
+    },
+  );
+  server.registerTool(
+    'remove_edit_graphic',
+    {
+      title: '移除剪辑图文',
+      description:
+        '从剪辑时间轴上移除指定 graphicId 的图文叠加。\nRemove a graphic overlay from the edit timeline.',
+      inputSchema: removeEditGraphicInput.shape,
+      annotations: { ...EDITS_CONTENT, destructiveHint: true },
+    },
+    (input) => callAsJson(dependencies, 'agent.removeEditGraphic', input),
   );
 }

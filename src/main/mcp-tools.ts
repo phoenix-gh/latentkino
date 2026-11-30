@@ -9,12 +9,15 @@ import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Result } from '../shared/domain';
+import type { GraphicCanvas } from '../features/editing/graphic-canvas';
 
 export type StudioToolDependencies = {
   /** 调用后台任务进程的路由，返回统一的 Result。 */
   callStudio(method: string, input?: unknown): Promise<Result<any>>;
   /** 读取生成结果的预览图；文件不可读或格式不支持时返回 undefined。 */
   loadPreview(fileId: string): Promise<{ data: string; mimeType: string } | undefined>;
+  /** 将图文子画布渲染成透明 PNG dataUrl（由 Electron 主进程离屏画布提供）。 */
+  renderGraphicCanvas?(canvas: GraphicCanvas): Promise<string>;
 };
 
 /** 一次历史查询最多附带的预览图数量，避免单次回复过大。 */

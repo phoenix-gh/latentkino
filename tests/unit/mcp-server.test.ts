@@ -131,8 +131,10 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'list_schemes',
     'list_videos',
     'preview_template',
+    'remove_edit_graphic',
     'render_video',
     'save_asset_draft',
+    'save_edit_graphic',
     'save_prompt_fragment',
     'save_segment_video_prompt',
     'save_storyboard_shot',
@@ -146,6 +148,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'toolbox_import_reference',
     'toolbox_prompt_guide',
     'update_character_profile',
+    'update_edit_settings',
     'update_project',
     'update_scheme_info',
     'update_video',
@@ -161,6 +164,9 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(readOnly).toContain('get_edit_timeline');
   expect(readOnly).toContain('get_publish_package');
   expect(readOnly).not.toContain('render_video');
+  expect(readOnly).not.toContain('update_edit_settings');
+  expect(readOnly).not.toContain('save_edit_graphic');
+  expect(readOnly).not.toContain('remove_edit_graphic');
   expect(readOnly).not.toContain('generate_subtitles');
   expect(readOnly).not.toContain('design_platform_cover');
   expect(readOnly).not.toContain('generate_cover_image');

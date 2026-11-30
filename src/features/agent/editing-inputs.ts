@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import { CANVAS_RATIOS, MAX_CANVAS_SCALE, MIN_CANVAS_SCALE } from '../editing/output-canvas';
+import { MIN_SUBTITLE_BACKGROUND_OPACITY, MIN_SUBTITLE_WIDTH } from '../editing/subtitle-style';
+import { graphicCanvasSchema } from '../editing/graphic-canvas';
+import { MAX_GRAPHIC_TRACKS } from '../editing/graphics';
 
 /** MCP 和后台路由共用的剪辑输入约定；剪辑工程的修订号由服务读取最新值，调用方不必传。 */
 export const editVideoInput = z.object({ videoId: z.uuid().describe('本集视频 ID') });
@@ -28,4 +32,163 @@ export const renderVideoInput = editVideoInput.extend({
 });
 export const cancelRenderInput = editVideoInput.extend({
   outputId: z.uuid().describe('render_video 或 get_edit_timeline 返回的输出 ID'),
+});
+
+const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, '颜色格式应为 #RRGGBB');
+
+/** 字幕样式局部补丁：单项传 null 表示清除覆盖、回退到内置默认值。 */
+const subtitleStylePatch = z.object({
+  positionX: z
+    .number()
+    .min(0)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('水平中心比例（0–1），null 恢复自动居中'),
+  positionY: z
+    .number()
+    .min(0)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('文字下沿比例（0–1），null 恢复自动底边距'),
+  maxWidth: z
+    .number()
+    .min(MIN_SUBTITLE_WIDTH)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('字幕区域最大宽度比例（0.3–1），null 恢复默认 0.88'),
+  color: hexColor.nullable().optional().describe('文字颜色 #RRGGBB，null 恢复默认白色 #FFFFFF'),
+  background: z
+    .union([z.literal('none'), hexColor])
+    .nullable()
+    .optional()
+    .describe('背景色 #RRGGBB 或 none（无背景），null 恢复默认 none'),
+  backgroundOpacity: z
+    .number()
+    .min(MIN_SUBTITLE_BACKGROUND_OPACITY)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('背景不透明度（0.1–1），null 恢复默认 0.6'),
+  backgroundRadius: z
+    .number()
+    .min(0)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('背景圆角（0 直角到 1 半圆），null 恢复默认 0'),
+});
+
+const canvasPatch = z.object({
+  ratio: z
+    .enum(CANVAS_RATIOS)
+    .optional()
+    .describe(`输出画幅比例：${CANVAS_RATIOS.join(' / ')}（source 表示跟随视频原规格）`),
+  scale: z
+    .number()
+    .min(MIN_CANVAS_SCALE)
+    .max(MAX_CANVAS_SCALE)
+    .optional()
+    .describe(`画面缩放倍率（${MIN_CANVAS_SCALE}–${MAX_CANVAS_SCALE}），默认 1`),
+  x: z
+    .number()
+    .min(0)
+    .max(1)
+    .optional()
+    .describe('水平对齐比例（0 左 / 0.5 居中 / 1 右），默认 0.5'),
+  y: z
+    .number()
+    .min(0)
+    .max(1)
+    .optional()
+    .describe('垂直对齐比例（0 顶 / 0.5 居中 / 1 底），默认 0.5'),
+});
+
+export const updateEditSettingsInput = editVideoInput.extend({
+  canvas: canvasPatch
+    .nullable()
+    .optional()
+    .describe('修改剪辑输出画布规格（只覆写传入字段）；传 null 重置为跟随原视频规格'),
+  subtitleStyle: subtitleStylePatch
+    .nullable()
+    .optional()
+    .describe('修改原声字幕默认样式（只覆写传入字段）；传 null 重置为内置默认样式'),
+  translationSubtitleStyle: subtitleStylePatch
+    .nullable()
+    .optional()
+    .describe('修改双语译文轨默认样式（只覆写传入字段，需已有译文轨）；传 null 重置为内置默认样式'),
+});
+
+/** 对子画布中某个图层的局部修改：可用 layerId 或 matchText（文字图层内容）定位。 */
+const graphicLayerUpdateSchema = z.object({
+  layerId: z
+    .uuid()
+    .optional()
+    .describe('要修改的图层 ID（来自 get_edit_timeline 的 graphics[].canvas.layers[].id）'),
+  matchText: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('按当前文字内容精确匹配文字图层（如 "It\'s upside down"），无需手动查 layerId'),
+  text: z.string().max(2000).optional().describe('文字图层的新正文'),
+  fill: hexColor.optional().describe('新颜色 #RRGGBB'),
+  size: z.number().min(1).max(600).optional().describe('文字字号'),
+  font: z.string().min(1).max(100).optional().describe('字体名称'),
+  bold: z.boolean().optional().describe('是否粗体'),
+  align: z.enum(['left', 'center', 'right']).optional().describe('对齐方式'),
+  x: z.number().finite().optional().describe('图层 X 坐标（子画布像素）'),
+  y: z.number().finite().optional().describe('图层 Y 坐标（子画布像素）'),
+  width: z.number().positive().optional().describe('图层宽度（子画布像素）'),
+  height: z.number().positive().optional().describe('线条图层高度（子画布像素）'),
+});
+
+export const saveEditGraphicInput = editVideoInput.extend({
+  graphicId: z.uuid().optional().describe('已有图文 ID；传入时原地更新，省略时新增一条图文'),
+  copyFrom: z
+    .object({
+      videoId: z.uuid().describe('来源视频 ID（同一项目内，如已做好标题栏的 EP1）'),
+      graphicId: z.uuid().describe('来源视频中的图文 ID'),
+    })
+    .optional()
+    .describe('从同项目另一集的图文复制子画布和位置/缩放设置'),
+  sharedGraphicId: z
+    .uuid()
+    .optional()
+    .describe('从项目共享图文库复制（来自 get_edit_timeline 的 sharedGraphics[].id）'),
+  canvas: graphicCanvasSchema
+    .optional()
+    .describe('直接传入完整子画布定义（新建或整份替换时使用）；与 copyFrom/sharedGraphicId 互斥'),
+  layerUpdates: z
+    .array(graphicLayerUpdateSchema)
+    .min(1)
+    .optional()
+    .describe('在复制或已有子画布基础上局部修改图层（最常用于替换每集标题文字）'),
+  track: z
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_GRAPHIC_TRACKS)
+    .optional()
+    .describe(`图文轨编号（1–${MAX_GRAPHIC_TRACKS}），省略时沿用来源或默认 1`),
+  startSeconds: z.number().min(0).optional().describe('开始时间（秒），新建时默认 0'),
+  endSeconds: z.number().positive().optional().describe('结束时间（秒），新建时默认铺满整集时长'),
+  center: z
+    .object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+    })
+    .optional()
+    .describe('图文中心在成片画布中的相对位置（0–1），省略时沿用来源或居中偏上'),
+  canvasScale: z
+    .number()
+    .min(0.05)
+    .max(2)
+    .optional()
+    .describe('图文宽度占成片宽度的比例（0.05–2），省略时沿用来源或默认 0.8'),
+});
+
+export const removeEditGraphicInput = editVideoInput.extend({
+  graphicId: z.uuid().describe('要移除的图文 ID（来自 get_edit_timeline 的 graphics[].id）'),
 });
