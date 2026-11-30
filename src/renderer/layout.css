@@ -255,9 +255,18 @@
   .video-nav-label {
     margin-top: 20px;
   }
+  /* 占满「项目」与「制作步骤」之间的全部剩余高度，视频增多时只滚动列表本身。 */
   .video-nav {
-    max-height: 175px;
+    flex: 1 1 0;
+    min-height: 72px;
     overflow-y: auto;
+  }
+  .project-switcher,
+  .nav-label,
+  .project-nav,
+  .sidebar-rule,
+  .stage-nav {
+    flex-shrink: 0;
   }
   .video-nav button {
     gap: 8px;

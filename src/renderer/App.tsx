@@ -40,7 +40,8 @@ import {
   FolderOpen,
   Save,
   CheckCircle2,
-  Wrench,
+  Clapperboard,
+  WandSparkles,
   ImagePlus,
   AudioLines,
   Star,
@@ -103,6 +104,7 @@ export default function App() {
   const guard = useRef<((next: () => void) => void) | null>(null),
     currentVideo = useRef(''),
     currentProject = useRef('');
+  const videoListRef = useRef<HTMLDivElement>(null);
   const project = projects.find((p) => p.id === projectId);
   const showError = (error: unknown) =>
     setToast(error instanceof Error ? error.message : String(error));
@@ -234,6 +236,31 @@ export default function App() {
   function navigate(next: () => void) {
     guard.current ? guard.current(next) : next();
   }
+  /** 焦点在项目视频列表内时，用 W/A/上/左 切上一集，S/D/下/右 切下一集。 */
+  function handleVideoListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey || videos.length < 2) return;
+    const key = event.key.toLowerCase();
+    const delta =
+      key === 'w' || key === 'a' || key === 'arrowup' || key === 'arrowleft'
+        ? -1
+        : key === 's' || key === 'd' || key === 'arrowdown' || key === 'arrowright'
+          ? 1
+          : 0;
+    if (!delta) return;
+    event.preventDefault();
+    if (busy) return;
+    const currentIndex = videos.findIndex((item) => item.id === workspace?.video.id);
+    const nextIndex = (currentIndex === -1 ? 0 : currentIndex) + delta;
+    if (nextIndex < 0 || nextIndex >= videos.length) return;
+    const target = videos[nextIndex];
+    navigate(() => {
+      const nextButton =
+        videoListRef.current?.querySelectorAll<HTMLButtonElement>('button')[nextIndex];
+      nextButton?.focus();
+      nextButton?.scrollIntoView({ block: 'nearest' });
+      void run(() => openVideo(target.id));
+    });
+  }
   function switchNavigationScope(scope: 'project' | 'tools') {
     navigate(() => {
       setNavigationScope(scope);
@@ -305,21 +332,47 @@ export default function App() {
           )}
         </span>
         <div className="header-right">
-          <LanguageToggle />
-          <ThemeToggle />
+          {/* 保存状态文案宽度会动态变化，放在最左侧避免抖动右侧固定图标按钮。 */}
           <span>
             <CheckCircle2 size={15} />
             {hasUnsaved ? uiText('有未保存修改') : uiText('已保存')}
           </span>
+          <div className="sidebar-scope-tabs" role="tablist" aria-label={uiText('导航范围')}>
+            {(
+              [
+                { scope: 'project', label: uiText('项目'), Icon: Clapperboard },
+                { scope: 'tools', label: uiText('工具箱'), Icon: WandSparkles },
+              ] as const
+            ).map(({ scope, label, Icon }) => (
+              <button
+                key={scope}
+                type="button"
+                role="tab"
+                aria-selected={navigationScope === scope}
+                aria-controls={`${scope}-navigation`}
+                tabIndex={navigationScope === scope ? 0 : -1}
+                onClick={() => switchNavigationScope(scope)}
+                onKeyDown={(event) => {
+                  if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                    event.preventDefault();
+                    const next = scope === 'project' ? 'tools' : 'project';
+                    switchNavigationScope(next);
+                    (
+                      event.currentTarget.parentElement?.querySelector(
+                        `[aria-controls="${next}-navigation"]`,
+                      ) as HTMLElement
+                    )?.focus();
+                  }
+                }}
+              >
+                <Icon size={15} />
+                {label}
+              </button>
+            ))}
+          </div>
+          <LanguageToggle />
+          <ThemeToggle />
           <TaskDrawerButton />
-          <button
-            className="text-button"
-            aria-label={uiText('打开设置')}
-            onClick={() => navigate(() => setPage('settings'))}
-          >
-            <Settings2 size={15} />
-            {uiText('设置')}
-          </button>
         </div>
       </header>
       <aside className="sidebar">
@@ -390,7 +443,12 @@ export default function App() {
                   <Plus size={16} />
                 </button>
               </div>
-              <div className="video-nav">
+              <div
+                ref={videoListRef}
+                className="video-nav"
+                onKeyDown={handleVideoListKeyDown}
+                title={uiText('聚焦列表后可用 W/A/S/D 切换上一集或下一集')}
+              >
                 {videos.map((v, i) => (
                   <button
                     key={v.id}
@@ -464,38 +522,6 @@ export default function App() {
               </nav>
             </>
           )}
-        </div>
-        <div className="sidebar-scope-tabs" role="tablist" aria-label={uiText('导航范围')}>
-          {(
-            [
-              { scope: 'project', label: uiText('项目'), Icon: FolderOpen },
-              { scope: 'tools', label: uiText('工具箱'), Icon: Wrench },
-            ] as const
-          ).map(({ scope, label, Icon }) => (
-            <button
-              key={scope}
-              role="tab"
-              aria-selected={navigationScope === scope}
-              aria-controls={`${scope}-navigation`}
-              tabIndex={navigationScope === scope ? 0 : -1}
-              onClick={() => switchNavigationScope(scope)}
-              onKeyDown={(event) => {
-                if (['ArrowLeft', 'ArrowRight'].includes(event.key)) {
-                  event.preventDefault();
-                  const next = scope === 'project' ? 'tools' : 'project';
-                  switchNavigationScope(next);
-                  (
-                    event.currentTarget.parentElement?.querySelector(
-                      `[aria-controls="${next}-navigation"]`,
-                    ) as HTMLElement
-                  )?.focus();
-                }
-              }}
-            >
-              <Icon size={16} />
-              {uiText(label)}
-            </button>
-          ))}
         </div>
         <nav className="sidebar-utilities" aria-label={uiText('全局工具')}>
           <button

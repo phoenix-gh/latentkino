@@ -237,6 +237,10 @@
   .video-nav button {
     min-height: 36px;
   }
+  /* 键盘切集时当前项已有高亮底色，去掉外圈焦点边框避免遮挡和突兀。 */
+  .video-nav button:focus-visible {
+    outline: none;
+  }
   .sidebar-rule {
     margin: 24px 22px 20px;
   }
@@ -268,26 +272,30 @@
     flex-direction: column;
   }
   .sidebar-scope-tabs {
-    display: flex;
-    gap: 3px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
     flex-shrink: 0;
-    padding: 4px;
-    margin: 8px 12px;
+    padding: 3px;
     background: var(--muted);
-    border-radius: 8px;
+    border-radius: 7px;
   }
   .sidebar-scope-tabs button {
-    flex: 1;
-    display: flex;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
-    padding: 8px 5px;
+    gap: 6px;
+    padding: 4px 10px;
     border: 0;
     border-radius: 5px;
     background: transparent;
     color: var(--muted-foreground);
     font-size: 13px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .sidebar-scope-tabs button:hover {
+    color: var(--foreground);
   }
   .sidebar-scope-tabs button[aria-selected='true'] {
     background: var(--selection);
