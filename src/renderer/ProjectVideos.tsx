@@ -1,6 +1,6 @@
 import { getInterfaceLanguage, uiText } from './i18n/text';
 import React, { useEffect, useState } from 'react';
-import { ArrowUpRight, Clapperboard, Film, Plus, Search, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Clapperboard, Film, Play, Plus, Search, Trash2 } from 'lucide-react';
 import type { Project, Video, Stage } from '../shared/domain';
 import type { ProjectService } from '../features/projects/service';
 import { getProductionFlow, PRODUCTION_MODE_LABELS } from '../shared/production-flows';
@@ -58,6 +58,89 @@ function Cover({ summary, title }: { summary?: Summary; title: string }) {
     </>
   );
 }
+function VideoPreviewModal({
+  video,
+  fileId,
+  stage,
+  onClose,
+  onOpen,
+}: {
+  video: Video;
+  fileId: string;
+  stage: Stage;
+  onClose: () => void;
+  onOpen: (id: string, stage: Stage) => Promise<void>;
+}) {
+  const [source, setSource] = useState<{ url: string; image: boolean }>();
+  const [error, setError] = useState('');
+  const [proxyTried, setProxyTried] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    setSource(undefined);
+    setError('');
+    setProxyTried(false);
+    void unwrap(window.studio.media.preview({ fileId }))
+      .then((value) => {
+        if (live) setSource(value);
+      })
+      .catch((reason: unknown) => {
+        if (live) setError(reason instanceof Error ? reason.message : uiText('成片暂时无法预览。'));
+      });
+    return () => {
+      live = false;
+    };
+  }, [fileId]);
+
+  function handleVideoError() {
+    if (proxyTried) {
+      setError(uiText('当前成片无法预览，请进入制作页检查导出文件。'));
+      return;
+    }
+    setProxyTried(true);
+    void unwrap(window.studio.media.preview({ fileId, forceProxy: true }))
+      .then(setSource)
+      .catch((reason: unknown) => {
+        setError(reason instanceof Error ? reason.message : uiText('当前成片无法预览。'));
+      });
+  }
+
+  return (
+    <Modal
+      title={video.title}
+      wide
+      onClose={onClose}
+      headerActions={
+        <Button
+          small
+          onClick={() => {
+            onClose();
+            void onOpen(video.id, stage);
+          }}
+        >
+          {uiText('进入工作台')}
+          <ArrowUpRight size={14} />
+        </Button>
+      }
+    >
+      {error ? (
+        <p className="inline-error">{error}</p>
+      ) : source ? (
+        <video
+          className="full-preview library-preview-video"
+          src={source.url}
+          controls
+          autoPlay
+          playsInline
+          onError={handleVideoError}
+        />
+      ) : (
+        <p className="muted">{uiText('正在准备成片预览…')}</p>
+      )}
+    </Modal>
+  );
+}
+
 export function ProjectVideos({
   project,
   videos,
@@ -75,13 +158,14 @@ export function ProjectVideos({
   onOpen: (id: string, stage: Stage) => Promise<void>;
   onDelete: (video: Video) => Promise<void>;
 }) {
-  const [deleting, setDeleting] = useState<Video>(),
-    [deleteError, setDeleteError] = useState(''),
-    [removing, setRemoving] = useState(false);
-  const [query, setQuery] = useState(''),
-    [sort, setSort] = useState('updated'),
-    [summaries, setSummaries] = useState<Summary[]>([]),
-    [error, setError] = useState('');
+  const [deleting, setDeleting] = useState<Video>();
+  const [deleteError, setDeleteError] = useState('');
+  const [removing, setRemoving] = useState(false);
+  const [previewing, setPreviewing] = useState<{ video: Video; fileId: string; stage: Stage }>();
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('updated');
+  const [summaries, setSummaries] = useState<Summary[]>([]);
+  const [error, setError] = useState('');
   useEffect(() => {
     let live = true;
     if (!project) return;
@@ -185,27 +269,44 @@ export function ProjectVideos({
                     'export',
                   index = flow.stages.indexOf(stage),
                   complete = summary?.progress.complete ?? false;
+                const exportFileId = summary?.exportFileId;
                 return (
                   <Card className="library-card gap-0 py-0 shadow-none" key={video.id}>
-                    <button
-                      className="library-cover"
-                      disabled={busy}
-                      onClick={() => onOpen(video.id, stage)}
-                      aria-label={uiText('打开视频：{0}', video.title)}
-                    >
-                      <Cover summary={summary} title={video.title} />
-                      <span className="library-mode">
-                        <Film size={13} />
-                        {uiText(PRODUCTION_MODE_LABELS[flow.mode])}
-                      </span>
-                      <span className="library-spec">
-                        {uiText(
-                          '{0} · 目标 {1} 秒',
-                          video.spec.aspectRatio,
-                          video.continuous?.targetSeconds ?? video.spec.targetSeconds,
-                        )}
-                      </span>
-                    </button>
+                    <div className="library-cover">
+                      <button
+                        type="button"
+                        className="library-cover-open"
+                        disabled={busy}
+                        onClick={() => onOpen(video.id, stage)}
+                        aria-label={uiText('打开视频：{0}', video.title)}
+                      >
+                        <Cover summary={summary} title={video.title} />
+                        <span className="library-mode">
+                          <Film size={13} />
+                          {uiText(PRODUCTION_MODE_LABELS[flow.mode])}
+                        </span>
+                        <span className="library-spec">
+                          {uiText(
+                            '{0} · 目标 {1} 秒',
+                            video.spec.aspectRatio,
+                            video.continuous?.targetSeconds ?? video.spec.targetSeconds,
+                          )}
+                        </span>
+                      </button>
+                      {exportFileId && (
+                        <button
+                          type="button"
+                          className="library-cover-play"
+                          disabled={busy}
+                          aria-label={uiText('预览成片：{0}', video.title)}
+                          title={uiText('预览成片')}
+                          onClick={() => setPreviewing({ video, fileId: exportFileId, stage })}
+                        >
+                          <Play size={12} fill="currentColor" />
+                          <span>{uiText('预览')}</span>
+                        </button>
+                      )}
+                    </div>
                     <CardHeader className="library-card-header gap-2 px-4">
                       <CardTitle className="min-w-0">
                         <h2 title={video.title}>{video.title}</h2>
@@ -295,6 +396,15 @@ export function ProjectVideos({
             </Empty>
           )}
         </>
+      )}
+      {previewing && (
+        <VideoPreviewModal
+          video={previewing.video}
+          fileId={previewing.fileId}
+          stage={previewing.stage}
+          onClose={() => setPreviewing(undefined)}
+          onOpen={onOpen}
+        />
       )}
       {deleting && (
         <Modal

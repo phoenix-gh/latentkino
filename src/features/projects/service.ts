@@ -301,10 +301,13 @@ export class ProjectService {
         (v) =>
           v.id === (video.continuous?.firstFrameVersionId ?? first?.references[0]?.assetVersionId),
       );
-      const progress = this.progress(video, segments, this.db.list('composition', video.id));
+      const compositions = this.db.list<Workspace['compositions'][number]>('composition', video.id);
+      const progress = this.progress(video, segments, compositions);
+      const exportFileId = this.latestExportFileId(video.id, compositions);
       return {
         videoId: video.id,
         progress,
+        exportFileId,
         // 采用过的封面优先；没有时取第一段的结果或参考图。
         coverFileId:
           video.cover?.adoptedFileId ?? result?.thumbnailId ?? result?.fileId ?? reference?.fileId,
@@ -499,6 +502,43 @@ export class ProjectService {
         };
     }
     return progress;
+  }
+  /** 返回当前视频最新可播放的成片文件：优先匹配当前剪辑版本的导出结果，其次最近一次成功导出或旧版合成成片。 */
+  private latestExportFileId(
+    videoId: string,
+    compositions: Workspace['compositions'],
+  ): string | undefined {
+    const edit = this.db.list<EditDocument>('edit', videoId)[0];
+    const editExports = this.db
+      .list<EditOutput>('edit_output', videoId)
+      .filter(
+        (output) => output.purpose === 'export' && output.status === 'succeeded' && output.fileId,
+      )
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    if (edit && editExports.length) {
+      const signature = editSignature(edit);
+      const currentExports = editExports.filter(
+        (output) => output.editId === edit.id && output.signature === signature,
+      );
+      const pool = currentExports.length ? currentExports : editExports;
+      const chosen =
+        pool.filter((output) => output.includeSubtitles !== false).at(-1) ?? pool.at(-1);
+      if (chosen?.fileId) return chosen.fileId;
+    } else if (editExports.length) {
+      const chosen =
+        editExports.filter((output) => output.includeSubtitles !== false).at(-1) ??
+        editExports.at(-1);
+      if (chosen?.fileId) return chosen.fileId;
+    }
+    const exportedCompositions = compositions
+      .filter(
+        (composition) =>
+          composition.status === 'succeeded' &&
+          !!composition.fileId &&
+          (composition.purpose === 'export' || (!composition.purpose && composition.confirmed)),
+      )
+      .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+    return exportedCompositions.at(-1)?.fileId;
   }
   /** 剪辑轮询只读取时间轴的来源，避免每次扫描共享素材版本和生成任务。 */
   editingSources(videoId: string) {

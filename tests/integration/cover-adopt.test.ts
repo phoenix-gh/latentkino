@@ -66,6 +66,62 @@ test('采用后项目列表用封面', async () =>
     expect(summary.coverIsVideo).toBe(false);
   }));
 
+test('视频列表摘要返回最新可播放成片文件，且忽略预览产物', async () =>
+  withContinuousFixture(async (fixture) => {
+    const readExportFileId = () =>
+      fixture.projects
+        .videoSummaries(fixture.project.id)
+        .find((item) => item.videoId === fixture.video.id)?.exportFileId;
+    expect(readExportFileId()).toBeUndefined();
+    fixture.db.put(
+      'composition',
+      'comp-preview',
+      {
+        videoId: fixture.video.id,
+        resultIds: [],
+        purpose: 'preview',
+        status: 'succeeded',
+        confirmed: false,
+        fileId: 'preview-file',
+      },
+      0,
+      fixture.video.id,
+    );
+    expect(readExportFileId()).toBeUndefined();
+    fixture.db.put(
+      'composition',
+      'comp-export',
+      {
+        videoId: fixture.video.id,
+        resultIds: [],
+        purpose: 'export',
+        status: 'succeeded',
+        confirmed: true,
+        fileId: 'legacy-export-file',
+      },
+      0,
+      fixture.video.id,
+    );
+    expect(readExportFileId()).toBe('legacy-export-file');
+    fixture.db.put(
+      'edit_output',
+      'edit-export',
+      {
+        videoId: fixture.video.id,
+        editId: 'edit-1',
+        editRevision: 1,
+        signature: 'sig-1',
+        purpose: 'export',
+        includeSubtitles: true,
+        status: 'succeeded',
+        fileId: 'edit-export-file',
+      },
+      0,
+      fixture.video.id,
+    );
+    expect(readExportFileId()).toBe('edit-export-file');
+  }));
+
 test('导入字体', async () =>
   withContinuousFixture(async (fixture) => {
     const covers = coverService(fixture);
