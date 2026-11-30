@@ -278,7 +278,7 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '导入素材图片或参考图',
       description:
-        '把本机图片导入项目：target=version 时传 assetId 和 path，导入为该素材的新候选图片（由用户在界面决定是否采纳）；target=reference 时传 projectId 和 paths，导入到项目参考图库，返回 id 供 save_asset_draft 的 referenceImageIds 使用。',
+        '把本机图片导入项目：target=version 时传 assetId 和 path，导入为该素材的新候选图片（之后可调用 adopt_asset_version 采纳）；target=reference 时传 projectId 和 paths，导入到项目参考图库，返回 id 供 save_asset_draft 的 referenceImageIds 使用。',
       inputSchema: {
         target: z
           .enum(['version', 'reference'])
@@ -313,5 +313,26 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
         paths: input.paths,
       });
     },
+  );
+
+  server.registerTool(
+    'adopt_asset_version',
+    {
+      title: '采用素材版本',
+      description:
+        '将素材的一个已保存版本（图片或音色）设为当前正式采用版本。versionId 取自 get_asset 返回的 versions 或 import_asset_image 返回的 versionId。expectedRevision 可选，传入时校验资产最新 revision，省略时自动使用最新修订号。',
+      inputSchema: {
+        assetId: z.string().uuid().describe('素材 id'),
+        versionId: z.string().uuid().describe('要采用的素材版本 id'),
+        expectedRevision: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .describe('可选；get_asset 返回的 asset.revision'),
+      },
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.adoptAssetVersion', input),
   );
 }

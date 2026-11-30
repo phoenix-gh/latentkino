@@ -42,3 +42,7 @@ export const segmentPromptInput = segmentInput.extend({
   prompt: z.string().trim().min(1).describe('可直接提交给视频模型的最终提示词'),
 });
 export const videoJobInput = boardInput.extend({ jobId: z.uuid().describe('视频生成任务 ID') });
+export const adoptSegmentVideoInput = boardInput.extend({
+  segmentId: z.uuid().describe('get_video_storyboard 或 get_segment_video_job 返回的生成段落 ID'),
+  resultId: z.uuid().describe('get_segment_video_job 返回的 results[].resultId'),
+});

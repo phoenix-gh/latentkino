@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import {
+  adoptSegmentVideoInput,
   boardInput,
   segmentInput,
   segmentPromptInput,
@@ -76,7 +77,7 @@ export function registerVideoCreationTools(
     {
       title: '查看段落生成进度与成片',
       description:
-        '使用本集 videoId 和 jobId 查看视频生成进度、失败原因和结果。完成且本地文件可用时返回成片绝对路径；默认附第一份结果的首帧预览。可以重复查询同一个任务。',
+        '使用本集 videoId 和 jobId 查看视频生成进度、失败原因和结果。完成且本地文件可用时返回成片绝对路径和 resultId；默认附第一份结果的首帧预览。可以重复查询同一个任务；确认满意后可调用 adopt_segment_video 采用。',
       inputSchema: {
         ...videoJobInput.shape,
         includePreview: z.boolean().default(true).describe('是否附第一份结果的首帧'),
@@ -103,5 +104,16 @@ export function registerVideoCreationTools(
       }
       return reply;
     },
+  );
+  server.registerTool(
+    'adopt_segment_video',
+    {
+      title: '采用段落生成的视频',
+      description:
+        '将已成功生成的视频结果采用为该段落的正式视频。resultId 取自 get_segment_video_job 返回的 results[].resultId。会校验任务状态和接续来源，采用后自动标记本段已确认并使下游依赖段待复核；全部段落采用后即可调用 get_edit_timeline 进入剪辑。',
+      inputSchema: adoptSegmentVideoInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.adoptSegmentVideo', input),
   );
 }

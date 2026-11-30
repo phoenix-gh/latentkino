@@ -197,6 +197,26 @@ test('updates character traits and default voice, and imports candidate and refe
   expect(detail.previewFiles).toHaveLength(1);
   expect(detail.previewFiles[0].fileId).toBe(importedVersion.fileId);
 
+  // agent 采用刚才导入的版本，验证乐观锁和采用结果。
+  if (importedVersion.target === 'version') {
+    expect(() =>
+      service.adoptAssetVersion({
+        assetId: character.assetId,
+        versionId: importedVersion.versionId,
+        expectedRevision: detail.asset.revision + 99,
+      }),
+    ).toThrow(/刷新/);
+    const adopted = service.adoptAssetVersion({
+      assetId: character.assetId,
+      versionId: importedVersion.versionId,
+    });
+    expect(adopted.adoptedVersionId).toBe(importedVersion.versionId);
+    expect(adopted.adoptedFileId).toBe(importedVersion.fileId);
+    const afterAdopt = service.getAsset({ assetId: character.assetId });
+    expect(afterAdopt.asset.adoptedVersionId).toBe(importedVersion.versionId);
+    expect(afterAdopt.versions[0].isAdopted).toBe(true);
+  }
+
   const importedRef = await service.importAssetImage({
     target: 'reference',
     projectId: project.id,

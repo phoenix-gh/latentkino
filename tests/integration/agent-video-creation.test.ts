@@ -170,6 +170,40 @@ test.each(['free', 'storyboard'] as const)(
         error: '测试服务拒绝任务',
         results: [],
       });
+      // 任务成功后，agent 可直接采用生成的视频结果。
+      const latestJob = fixture.db.require<Job>('job', job.jobId);
+      fixture.db.put(
+        'job',
+        latestJob.id,
+        { ...latestJob, status: 'succeeded', error: undefined },
+        latestJob.revision,
+      );
+      const resultRecord = fixture.db.put(
+        'result',
+        randomUUID(),
+        {
+          jobId: latestJob.id,
+          videoId,
+          segmentId: scope.segmentId,
+          projectId: fixture.project.id,
+          fileId: randomUUID(),
+          info: { width: 320, height: 180, fps: 24, durationSeconds: 4, hasAudio: true },
+        },
+        0,
+        latestJob.id,
+      ).data as { id: string };
+      const adopted = await agent.adoptSegmentVideo({
+        videoId,
+        segmentId: scope.segmentId,
+        resultId: resultRecord.id,
+      });
+      expect(adopted).toMatchObject({
+        videoId,
+        segmentId: scope.segmentId,
+        adoptedResultId: resultRecord.id,
+        continuityState: 'confirmed',
+      });
+      expect(readBoard().shots[1].segments[0].adoptedResultId).toBe(resultRecord.id);
       expect(events).toContainEqual({ type: 'agent.storyboard.updated', entityId: videoId });
     }),
 );

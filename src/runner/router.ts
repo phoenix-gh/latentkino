@@ -195,7 +195,7 @@ export function createRouter(
   const agentToolbox = new AgentToolboxService(db, settings, h3Tool);
   const agentDrafts = new AgentDraftService(db, notify);
   const agentTemplates = new AgentTemplateService(db, promptOverrides, creativeSchemes);
-  const agentAssets = new AgentAssetService(db, projects, assets, assetDrafts, notify);
+  const agentAssets = new AgentAssetService(db, projects, assets, assetDrafts, notify, voiceAssets);
   const agentProjects = new AgentProjectService(db, projects, notify);
   const agentScripts = new AgentScriptService(db, projects, authoring, notify);
   const agentVideoCreation = new AgentVideoCreationService(
@@ -207,6 +207,7 @@ export function createRouter(
     storyboardContinuation,
     jobs,
     notify,
+    history,
   );
   const agentEditing = new AgentEditingService(db, projects, editing);
   const agentPublish = new AgentPublishService(db, projects, covers, notify);
@@ -257,6 +258,7 @@ export function createRouter(
       updateCharacterProfile: (input: unknown) => agentAssets.updateCharacterProfile(input),
       shareAsset: (input: unknown) => agentAssets.shareAsset(input),
       importAssetImage: (input: unknown) => agentAssets.importAssetImage(input),
+      adoptAssetVersion: (input: unknown) => agentAssets.adoptAssetVersion(input),
       generateVideoScript: (input: unknown) => agentScripts.generateVideoScript(input),
       getScriptGenerationStatus: (input: unknown) => agentScripts.getScriptGenerationStatus(input),
       saveVideoScript: (input: unknown) => agentScripts.saveVideoScript(input),
@@ -265,6 +267,7 @@ export function createRouter(
       saveSegmentVideoPrompt: (input: unknown) => agentVideoCreation.savePrompt(input),
       submitSegmentVideo: (input: unknown) => agentVideoCreation.submit(input),
       getSegmentVideoJob: (input: unknown) => agentVideoCreation.getJob(input),
+      adoptSegmentVideo: (input: unknown) => agentVideoCreation.adoptResult(input),
       getEditTimeline: (input: unknown) => agentEditing.getTimeline(input),
       importEditMedia: (input: unknown) => agentEditing.importMedia(input),
       generateSubtitles: (input: unknown) => agentEditing.generateSubtitles(input),

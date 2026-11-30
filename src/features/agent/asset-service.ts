@@ -1,8 +1,8 @@
 /**
  * 外部 agent（通过 MCP）查询和编辑项目共享素材、视频（本集）素材的业务规则。
  *
- * 复用现有 AssetService、AssetDraftService、ReferenceImageService 和构图规则，
- * 不绕过任何校验或乐观锁；不提供删除素材，也不直接提交生图或采纳图片。
+ * 复用现有 AssetService、AssetDraftService、VoiceAssetService、ReferenceImageService 和构图规则，
+ * 不绕过任何校验或乐观锁；支持采用已保存的素材版本，不提供删除素材或直接提交生图。
  */
 import { z } from 'zod';
 import {
@@ -20,6 +20,7 @@ import {
   isDesignAsset,
   isLibraryAsset,
   isLibraryImageType,
+  isVoiceAsset,
   LIBRARY_ASSET_TYPES,
   LIBRARY_IMAGE_TYPES,
   DESIGN_ASSET_TYPES,
@@ -30,6 +31,7 @@ import type { StudioDb } from '../../storage/database';
 import type { ProjectService } from '../projects/service';
 import type { AssetService } from '../assets/service';
 import type { AssetDraftService } from '../assets/draft-service';
+import type { VoiceAssetService } from '../assets/voice-service';
 import { ReferenceImageService } from '../assets/reference-image-service';
 import {
   listCompositions,
@@ -91,6 +93,13 @@ const shareAssetSchema = z.object({
   expectedRevision: z.number().int().min(0),
 });
 
+const adoptAssetVersionSchema = z.object({
+  assetId: z.string().uuid(),
+  versionId: z.string().uuid(),
+  /** 省略时使用素材最新修订号；传入时严格校验乐观锁。 */
+  expectedRevision: z.number().int().min(0).optional(),
+});
+
 const importAssetImageSchema = z.discriminatedUnion('target', [
   z.object({
     target: z.literal('version'),
@@ -111,6 +120,7 @@ export class AgentAssetService {
     private assets: AssetService,
     private assetDrafts: AssetDraftService,
     private notify: (event: unknown) => void,
+    private voiceAssets?: VoiceAssetService,
   ) {}
 
   listProjects() {
@@ -515,6 +525,40 @@ export class AgentAssetService {
     if (videoId) return videoSchemeId(this.db, videoId);
     if (projectId) return this.db.require<Project>('project', projectId).creativeSchemeId;
     return undefined;
+  }
+
+  /** 采用素材的一个已保存版本（图片或音色），使其成为当前正式版本并通知界面刷新。 */
+  adoptAssetVersion(rawInput: unknown) {
+    const input = adoptAssetVersionSchema.parse(rawInput);
+    const asset = this.db.require<Asset>('asset', input.assetId);
+    assert(!asset.deletedAt, 'ASSET_DELETED', '素材已删除。');
+    const expectedRevision = input.expectedRevision ?? asset.revision;
+    let adopted: Asset;
+    if (isVoiceAsset(asset)) {
+      assert(this.voiceAssets, 'INVALID_ASSET_TYPE', '当前环境不支持采用音色版本。');
+      adopted = this.voiceAssets.adoptVoice({
+        assetId: input.assetId,
+        versionId: input.versionId,
+        expectedRevision,
+      });
+    } else {
+      adopted = this.assetDrafts.adopt({
+        assetId: input.assetId,
+        versionId: input.versionId,
+        expectedRevision,
+      });
+    }
+    this.notify({ type: 'asset.adopted', entityId: adopted.id });
+    const version = this.db.get<AssetVersion>('asset_version', input.versionId)?.data;
+    return {
+      id: adopted.id,
+      name: adopted.name,
+      type: adopted.type,
+      adoptedVersionId: adopted.adoptedVersionId,
+      adoptedFileId: version?.fileId,
+      revision: adopted.revision,
+      updatedAt: adopted.updatedAt,
+    };
   }
 
   private assetVersions(asset: Asset): AssetVersion[] {

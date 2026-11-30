@@ -96,7 +96,9 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   const client = await connectClient(server.url);
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
+    'adopt_asset_version',
     'adopt_cover',
+    'adopt_segment_video',
     'cancel_render',
     'create_asset',
     'create_project',
@@ -163,6 +165,8 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(readOnly).not.toContain('design_platform_cover');
   expect(readOnly).not.toContain('generate_cover_image');
   expect(readOnly).not.toContain('adopt_cover');
+  expect(readOnly).not.toContain('adopt_asset_version');
+  expect(readOnly).not.toContain('adopt_segment_video');
   expect(readOnly).not.toContain('write_publish_texts');
   expect(tools.find((tool) => tool.name === 'delete_project')?.annotations?.destructiveHint).toBe(
     true,

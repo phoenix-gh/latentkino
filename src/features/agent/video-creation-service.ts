@@ -15,6 +15,7 @@ import type { ProjectService } from '../projects/service';
 import type { SettingsService } from '../settings/service';
 import type { AuthoringService } from '../authoring/service';
 import type { GenerationService } from '../jobs/service';
+import type { HistoryService } from '../history/service';
 import type { StoryboardContinuation } from '../storyboard/continuation';
 import type { StoryboardService } from '../storyboard/service';
 import type { BoardShot } from '../storyboard/types';
@@ -24,6 +25,7 @@ import { beatsIssue } from '../storyboard/shot-beats';
 import { newBoardShot } from '../storyboard/shot-drafts';
 import { shotModesFor } from '../storyboard/shot-mode';
 import {
+  adoptSegmentVideoInput,
   boardInput,
   segmentInput,
   segmentPromptInput,
@@ -54,6 +56,7 @@ export class AgentVideoCreationService {
     private continuation: StoryboardContinuation,
     private jobs: GenerationService,
     private notify: (event: unknown) => void,
+    private history?: HistoryService,
   ) {}
 
   getBoard(raw: unknown) {
@@ -227,6 +230,21 @@ export class AgentVideoCreationService {
       results: this.db
         .list<GenerationResult>('result', jobId)
         .map(({ id, fileId, info }) => ({ resultId: id, fileId, info })),
+    };
+  }
+
+  /** 采用段落的一份生成视频结果，复核规则和下游失效逻辑与界面完全一致。 */
+  async adoptResult(raw: unknown) {
+    const { videoId, segmentId, resultId } = adoptSegmentVideoInput.parse(raw);
+    assert(this.history, 'INVALID_WORKFLOW', '当前环境不支持采用视频结果。');
+    const segment = await this.history.adopt({ videoId, segmentId, resultId });
+    this.updated(videoId);
+    return {
+      videoId,
+      segmentId: segment.id,
+      adoptedResultId: segment.adoptedResultId,
+      continuityState: segment.continuityState,
+      revision: segment.revision,
     };
   }
 
