@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/storage/database';
 import { ProjectService } from '../../src/features/projects/service';
 import { AgentProjectService } from '../../src/features/agent/project-service';
+import { isAllowedMethod } from '../../src/shared/api';
 
 function withTempProjectService(
   run: (ctx: {
@@ -26,6 +27,20 @@ function withTempProjectService(
 }
 
 describe('AgentProjectService', () => {
+  it('registers all project and video management agent methods in API_METHODS', () => {
+    for (const method of [
+      'getProject',
+      'createProject',
+      'updateProject',
+      'deleteProject',
+      'createVideo',
+      'updateVideo',
+      'deleteVideo',
+    ]) {
+      expect(isAllowedMethod(`agent.${method}`)).toBe(true);
+    }
+  });
+
   it('supports full project and video lifecycle management with revision guards', async () => {
     await withTempProjectService(async ({ agent, events }) => {
       const createdProject = agent.createProject({
