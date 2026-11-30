@@ -23,6 +23,7 @@ import { toast as notify } from 'sonner';
 import {
   flowPageStage,
   getProductionFlow,
+  videoCreationStage,
   PRODUCTION_MODE_LABELS,
   type ProjectProductionMode,
 } from '../shared/production-flows';
@@ -117,12 +118,12 @@ export default function App() {
       setBusy(false);
     }
   }
-  async function openVideo(id: string) {
+  async function openVideo(id: string, nextStage: Stage = 'brief') {
     const w = await unwrap(window.studio.videos.get({ videoId: id }));
     currentVideo.current = id;
     setWorkspace(w);
     setPage('workspace');
-    setStage('brief');
+    setStage(nextStage);
     return w;
   }
   async function openProject(id: string, preferredVideoId?: string) {
@@ -391,7 +392,10 @@ export default function App() {
                   <button
                     key={v.id}
                     className={workspace?.video.id === v.id ? 'active' : ''}
-                    onClick={() => navigate(() => void run(() => openVideo(v.id)))}
+                    // 切换视频直接进入该视频的“视频创作”页，不再跳回“创意与脚本”。
+                    onClick={() =>
+                      navigate(() => void run(() => openVideo(v.id, videoCreationStage(v))))
+                    }
                     aria-label={v.title}
                   >
                     <Film size={18} />
@@ -662,12 +666,7 @@ export default function App() {
             }}
             onCreate={() => add('video')}
             onCreateProject={() => add('project')}
-            onOpen={(id, nextStage) =>
-              run(async () => {
-                await openVideo(id);
-                setStage(nextStage);
-              })
-            }
+            onOpen={(id, nextStage) => run(() => openVideo(id, nextStage))}
           />
         )}
         {page === 'projects' && (

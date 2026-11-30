@@ -4,6 +4,7 @@ import {
   getProductionFlow,
   PRODUCTION_MODE_LABELS,
   usesBoardShots,
+  videoCreationStage,
 } from '../../src/shared/production-flows';
 
 describe('getProductionFlow', () => {
@@ -49,4 +50,11 @@ test('故事创作和自由创作都按分镜段生产，持续镜头不是', ()
   expect(usesBoardShots({ productionMode: 'storyboard' })).toBe(true);
   expect(usesBoardShots({})).toBe(true);
   expect(usesBoardShots({ productionMode: 'continuous' })).toBe(false);
+});
+
+test('切换视频时默认打开视频创作页（持续镜头打开视频生成）', () => {
+  expect(videoCreationStage({ productionMode: 'storyboard' })).toBe('storyboard');
+  expect(videoCreationStage({ productionMode: 'free' })).toBe('storyboard');
+  expect(videoCreationStage({})).toBe('storyboard');
+  expect(videoCreationStage({ productionMode: 'continuous' })).toBe('plan');
 });

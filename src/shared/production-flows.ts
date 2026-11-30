@@ -69,3 +69,7 @@ export function flowPageStage(video: Pick<Video, 'productionMode'>, stage: Stage
   if (stage === 'plan' || stage === 'review') return 'storyboard';
   return stage;
 }
+/** 切换视频时默认打开的创作页：故事/自由创作进入“视频创作”，持续镜头进入“视频生成”。 */
+export function videoCreationStage(video: Pick<Video, 'productionMode'>): Stage {
+  return getProductionFlow(video).mode === 'continuous' ? 'plan' : 'storyboard';
+}
