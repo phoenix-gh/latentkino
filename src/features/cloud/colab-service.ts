@@ -259,6 +259,7 @@ export class ColabService {
       queuedJobIds: this.libraryQueue.map(({ job }) => job.id),
       preparingGeneration: !!this.preparation && !this.preparation.finished,
       task: this.currentTask,
+      uploadingModel: this.currentTask === '回存模型到 Drive',
       downloadingModel:
         active?.kind === 'downloadModel' ? active.category + '/' + active.name : undefined,
       progress: this.currentTask ? this.ssh?.progress : undefined,
@@ -463,11 +464,18 @@ export class ColabService {
           continue;
         }
         if (!this.libraryQueue.length) {
-          await this.deferredUploads.shift()!().catch((error) => {
-            this.logs.start.push(
-              '回存 Drive 失败 · ' + (error instanceof Error ? error.message : '请重试模型下载'),
-            );
-          });
+          // 回存大模型可能持续很久，设置任务名让卡片显示回存进度。
+          this.currentTask = '回存模型到 Drive';
+          if (this.ssh) this.ssh.progress = undefined;
+          await this.deferredUploads.shift()!()
+            .catch((error) => {
+              this.logs.start.push(
+                '回存 Drive 失败 · ' + (error instanceof Error ? error.message : '请重试模型下载'),
+              );
+            })
+            .finally(() => {
+              this.currentTask = undefined;
+            });
           continue;
         }
         const entry = this.libraryQueue.shift()!;

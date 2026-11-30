@@ -91,12 +91,52 @@ def run(*args, cwd=None, log_name="setup.log"):
             # 只返回工具和阶段名，完整输出留在运行时，避免上传地址等信息进入提示。
             raise ValueError(f"{command} 退出码 {error.returncode}。详细输出见 {log_path}。") from error
 
-def checksum(path):
+def format_bytes(size):
+    return f"{size / 2**30:.1f} GiB" if size >= 2**30 else f"{size / 2**20:.0f} MiB"
+
+def transfer_message(label, done, total, started):
+    """下载、校验和回存共用的进度文案：已处理量 / 总量 · 百分比 · 速度。"""
+    elapsed = max(time.monotonic() - started, 0.001)
+    amount = format_bytes(done) + (" / " + format_bytes(total) if total else "")
+    percent = f" · {done * 100 // total}%" if total else ""
+    return f"{label} · {amount}{percent} · {done / elapsed / 2**20:.1f} MiB/s"
+
+def checksum(path, label=None):
+    """label 存在时每 3 秒报告一次进度，大模型校验可能持续一分钟以上。"""
     digest = hashlib.md5()
+    total = path.stat().st_size
+    started = time.monotonic()
+    last_report = started
+    done = 0
     with path.open("rb") as source:
         for chunk in iter(lambda: source.read(4 * 1024 * 1024), b""):
             digest.update(chunk)
+            done += len(chunk)
+            now = time.monotonic()
+            if label and now - last_report >= 3:
+                progress(transfer_message(label, done, total, started))
+                last_report = now
     return digest.hexdigest()
+
+class ProgressReader:
+    """供 requests 流式上传的文件包装，按实际读出的字节报告回存进度。"""
+
+    def __init__(self, source, total, label):
+        self.source = source
+        self.len = total
+        self.label = label
+        self.done = 0
+        self.started = time.monotonic()
+        self.last_report = self.started
+
+    def read(self, size=-1):
+        block = self.source.read(size)
+        self.done += len(block)
+        now = time.monotonic()
+        if now - self.last_report >= 3:
+            progress(transfer_message(self.label, self.done, self.len, self.started))
+            self.last_report = now
+        return block
 
 def download_bytes(url, headers, partial, expected):
     """快照按服务器实际支持的 Range 分段写入，速度统计使用网络字节。"""
@@ -104,6 +144,7 @@ def download_bytes(url, headers, partial, expected):
     started = time.monotonic()
     last_report = started
     received = 0
+    length = 0
     guard = threading.Lock()
 
     def copy_stream(response, target):
@@ -116,8 +157,7 @@ def download_bytes(url, headers, partial, expected):
                 received += len(block)
                 now = time.monotonic()
                 if now - last_report >= 3:
-                    message = f"{partial.stem} · {received / 2**20:.0f} MiB · {received / (now-started) / 2**20:.1f} MiB/s"
-                    progress(message)
+                    progress(transfer_message("下载 " + partial.name, received, length, started))
                     last_report = now
         return count
 
@@ -387,7 +427,7 @@ def stage_model(item, drive_token, origin_slots):
     receipt = LOCAL / ("model-" + hashlib.sha256(str(deployed_path).encode()).hexdigest())
     source = hashlib.sha256(model["url"].encode()).hexdigest()
     if path.is_file():
-        digest = checksum(path)
+        digest = checksum(path, "校验本地模型 " + path.name)
         if (file and digest == file["md5Checksum"]) or (not file and receipt.is_file() and receipt.read_text() == source + digest):
             progress("复用本地模型 " + path.name)
             return {"size":path.stat().st_size, "md5":digest}
@@ -401,7 +441,7 @@ def stage_model(item, drive_token, origin_slots):
             try:
                 download_bytes("https://www.googleapis.com/drive/v3/files/" + file["id"] + "?alt=media",
                                {"Authorization":"Bearer " + drive_token}, partial, file["size"])
-                digest = checksum(partial)
+                digest = checksum(partial, "校验 " + path.name)
                 cached = digest == file["md5Checksum"]
             except (requests.RequestException, ValueError):
                 pass
@@ -410,7 +450,7 @@ def stage_model(item, drive_token, origin_slots):
             with origin_slots:
                 progress("从原地址下载 " + path.name)
                 download_bytes(model["url"], {}, partial, None)
-            digest = checksum(partial)
+            digest = checksum(partial, "校验 " + path.name)
         partial.replace(path)
         receipt.write_text(source + digest)
     return {"size":path.stat().st_size, "md5":digest}
@@ -497,7 +537,8 @@ def start(params):
 
 def upload(params, path=BUNDLE):
     with path.open("rb") as source:
-        response = requests.put(params["uploadUrl"], data=source, timeout=(20, 900))
+        body = ProgressReader(source, path.stat().st_size, "回存 Drive " + path.name)
+        response = requests.put(params["uploadUrl"], data=body, timeout=(20, 900))
         if not response.ok:
             raise ValueError("Drive 上传未完成（HTTP %s）。" % response.status_code)
         file = response.json()
@@ -544,7 +585,7 @@ def main():
         return stage_models(params)
     if action == "uploadModel":
         path = model_path(params["model"])
-        if path.stat().st_size != params["size"] or checksum(path) != params["md5"]:
+        if path.stat().st_size != params["size"] or checksum(path, "回存前校验 " + path.name) != params["md5"]:
             raise ValueError("模型文件在等待回存期间发生变化：" + params["model"]["name"])
         return upload(params, path)
     if action == "start":

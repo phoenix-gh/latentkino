@@ -338,6 +338,15 @@ export function ColabPanel({
       : generationBoot
         ? uiText('视频任务正在自动开机，无需手动操作。')
         : undefined;
+  // 卡片底部直接显示当前文件的进度和排队数量，不再只放在悬浮说明里。
+  const queuedDownloads = state?.queuedJobIds?.length ?? 0;
+  const taskStatus = [
+    uiText('{0}中', workLabel || state?.task || ''),
+    state?.progress,
+    queuedDownloads ? uiText('还有 {0} 个排队', queuedDownloads) : undefined,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const powerControl =
     (!phase || phase === 'off') && generationBoot ? (
       <Button small disabled title={generationBootHint}>
@@ -582,7 +591,10 @@ export function ColabPanel({
                     pluginJobs={state?.pluginJobs ?? []}
                     queueDisabled={
                       manualBusy ||
-                      (!!state?.task && !state.downloadingModel && !state.preparingGeneration) ||
+                      (!!state?.task &&
+                        !state.downloadingModel &&
+                        !state.uploadingModel &&
+                        !state.preparingGeneration) ||
                       !state?.workspace
                     }
                     cancelPlugin={async (id) => {
@@ -707,8 +719,8 @@ export function ColabPanel({
           <footer className="cloud-card-footer">
             {powerControl}
             {(workLabel || state.task) && (
-              <span role="status" title={state.progress}>
-                {uiText('{0}中', workLabel || state.task)}
+              <span role="status" className="colab-task-status" title={taskStatus}>
+                {taskStatus}
               </span>
             )}
           </footer>
