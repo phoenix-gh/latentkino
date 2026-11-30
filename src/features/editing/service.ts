@@ -306,6 +306,12 @@ export interface SubtitleRecognition {
   /** 字幕前后留出的毫秒数；识别缓存不含它，改设置后重新生成即可生效。 */
   paddingMs?: () => number;
 }
+/** 字幕识别进度：phase 缺省为逐段识别，model 为准备模型，translation 为翻译第二行。 */
+export interface SubtitleProgress {
+  phase?: 'model' | 'translation';
+  done: number;
+  total: number;
+}
 /** 变速片段的画面时间戳：从 0 开始，再按速度压缩或拉长。速度为 1 时与原来的写法相同。 */
 function speedPts(speed: number) {
   return speed === 1 ? 'setpts=PTS-STARTPTS' : `setpts=(PTS-STARTPTS)/${speed}`;
@@ -1050,8 +1056,16 @@ export class EditingService {
    * 用界面上当前（可能未保存）的片段排列，结果交回界面写进字幕轨，可撤销。
    * 识别结果按「素材文件 + 裁剪范围 + 识别模型」缓存；某一段失败时跳过它，最后汇总。
    * 上层视频轨和音轨不参与识别：配乐和音效不是台词。
+   * onProgress 供后台调用方（外部 agent）读取进度，与推送给界面的 editing.subtitles 事件内容相同。
    */
-  async transcribe(input: { videoId: string; clips: EditClip[]; secondLanguage?: string }) {
+  async transcribe(
+    input: { videoId: string; clips: EditClip[]; secondLanguage?: string },
+    onProgress?: (progress: SubtitleProgress) => void,
+  ) {
+    const report = (progress: SubtitleProgress) => {
+      this.notify({ type: 'editing.subtitles', payload: { videoId: input.videoId, ...progress } });
+      onProgress?.(progress);
+    };
     const workspace = this.projects.workspace(input.videoId);
     assert(
       this.recognition,
@@ -1077,18 +1091,11 @@ export class EditingService {
       (clip) => clip.track === 'video' && !isNoteClip(clip),
     );
     const recognizer = await this.recognition.recognizer(() =>
-      this.notify({
-        type: 'editing.subtitles',
-        payload: { videoId: input.videoId, phase: 'model', done: 0, total: mainClips.length },
-      }),
+      report({ phase: 'model', done: 0, total: mainClips.length }),
     );
     const subtitles: EditSubtitle[] = [];
     const failures: { title: string; message: string }[] = [];
-    const progress = (done: number) =>
-      this.notify({
-        type: 'editing.subtitles',
-        payload: { videoId: input.videoId, done, total: mainClips.length },
-      });
+    const progress = (done: number) => report({ done, total: mainClips.length });
     progress(0);
     for (const [index, clip] of mainClips.entries()) {
       const source = sources.find((item) => item.id === clip.sourceId);
@@ -1136,10 +1143,7 @@ export class EditingService {
     }
     if (secondLanguage && translate && subtitles.length) {
       const translated = await translateSubtitles(subtitles, translate, (done) =>
-        this.notify({
-          type: 'editing.subtitles',
-          payload: { videoId: input.videoId, phase: 'translation', done, total: subtitles.length },
-        }),
+        report({ phase: 'translation', done, total: subtitles.length }),
       );
       return { subtitles: translated, translationTrack: { language: secondLanguage }, failures };
     }

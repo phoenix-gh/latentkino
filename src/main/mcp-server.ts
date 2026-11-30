@@ -23,6 +23,8 @@ import { registerTemplateTools } from './mcp-template-tools';
 import { registerAssetTools } from './mcp-asset-tools';
 import { registerProjectTools } from './mcp-project-tools';
 import { registerVideoCreationTools } from './mcp-video-creation-tools';
+import { registerEditingTools } from './mcp-editing-tools';
+import { registerPublishTools } from './mcp-publish-tools';
 import { registerStudioPrompts } from './mcp-prompts';
 import usageGuide from '../features/agent/usage-guide.md?raw';
 
@@ -127,6 +129,8 @@ export function startMcpServer(options: {
     registerProjectTools(server, options.tools);
     registerAssetTools(server, options.tools);
     registerVideoCreationTools(server, options.tools);
+    registerEditingTools(server, options.tools);
+    registerPublishTools(server, options.tools);
     registerStudioPrompts(server);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,

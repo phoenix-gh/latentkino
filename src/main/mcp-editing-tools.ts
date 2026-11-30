@@ -1,0 +1,121 @@
+/**
+ * MCP 工具：剪辑（后期）。读取时间轴、导入素材铺配乐、生成字幕、生成预览或成片、导出字幕。
+ * 执行全部转发给后台任务进程，业务规则在 features/agent/editing-service.ts。
+ * 带 fileId 的结果在这里解析成本机绝对路径，方便外部 agent 直接交给用户或后续发布环节。
+ */
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import {
+  cancelRenderInput,
+  editVideoInput,
+  generateSubtitlesInput,
+  importEditMediaInput,
+  renderVideoInput,
+} from '../features/agent/editing-inputs';
+import {
+  EDITS_CONTENT,
+  READ_ONLY,
+  callAsJson,
+  errorResult,
+  textResult,
+  type StudioToolDependencies,
+} from './mcp-tools';
+
+type OutputWithFile = { fileId?: string };
+
+/** 给一份输出补上本机路径；文件不可读时不附路径。 */
+async function withFilePath<T extends OutputWithFile>(
+  dependencies: StudioToolDependencies,
+  output: T,
+): Promise<T & { path?: string }> {
+  if (!output.fileId) return output;
+  const file = await dependencies.callStudio('_files.resolve', { id: output.fileId });
+  return file.ok ? { ...output, path: file.value.path } : output;
+}
+
+/** 调用后台方法，并把返回值里的输出（单个 output 或 outputs 列表）补上本机路径。 */
+async function callWithOutputPaths(
+  dependencies: StudioToolDependencies,
+  method: string,
+  input: unknown,
+) {
+  const response = await dependencies.callStudio(method, input);
+  if (!response.ok) return errorResult(response.error.code, response.error.message);
+  const value = { ...response.value };
+  if (value.output) value.output = await withFilePath(dependencies, value.output);
+  if (Array.isArray(value.outputs))
+    value.outputs = await Promise.all(
+      value.outputs.map((output: OutputWithFile) => withFilePath(dependencies, output)),
+    );
+  if (typeof value.fileId === 'string')
+    Object.assign(value, await withFilePath(dependencies, value));
+  return textResult(JSON.stringify(value, null, 2));
+}
+
+export function registerEditingTools(server: McpServer, dependencies: StudioToolDependencies) {
+  server.registerTool(
+    'get_edit_timeline',
+    {
+      title: '读取剪辑时间轴与进度',
+      description:
+        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：各轨片段（秒）、成片时长、字幕条数与后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
+      inputSchema: editVideoInput.shape,
+      annotations: READ_ONLY,
+    },
+    (input) => callWithOutputPaths(dependencies, 'agent.getEditTimeline', input),
+  );
+  server.registerTool(
+    'import_edit_media',
+    {
+      title: '导入剪辑素材 / 铺配乐',
+      description:
+        '把本机视频或音频导入本集剪辑素材库，返回 sourceId。音频传 placeAsMusic=true 时直接铺到配乐轨：从 0 秒开始、裁到成片时长（不循环），音量用 volume（默认 1），并替换配乐轨上已有的片段后保存。铺配乐要求剪辑已就绪。\nImport local media into the edit library; audio can be placed as background music.',
+      inputSchema: importEditMediaInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.importEditMedia', input),
+  );
+  server.registerTool(
+    'generate_subtitles',
+    {
+      title: '自动生成字幕',
+      description:
+        '在后台识别 V1 片段的原声生成字幕（可选 secondLanguage 生成双语），立即返回任务状态。完成后整体替换剪辑工程的字幕轨并保存；识别失败的片段会列在 failures。用 get_edit_timeline 的 subtitles.job 查看进度和结果，同一集同时只能有一个字幕任务。之后再用 render_video 生成带字幕的成片。\nStarts background speech recognition; poll get_edit_timeline for progress.',
+      inputSchema: generateSubtitlesInput.shape,
+      annotations: { ...EDITS_CONTENT, openWorldHint: true },
+    },
+    (input) => callAsJson(dependencies, 'agent.generateSubtitles', input),
+  );
+  server.registerTool(
+    'render_video',
+    {
+      title: '生成预览或成片',
+      description:
+        '按当前剪辑工程的最新版本合成预览（preview）或正式成片（export），立即返回输出记录。字幕默认在有字幕时烧录，排版与界面导出一致。相同剪辑和选项已有完成或处理中的输出时直接返回它；同时只能处理一个。用 get_edit_timeline 轮询 outputs 的进度，完成后 path 为本机文件。时间轴上没放素材的占位块会被跳过（见 skippedNoteClips）。\nRenders preview or final export; poll get_edit_timeline for progress and the file path.',
+      inputSchema: renderVideoInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callWithOutputPaths(dependencies, 'agent.renderVideo', input),
+  );
+  server.registerTool(
+    'cancel_render',
+    {
+      title: '取消预览或成片处理',
+      description:
+        '取消正在处理的预览或成片，输出会变为 cancelled；已结束的输出原样返回。\nCancel a running render.',
+      inputSchema: cancelRenderInput.shape,
+      annotations: { ...EDITS_CONTENT, idempotentHint: true },
+    },
+    (input) => callAsJson(dependencies, 'agent.cancelRender', input),
+  );
+  server.registerTool(
+    'export_subtitles',
+    {
+      title: '导出字幕文件',
+      description:
+        '按成片时间轴导出 SRT 字幕文件（跳过占位块），返回 fileId 和本机 path，不修改剪辑工程。没有字幕时请先 generate_subtitles。\nExport subtitles as an SRT file.',
+      inputSchema: editVideoInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callWithOutputPaths(dependencies, 'agent.exportSubtitles', input),
+  );
+}

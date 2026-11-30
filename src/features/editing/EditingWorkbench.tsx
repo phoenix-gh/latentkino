@@ -118,6 +118,7 @@ import {
 } from './subtitle-style';
 import { publishLanguageLabel } from '../../shared/cover/publish';
 import { measureSubtitleLayouts } from './subtitle-measure';
+import { mergeTranscribedSubtitles } from './subtitle-merge';
 import { ExportProgressDialog } from './ExportProgressDialog';
 import {
   MAX_ZOOM,
@@ -1281,24 +1282,10 @@ export function EditingWorkbench({
         );
         if (!mounted.current) return;
         // 识别期间 busy 为真，edit() 会忽略修改，这里直接写入文档和撤销历史。
+        // 合并规则与外部 agent 生成字幕共用（见 subtitle-merge.ts）。
         const current = documentRef.current ?? doc;
-        const nextDocument = {
-          ...current,
-          subtitles: result.subtitles,
-          translationTrack: result.translationTrack
-            ? {
-                language: result.translationTrack.language,
-                style: current.translationTrack
-                  ? current.translationTrack.style
-                  : normalizeSubtitleStyle({
-                      ...current.subtitleStyle,
-                      positionX: undefined,
-                      positionY: undefined,
-                    }),
-              }
-            : undefined,
-        };
-        if (result.subtitles.length && editContent(nextDocument) !== editContent(current)) {
+        const nextDocument = mergeTranscribedSubtitles(current, result);
+        if (nextDocument) {
           setPast((p) => [...p.slice(-99), current]);
           setFuture([]);
           setDoc(nextDocument);

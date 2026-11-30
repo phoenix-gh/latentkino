@@ -72,6 +72,8 @@ import { AgentAssetService } from '../features/agent/asset-service';
 import { AgentProjectService } from '../features/agent/project-service';
 import { AgentScriptService } from '../features/agent/script-service';
 import { AgentVideoCreationService } from '../features/agent/video-creation-service';
+import { AgentEditingService } from '../features/agent/editing-service';
+import { AgentPublishService } from '../features/agent/publish-service';
 const id = (x: unknown) => z.string().uuid().parse(x);
 export function createRouter(
   db: StudioDb,
@@ -206,6 +208,8 @@ export function createRouter(
     jobs,
     notify,
   );
+  const agentEditing = new AgentEditingService(db, projects, editing);
+  const agentPublish = new AgentPublishService(db, projects, covers, notify);
   const routes = {
     /** 外部 agent（MCP）使用的接口；主进程的 MCP 服务转发到这里，界面只取用推送的草稿。 */
     agent: {
@@ -261,6 +265,17 @@ export function createRouter(
       saveSegmentVideoPrompt: (input: unknown) => agentVideoCreation.savePrompt(input),
       submitSegmentVideo: (input: unknown) => agentVideoCreation.submit(input),
       getSegmentVideoJob: (input: unknown) => agentVideoCreation.getJob(input),
+      getEditTimeline: (input: unknown) => agentEditing.getTimeline(input),
+      importEditMedia: (input: unknown) => agentEditing.importMedia(input),
+      generateSubtitles: (input: unknown) => agentEditing.generateSubtitles(input),
+      renderVideo: (input: unknown) => agentEditing.renderVideo(input),
+      cancelRender: (input: unknown) => agentEditing.cancelRender(input),
+      exportSubtitles: (input: unknown) => agentEditing.exportSubtitles(input),
+      getPublishPackage: (input: unknown) => agentPublish.getPackage(input),
+      designPlatformCover: (input: unknown) => agentPublish.designCover(input),
+      generateCoverImage: (input: unknown) => agentPublish.generateCoverImage(input),
+      adoptCover: (input: unknown) => agentPublish.adoptCover(input),
+      writePublishTexts: (input: unknown) => agentPublish.writeTexts(input),
     },
     favorites: {
       list: () => favorites.list(),

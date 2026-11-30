@@ -16,7 +16,6 @@ import {
   type Workspace,
 } from '../../shared/domain';
 import {
-  applyCoverAiDesign,
   COVER_PLATFORM_IDS,
   COVER_PLATFORMS,
   coverPlatformFileName,
@@ -45,19 +44,19 @@ import { CoverAiDesignDialog } from './CoverAiDesignDialog';
 import { CoverPreviewStage } from './CoverPreviewStage';
 import { CoverReferencePicker } from './CoverReferencePicker';
 import { CoverTemplatePanel } from './CoverTemplatePanel';
+import { resolveCoverReferences, type CoverReferenceItem } from './cover-references';
 import {
-  linkAssetMentionsInPrompt,
-  resolveCharacterVersionIds,
-  resolveCoverReferences,
-  type CoverReferenceItem,
-} from './cover-references';
+  MAX_COVER_ASSET_REFERENCES,
+  planAssetVersionIds,
+  planWithAiDesign,
+  platformAdoptedFileId,
+} from './platform-cover-rules';
 import { EditHistory } from './edit-history';
 import { PlatformDesignPanel } from './PlatformDesignPanel';
 import { PlatformPublishPanel } from './PlatformPublishPanel';
 import './cover.css';
 
 const SAVE_DELAY_MS = 800;
-const MAX_COVER_ASSET_REFERENCES = 12;
 const MAX_COVER_UPLOAD_REFERENCES = 12;
 const EMPTY_PUBLISH_TEXT: PublishText = { title: '', description: '' };
 
@@ -165,17 +164,6 @@ function restorePlatformEdits(
     }
   }
   return Object.keys(restored).length ? restored : undefined;
-}
-
-/** 读取指定平台已采用的封面文件：避免把其他平台写入顶层的 adoptedFileId 误算成 YouTube 已采用。 */
-function platformAdoptedFileId(cover: VideoCover, platformId: CoverPlatformId): string | undefined {
-  const stored = cover.platforms?.[platformId]?.adoptedFileId;
-  if (stored) return stored;
-  if (platformId !== 'youtube' || !cover.adoptedFileId) return undefined;
-  const ownedByOtherPlatform = Object.entries(cover.platforms ?? {}).some(
-    ([key, plan]) => key !== 'youtube' && plan?.adoptedFileId === cover.adoptedFileId,
-  );
-  return ownedByOtherPlatform ? undefined : cover.adoptedFileId;
 }
 
 function coverEdits(cover: VideoCover): CoverEdits {
@@ -513,9 +501,7 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
   // ---- 参考素材管理（对齐图片生成工具） ----
 
   function currentAssetVersionIds(plan: CoverPlatformPlan): string[] {
-    return plan.referenceAssetVersionIds !== undefined
-      ? [...plan.referenceAssetVersionIds]
-      : resolveCharacterVersionIds(workspace, plan.characterNames);
+    return planAssetVersionIds(workspace, plan);
   }
 
   function addAssetReferences(versionIds: string[]) {
@@ -655,39 +641,17 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
           presetPrompt: presetPromptOverride?.trim() || targetPreset.prompt,
         }),
       );
-      const designedPlan = applyCoverAiDesign({
-        template,
-        plan: basePlan,
-        design,
-        scope,
-      });
-      if (scope !== 'publish') {
-        const resolvedCharIds = resolveCharacterVersionIds(workspace, designedPlan.characterNames);
-        const existingNonCharIds = currentAssetVersionIds(basePlan).filter((versionId) => {
-          const version = workspace.assetVersions.find((item) => item.id === versionId);
-          const asset = version
-            ? workspace.assets.find((item) => item.id === version.assetId)
-            : undefined;
-          return asset && asset.type !== 'character';
-        });
-        const mergedAssetIds = [...new Set([...resolvedCharIds, ...existingNonCharIds])].slice(
-          0,
-          MAX_COVER_ASSET_REFERENCES,
-        );
-        const planWithRefs: CoverPlatformPlan = {
-          ...designedPlan,
+      // 套用规则与外部 agent 共用，见 platform-cover-rules。
+      stepPlan(
+        planWithAiDesign({
+          workspace,
+          template,
+          plan: basePlan,
+          design,
+          scope,
           presetId: targetPreset.id,
-          referenceAssetVersionIds: mergedAssetIds,
-        };
-        const resolvedRefs = resolveCoverReferences(workspace, template, planWithRefs);
-        const linkedPrompt = linkAssetMentionsInPrompt(
-          planWithRefs.imagePrompt ?? planWithRefs.scene ?? '',
-          resolvedRefs.filter((item) => item.kind === 'asset'),
-        );
-        stepPlan({ ...planWithRefs, imagePrompt: linkedPrompt });
-      } else {
-        stepPlan({ ...designedPlan, presetId: targetPreset.id });
-      }
+        }),
+      );
       await flushSave();
       if (scope === 'all') {
         toast.success(uiText('已为 {0} 生成封面提示词与合规文案。', uiText(spec.label)));

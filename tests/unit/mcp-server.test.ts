@@ -96,15 +96,23 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   const client = await connectClient(server.url);
   const { tools } = await client.listTools();
   expect(tools.map((tool) => tool.name).sort()).toEqual([
+    'adopt_cover',
+    'cancel_render',
     'create_asset',
     'create_project',
     'create_scheme',
     'create_video',
     'delete_project',
     'delete_video',
+    'design_platform_cover',
+    'export_subtitles',
+    'generate_cover_image',
+    'generate_subtitles',
     'generate_video_script',
     'get_asset',
+    'get_edit_timeline',
     'get_project',
+    'get_publish_package',
     'get_scheme',
     'get_script_generation_status',
     'get_segment_video_job',
@@ -113,6 +121,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'get_video_context',
     'get_video_storyboard',
     'import_asset_image',
+    'import_edit_media',
     'list_asset_compositions',
     'list_assets',
     'list_projects',
@@ -120,6 +129,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'list_schemes',
     'list_videos',
     'preview_template',
+    'render_video',
     'save_asset_draft',
     'save_prompt_fragment',
     'save_segment_video_prompt',
@@ -137,6 +147,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'update_project',
     'update_scheme_info',
     'update_video',
+    'write_publish_texts',
   ]);
   // 只读工具标注为只读，便于 agent 决定是否需要用户确认。
   const readOnly = tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name);
@@ -145,6 +156,14 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(readOnly).toContain('get_asset');
   expect(readOnly).toContain('get_video_storyboard');
   expect(readOnly).toContain('get_segment_video_job');
+  expect(readOnly).toContain('get_edit_timeline');
+  expect(readOnly).toContain('get_publish_package');
+  expect(readOnly).not.toContain('render_video');
+  expect(readOnly).not.toContain('generate_subtitles');
+  expect(readOnly).not.toContain('design_platform_cover');
+  expect(readOnly).not.toContain('generate_cover_image');
+  expect(readOnly).not.toContain('adopt_cover');
+  expect(readOnly).not.toContain('write_publish_texts');
   expect(tools.find((tool) => tool.name === 'delete_project')?.annotations?.destructiveHint).toBe(
     true,
   );

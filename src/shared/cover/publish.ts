@@ -40,3 +40,12 @@ export function coverPublishTexts(cover: VideoCover): Record<string, PublishText
   if (!cover.publishTitle && !cover.description) return {};
   return { en: { title: cover.publishTitle ?? '', description: cover.description ?? '' } };
 }
+
+/** 简介里的 #话题：话题直接写在简介正文中，发布时按出现顺序去重提取。 */
+export function publishTopics(description: string): string[] {
+  const topics = Array.from(
+    description.matchAll(/(?:^|\s)#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*)/gu),
+    (match) => match[1],
+  );
+  return [...new Set(topics)];
+}
