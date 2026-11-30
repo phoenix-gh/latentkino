@@ -17,6 +17,7 @@ import {
   type CoverDrawText,
   type LegacyTextStyle as CoverTextStyle,
 } from '../../src/shared/cover/legacy-layout';
+import { formatImageAspectRatio } from '../../src/features/cover/platform-cover-rules';
 
 const measure = (text: string, fontSize: number, _style: CoverTextStyle) =>
   text.length * fontSize * 0.6;
@@ -173,5 +174,27 @@ describe('封面版式', () => {
       expect(name).not.toMatch(/[\\/:*?"<>|]/);
       expect(name).toContain('Leo');
     }
+  });
+});
+
+describe('封面真实比例格式化', () => {
+  test('精确比例直接约分展示', () => {
+    expect(formatImageAspectRatio(1080, 1440)).toBe('3:4');
+    expect(formatImageAspectRatio(1920, 1080)).toBe('16:9');
+    expect(formatImageAspectRatio(1080, 1260)).toBe('6:7');
+    expect(formatImageAspectRatio(1024, 1536)).toBe('2:3');
+    expect(formatImageAspectRatio(896, 1152)).toBe('7:9');
+  });
+
+  test('生图模型像素对齐产生的近似比例归并到常见比例', () => {
+    expect(formatImageAspectRatio(1024, 1365)).toBe('3:4');
+    expect(formatImageAspectRatio(1376, 768)).toBe('≈16:9');
+    expect(formatImageAspectRatio(896, 1200)).toBe('≈3:4');
+  });
+
+  test('非常规比例以小数比展示，非法尺寸返回空字符串', () => {
+    expect(formatImageAspectRatio(1000, 1420)).toBe('1:1.42');
+    expect(formatImageAspectRatio(1420, 1000)).toBe('1.42:1');
+    expect(formatImageAspectRatio(0, 1080)).toBe('');
   });
 });

@@ -134,7 +134,7 @@ export function PlatformDesignPanel(props: {
                 disabled={busy}
                 onClick={() => props.onRemoveReference(item)}
               >
-                <X size={13} />
+                <X size={10} />
               </button>
             </div>
           ))}
@@ -146,8 +146,8 @@ export function PlatformDesignPanel(props: {
             disabled={busy}
             onClick={props.onOpenReferencePicker}
           >
-            <Plus size={18} />
-            <span>{uiText('添加参考素材')}</span>
+            <Plus size={14} />
+            <span>{uiText('添加素材')}</span>
           </button>
         </div>
 

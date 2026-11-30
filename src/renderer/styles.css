@@ -149,15 +149,21 @@
 }
 @layer components {
   .application {
-    grid-template-columns: 232px minmax(0, 1fr);
+    --sidebar-width: 232px;
+    grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
     grid-template-rows: 56px minmax(0, 1fr);
   }
   .app-header {
-    padding: 0 24px;
-    gap: 22px;
+    --header-padding-x: 24px;
+    --header-gap: 22px;
+    padding: 0 var(--header-padding-x);
+    gap: var(--header-gap);
     background: var(--card);
   }
   .brand {
+    /* 使右侧 .header-divider 的 1px 竖线与左侧 .sidebar 右边框严格对齐。 */
+    inline-size: calc(var(--sidebar-width) - var(--header-padding-x) - var(--header-gap) - 1px);
+    flex-shrink: 0;
     gap: 10px;
     font-size: 15px;
     letter-spacing: -0.35px;
@@ -169,6 +175,7 @@
   }
   .header-divider {
     block-size: 20px;
+    flex-shrink: 0;
   }
   .breadcrumb {
     font-size: 12px;
@@ -720,7 +727,7 @@
   }
   @media (max-width: 1400px) {
     .application {
-      grid-template-columns: 212px minmax(0, 1fr);
+      --sidebar-width: 212px;
     }
     .main-workspace {
       padding: 24px;

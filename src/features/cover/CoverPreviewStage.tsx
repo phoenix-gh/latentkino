@@ -6,10 +6,11 @@
  * - 下方列出本平台历次生成的历史封面缩略图，支持点选切换预览、查看采用标记与删除单条历史。
  */
 import { uiText } from '../../renderer/i18n/text';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Loader2, Sparkles, X } from 'lucide-react';
 import { MediaImage, mediaUrl } from '../../renderer/ui';
 import { COVER_PLATFORMS, type CoverAspectRatio, type CoverPlatformId } from '../../shared/cover';
+import { formatImageAspectRatio } from './platform-cover-rules';
 
 export interface CoverVersionItem {
   id: string;
@@ -41,17 +42,37 @@ export function CoverPreviewStage(props: {
   onDeleteVersion: (version: CoverVersionItem) => void;
 }) {
   const { platform, aspectRatio, fileId, showSafeZones } = props;
-  const [naturalAspect, setNaturalAspect] = useState<string>();
+  const [naturalSize, setNaturalSize] = useState<{ width: number; height: number }>();
+  const imageRef = useRef<HTMLImageElement>(null);
   const spec = COVER_PLATFORMS[platform];
   const thumbClass = thumbnailRatioClass(aspectRatio);
 
   useEffect(() => {
-    setNaturalAspect(undefined);
+    const element = imageRef.current;
+    if (
+      fileId &&
+      element &&
+      element.complete &&
+      element.naturalWidth > 0 &&
+      element.naturalHeight > 0
+    ) {
+      setNaturalSize({ width: element.naturalWidth, height: element.naturalHeight });
+      return;
+    }
+    setNaturalSize(undefined);
   }, [fileId]);
 
-  const frameAspect = fileId
-    ? (naturalAspect ?? aspectRatioCss(aspectRatio))
-    : aspectRatioCss(aspectRatio);
+  const frameAspect =
+    fileId && naturalSize
+      ? `${naturalSize.width} / ${naturalSize.height}`
+      : aspectRatioCss(aspectRatio);
+  const imageRatioLabel = naturalSize
+    ? formatImageAspectRatio(naturalSize.width, naturalSize.height)
+    : undefined;
+  const imageMetaText =
+    naturalSize && imageRatioLabel
+      ? `${imageRatioLabel} · ${naturalSize.width} × ${naturalSize.height}`
+      : undefined;
 
   return (
     <div className="cover-preview-block">
@@ -98,6 +119,14 @@ export function CoverPreviewStage(props: {
       )}
 
       <div className="cover-preview-stage" role="img" aria-label={uiText('封面预览')}>
+        {fileId && imageMetaText && (
+          <div
+            className="cover-preview-meta"
+            title={uiText('封面实际比例与分辨率：{0}', imageMetaText)}
+          >
+            {imageMetaText}
+          </div>
+        )}
         <div className="cover-preview-inner">
           <div
             className={`cover-preview-frame${fileId ? ' has-image' : ' is-empty'}`}
@@ -105,13 +134,14 @@ export function CoverPreviewStage(props: {
           >
             {fileId ? (
               <img
+                ref={imageRef}
                 className="media-image cover-preview-image"
                 src={mediaUrl(fileId)}
                 alt={uiText('{0} 成品封面', uiText(spec.label))}
                 onLoad={(event) => {
                   const { naturalWidth, naturalHeight } = event.currentTarget;
                   if (naturalWidth > 0 && naturalHeight > 0) {
-                    setNaturalAspect(`${naturalWidth} / ${naturalHeight}`);
+                    setNaturalSize({ width: naturalWidth, height: naturalHeight });
                   }
                 }}
               />

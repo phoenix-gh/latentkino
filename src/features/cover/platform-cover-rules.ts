@@ -23,6 +23,64 @@ import {
 /** 单个平台最多挂载的项目素材参考图数量。 */
 export const MAX_COVER_ASSET_REFERENCES = 12;
 
+const COMMON_IMAGE_RATIOS: ReadonlyArray<{ label: string; width: number; height: number }> = [
+  { label: '1:1', width: 1, height: 1 },
+  { label: '16:9', width: 16, height: 9 },
+  { label: '9:16', width: 9, height: 16 },
+  { label: '4:3', width: 4, height: 3 },
+  { label: '3:4', width: 3, height: 4 },
+  { label: '3:2', width: 3, height: 2 },
+  { label: '2:3', width: 2, height: 3 },
+  { label: '4:5', width: 4, height: 5 },
+  { label: '5:4', width: 5, height: 4 },
+  { label: '6:7', width: 6, height: 7 },
+  { label: '7:6', width: 7, height: 6 },
+  { label: '16:10', width: 16, height: 10 },
+  { label: '10:16', width: 10, height: 16 },
+  { label: '21:9', width: 21, height: 9 },
+  { label: '9:21', width: 9, height: 21 },
+];
+
+function greatestCommonDivisor(first: number, second: number): number {
+  let left = Math.abs(Math.round(first));
+  let right = Math.abs(Math.round(second));
+  while (right !== 0) {
+    const remainder = left % right;
+    left = right;
+    right = remainder;
+  }
+  return left || 1;
+}
+
+/**
+ * 把图片真实像素宽高格式化为可读的画幅比例：
+ * - 先约分得到精确整数比，若分子分母都不超过 21 直接返回（如 3:4、16:9、6:7、7:9）；
+ * - 模型按 8/16/32 像素对齐产生的近似比例（如 1376×768、1024×1365），在误差范围内归并到常见比例；
+ * - 其余非常规比例以小数比展示（如 1.42:1 或 1:1.42）。
+ */
+export function formatImageAspectRatio(width: number, height: number): string {
+  if (width <= 0 || height <= 0) return '';
+  const divisor = greatestCommonDivisor(width, height);
+  const reducedWidth = Math.round(width) / divisor;
+  const reducedHeight = Math.round(height) / divisor;
+  if (reducedWidth <= 21 && reducedHeight <= 21) {
+    return `${reducedWidth}:${reducedHeight}`;
+  }
+  const actual = width / height;
+  let nearest: { label: string; error: number } | undefined;
+  for (const candidate of COMMON_IMAGE_RATIOS) {
+    const target = candidate.width / candidate.height;
+    const error = Math.abs(actual - target) / target;
+    if (!nearest || error < nearest.error) {
+      nearest = { label: candidate.label, error };
+    }
+  }
+  if (nearest && nearest.error <= 0.002) return nearest.label;
+  if (nearest && nearest.error <= 0.02) return `≈${nearest.label}`;
+  if (actual >= 1) return `${Number(actual.toFixed(2))}:1`;
+  return `1:${Number((1 / actual).toFixed(2))}`;
+}
+
 /**
  * 当前可编辑的平台方案：旧数据里的画幅不在平台允许范围内时，换成平台默认画幅，
  * 避免按平台不支持的尺寸出图。
