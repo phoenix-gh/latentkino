@@ -1,4 +1,4 @@
-import { uiText } from '../../renderer/i18n/text';
+import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useState, useRef } from 'react';
 import { ColabLibraryPanel } from './ColabLibraryPanel';
 import { CloudSessionFacts, CloudSessionHistory } from './CloudSessionStats';
@@ -321,8 +321,31 @@ export function ColabPanel({
     selected && !specs.some((spec) => JSON.stringify(spec) === JSON.stringify(selected))
       ? [selected, ...specs]
       : specs;
+  // 视频任务代为开机时，分配失败会让机器回到关机；这里改为显示自动重试，避免用户误以为需要手动开机。
+  const generationBoot = state?.generationBoot;
+  const retryTime = generationBoot?.status === 'waiting' ? formatRetryTime(generationBoot) : '';
+  const phaseLabel =
+    generationBoot?.status === 'waiting'
+      ? uiText('等待自动开机')
+      : generationBoot?.status === 'attempting' && phase !== 'stopping'
+        ? uiText('任务正在开机')
+        : phase
+          ? uiText(phases[phase])
+          : uiText('读取状态中');
+  const generationBootHint =
+    generationBoot?.status === 'waiting'
+      ? uiText('视频任务本次未分配到 Colab，将在 {0} 自动重新开机；取消任务可停止重试。', retryTime)
+      : generationBoot
+        ? uiText('视频任务正在自动开机，无需手动操作。')
+        : undefined;
   const powerControl =
-    !phase || phase === 'off' ? (
+    (!phase || phase === 'off') && generationBoot ? (
+      <Button small disabled title={generationBootHint}>
+        {generationBoot.status === 'waiting'
+          ? uiText('{0} 自动重试', retryTime)
+          : uiText('自动开机中…')}
+      </Button>
+    ) : !phase || phase === 'off' ? (
       <Button
         small
         primary
@@ -385,8 +408,12 @@ export function ColabPanel({
           title={uiText('Colab 设置')}
           onClose={onClose}
           headerActions={
-            <span className="colab-phase" data-running={phase === 'running'}>
-              {phase ? uiText(phases[phase]) : uiText('读取状态中')}
+            <span
+              className="colab-phase"
+              data-running={phase === 'running'}
+              title={generationBootHint}
+            >
+              {phaseLabel}
             </span>
           }
         >
@@ -657,7 +684,7 @@ export function ColabPanel({
           <dl className="cloud-facts">
             <div>
               <dt>{uiText('运行状态')}</dt>
-              <dd>{uiText(phases[state.phase])}</dd>
+              <dd title={generationBootHint}>{phaseLabel}</dd>
             </div>
             <div>
               <dt>{uiText('机型')}</dt>
@@ -689,6 +716,12 @@ export function ColabPanel({
       )}
     </>
   );
+}
+
+function formatRetryTime(boot: { nextAttemptAt: string }) {
+  return new Date(boot.nextAttemptAt).toLocaleTimeString(getInterfaceLanguage(), {
+    hour12: false,
+  });
 }
 
 function ColabPricingSection({

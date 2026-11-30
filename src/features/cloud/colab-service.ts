@@ -38,7 +38,7 @@ import {
 } from './session-tracker';
 
 const colabServiceId = '6bcb9eda-412a-420a-964b-b8b26157542d';
-const allocationRetryMs = 60_000;
+const allocationRetryMs = 3_000;
 export type ColabPreparation =
   | { status: 'waiting_instance' | 'waiting_service'; detail: string; nextAttemptAt?: string }
   | { status: 'ready'; runtimeId: string };
@@ -53,7 +53,11 @@ type PreparationRun = {
   result: ColabPreparation;
   finished: boolean;
   error?: Error;
+  active: () => boolean;
 };
+/** 视频任务代为开机的进度；分配失败后机器显示关机，但任务仍会在约定时间再次开机。 */
+export type ColabGenerationBoot =
+  { status: 'attempting' } | { status: 'waiting'; nextAttemptAt: string };
 
 const credentials = z.object({
   client_id: z.string(),
@@ -263,7 +267,16 @@ export class ColabService {
       sessions: listCloudSessions(this.db, { provider: 'colab', limit: 30 }),
       localUrl: this.endpoint(),
       phase: config.machine?.phase ?? ('off' as const),
+      generationBoot: this.generationBoot(config),
     };
+  }
+  /** 只在任务仍有效且机器尚未运行时返回，避免已取消任务继续占用界面上的开机状态。 */
+  private generationBoot(config: Config): ColabGenerationBoot | undefined {
+    const run = this.preparation;
+    if (!run || run.error || config.machine?.phase === 'running' || !run.active()) return undefined;
+    if (run.result.status === 'waiting_instance' && run.result.nextAttemptAt)
+      return { status: 'waiting', nextAttemptAt: run.result.nextAttemptAt };
+    return run.finished ? undefined : { status: 'attempting' };
   }
   connect(input: unknown) {
     const account = credentials.parse(input);
@@ -604,7 +617,12 @@ export class ColabService {
           missing.join('、') +
           '（在工作流或 ComfyUI 的模型源中补录地址后自动继续）',
       };
-    const run: PreparationRun = { jobId: request.jobId, result: waiting, finished: false };
+    const run: PreparationRun = {
+      jobId: request.jobId,
+      result: waiting,
+      finished: false,
+      active: request.active,
+    };
     this.preparation = run;
     this.priorityPreparation = async () => {
       try {

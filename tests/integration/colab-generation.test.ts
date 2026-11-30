@@ -320,12 +320,18 @@ test.each([false, true])(
           expect(waiting.preparationDetail).toContain('T4 · 默认规格');
           expect(waiting.preparationDetail).toContain('分配失败');
           expect(Date.parse(waiting.nextAttemptAt!)).toBeGreaterThan(Date.now());
+          // 分配失败后机器回到关机，界面仍需知道任务会自动再次开机。
+          expect(colab.state()).toMatchObject({
+            phase: 'off',
+            generationBoot: { status: 'waiting', nextAttemptAt: waiting.nextAttemptAt },
+          });
           await jobs.tick();
           expect(events).toEqual(['capacity']);
           vi.spyOn(Date, 'now').mockReturnValue(Date.parse(waiting.nextAttemptAt!) + 1);
           await jobs.tick();
         }
         await vi.waitFor(() => expect(colab.endpoint()).toContain('23456'));
+        expect(colab.state().generationBoot).toBeUndefined();
         const priorEvents = noCapacity ? ['capacity'] : [];
         expect(events).toEqual([
           ...priorEvents,
