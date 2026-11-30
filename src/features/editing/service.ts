@@ -62,8 +62,6 @@ import {
 } from './output-canvas';
 import {
   MAX_GRAPHIC_TRACKS,
-  GRAPHIC_FADE_IN_MS,
-  GRAPHIC_FADE_OUT_MS,
   MIN_GRAPHIC_US,
   imageLayout,
   withRelativeCanvasScale,
@@ -1774,8 +1772,6 @@ export class EditingService {
         const start = graphic.startUs / 1e6;
         const end = Math.min(graphic.endUs / 1e6, duration);
         const clipDuration = end - start;
-        const fadeIn = GRAPHIC_FADE_IN_MS / 500;
-        const fadeOut = GRAPHIC_FADE_OUT_MS / 1000;
         const image = graphic.image!;
         const format =
           image.format ?? (await this.graphicImagePlayback(image.fileId))?.format ?? 'still';
@@ -1792,11 +1788,10 @@ export class EditingService {
         } else args.push('-loop', '1', '-framerate', String(fps));
         args.push('-t', String(clipDuration), '-i', imagePath);
         const output = `[img${index}]`;
+        // 图片与自定义子画布图文按时间线直接显示和隐藏，不默认加淡入淡出过渡。
         filters.push(
           `[${input}:v]settb=AVTB,setpts=PTS-STARTPTS+${start}/TB,fps=${fps}:round=up,format=rgba,scale=${layout.width}:${layout.height},` +
-            `colorchannelmixer=aa=${layout.opacity},` +
-            `fade=t=in:st=${start}:d=${fadeIn}:alpha=1,` +
-            `fade=t=out:st=${Math.max(start, end - fadeOut)}:d=${fadeOut}:alpha=1[image${index}]`,
+            `colorchannelmixer=aa=${layout.opacity}[image${index}]`,
           `${videoLabel}[image${index}]overlay=${layout.left}:${layout.top}:` +
             `enable='between(t,${start},${end})':eof_action=pass${output}`,
         );

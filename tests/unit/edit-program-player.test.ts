@@ -2,8 +2,11 @@ import { describe, expect, test } from 'vitest';
 import {
   activeClipsAt,
   nextClipAfter,
+  programDisplayTimeUs,
   visibleVideoTrack,
 } from '../../src/features/editing/program-player';
+import { graphicsAt, type EditGraphic } from '../../src/features/editing/graphics';
+import { subtitleAt, type EditSubtitle } from '../../src/features/editing/subtitles';
 import { programDuration, type EditClip } from '../../src/features/editing/types';
 
 function makeClip(id: string, track: EditClip['track'], patch: Partial<EditClip> = {}): EditClip {
@@ -91,5 +94,61 @@ describe('剪辑占位块', () => {
     expect(activeClipsAt(clips, 500_000).video).toBeUndefined();
     expect(activeClipsAt(clips, 1_500_000).video?.clip.id).toBe('first');
     expect(nextClipAfter(clips, 'video', 0)?.id).toBe('first');
+  });
+});
+
+describe('programDisplayTimeUs', () => {
+  test('播放头停在成片结尾时夹到最后一帧，与结尾对齐的图文和字幕保持显示', () => {
+    const durationUs = 24_500_000;
+    const fps = 24;
+    const displayUs = programDisplayTimeUs(durationUs, durationUs, fps);
+    const graphicFrame = Math.floor(((displayUs + 0.5) * fps) / 1e6);
+    const graphicTimeUs = Math.round((graphicFrame * 1e6) / fps);
+    const graphic: EditGraphic = {
+      id: 'header',
+      template: 'image',
+      startUs: 0,
+      endUs: durationUs,
+      lines: [],
+      image: { fileId: 'file-1', width: 1080, height: 300 },
+    };
+    const subtitle: EditSubtitle = {
+      id: 'sub-last',
+      startUs: 22_000_000,
+      endUs: durationUs,
+      text: 'Oops, just a tree!',
+    };
+    expect(displayUs).toBeLessThan(durationUs);
+    expect(graphicsAt([graphic], graphicTimeUs).map((item) => item.id)).toEqual(['header']);
+    expect(subtitleAt([subtitle], displayUs)?.id).toBe('sub-last');
+  });
+
+  test('中间切点保持左闭右开，相邻图文不会同时显示', () => {
+    const durationUs = 24_500_000;
+    const displayUs = programDisplayTimeUs(5_000_000, durationUs, 24);
+    const firstGraphic: EditGraphic = {
+      id: 'g1',
+      template: 'image',
+      startUs: 0,
+      endUs: 5_000_000,
+      lines: [],
+      image: { fileId: 'file-1', width: 1080, height: 300 },
+    };
+    const secondGraphic: EditGraphic = {
+      id: 'g2',
+      template: 'image',
+      startUs: 5_000_000,
+      endUs: 10_000_000,
+      lines: [],
+      image: { fileId: 'file-2', width: 1080, height: 300 },
+    };
+    expect(displayUs).toBe(5_000_000);
+    expect(graphicsAt([firstGraphic, secondGraphic], displayUs).map((item) => item.id)).toEqual([
+      'g2',
+    ]);
+  });
+
+  test('成片时长为 0 时返回 0', () => {
+    expect(programDisplayTimeUs(1_000_000, 0, 24)).toBe(0);
   });
 });

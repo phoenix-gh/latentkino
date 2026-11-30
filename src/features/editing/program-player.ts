@@ -55,3 +55,14 @@ export function nextClipAfter(
 export function visibleVideoTrack(active: ActiveClips): EditTrack | undefined {
   return VISIBLE_ORDER.find((track) => active[track]);
 }
+
+/**
+ * 监视器预览用的有效时刻：播放头停在成片结尾时夹到最后一帧起点，
+ * 让视频、字幕、图文和遮罩底色在结尾都能显示最后一帧而不是因为左闭右开区间一起消失。
+ * 中间切点不受影响，仍保持 [startUs, endUs) 左闭右开。
+ */
+export function programDisplayTimeUs(timeUs: number, durationUs: number, fps: number): number {
+  if (durationUs <= 0) return 0;
+  const frameUs = fps > 0 ? 1e6 / fps : 0;
+  return Math.max(0, Math.min(timeUs, durationUs - frameUs));
+}

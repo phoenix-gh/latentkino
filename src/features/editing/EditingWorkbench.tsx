@@ -52,6 +52,7 @@ import { EditingSourceLibrary } from './EditingSourceLibrary';
 import { rulerLabel, rulerStepSeconds } from './timeline-ruler';
 import { SourceMonitor } from './SourceMonitor';
 import { ProgramMonitor } from './ProgramMonitor';
+import { programDisplayTimeUs } from './program-player';
 import { ClipStrip } from './ClipStrip';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import {
@@ -429,8 +430,13 @@ export function EditingWorkbench({
   const selectedGraphic = graphics.find((item) => item.id === selectedId);
   const selectedAsset = graphicLibrary.find((item) => item.id === selectedId);
   const playheadUs = Math.round(time * 1e6);
-  const currentSubtitle = subtitleAt(subtitleRows[0].cues, playheadUs);
-  const currentTranslation = subtitleRows[1] && subtitleAt(subtitleRows[1].cues, playheadUs);
+  const displayPlayheadUs = programDisplayTimeUs(
+    playheadUs,
+    doc ? programDuration(doc.clips) : 0,
+    doc?.spec.fps ?? 24,
+  );
+  const currentSubtitle = subtitleAt(subtitleRows[0].cues, displayPlayheadUs);
+  const currentTranslation = subtitleRows[1] && subtitleAt(subtitleRows[1].cues, displayPlayheadUs);
   const selectedTranslation = selectedSubtitle?.track === 'translation';
   const trackSubtitleStyle = selectedTranslation
     ? doc?.translationTrack?.style

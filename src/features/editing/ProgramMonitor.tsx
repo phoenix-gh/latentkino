@@ -6,7 +6,12 @@
 import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { unwrap } from '../../renderer/ui';
-import { activeClipsAt, nextClipAfter, visibleVideoTrack } from './program-player';
+import {
+  activeClipsAt,
+  nextClipAfter,
+  programDisplayTimeUs,
+  visibleVideoTrack,
+} from './program-player';
 import type { EditSubtitle, TranslationTrack } from './subtitles';
 import type { SubtitlePosition, SubtitleStyle } from './subtitle-style';
 import { ProgramSubtitles } from './ProgramSubtitles';
@@ -116,9 +121,12 @@ export function ProgramMonitor(props: Props) {
   const { clips, sources, spec, timeUs, playing, playbackRate = 1 } = props;
   const frame = outputFrame(props);
   const { width, height } = frame;
+  const durationUs = programDuration(clips);
+  // 播放头停在成片结尾时夹到最后一帧，确保图文、转场、遮罩底色与视频画面保持同一帧。
+  const displayTimeUs = programDisplayTimeUs(timeUs, durationUs, props.fps);
   // 转场：按与导出相同的窗口算出这一刻的颜色层透明度和画面缩放。
   const windows = useMemo(() => transitionWindows(clips), [clips]);
-  const effect = transitionEffectAt(windows, timeUs);
+  const effect = transitionEffectAt(windows, displayTimeUs);
   // 拖动选中图文时的中心：监视器上的图文跟着画到新位置，松开后由工作台写回。
   const [graphicDrag, setGraphicDrag] = useState<GraphicCenter>();
   const editingGraphic = props.graphicEditing;
@@ -133,7 +141,7 @@ export function ProgramMonitor(props: Props) {
   const graphicFrame =
     playing && hasAnimatedGraphics && playingGraphicFrame !== undefined
       ? playingGraphicFrame
-      : Math.floor(((timeUs + 0.5) * props.fps) / 1e6);
+      : Math.floor(((displayTimeUs + 0.5) * props.fps) / 1e6);
   const graphicTimeUs = Math.round((graphicFrame * 1e6) / props.fps);
   const shownGraphics = graphicsAt(props.graphics ?? [], graphicTimeUs).map((graphic) =>
     graphicDrag && graphic.id === editingGraphic?.id
@@ -143,7 +151,7 @@ export function ProgramMonitor(props: Props) {
   // 只有选中的图文此刻正在显示时才能在监视器上拖动。
   const draggableGraphic = shownGraphics.find((graphic) => graphic.id === editingGraphic?.id);
   // 正在显示的是带遮罩的 V1 片段时，形状外露出它的底色（与导出一致）；其余情况保持黑底。
-  const activeClips = activeClipsAt(clips, timeUs);
+  const activeClips = activeClipsAt(clips, displayTimeUs);
   const visibleClip = activeClips.video?.clip;
   const stageBackground =
     visibleVideoTrack(activeClips) === 'video' && visibleClip?.mask
@@ -181,7 +189,10 @@ export function ProgramMonitor(props: Props) {
   // 播放头所在的剪辑占位块：画面是黑场，叠一层提示说明这里设计了什么环节。
   const currentNote = positionedClips(clips).find(
     (clip) =>
-      clip.note && clip.track === 'video' && timeUs >= clip.startUs && timeUs < clipEndUs(clip),
+      clip.note &&
+      clip.track === 'video' &&
+      displayTimeUs >= clip.startUs &&
+      displayTimeUs < clipEndUs(clip),
   );
   // 已解析好的播放地址；变化时触发一次同步。
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -340,9 +351,11 @@ export function ProgramMonitor(props: Props) {
 
   // 播放头停在成片结尾时显示最后一帧，而不是黑屏（结尾时刻本身不属于任何片段）。
   function lastFrameUs(currentUs: number) {
-    const endUs = programDuration(latest.current.clips);
-    const frameUs = 1e6 / latest.current.fps;
-    return Math.max(0, Math.min(currentUs, endUs - frameUs));
+    return programDisplayTimeUs(
+      currentUs,
+      programDuration(latest.current.clips),
+      latest.current.fps,
+    );
   }
 
   // 暂停时：时刻、片段或地址变化后对齐画面。
@@ -503,7 +516,7 @@ export function ProgramMonitor(props: Props) {
           <ProgramGraphics
             graphics={shownGraphics}
             timeUs={graphicTimeUs}
-            durationUs={programDuration(clips)}
+            durationUs={durationUs}
             width={width}
             height={height}
           />

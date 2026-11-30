@@ -3,7 +3,6 @@ import { mediaUrl } from '../../renderer/ui';
 import { TimelineImage } from './TimelineImage';
 import {
   GRAPHIC_FADE_IN_MS,
-  GRAPHIC_FADE_OUT_MS,
   GRAPHIC_POP_FROM,
   GRAPHIC_POP_MS,
   graphicLayout,
@@ -41,24 +40,13 @@ export function ProgramGraphics({
       {images.map((graphic) => {
         const layout = imageLayout(graphic, frame);
         const localUs = Math.max(0, timeUs - graphic.startUs);
-        const endUs = Math.min(graphic.endUs, durationUs ?? graphic.endUs);
-        const fade =
-          durationUs === undefined
-            ? 1
-            : Math.max(
-                0,
-                Math.min(
-                  1,
-                  localUs / (GRAPHIC_FADE_IN_MS * 2000),
-                  (endUs - timeUs) / (GRAPHIC_FADE_OUT_MS * 1000),
-                ),
-              );
+        // 图片和自定义子画布图文默认直接按时间线出现与消失，不加淡入淡出过渡。
         const style: CSSProperties = {
           left: `${(layout.left / width) * 100}%`,
           top: `${(layout.top / height) * 100}%`,
           width: `${(layout.width / width) * 100}%`,
           height: `${(layout.height / height) * 100}%`,
-          opacity: layout.opacity * fade,
+          opacity: layout.opacity,
         };
         if (!graphic.canvas && graphic.image!.format !== 'still')
           return (
