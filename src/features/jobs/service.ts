@@ -61,6 +61,16 @@ import {
 } from '../../shared/video-generation';
 /** 平台繁忙时重新提交的间隔；RunningHub 文档建议等待 30–120 秒。 */
 const REMOTE_BUSY_RETRY_MS = 30 * 1000;
+/** 预传素材的有效期；超过后重新上传，避免平台清理临时文件后提交失败。 */
+const PREPARED_MEDIA_TTL_MS = 2 * 60 * 60 * 1000;
+/** 尚未提交的任务状态；只有这些任务需要上传素材。 */
+const BEFORE_SUBMIT = ['created', 'waiting_instance', 'waiting_service', 'uploading'];
+type JobMedia = { names: string[]; audioNames: string[] };
+/** 远端已完成任务的下载来源：执行客户端和输出节点给出的文件列表。 */
+type DownloadSource = {
+  client: ExecutionClient;
+  outputs: ReturnType<ExecutionClient['outputs']>;
+};
 type ExecutionClient = Pick<
   ComfyClient,
   'upload' | 'submit' | 'findAccepted' | 'query' | 'outputs' | 'download' | 'cancelTask'
@@ -79,6 +89,10 @@ const ACTIVE = [
 export class GenerationService {
   private pausedServices = new Set<string>();
   private inFlight = new Map<string, Promise<void>>();
+  /** 正在预传素材的任务；轮到该任务时先等预传结束，避免重复上传。 */
+  private preUploads = new Map<string, Promise<void>>();
+  /** 正在下载结果的任务；下载不占用服务，但关机前需要等待。 */
+  private downloads = new Map<string, Promise<void>>();
   private ticking = false;
   private timer?: ReturnType<typeof setInterval>;
   private imageApi: ImageApiJobRunner;
@@ -798,7 +812,11 @@ export class GenerationService {
       for (const id of serviceIds) this.pausedServices.delete(id);
     };
     try {
-      await Promise.allSettled(serviceIds.flatMap((id) => this.inFlight.get(id) ?? []));
+      await Promise.allSettled([
+        ...serviceIds.flatMap((id) => this.inFlight.get(id) ?? []),
+        // 后台下载不占用服务，关机前同样要等它写完本地文件。
+        ...targets.flatMap((job) => this.downloads.get(job.id) ?? []),
+      ]);
       let uncertain = false;
       for (const target of targets) {
         let job = this.db.require<Job>('job', target.id);
@@ -879,6 +897,11 @@ export class GenerationService {
         }
         const candidateServiceId = candidate.snapshot.serviceId;
         if (!candidateServiceId) continue;
+        if (currentCandidate.status === 'downloading') {
+          // 结果下载不占用服务，同一服务的下一个任务可以同时上传和提交。
+          if (!currentCandidate.cancelRequested) this.startDownload(currentCandidate);
+          continue;
+        }
         if (
           busy.has(candidateServiceId) ||
           this.pausedServices.has(candidateServiceId) ||
@@ -896,56 +919,66 @@ export class GenerationService {
           const processing = this.process(candidate);
           this.inFlight.set(candidateServiceId, processing);
           await processing;
-          if (candidate.snapshot.execution?.provider === 'colab' && this.colab?.endpoint()) {
-            const current = this.db.require<Job>('job', candidate.id);
-            if (current.remotePromptId && ['queued', 'running'].includes(current.status)) {
-              const next = candidates.find(
-                (item) =>
-                  item.id !== current.id &&
-                  item.snapshot.serviceId === candidateServiceId &&
-                  ['created', 'waiting_instance', 'waiting_service'].includes(item.status) &&
-                  !item.cancelRequested,
-              );
-              if (next) this.prefetchColabJob(next);
-              this.colab.resumeStartupDownloads();
-            }
+          const current = this.db.require<Job>('job', candidate.id);
+          // 远端已完成并转入后台下载时放开服务，本轮后面的同服务任务即可开始。
+          if (current.status === 'downloading') busy.delete(candidateServiceId);
+          if (current.remotePromptId && ['queued', 'running'].includes(current.status)) {
+            // 当前任务已在服务端排队或执行，趁这段时间准备同一服务的下一个任务。
+            const next = candidates.find(
+              (item) =>
+                item.id !== current.id &&
+                item.snapshot.serviceId === candidateServiceId &&
+                ['created', 'waiting_instance', 'waiting_service'].includes(item.status) &&
+                !item.cancelRequested,
+            );
+            const onColab =
+              candidate.snapshot.execution?.provider === 'colab' && !!this.colab?.endpoint();
+            if (next && onColab) this.prefetchColabJob(next);
+            if (next) this.preUploadJob(next, current);
+            if (onColab) this.colab!.resumeStartupDownloads();
           }
         } catch (error) {
-          const e = error as any;
-          const current = this.db.require<Job>('job', candidate.id);
-          if (current.followUpStoppedAt) continue;
-          this.update(current, {
-            resultRecoveryNeeded:
-              [
-                'NO_OUTPUT',
-                'INVALID_OUTPUT',
-                'INVALID_MEDIA',
-                'MEDIA_PROCESS_FAILED',
-                'OUTPUT_TYPE_MISMATCH',
-              ].includes(e.code) || current.resultRecoveryNeeded,
-            status: [
-              'NO_OUTPUT',
-              'INVALID_OUTPUT',
-              'INVALID_MEDIA',
-              'MEDIA_PROCESS_FAILED',
-              'OUTPUT_TYPE_MISMATCH',
-            ].includes(e.code)
-              ? 'failed'
-              : ['submitting', 'unknown', 'queued', 'running', 'downloading'].includes(
-                    current.status,
-                  )
-                ? 'unknown'
-                : 'failed',
-            error: e instanceof StudioError ? e.message : '处理未完成，请检查服务连接和媒体文件。',
-          });
+          this.recordFailure(candidate.id, error);
         } finally {
           this.inFlight.delete(candidateServiceId);
         }
       }
+      // 本轮各服务的提交和轮询都已发出，再等后台下载结束，保持每轮处理完整。
+      await Promise.allSettled(this.downloads.values());
       await this.cloud?.afterTick();
     } finally {
       this.ticking = false;
     }
+  }
+  /** 按错误类型记录任务失败；结果文件问题需要恢复，其余已提交任务转为待核实。 */
+  private recordFailure(jobId: string, error: unknown) {
+    const e = error as any;
+    const current = this.db.require<Job>('job', jobId);
+    if (current.followUpStoppedAt) return;
+    const resultProblem = [
+      'NO_OUTPUT',
+      'INVALID_OUTPUT',
+      'INVALID_MEDIA',
+      'MEDIA_PROCESS_FAILED',
+      'OUTPUT_TYPE_MISMATCH',
+    ].includes(e.code);
+    this.update(current, {
+      resultRecoveryNeeded: resultProblem || current.resultRecoveryNeeded,
+      status: resultProblem
+        ? 'failed'
+        : ['submitting', 'unknown', 'queued', 'running', 'downloading'].includes(current.status)
+          ? 'unknown'
+          : 'failed',
+      error: e instanceof StudioError ? e.message : '处理未完成，请检查服务连接和媒体文件。',
+    });
+  }
+  /** 在后台下载远端已完成任务的结果；同一任务只保留一个下载。 */
+  private startDownload(job: Job, source?: DownloadSource) {
+    if (this.downloads.has(job.id)) return;
+    const downloading = this.downloadResults(job, source)
+      .catch((error) => this.recordFailure(job.id, error))
+      .finally(() => this.downloads.delete(job.id));
+    this.downloads.set(job.id, downloading);
   }
   /** RunningHub 服务走平台任务接口，其余服务直接调用 ComfyUI；两者提供相同的方法。 */
   private executionClient(service: ComfyService, workflow: Workflow): ExecutionClient {
@@ -983,6 +1016,80 @@ export class GenerationService {
       // 轮到该任务时由正常入口报告模型或配置问题；预取不能改变正在生成的视频状态。
     }
   }
+  /** 素材上传目标：Colab 按运行时区分，其余按服务和地址区分；目标变化后预传的文件名不能复用。 */
+  private uploadTarget(service: ComfyService, colabRuntimeId?: string) {
+    if (service.colab) return 'colab:' + (colabRuntimeId ?? '');
+    return service.id + '|' + service.baseUrl;
+  }
+  private reusablePreparedMedia(job: Job, target: string): JobMedia | undefined {
+    const prepared = this.db.require<Job>('job', job.id).preparedMedia;
+    if (!prepared || prepared.target !== target) return undefined;
+    if (Date.now() - Date.parse(prepared.uploadedAt) > PREPARED_MEDIA_TTL_MS) return undefined;
+    return { names: prepared.names, audioNames: prepared.audioNames };
+  }
+  /** 按不可变快照的顺序上传素材，返回填入工作流的图片和音频文件名。 */
+  private async uploadJobMedia(job: Job, client: ExecutionClient): Promise<JobMedia> {
+    const names: string[] = [];
+    // 工具文件没有项目素材版本；实际上传顺序由不可变快照决定。
+    for (const reference of job.snapshot.tool?.media ?? []) {
+      const file = this.db.require<MediaFile>('file', reference.fileId);
+      assert(file.mime.startsWith(`${reference.kind}/`), 'INVALID_MEDIA', '工具素材类型不正确。');
+      names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+    }
+    for (const ref of job.snapshot.references) {
+      const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
+      assert(version.projectId === job.projectId, 'PROJECT_MISMATCH');
+      const file = this.db.require<MediaFile>('file', version.fileId);
+      names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+    }
+    for (const { file } of new ReferenceImageService(this.db, this.assets.media).resolve(
+      job.projectId,
+      job.snapshot.referenceImageIds ?? [],
+    )) {
+      names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+    }
+    // 参考音频按快照顺序（S1、S2…）上传，与提示词中的 <Audio N> 编号一致。
+    const audioNames: string[] = [];
+    for (const voice of job.snapshot.voices ?? []) {
+      const version = this.db.require<AssetVersion>('asset_version', voice.voiceVersionId);
+      assert(version.projectId === job.projectId, 'PROJECT_MISMATCH');
+      const file = this.db.require<MediaFile>('file', version.fileId);
+      audioNames.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
+    }
+    return { names, audioNames };
+  }
+  /**
+   * 前一个任务已提交到同一服务后，在后台提前上传下一个任务的素材。
+   * 预传失败不改变任务状态，轮到该任务时仍按原流程上传并报告错误。
+   */
+  private preUploadJob(next: Job, current: Job) {
+    const serviceId = next.snapshot.serviceId;
+    const workflow = next.snapshot.workflow;
+    if (!serviceId || !workflow || this.preUploads.has(next.id)) return;
+    if (this.pausedServices.has(serviceId)) return;
+    let service: ComfyService;
+    try {
+      service = this.settings.resolveComfy(serviceId);
+    } catch {
+      return;
+    }
+    const target = this.uploadTarget(service, current.colabRuntimeId);
+    if (this.reusablePreparedMedia(next, target)) return;
+    const uploading = this.uploadJobMedia(next, this.executionClient(service, workflow))
+      .then((media) => {
+        const latest = this.db.get<Job>('job', next.id)?.data;
+        // 上传期间任务可能已取消或已提交，只给仍未提交的任务记录预传结果。
+        if (!latest || latest.cancelRequested || !BEFORE_SUBMIT.includes(latest.status)) return;
+        this.update(latest, {
+          preparedMedia: { target, ...media, uploadedAt: new Date().toISOString() },
+        });
+      })
+      .catch(() => {
+        // 网络或服务问题留到正式上传时报告，预传不能让排队任务失败。
+      })
+      .finally(() => this.preUploads.delete(next.id));
+    this.preUploads.set(next.id, uploading);
+  }
   private async process(job: Job) {
     const serviceId = job.snapshot.serviceId;
     const workflow = job.snapshot.workflow;
@@ -991,9 +1098,7 @@ export class GenerationService {
       'INVALID_WORKFLOW',
     );
     let service = this.settings.resolveComfy(serviceId);
-    const beforeSubmit = ['created', 'waiting_instance', 'waiting_service', 'uploading'].includes(
-      job.status,
-    );
+    const beforeSubmit = BEFORE_SUBMIT.includes(job.status);
     if (service.colab) {
       if (beforeSubmit) {
         const preparation = this.prepareColabJob(job);
@@ -1047,33 +1152,13 @@ export class GenerationService {
         }
       }
       job = this.update(job, { status: 'uploading', error: undefined });
-      const names: string[] = [];
-      // 工具文件没有项目素材版本；实际上传顺序由不可变快照决定。
-      for (const reference of job.snapshot.tool?.media ?? []) {
-        const file = this.db.require<MediaFile>('file', reference.fileId);
-        assert(file.mime.startsWith(`${reference.kind}/`), 'INVALID_MEDIA', '工具素材类型不正确。');
-        names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
-      }
-      for (const ref of job.snapshot.references) {
-        const version = this.db.require<AssetVersion>('asset_version', ref.assetVersionId);
-        assert(version.projectId === job.projectId, 'PROJECT_MISMATCH');
-        const file = this.db.require<MediaFile>('file', version.fileId);
-        names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
-      }
-      for (const { file } of new ReferenceImageService(this.db, this.assets.media).resolve(
-        job.projectId,
-        job.snapshot.referenceImageIds ?? [],
-      )) {
-        names.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
-      }
-      // 参考音频按快照顺序（S1、S2…）上传，与提示词中的 <Audio N> 编号一致。
-      const audioNames: string[] = [];
-      for (const voice of job.snapshot.voices ?? []) {
-        const version = this.db.require<AssetVersion>('asset_version', voice.voiceVersionId);
-        assert(version.projectId === job.projectId, 'PROJECT_MISMATCH');
-        const file = this.db.require<MediaFile>('file', version.fileId);
-        audioNames.push(await client.upload(this.assets.media.resolve(file.id), file.mime));
-      }
+      // 排队期间可能已预传素材；同一目标且未过期时直接提交，省去上传等待。
+      await this.preUploads.get(job.id);
+      const prepared = this.reusablePreparedMedia(
+        job,
+        this.uploadTarget(service, job.colabRuntimeId),
+      );
+      const { names, audioNames } = prepared ?? (await this.uploadJobMedia(job, client));
       const prompt = compileWorkflow(workflow, this.parameters(job.snapshot, names, audioNames));
       if (this.db.require<Job>('job', job.id).cancelRequested) return;
       job = this.update(job, { status: 'submitting' });
@@ -1092,6 +1177,11 @@ export class GenerationService {
             nextAttemptAt: new Date(Date.now() + REMOTE_BUSY_RETRY_MS).toISOString(),
             error: e.message,
           });
+          return;
+        }
+        if (prepared && e.code === 'COMFY_REJECTED') {
+          // 预传文件可能已被服务清理；丢弃预传结果，下一轮重新上传后再提交一次。
+          this.update(job, { status: 'created', preparedMedia: undefined, error: undefined });
           return;
         }
         this.update(job, {
@@ -1153,7 +1243,35 @@ export class GenerationService {
     }
     const outputs = client.outputs(remote.history, workflow.outputNodes);
     assert(outputs.length, 'NO_OUTPUT', '任务已结束，但所选输出节点没有媒体结果。');
+    // 结果转入后台下载，同一服务的下一个任务可以同时上传和提交。
     job = this.update(job, { status: 'downloading' });
+    this.startDownload(job, { client, outputs });
+  }
+  /** 重启后接着下载时没有现成的输出列表，重新查询远端；结果不明时交回正常核查流程。 */
+  private async queryOutputs(job: Job): Promise<DownloadSource | undefined> {
+    const serviceId = job.snapshot.serviceId;
+    const workflow = job.snapshot.workflow;
+    assert(serviceId && workflow && job.remotePromptId, 'INVALID_WORKFLOW');
+    if (this.settings.resolveComfy(serviceId).colab) {
+      if (!(await this.colab?.reconnectJob(job.colabRuntimeId))) return undefined;
+    }
+    const client = this.executionClient(this.settings.resolveComfy(serviceId), workflow);
+    const remote = await client.query(job.remotePromptId);
+    if (remote.state !== 'completed') {
+      this.update(job, { status: 'unknown', error: '正在核对队列与历史，请勿重复提交。' });
+      return undefined;
+    }
+    const outputs = client.outputs(remote.history, workflow.outputNodes);
+    assert(outputs.length, 'NO_OUTPUT', '任务已结束，但所选输出节点没有媒体结果。');
+    return { client, outputs };
+  }
+  /** 下载远端结果并登记为生成结果；已登记的输出直接复用，中断后可重复执行。 */
+  private async downloadResults(job: Job, source?: DownloadSource) {
+    const workflow = job.snapshot.workflow;
+    assert(workflow, 'INVALID_WORKFLOW');
+    const resolved = source ?? (await this.queryOutputs(job));
+    if (!resolved) return;
+    const { client, outputs } = resolved;
     await mkdir(this.assets.media.root, { recursive: true });
     const ids: string[] = [];
     for (const out of outputs) {

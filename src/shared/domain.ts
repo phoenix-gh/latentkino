@@ -440,6 +440,13 @@ export interface GenerationSnapshot {
   /** 提交时带入的角色音色（Reference 且工作流接收音频）；重试与恢复以此为准，不重新推导。 */
   voices?: import('./segment-voices').SegmentVoice[];
 }
+export interface PreparedJobMedia {
+  /** 上传目标标识：Colab 为运行时，其余为服务和地址。 */
+  target: string;
+  names: string[];
+  audioNames: string[];
+  uploadedAt: string;
+}
 export interface Job extends Entity {
   /** 只停止本地跟进，不代表远端取消；云资源保护仍依据原始 status。 */
   followUpStoppedAt?: string;
@@ -452,6 +459,8 @@ export interface Job extends Entity {
   startTimeoutFrom?: string;
   /** 平台繁忙时下一次重新提交的时间；之前同一服务的任务都保持等待。 */
   nextAttemptAt?: string;
+  /** 排队期间预先上传的素材文件名；只在同一上传目标且未过期时复用。 */
+  preparedMedia?: PreparedJobMedia;
   videoId?: Id;
   segmentId?: Id;
   assetId?: Id;
