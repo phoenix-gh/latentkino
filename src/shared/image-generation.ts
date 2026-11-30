@@ -19,6 +19,7 @@ export const DEFAULT_IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536', 'auto
 export const WORKFLOW_IMAGE_SIZES = [
   '1024x1536',
   '1536x1024',
+  '1008x1344',
   '1344x1008',
   '1024x1024',
   '864x1536',
@@ -28,7 +29,7 @@ export const WORKFLOW_IMAGE_SIZES = [
 ];
 
 export function supportsFlexibleImageSizes(model: string): boolean {
-  return /^gpt-image-2(?:-\d{4}-\d{2}-\d{2})?$/i.test(model.trim());
+  return /^gpt-image-2(?:[.-][a-z0-9-]+)*$/i.test(model.trim());
 }
 
 export function defaultImageSizesForModel(model: string): string[] {
