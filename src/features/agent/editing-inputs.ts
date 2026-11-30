@@ -3,6 +3,7 @@ import { CANVAS_RATIOS, MAX_CANVAS_SCALE, MIN_CANVAS_SCALE } from '../editing/ou
 import { MIN_SUBTITLE_BACKGROUND_OPACITY, MIN_SUBTITLE_WIDTH } from '../editing/subtitle-style';
 import { graphicCanvasSchema } from '../editing/graphic-canvas';
 import { MAX_GRAPHIC_TRACKS } from '../editing/graphics';
+import { VARIANT_RATIOS } from '../editing/variants';
 
 /** MCP 和后台路由共用的剪辑输入约定；剪辑工程的修订号由服务读取最新值，调用方不必传。 */
 export const editVideoInput = z.object({ videoId: z.uuid().describe('本集视频 ID') });
@@ -29,6 +30,15 @@ export const renderVideoInput = editVideoInput.extend({
     .boolean()
     .optional()
     .describe('是否烧录字幕；默认有字幕时烧录，没有字幕时不烧录'),
+  variantId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe(
+      '指定要渲染的版式 ID（来自 get_edit_timeline 的 variants[].id）；省略时渲染当前激活版式',
+    ),
 });
 export const cancelRenderInput = editVideoInput.extend({
   outputId: z.uuid().describe('render_video 或 get_edit_timeline 返回的输出 ID'),
@@ -119,6 +129,31 @@ export const updateEditSettingsInput = editVideoInput.extend({
     .nullable()
     .optional()
     .describe('修改双语译文轨默认样式（只覆写传入字段，需已有译文轨）；传 null 重置为内置默认样式'),
+  hiddenTracks: z
+    .array(z.string().trim().min(1).max(30))
+    .max(20)
+    .nullable()
+    .optional()
+    .describe(
+      '当前版式中要隐藏的视觉轨道 ID 列表（如 video、video2、video3、graphic-1、graphic-2、subtitle、translation）；传 null 或空数组恢复全部显示',
+    ),
+});
+
+export const manageEditVariantsInput = editVideoInput.extend({
+  action: z
+    .enum(['add', 'switch', 'remove'])
+    .describe('add 新增画幅版式并切换过去；switch 切换当前激活版式；remove 删除指定版式'),
+  ratio: z
+    .enum(VARIANT_RATIOS as [string, ...string[]])
+    .optional()
+    .describe(`仅 action=add 时必填：目标画幅比例（${VARIANT_RATIOS.join(' / ')}）`),
+  variantId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .optional()
+    .describe('action=switch 或 remove 时必填：版式 ID（来自 get_edit_timeline 的 variants[].id）'),
 });
 
 /** 对子画布中某个图层的局部修改：可用 layerId 或 matchText（文字图层内容）定位。 */

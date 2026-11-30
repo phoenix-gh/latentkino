@@ -110,7 +110,9 @@ import {
   type EditDocument,
   type EditOutput,
   type EditSource,
+  type EditVariant,
 } from './types';
+import { syncActiveVariant, variantDocumentForRender } from './variants';
 export const editSignature = (doc: Parameters<typeof editContent>[0]) =>
   createHash('sha256')
     .update(editContent(upgradeCanvasScales(doc)))
@@ -235,6 +237,42 @@ const subtitleSchema = z.object({
     .optional(),
   style: subtitleStyleSchema.optional(),
 });
+const variantGraphicLayoutSchema = z
+  .object({
+    id: z.string().min(1),
+    position: z
+      .enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'left', 'center', 'right'])
+      .optional(),
+    center: z
+      .object({
+        x: z.number().min(0).max(1),
+        y: z.number().min(0).max(1),
+      })
+      .strict()
+      .optional(),
+    scale: z.number().min(0.05).max(1).optional(),
+    canvasScale: z.number().min(0.05).max(1).optional(),
+  })
+  .strict();
+const variantSubtitleOverrideSchema = z
+  .object({
+    id: z.string().min(1),
+    style: subtitleStyleSchema.optional(),
+  })
+  .strict();
+const hiddenTracksSchema = z.array(z.string().min(1).max(30)).max(20).optional();
+const variantSchema = z
+  .object({
+    id: z.string().min(1).max(60),
+    name: z.string().trim().min(1).max(40),
+    canvas: canvasSchema,
+    subtitleStyle: subtitleStyleSchema.optional(),
+    translationStyle: subtitleStyleSchema.optional(),
+    subtitleOverrides: z.array(variantSubtitleOverrideSchema).max(5000).optional(),
+    graphicLayouts: z.array(variantGraphicLayoutSchema).max(500).optional(),
+    hiddenTracks: hiddenTracksSchema,
+  })
+  .strict();
 // 图文的外观（素材和时间轴上的图文共用）：文字图文至少一行，图片图文必须带图片。
 const MAX_GRAPHIC_IMAGE_NAME_LENGTH = 200;
 const graphicContentShape = {
@@ -319,6 +357,22 @@ function speedPts(speed: number) {
  * 变速片段的声音：atempo 保持音调只改快慢，单个滤镜只接受 0.5–2 倍，
  * 超出范围时串联多个（如 0.25 倍 = 0.5 × 0.5，4 倍 = 2 × 2）。速度为 1 时不加滤镜。
  */
+export function withoutHiddenTracks(doc: EditDocument): EditDocument {
+  const hidden = new Set(doc.hiddenTracks ?? []);
+  if (!hidden.size) return doc;
+  const clips = doc.clips.filter((clip) => !isOverlayTrack(clip.track) || !hidden.has(clip.track));
+  const graphics = doc.graphics?.filter((item) => !hidden.has(`graphic-${item.track ?? 1}`));
+  const subtitles = doc.subtitles?.filter((item) =>
+    item.track === 'translation' ? !hidden.has('translation') : !hidden.has('subtitle'),
+  );
+  return {
+    ...doc,
+    clips,
+    ...(graphics ? { graphics } : {}),
+    ...(subtitles ? { subtitles } : {}),
+  };
+}
+
 export function tempoFilters(speed: number) {
   const factors: number[] = [];
   let remaining = speed;
@@ -781,6 +835,39 @@ export class EditingService {
     const audioTracks = [...new Set(audioTracksParsed.data ?? [])].filter(
       (track) => !clips.some((clip) => clip.track === track),
     );
+    const hiddenTracksParsed = hiddenTracksSchema.safeParse(input.hiddenTracks);
+    assert(hiddenTracksParsed.success, 'INVALID_HIDDEN_TRACKS', '轨道显示设置无效。');
+    const hiddenTracks = hiddenTracksParsed.data?.length
+      ? [...new Set(hiddenTracksParsed.data)]
+      : undefined;
+    const variantsParsed = z.array(variantSchema).max(10).optional().safeParse(input.variants);
+    assert(variantsParsed.success, 'INVALID_VARIANTS', '多版式设置无效。');
+    const normalizedVariants: EditVariant[] | undefined = variantsParsed.data?.length
+      ? variantsParsed.data.map((variant) => {
+          const variantCanvas = storedCanvas(variant.canvas);
+          const variantSubtitleStyle = normalizeSubtitleStyle(variant.subtitleStyle);
+          const variantTranslationStyle = normalizeSubtitleStyle(variant.translationStyle);
+          const variantOverrides = variant.subtitleOverrides
+            ?.map((item) => ({
+              id: item.id,
+              style: normalizeSubtitleStyle(item.style),
+            }))
+            .filter((item) => item.style);
+          const variantHiddenTracks = variant.hiddenTracks?.length
+            ? [...new Set(variant.hiddenTracks)]
+            : undefined;
+          return {
+            id: variant.id,
+            name: variant.name,
+            ...(variantCanvas ? { canvas: variantCanvas } : {}),
+            ...(variantSubtitleStyle ? { subtitleStyle: variantSubtitleStyle } : {}),
+            ...(variantTranslationStyle ? { translationStyle: variantTranslationStyle } : {}),
+            ...(variantOverrides?.length ? { subtitleOverrides: variantOverrides } : {}),
+            ...(variant.graphicLayouts?.length ? { graphicLayouts: variant.graphicLayouts } : {}),
+            ...(variantHiddenTracks?.length ? { hiddenTracks: variantHiddenTracks } : {}),
+          };
+        })
+      : undefined;
     // 规格只能是已有快照或当前项目规格（前面已校验）。
     // 只有一条视频轨时不写 videoTrackCount、没有字幕或图文时不写对应字段，保持旧数据形态。
     const {
@@ -794,37 +881,48 @@ export class EditingService {
       subtitleStyle: _previousSubtitleStyle,
       translationTrack: _previousTranslationTrack,
       canvas: _previousCanvas,
+      activeVariantId: _previousActiveVariantId,
+      variants: _previousVariants,
+      hiddenTracks: _previousHiddenTracks,
       ...oldFields
     } = old;
-    const saved = this.db.put(
-      'edit',
-      old.id,
-      {
-        ...oldFields,
-        ...(canvas ? { canvas } : {}),
-        ...(videoTrackCount > 1 ? { videoTrackCount } : {}),
-        ...(subtitles.length ? { subtitles } : {}),
-        ...(graphics.length ? { graphics } : {}),
-        ...(audioTracks.length ? { audioTracks } : {}),
-        ...(graphicTrackCount > 1 ? { graphicTrackCount } : {}),
-        ...(graphicLibrary.length ? { graphicLibrary } : {}),
-        ...(notes.length ? { notes } : {}),
-        ...(subtitleStyle ? { subtitleStyle } : {}),
-        ...(translationTrack
-          ? {
-              translationTrack: {
-                language: translationTrack.language,
-                style: normalizeSubtitleStyle(translationTrack.style),
-              },
-            }
-          : {}),
-        spec: input.spec,
-        clips: normalized,
-        sourceSignature:
-          typeof input.sourceSignature === 'string' ? input.sourceSignature : old.sourceSignature,
-      },
-      old.revision,
-    ).data;
+    const baseNextDocument: EditDocument = {
+      ...oldFields,
+      ...(canvas ? { canvas } : {}),
+      ...(videoTrackCount > 1 ? { videoTrackCount } : {}),
+      ...(subtitles.length ? { subtitles } : {}),
+      ...(graphics.length ? { graphics } : {}),
+      ...(audioTracks.length ? { audioTracks } : {}),
+      ...(graphicTrackCount > 1 ? { graphicTrackCount } : {}),
+      ...(graphicLibrary.length ? { graphicLibrary } : {}),
+      ...(notes.length ? { notes } : {}),
+      ...(subtitleStyle ? { subtitleStyle } : {}),
+      ...(hiddenTracks?.length ? { hiddenTracks } : {}),
+      ...(translationTrack
+        ? {
+            translationTrack: {
+              language: translationTrack.language,
+              style: normalizeSubtitleStyle(translationTrack.style),
+            },
+          }
+        : {}),
+      ...(normalizedVariants?.length
+        ? {
+            activeVariantId:
+              typeof input.activeVariantId === 'string' &&
+              normalizedVariants.some((item) => item.id === input.activeVariantId)
+                ? input.activeVariantId
+                : normalizedVariants[0].id,
+            variants: normalizedVariants,
+          }
+        : {}),
+      spec: input.spec,
+      clips: normalized,
+      sourceSignature:
+        typeof input.sourceSignature === 'string' ? input.sourceSignature : old.sourceSignature,
+    };
+    const nextDocument = syncActiveVariant(baseNextDocument);
+    const saved = this.db.put('edit', old.id, nextDocument, old.revision).data;
     const retained = new Set(graphicMediaIds([...graphics, ...graphicLibrary]));
     this.releaseGraphicFiles(
       graphicMediaIds([...(old.graphics ?? []), ...(old.graphicLibrary ?? [])]).filter(
@@ -1514,6 +1612,7 @@ export class EditingService {
     purpose: 'preview' | 'export';
     includeSubtitles?: boolean;
     subtitleLayouts?: Record<string, SubtitleLayout>;
+    variantId?: string;
   }) {
     assert(input.purpose === 'preview' || input.purpose === 'export', 'INVALID_PURPOSE');
     assert(
@@ -1530,12 +1629,23 @@ export class EditingService {
       'REVISION_CONFLICT',
       '剪辑已更新，请保存后重试。',
     );
-    // 没放素材的占位块只是提醒，成片里跳过，后面的内容随之前移。
-    const doc = withoutNoteClips(state.document);
+    const targetVariantId =
+      input.variantId ??
+      (state.document.variants?.length ? state.document.activeVariantId : undefined);
+    assert(
+      !targetVariantId ||
+        state.document.variants?.some((variant) => variant.id === targetVariantId),
+      'INVALID_VARIANT',
+      '指定的成片版式不存在。',
+    );
+    const variantDoc = variantDocumentForRender(state.document, targetVariantId);
+    const targetSignature = editSignature(variantDoc);
+    // 没放素材的占位块只是提醒，成片里跳过，后面的内容随之前移；不可视轨道不参与画面/字幕/图文渲染。
+    const doc = withoutHiddenTracks(withoutNoteClips(variantDoc));
     assert(editDuration(doc.clips) > 0, 'EMPTY_EDIT', '请先添加视频片段。');
     const cached = state.outputs.find(
       (o) =>
-        o.signature === state.signature &&
+        o.signature === targetSignature &&
         o.purpose === input.purpose &&
         (o.includeSubtitles ?? true) === includeSubtitles &&
         ['running', 'succeeded'].includes(o.status),
@@ -1556,7 +1666,8 @@ export class EditingService {
         videoId: doc.videoId,
         editId: doc.id,
         editRevision: doc.revision,
-        signature: state.signature,
+        signature: targetSignature,
+        ...(targetVariantId ? { variantId: targetVariantId } : {}),
         purpose: input.purpose,
         includeSubtitles,
         status: 'running' as const,
@@ -1638,8 +1749,11 @@ export class EditingService {
       const videoFrame = doc.canvas ? evenFrame(doc.spec) : doc.spec;
       const { width, height } = videoFrame;
       const fps = doc.spec.fps;
+      const hideMainVideo = doc.hiddenTracks?.includes('video') ?? false;
       // 遮罩和转场先在视频轨区域合成，再随整个画面放入输出画布。
-      const maskedClips = [...videos, ...overlays].filter((clip) => clip.mask);
+      const maskedClips = [...(hideMainVideo ? [] : videos), ...overlays].filter(
+        (clip) => clip.mask,
+      );
       const maskInputs = new Map<string, number>();
       for (const [index, clip] of maskedClips.entries()) {
         const fileId = await this.maskImage({
@@ -1671,18 +1785,22 @@ export class EditingService {
           width,
           height,
         });
-        filters.push(
-          `[${i}:v]setpts=PTS-STARTPTS,trim=start=${start}:end=${end},${speedPts(speed)},${fitFilter(i)},setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},setpts=N/(${fps}*TB)${transition.video}${maskInputs.has(c.id) ? `[vm${i}]` : `[v${i}]`}`,
-        );
-        // V1 带遮罩：形状外透明，叠到遮罩底色上（V1 下面没有画面）。
-        const maskInput = maskInputs.get(c.id);
-        if (maskInput !== undefined)
+        if (hideMainVideo) {
+          filters.push(`color=c=black:s=${width}x${height}:r=${fps}:d=${length},setsar=1[v${i}]`);
+        } else {
           filters.push(
-            `[${maskInput}:v]format=gray,scale=${width}:${height}[mk${i}]`,
-            `[vm${i}][mk${i}]alphamerge[va${i}]`,
-            `color=c=0x${maskBackground(c.mask!).slice(1)}:s=${width}x${height}:r=${fps}:d=${length},setsar=1[vb${i}]`,
-            `[vb${i}][va${i}]overlay=shortest=1,format=yuv420p,setsar=1[v${i}]`,
+            `[${i}:v]setpts=PTS-STARTPTS,trim=start=${start}:end=${end},${speedPts(speed)},${fitFilter(i)},setsar=1,fps=${fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame=${frames},setpts=N/(${fps}*TB)${transition.video}${maskInputs.has(c.id) ? `[vm${i}]` : `[v${i}]`}`,
           );
+          // V1 带遮罩：形状外透明，叠到遮罩底色上（V1 下面没有画面）。
+          const maskInput = maskInputs.get(c.id);
+          if (maskInput !== undefined)
+            filters.push(
+              `[${maskInput}:v]format=gray,scale=${width}:${height}[mk${i}]`,
+              `[vm${i}][mk${i}]alphamerge[va${i}]`,
+              `color=c=0x${maskBackground(c.mask!).slice(1)}:s=${width}x${height}:r=${fps}:d=${length},setsar=1[vb${i}]`,
+              `[vb${i}][va${i}]overlay=shortest=1,format=yuv420p,setsar=1[v${i}]`,
+            );
+        }
         filters.push(
           media[i].source.hasAudio
             ? `[${i}:a]asetpts=PTS-${(media[i].info?.startSeconds ?? 0) + start}/TB,${audioRange},aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo${tempoFilters(speed)},apad,atrim=duration=${length},asetpts=PTS-STARTPTS,volume=${c.volume}${transition.audio}[a${i}]`

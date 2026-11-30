@@ -61,6 +61,7 @@ export const API_METHODS = {
     'cancelRender',
     'exportSubtitles',
     'updateEditSettings',
+    'manageEditVariants',
     'prepareEditGraphic',
     'saveEditGraphic',
     'removeEditGraphic',

@@ -287,6 +287,7 @@ export function createRouter(
       cancelRender: (input: unknown) => agentEditing.cancelRender(input),
       exportSubtitles: (input: unknown) => agentEditing.exportSubtitles(input),
       updateEditSettings: (input: unknown) => agentEditing.updateSettings(input),
+      manageEditVariants: (input: unknown) => agentEditing.manageVariants(input),
       prepareEditGraphic: (input: unknown) => agentEditing.prepareGraphic(input),
       saveEditGraphic: (input: unknown) => agentEditing.saveGraphic(input),
       removeEditGraphic: (input: unknown) => agentEditing.removeGraphic(input),

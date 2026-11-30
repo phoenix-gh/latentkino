@@ -1,7 +1,13 @@
 import type { Entity, VideoSpec } from '../../shared/domain';
 import type { EditSubtitle, TranslationTrack } from './subtitles';
 import type { SubtitleStyle } from './subtitle-style';
-import { withRelativeCanvasScale, type EditGraphic, type GraphicAsset } from './graphics';
+import {
+  withRelativeCanvasScale,
+  type EditGraphic,
+  type GraphicAsset,
+  type GraphicCenter,
+  type GraphicPosition,
+} from './graphics';
 import type { ClipMask } from './clip-mask';
 import { outputFrame, type OutputCanvas } from './output-canvas';
 // 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
@@ -110,11 +116,44 @@ export interface EditSource extends Entity {
   // A-roll 分镜段的各镜头文字与结束时刻（相对该段视频开头），没有字幕时用来找原句说完的时刻。
   spokenLines?: { text: string; endUs: number }[];
 }
+/** 某个版式下单个图文的位置与大小覆写；未记录的图文沿用当前坐标。 */
+export interface EditGraphicLayout {
+  id: string;
+  position?: GraphicPosition;
+  center?: GraphicCenter;
+  scale?: number;
+  canvasScale?: number;
+}
+
+/** 某个版式下单个字幕的样式覆写（例如竖屏时单独调高某条字幕）。 */
+export interface EditSubtitleLayoutOverride {
+  id: string;
+  style?: SubtitleStyle;
+}
+
+/** 共享同一条时间轴的不同成片版式（如 16:9 横屏版、9:16 竖屏版）。 */
+export interface EditVariant {
+  id: string;
+  name: string;
+  canvas?: OutputCanvas;
+  subtitleStyle?: SubtitleStyle;
+  translationStyle?: SubtitleStyle;
+  subtitleOverrides?: EditSubtitleLayoutOverride[];
+  graphicLayouts?: EditGraphicLayout[];
+  /** 在当前版式中隐藏的视觉轨道（如 'video2'、'graphic-1'、'subtitle'）。 */
+  hiddenTracks?: string[];
+}
+
 export interface EditDocument extends Entity {
   videoId: string;
   spec: VideoSpec;
   // 独立于制作规格的成片画布；缺省沿用原画幅。
   canvas?: OutputCanvas;
+  // 多版式剪辑：当前激活的版式 id 与所有版式的布局覆写；单版式工程不写这两个字段。
+  activeVariantId?: string;
+  variants?: EditVariant[];
+  // 当前生效的隐藏轨道（按轨道行 id 记录，如 'video2'、'graphic-1'、'subtitle'）。
+  hiddenTracks?: string[];
   clips: EditClip[];
   sourceSignature: string;
   // 视频轨数量（1–3），用于记住空的上层轨道；缺省为 1。
@@ -143,6 +182,7 @@ export interface EditOutput extends Entity {
   editId: string;
   editRevision: number;
   signature: string;
+  variantId?: string;
   purpose: 'preview' | 'export';
   /** 缺省包含字幕，兼容旧导出；无字幕版单独缓存，不改动字幕轨。 */
   includeSubtitles?: boolean;
@@ -205,6 +245,9 @@ export function editContent(
     | 'notes'
     | 'subtitleStyle'
     | 'translationTrack'
+    | 'activeVariantId'
+    | 'variants'
+    | 'hiddenTracks'
   >,
 ) {
   const content: Record<string, unknown> = { spec: doc.spec, clips: positionedClips(doc.clips) };
@@ -219,6 +262,11 @@ export function editContent(
   if (doc.notes?.length) content.notes = doc.notes;
   if (doc.subtitleStyle) content.subtitleStyle = doc.subtitleStyle;
   if (doc.translationTrack) content.translationTrack = doc.translationTrack;
+  if (doc.hiddenTracks?.length) content.hiddenTracks = doc.hiddenTracks;
+  if (doc.variants?.length) {
+    if (doc.activeVariantId) content.activeVariantId = doc.activeVariantId;
+    content.variants = doc.variants;
+  }
   return JSON.stringify(content);
 }
 // 保留素材入点（含可变帧率时间戳），把视频片段在时间轴上的长度取整到输出帧，拼接与声音才能对齐；

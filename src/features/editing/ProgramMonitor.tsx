@@ -43,6 +43,7 @@ interface Props {
   sources: EditSource[];
   spec: VideoSpec;
   canvas?: OutputCanvas;
+  hiddenTracks?: string[];
   onCanvasMove?: (canvas: OutputCanvas) => void;
   fps: number;
   timeUs: number;
@@ -154,7 +155,7 @@ export function ProgramMonitor(props: Props) {
   const activeClips = activeClipsAt(clips, displayTimeUs);
   const visibleClip = activeClips.video?.clip;
   const stageBackground =
-    visibleVideoTrack(activeClips) === 'video' && visibleClip?.mask
+    visibleVideoTrack(activeClips, props.hiddenTracks) === 'video' && visibleClip?.mask
       ? maskBackground(visibleClip.mask)
       : undefined;
   // 播放中跨过“接缝前一点”时播放转场音效；暂停、拖动播放头不发声。
@@ -290,7 +291,7 @@ export function ProgramMonitor(props: Props) {
   function sync(currentUs: number, shouldPlay: boolean) {
     const currentClips = latest.current.clips;
     const active = activeClipsAt(currentClips, currentUs);
-    const visible = visibleVideoTrack(active);
+    const visible = visibleVideoTrack(active, latest.current.hiddenTracks);
     const frameSeconds = 1 / latest.current.fps;
     for (const track of ALL_TRACKS) {
       const trackSlots = slotsFor(track);
@@ -361,7 +362,7 @@ export function ProgramMonitor(props: Props) {
   // 暂停时：时刻、片段或地址变化后对齐画面。
   useEffect(() => {
     if (!playing) sync(lastFrameUs(timeUs), false);
-  }, [timeUs, playing, clips, urls, playbackRate]);
+  }, [timeUs, playing, clips, urls, playbackRate, props.hiddenTracks]);
 
   // 播放循环。
   useEffect(() => {

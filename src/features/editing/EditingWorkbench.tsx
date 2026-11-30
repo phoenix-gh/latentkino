@@ -2,12 +2,20 @@ import { uiText } from '../../renderer/i18n/text';
 import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { confirmAction } from '../../renderer/dialogs';
 import { NativeSelect } from '../../components/ui/native-select';
-import { DropdownMenuItem } from '../../components/ui/dropdown-menu';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu';
 import { SplitButtonMenu } from '../../components/ui/split-button-menu';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Timeline, type TimelineState, type TimelineEditor } from '@xzdarcy/react-timeline-editor';
 import {
   Captions,
+  Eye,
+  EyeOff,
   Proportions,
   Download,
   Film,
@@ -26,6 +34,7 @@ import {
   Trash2,
   Undo2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type { Workspace, Stage } from '../../shared/domain';
 import type { EditingService } from './service';
@@ -103,6 +112,15 @@ import { assetImageChoices } from '../../shared/asset-editing';
 import { ClipProperties } from './ClipProperties';
 import { CanvasProperties } from './CanvasProperties';
 import { outputFrame, storedCanvas, type OutputCanvas } from './output-canvas';
+import {
+  VARIANT_RATIOS,
+  addVariant,
+  applyVariant,
+  removeVariant,
+  variantDocumentForRender,
+  variantRatioLabel,
+  type VariantRatio,
+} from './variants';
 import { insertBRoll } from './b-roll-placement';
 import { TransitionProperties } from './TransitionProperties';
 import { maskShapeKey, type ClipMask } from './clip-mask';
@@ -251,6 +269,9 @@ export function EditingWorkbench({
     documentRef = useRef(doc),
     loading = useRef(false),
     handledOutput = useRef('');
+  const exportQueue = useRef<
+    { variantIds: string[]; includeSubtitles: boolean; revision: number } | undefined
+  >(undefined);
   // 实时播放每帧回报时刻；界面状态按 TIME_STATE_INTERVAL_MS 节流更新，时间轴指针每帧直接移动。
   const lastTimeStateMs = useRef(0);
   // 播放头的最新时刻（秒）：播放中界面时间有节流，分割、逐帧、暂停都以这里为准。
@@ -605,32 +626,67 @@ export function EditingWorkbench({
     timeline.current?.setTime(Math.min(time, duration));
     if (time > duration) setTime(duration);
   }, [time, duration, doc?.clips]);
+  function defaultExportName(variantId?: string, includeSubtitles = true) {
+    const variant = variantId
+      ? doc?.variants?.find((item) => item.id === variantId)
+      : doc?.variants?.find((item) => item.id === doc.activeVariantId);
+    const variantSuffix = variant ? `-${variant.name.replace(':', 'x')}` : '';
+    const subtitleSuffix = includeSubtitles ? '' : '-无字幕版';
+    return `${w.video.title}${variantSuffix}${subtitleSuffix}.mp4`;
+  }
   useEffect(() => {
     const output = state?.outputs.find((o) => o.id === requested?.id);
     if (busy || !output || output.status === 'running' || handledOutput.current === output.id)
       return;
     handledOutput.current = output.id;
     setRequested(undefined);
-    setExportDialogOpen(false);
-    setExportCancelling(false);
     if (output.status === 'cancelled') {
+      exportQueue.current = undefined;
+      setExportDialogOpen(false);
+      setExportCancelling(false);
       setNotice(output.purpose === 'export' ? uiText('已取消导出。') : uiText('已取消预览。'));
       return;
     }
     if (output.status !== 'succeeded') {
+      exportQueue.current = undefined;
+      setExportDialogOpen(false);
+      setExportCancelling(false);
       setError(output.error ?? uiText('处理已中断，请重试。'));
       return;
     }
-    if (requested?.purpose === 'export' && output.fileId)
+    const queue = exportQueue.current;
+    if (requested?.purpose === 'export' && output.fileId) {
+      const nextVariantId = queue?.variantIds[0];
+      if (queue && nextVariantId) {
+        exportQueue.current = { ...queue, variantIds: queue.variantIds.slice(1) };
+      } else {
+        exportQueue.current = undefined;
+        setExportDialogOpen(false);
+        setExportCancelling(false);
+      }
       void action(async () => {
         const result = await unwrap(
           window.studio.media.saveAs({
             fileId: output.fileId!,
-            defaultName: `${w.video.title}${output.includeSubtitles === false ? '-无字幕版' : ''}.mp4`,
+            defaultName: defaultExportName(output.variantId, output.includeSubtitles ?? true),
           }),
         );
+        if (nextVariantId && state?.document) {
+          await startRenderForDocument(
+            state.document,
+            'export',
+            queue.includeSubtitles,
+            nextVariantId,
+          );
+          return;
+        }
         if (result) setNotice(uiText('成片已导出。'));
       });
+      return;
+    }
+    exportQueue.current = undefined;
+    setExportDialogOpen(false);
+    setExportCancelling(false);
   }, [state?.outputs, requested, busy]);
   async function action(
     fn: () => Promise<unknown>,
@@ -723,37 +779,26 @@ export function EditingWorkbench({
     if (result) setNotice(uiText('字幕已导出。'));
   }
 
-  async function render(purpose: 'preview' | 'export', includeSubtitles = true) {
-    const unfilled = (doc?.clips ?? []).filter(isNoteClip).length;
-    const mainClips = (doc?.clips ?? []).filter((clip) => clip.track === 'video');
-    if (unfilled && mainClips.every(isNoteClip)) {
-      setNotice(uiText('视频轨上只有剪辑占位块，请先把素材放进去。'));
-      return;
-    }
-    if (
-      unfilled &&
-      !(await confirmAction(
-        uiText(
-          '还有 {0} 个占位没有放素材，{1}时会跳过它们，继续吗？',
-          unfilled,
-          purpose === 'export' ? uiText('导出') : uiText('预览'),
-        ),
-      ))
-    )
-      return;
-    const saved = await save();
+  async function startRenderForDocument(
+    saved: EditDocument,
+    purpose: 'preview' | 'export',
+    includeSubtitles: boolean,
+    variantId?: string,
+  ) {
+    const renderDoc = variantDocumentForRender(saved, variantId);
     const output = await unwrap(
       window.studio.editing.render({
         videoId: w.video.id,
         expectedRevision: saved.revision,
         purpose,
         includeSubtitles,
+        ...(variantId ? { variantId } : {}),
         // 圆角背景的字幕在这里量好折行和宽度，导出据此画框（后台进程没法量字）。
         subtitleLayouts: measureSubtitleLayouts(
-          includeSubtitles ? (saved.subtitles ?? []) : [],
-          saved.subtitleStyle,
-          outputFrame(saved),
-          saved.translationTrack,
+          includeSubtitles ? (renderDoc.subtitles ?? []) : [],
+          renderDoc.subtitleStyle,
+          outputFrame(renderDoc),
+          renderDoc.translationTrack,
         ),
       }),
     );
@@ -766,6 +811,53 @@ export function EditingWorkbench({
       setExportDialogOpen(true);
     }
     await load();
+  }
+
+  async function confirmPlaceholderRender(purpose: 'preview' | 'export') {
+    const unfilled = (doc?.clips ?? []).filter(isNoteClip).length;
+    const mainClips = (doc?.clips ?? []).filter((clip) => clip.track === 'video');
+    if (unfilled && mainClips.every(isNoteClip)) {
+      setNotice(uiText('视频轨上只有剪辑占位块，请先把素材放进去。'));
+      return false;
+    }
+    if (
+      unfilled &&
+      !(await confirmAction(
+        uiText(
+          '还有 {0} 个占位没有放素材，{1}时会跳过它们，继续吗？',
+          unfilled,
+          purpose === 'export' ? uiText('导出') : uiText('预览'),
+        ),
+      ))
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  async function render(purpose: 'preview' | 'export', includeSubtitles = true) {
+    if (!(await confirmPlaceholderRender(purpose))) return;
+    exportQueue.current = undefined;
+    const saved = await save();
+    const variantId = saved.variants?.length ? saved.activeVariantId : undefined;
+    await startRenderForDocument(saved, purpose, includeSubtitles, variantId);
+  }
+
+  async function exportAllVariants(includeSubtitles = true) {
+    if (!(await confirmPlaceholderRender('export'))) return;
+    const saved = await save();
+    const variants = saved.variants ?? [];
+    if (variants.length <= 1) {
+      await startRenderForDocument(saved, 'export', includeSubtitles, variants[0]?.id);
+      return;
+    }
+    const [first, ...rest] = variants;
+    exportQueue.current = {
+      variantIds: rest.map((item) => item.id),
+      includeSubtitles,
+      revision: saved.revision,
+    };
+    await startRenderForDocument(saved, 'export', includeSubtitles, first.id);
   }
   // 取消导出：后台中止合成，结果变为已取消后由上面的处理关闭弹窗并提示。
   async function cancelExport() {
@@ -1241,16 +1333,60 @@ export function EditingWorkbench({
       current?.kind === 'canvas' ? current.previous : { kind: 'canvas', previous: current },
     );
   }
+  function remeasureForFrame(next: EditDocument) {
+    const nextFrame = outputFrame(next);
+    if (nextFrame.width === frame.width && nextFrame.height === frame.height) return next;
+    // 图文折行依赖输出尺寸；与画幅变更一起撤销，拖动视频时无需重新量字。
+    return {
+      ...next,
+      graphics: next.graphics?.map((graphic) => measureGraphic(graphic, nextFrame)),
+      graphicLibrary: next.graphicLibrary?.map((asset) => measureGraphic(asset, nextFrame)),
+    };
+  }
   function changeCanvas(settings: OutputCanvas) {
     if (!doc) return;
-    const next = { ...doc, canvas: storedCanvas(settings) };
-    const nextFrame = outputFrame(next);
-    if (nextFrame.width !== frame.width || nextFrame.height !== frame.height) {
-      // 图文折行依赖输出尺寸；与画幅变更一起撤销，拖动视频时无需重新量字。
-      next.graphics = doc.graphics?.map((graphic) => measureGraphic(graphic, nextFrame));
-      next.graphicLibrary = doc.graphicLibrary?.map((asset) => measureGraphic(asset, nextFrame));
-    }
+    const nextCanvas = storedCanvas(settings);
+    const variants = doc.variants?.map((variant) =>
+      variant.id === doc.activeVariantId
+        ? { ...variant, name: variantRatioLabel(doc.spec.aspectRatio, settings) }
+        : variant,
+    );
+    const next = remeasureForFrame({
+      ...doc,
+      canvas: nextCanvas,
+      ...(variants ? { variants } : {}),
+    });
     edit(next);
+  }
+  function switchEditingVariant(variantId: string) {
+    if (!doc || doc.activeVariantId === variantId) return;
+    edit(remeasureForFrame(applyVariant(doc, variantId)));
+  }
+  function addEditingVariant(ratio: VariantRatio) {
+    if (!doc) return;
+    edit(remeasureForFrame(addVariant(doc, ratio, crypto.randomUUID())));
+  }
+  function removeEditingVariant(variantId: string) {
+    if (!doc) return;
+    const target = doc.variants?.find((item) => item.id === variantId);
+    if (!target) return;
+    void confirmAction(
+      uiText('确定删除“{0}”版式吗？该版式的画布、字幕与图文排版将被移除。', target.name),
+      { confirmLabel: uiText('删除') },
+    ).then((confirmed) => {
+      if (confirmed) edit(remeasureForFrame(removeVariant(doc, variantId)));
+    });
+  }
+  function toggleTrackVisibility(rowId: string) {
+    if (!doc) return;
+    const current = doc.hiddenTracks ?? [];
+    const nextHidden = current.includes(rowId)
+      ? current.filter((item) => item !== rowId)
+      : [...current, rowId];
+    edit({
+      ...doc,
+      hiddenTracks: nextHidden.length ? nextHidden : undefined,
+    });
   }
   // 只能删除最上面一条空的图文轨，避免轨道编号错位。
   const canRemoveGraphicTrack =
@@ -1975,6 +2111,37 @@ export function EditingWorkbench({
         )}
       </div>
     );
+  const hiddenTracks = doc.hiddenTracks ?? [];
+  const isTrackHidden = (rowId: string) => hiddenTracks.includes(rowId);
+  const visiblePreviewClips = clips.filter(
+    (clip) => !isOverlayTrack(clip.track) || !isTrackHidden(clip.track),
+  );
+  const visiblePreviewGraphics = graphics.filter(
+    (item) => !isTrackHidden(`${GRAPHIC_ROW_PREFIX}${item.track ?? 1}`),
+  );
+  const renderTrackVisibilityButton = (rowId: string, label: string) => {
+    const hidden = isTrackHidden(rowId);
+    return (
+      <button
+        type="button"
+        className="edit-track-visibility"
+        data-hidden={hidden}
+        aria-label={hidden ? uiText('显示{0}轨', label) : uiText('隐藏{0}轨', label)}
+        aria-pressed={!hidden}
+        title={hidden ? uiText('当前已隐藏，点击恢复显示') : uiText('点击在当前版式隐藏此轨道')}
+        disabled={busy}
+        onClick={() => toggleTrackVisibility(rowId)}
+      >
+        {hidden ? <EyeOff size={12} /> : <Eye size={12} />}
+      </button>
+    );
+  };
+  const variants = doc.variants ?? [];
+  const currentRatio = variantRatioLabel(doc.spec.aspectRatio, doc.canvas);
+  const suggestedVariantRatio: VariantRatio = currentRatio === '9:16' ? '16:9' : '9:16';
+  const unusedVariantRatios = VARIANT_RATIOS.filter(
+    (ratio) => !variants.some((variant) => variant.name === ratio),
+  );
   return (
     <div className="workbench editing-workbench" data-preview-expanded={previewExpanded}>
       <div className="workbench-heading">
@@ -1986,6 +2153,78 @@ export function EditingWorkbench({
           </p>
         </div>
         <div className="top-actions">
+          {variants.length ? (
+            <div className="edit-variant-bar" role="group" aria-label={uiText('成片版式')}>
+              {variants.map((variant) => {
+                const isActive = variant.id === doc.activeVariantId;
+                return (
+                  <div key={variant.id} className="edit-variant-tab" data-active={isActive}>
+                    <button
+                      type="button"
+                      className="edit-variant-label"
+                      aria-pressed={isActive}
+                      disabled={busy}
+                      onClick={() => switchEditingVariant(variant.id)}
+                    >
+                      {variant.name}
+                    </button>
+                    {variants.length > 1 && (
+                      <button
+                        type="button"
+                        className="edit-variant-remove"
+                        aria-label={uiText('删除版式 {0}', variant.name)}
+                        title={uiText('删除版式 {0}', variant.name)}
+                        disabled={busy}
+                        onClick={() => void removeEditingVariant(variant.id)}
+                      >
+                        <X size={11} />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+              {unusedVariantRatios.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    disabled={busy}
+                    render={
+                      <button
+                        type="button"
+                        className="edit-variant-add"
+                        aria-label={uiText('添加版式')}
+                        title={uiText('添加其他画幅版式')}
+                      />
+                    }
+                  >
+                    <Plus size={14} />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="min-w-28"
+                    aria-label={uiText('添加版式')}
+                  >
+                    <DropdownMenuGroup>
+                      {unusedVariantRatios.map((ratio) => (
+                        <DropdownMenuItem key={ratio} onSelect={() => addEditingVariant(ratio)}>
+                          {ratio}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuGroup>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+          ) : (
+            <Button
+              small
+              disabled={busy}
+              title={uiText('共享当前时间轴，新增另一种画幅版式')}
+              onClick={() => addEditingVariant(suggestedVariantRatio)}
+            >
+              <Plus size={15} />
+              {uiText('{0} 版式', suggestedVariantRatio)}
+            </Button>
+          )}
           <Button
             small
             disabled={busy}
@@ -2051,6 +2290,12 @@ export function EditingWorkbench({
               title={uiText('导出无字幕版或字幕文件')}
               disabled={busy || !!active || !duration}
             >
+              {variants.length > 1 && (
+                <DropdownMenuItem onSelect={() => void action(() => exportAllVariants(true))}>
+                  <Download />
+                  {uiText('导出全部版式')}
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => void action(() => render('export', false))}>
                 <Film />
                 {uiText('导出无字幕版')}
@@ -2263,22 +2508,23 @@ export function EditingWorkbench({
                   onMaskMove={(centerX, centerY) =>
                     selected?.mask && patchClip({ mask: { ...selected.mask, centerX, centerY } })
                   }
-                  clips={clips}
+                  clips={visiblePreviewClips}
                   sources={state.sources}
                   spec={doc.spec}
                   canvas={doc.canvas}
+                  hiddenTracks={doc.hiddenTracks}
                   onCanvasMove={showCanvasSettings && !busy ? changeCanvas : undefined}
                   fps={doc.spec.fps}
                   timeUs={Math.round(time * 1e6)}
                   playing={playing}
                   playbackRate={playbackRate}
-                  subtitle={currentSubtitle}
+                  subtitle={isTrackHidden(SUBTITLE_ROW) ? undefined : currentSubtitle}
                   movableSubtitleId={canDragSubtitle ? selectedSubtitle.id : undefined}
                   onSubtitleMove={moveSelectedSubtitle}
-                  translation={currentTranslation}
+                  translation={isTrackHidden(TRANSLATION_ROW) ? undefined : currentTranslation}
                   subtitleStyle={doc.subtitleStyle}
                   translationTrack={doc.translationTrack}
-                  graphics={graphics}
+                  graphics={visiblePreviewGraphics}
                   graphicEditing={selectedGraphic}
                   onGraphicMove={(center) =>
                     selectedGraphic && patchGraphic({ ...selectedGraphic, center })
@@ -2553,7 +2799,13 @@ export function EditingWorkbench({
           <div className="edit-track-labels">
             <div>{labelTime(time)}</div>
             {trackRows.map((track, index) => (
-              <div key={track} data-track={track}>
+              <div
+                key={track}
+                data-track={track}
+                data-hidden={isVideoTrack(track) ? isTrackHidden(track) : undefined}
+              >
+                {isVideoTrack(track) &&
+                  renderTrackVisibilityButton(track, uiText(trackLabels[track]))}
                 <span className={`edit-track-chip ${isVideoTrack(track) ? 'video' : 'audio'}`}>
                   {uiText(trackLabels[track])}
                 </span>
@@ -2585,26 +2837,40 @@ export function EditingWorkbench({
                 )}
               </div>
             ))}
-            {graphicTracks.map((track, index) => (
-              <div key={track} className="edit-track-label-text" data-graphic-track={track}>
-                <span className="edit-track-chip graphic">
-                  {graphicTrackCount > 1 ? uiText('图文 {0}', track) : uiText('图文')}
-                </span>
-                {index === 0 && track > 1 && (
-                  <button
-                    className="edit-track-remove"
-                    disabled={busy || !canRemoveGraphicTrack}
-                    onClick={removeTopGraphicTrack}
-                    aria-label={uiText('删除图文轨 {0}', track)}
-                    title={uiText('删除这条空图文轨')}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                )}
-              </div>
-            ))}
+            {graphicTracks.map((track, index) => {
+              const rowId = `${GRAPHIC_ROW_PREFIX}${track}`;
+              const label = graphicTrackCount > 1 ? uiText('图文 {0}', track) : uiText('图文');
+              return (
+                <div
+                  key={track}
+                  className="edit-track-label-text"
+                  data-graphic-track={track}
+                  data-hidden={isTrackHidden(rowId)}
+                >
+                  {renderTrackVisibilityButton(rowId, label)}
+                  <span className="edit-track-chip graphic">{label}</span>
+                  {index === 0 && track > 1 && (
+                    <button
+                      className="edit-track-remove"
+                      disabled={busy || !canRemoveGraphicTrack}
+                      onClick={removeTopGraphicTrack}
+                      aria-label={uiText('删除图文轨 {0}', track)}
+                      title={uiText('删除这条空图文轨')}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
             {subtitleRows.map((row) => (
-              <div key={row.id} className="edit-track-label-text" data-subtitle-track={row.id}>
+              <div
+                key={row.id}
+                className="edit-track-label-text"
+                data-subtitle-track={row.id}
+                data-hidden={isTrackHidden(row.id)}
+              >
+                {renderTrackVisibilityButton(row.id, uiText(row.label))}
                 <span className="edit-track-chip subtitle">{uiText(row.label)}</span>
               </div>
             ))}

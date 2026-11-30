@@ -9,6 +9,7 @@ import {
   editVideoInput,
   generateSubtitlesInput,
   importEditMediaInput,
+  manageEditVariantsInput,
   removeEditGraphicInput,
   renderVideoInput,
   saveEditGraphicInput,
@@ -60,7 +61,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '读取剪辑时间轴与进度',
       description:
-        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：视频原规格（spec）、输出画布规格（canvas，含实际输出像素宽高）、各轨片段（秒）、成片时长、字幕条数与样式（subtitles.style / resolvedStyle / translationStyle）、后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
+        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：视频原规格（spec）、输出画布规格（canvas，含实际输出像素宽高）、多版式列表（variants / activeVariantId）与当前隐藏轨道（hiddenTracks）、各轨片段（秒）、成片时长、字幕条数与样式（subtitles.style / resolvedStyle / translationStyle）、后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
       inputSchema: editVideoInput.shape,
       annotations: READ_ONLY,
     },
@@ -93,7 +94,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '生成预览或成片',
       description:
-        '按当前剪辑工程的最新版本合成预览（preview）或正式成片（export），立即返回输出记录。字幕默认在有字幕时烧录，排版与界面导出一致。相同剪辑和选项已有完成或处理中的输出时直接返回它；同时只能处理一个。用 get_edit_timeline 轮询 outputs 的进度，完成后 path 为本机文件。时间轴上没放素材的占位块会被跳过（见 skippedNoteClips）。\nRenders preview or final export; poll get_edit_timeline for progress and the file path.',
+        '按当前剪辑工程的最新版本合成预览（preview）或正式成片（export），立即返回输出记录。支持可选 variantId 指定要导出的版式（如 16:9 或 9:16），省略时导出当前激活版式；该版式的隐藏轨道不会参与渲染。字幕默认在有字幕时烧录，排版与界面导出一致。相同剪辑和选项已有完成或处理中的输出时直接返回它；同时只能处理一个。用 get_edit_timeline 轮询 outputs 的进度，完成后 path 为本机文件。时间轴上没放素材的占位块会被跳过（见 skippedNoteClips）。\nRenders preview or final export; poll get_edit_timeline for progress and the file path.',
       inputSchema: renderVideoInput.shape,
       annotations: EDITS_CONTENT,
     },
@@ -124,13 +125,24 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
   server.registerTool(
     'update_edit_settings',
     {
-      title: '修改剪辑规格与字幕样式',
+      title: '修改剪辑规格、字幕样式与轨道显隐',
       description:
-        '修改剪辑工程的输出画布规格（canvas：画幅比例 ratio、缩放 scale、对齐位置 x/y）和字幕默认样式（subtitleStyle：原声字幕，translationSubtitleStyle：双语译文轨；支持颜色 color、背景色 background、背景不透明度 backgroundOpacity、圆角 backgroundRadius、最大宽度 maxWidth、位置 positionX/positionY）。采用局部合并：只覆盖传入字段，字段或整项传 null 可重置为默认。先用 get_edit_timeline 读取当前 spec、canvas 与字幕样式。\nUpdate output canvas spec and default subtitle/translation styles.',
+        '修改剪辑工程的输出画布规格（canvas：画幅比例 ratio、缩放 scale、对齐位置 x/y）、字幕默认样式（subtitleStyle：原声字幕，translationSubtitleStyle：双语译文轨；支持颜色 color、背景色 background、背景不透明度 backgroundOpacity、圆角 backgroundRadius、最大宽度 maxWidth、位置 positionX/positionY）以及当前版式的隐藏轨道（hiddenTracks：如 ["video2", "subtitle"]；传 null 恢复全部显示）。采用局部合并：只覆盖传入字段，字段或整项传 null 可重置为默认。先用 get_edit_timeline 读取当前 spec、canvas、variants 与字幕样式。\nUpdate output canvas spec, default subtitle/translation styles, and hidden visual tracks for the active variant.',
       inputSchema: updateEditSettingsInput.shape,
       annotations: EDITS_CONTENT,
     },
     (input) => callAsJson(dependencies, 'agent.updateEditSettings', input),
+  );
+  server.registerTool(
+    'manage_edit_variants',
+    {
+      title: '管理多版式剪辑（如 16:9 / 9:16）',
+      description:
+        '在共享同一条时间轴的前提下新增（add）、切换（switch）或删除（remove）成片版式（如同时制作 16:9 横屏与 9:16 竖屏）。每个版式独立保存自己的画布设置（canvas）、字幕默认样式（subtitleStyle / translationStyle）、图文位置与隐藏轨道（hiddenTracks）。切换版式后可用 update_edit_settings 单独调整该版式，或直接用 render_video 传入 variantId 导出指定版式。\nAdd, switch, or remove multi-aspect-ratio editing variants sharing the same timeline.',
+      inputSchema: manageEditVariantsInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.manageEditVariants', input),
   );
   server.registerTool(
     'save_edit_graphic',

@@ -51,9 +51,12 @@ export function nextClipAfter(
   return upcoming[0];
 }
 
-/** 当前显示画面的视频轨；所有视频轨都没有片段时为 undefined（黑屏）。 */
-export function visibleVideoTrack(active: ActiveClips): EditTrack | undefined {
-  return VISIBLE_ORDER.find((track) => active[track]);
+/** 当前显示画面的视频轨；所有可视视频轨都没有片段时为 undefined（黑屏）。 */
+export function visibleVideoTrack(
+  active: ActiveClips,
+  hiddenTracks?: readonly string[],
+): EditTrack | undefined {
+  return VISIBLE_ORDER.find((track) => !hiddenTracks?.includes(track) && active[track]);
 }
 
 /**

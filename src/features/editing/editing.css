@@ -29,6 +29,79 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .edit-variant-bar {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 32px;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--control-background);
+  }
+  .edit-variant-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .edit-variant-tab:hover {
+    color: var(--foreground);
+    background: var(--muted);
+  }
+  .edit-variant-tab[data-active='true'] {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .edit-variant-label {
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    line-height: 1;
+  }
+  .edit-variant-remove,
+  .edit-variant-add {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    cursor: pointer;
+  }
+  .edit-variant-remove {
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    color: inherit;
+    opacity: 0.7;
+  }
+  .edit-variant-remove:hover:not(:disabled) {
+    opacity: 1;
+    background: rgb(128 128 128 / 0.25);
+  }
+  .edit-variant-add {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+  }
+  .edit-variant-add:hover:not(:disabled) {
+    color: var(--foreground);
+    background: var(--muted);
+  }
   /* 两个工具栏有可读的宽度上限，其余空间留给监视器。画幅只约束监视器内的成片。 */
   .edit-upper {
     --edit-library-width: clamp(216px, 19%, 288px);
@@ -1943,7 +2016,7 @@
   }
   /* 轨道标签列只放色块，尽量窄，把宽度留给时间轴。 */
   .edit-track-labels {
-    width: 64px;
+    width: 80px;
     flex-shrink: 0;
     border-right: 1px solid var(--border);
     background: var(--muted);
@@ -1954,6 +2027,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    gap: 4px;
     font-size: 11px;
     border-bottom: 1px solid var(--border);
   }
@@ -2021,6 +2095,35 @@
     opacity: 1;
   }
   .edit-track-labels > div:hover .edit-track-remove:disabled {
+    opacity: 0.4;
+  }
+  .edit-track-visibility {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 4px;
+    padding: 0;
+    background: transparent;
+    color: var(--muted-foreground);
+    opacity: 0.45;
+    cursor: pointer;
+  }
+  .edit-track-labels > div:hover .edit-track-visibility,
+  .edit-track-visibility:focus-visible,
+  .edit-track-visibility[data-hidden='true'] {
+    opacity: 1;
+  }
+  .edit-track-visibility:hover:not(:disabled) {
+    color: var(--foreground);
+    background: var(--card);
+  }
+  .edit-track-visibility[data-hidden='true'] {
+    color: var(--warning);
+  }
+  .edit-track-labels > div[data-hidden='true'] .edit-track-chip {
     opacity: 0.4;
   }
   .edit-timeline-body .timeline-editor {

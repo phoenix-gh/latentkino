@@ -1,4 +1,5 @@
 import { expect, test, vi } from 'vitest';
+import { probeMedia } from '../../src/features/media/process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import type { GenerationResult } from '../../src/shared/domain';
@@ -500,6 +501,77 @@ test(
       });
       expect(removed.graphicCount).toBe(0);
       expect(editing.get(ep2.id).document.graphics ?? []).toHaveLength(0);
+    }),
+  60000,
+);
+
+test(
+  'agent 通过 manageVariants、hiddenTracks 与 render(variantId) 操作多版式剪辑',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptFirstSegment(fixture);
+      const { agent, editing } = createServices(fixture);
+      const initial = openTimeline(agent, fixture.video.id);
+      expect(initial.variants).toEqual([]);
+      expect(initial.hiddenTracks).toEqual([]);
+
+      // 新增 9:16 版式并设置竖屏隐藏轨道与字幕样式
+      const added = agent.manageVariants({
+        videoId: fixture.video.id,
+        action: 'add',
+        ratio: '9:16',
+      });
+      expect(added.variants).toHaveLength(2);
+      const portraitId = added.activeVariantId!;
+      expect(added.canvas.ratio).toBe('9:16');
+
+      const updatedPortrait = agent.updateSettings({
+        videoId: fixture.video.id,
+        hiddenTracks: ['video2', 'subtitle'],
+        subtitleStyle: { maxWidth: 0.72 },
+      });
+      expect(updatedPortrait.hiddenTracks).toEqual(['video2', 'subtitle']);
+
+      // 切回 16:9，两个版式互不覆盖
+      const switchedBack = agent.manageVariants({
+        videoId: fixture.video.id,
+        action: 'switch',
+        variantId: 'default',
+      });
+      expect(switchedBack.activeVariantId).toBe('default');
+      expect(switchedBack.hiddenTracks).toEqual([]);
+      expect(switchedBack.canvas.ratio).toBe('source');
+
+      // 直接按 variantId 渲染 9:16 版式并校验输出尺寸与 matchesCurrentEdit
+      const rendered = agent.renderVideo({
+        videoId: fixture.video.id,
+        purpose: 'export',
+        variantId: portraitId,
+      });
+      expect(rendered.output.variantId).toBe(portraitId);
+
+      for (let i = 0; i < 60; i++) {
+        const timeline = openTimeline(agent, fixture.video.id);
+        const out = timeline.outputs.find((item) => item.id === rendered.output.id);
+        if (out && out.status !== 'running') {
+          expect(out.status).toBe('succeeded');
+          expect(out.matchesCurrentEdit).toBe(true);
+          const info = await probeMedia(fixture.assets.media.resolve(out.fileId!));
+          expect(info.height).toBeGreaterThan(info.width!);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+
+      // 删除 9:16 版式后收起为单版式工程
+      const removed = agent.manageVariants({
+        videoId: fixture.video.id,
+        action: 'remove',
+        variantId: portraitId,
+      });
+      expect(removed.variants).toEqual([]);
+      expect(removed.activeVariantId).toBeNull();
+      expect(editing.get(fixture.video.id).document.variants).toBeUndefined();
     }),
   60000,
 );

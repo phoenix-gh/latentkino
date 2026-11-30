@@ -10,7 +10,15 @@ import { getProductionFlow } from '../../shared/production-flows';
 import { segmentEditIssue, type SegmentEditIssue } from '../../shared/video-progress';
 import type { StudioDb } from '../../storage/database';
 import type { ProjectService } from '../projects/service';
-import type { EditingService, SubtitleProgress } from '../editing/service';
+import { editSignature, type EditingService, type SubtitleProgress } from '../editing/service';
+import {
+  addVariant,
+  applyVariant,
+  removeVariant,
+  variantDocumentForRender,
+  variantRatioLabel,
+  type VariantRatio,
+} from '../editing/variants';
 import { isNoteClip } from '../editing/note-clips';
 import { mergeTranscribedSubtitles, type TranscribedSubtitles } from '../editing/subtitle-merge';
 import { measureSubtitleLayouts } from '../editing/subtitle-measure';
@@ -48,6 +56,7 @@ import {
   editVideoInput,
   generateSubtitlesInput,
   importEditMediaInput,
+  manageEditVariantsInput,
   removeEditGraphicInput,
   renderVideoInput,
   saveEditGraphicInput,
@@ -209,16 +218,23 @@ export class AgentEditingService {
   renderVideo(raw: unknown) {
     const input = renderVideoInput.parse(raw);
     const state = this.requireTimeline(input.videoId);
-    const hasSubtitles = (state.document.subtitles ?? []).some((subtitle) => subtitle.text.trim());
+    assert(
+      !input.variantId ||
+        state.document.variants?.some((variant) => variant.id === input.variantId),
+      'INVALID_VARIANT',
+      '指定的成片版式不存在，请先用 get_edit_timeline 查看 variants。',
+    );
+    const targetDoc = variantDocumentForRender(state.document, input.variantId);
+    const hasSubtitles = (targetDoc.subtitles ?? []).some((subtitle) => subtitle.text.trim());
     const includeSubtitles = input.includeSubtitles ?? hasSubtitles;
     // 外部 agent 没有浏览器画布，由后台按 Arial 粗体字宽表量出字幕排版，
     // 导出的折行和圆角背景与界面一致，不退回直角框。
     const subtitleLayouts = includeSubtitles
       ? measureSubtitleLayouts(
-          state.document.subtitles ?? [],
-          state.document.subtitleStyle,
-          outputFrame(state.document),
-          state.document.translationTrack,
+          targetDoc.subtitles ?? [],
+          targetDoc.subtitleStyle,
+          outputFrame(targetDoc),
+          targetDoc.translationTrack,
           measureArialBoldWidth,
         )
       : undefined;
@@ -228,6 +244,7 @@ export class AgentEditingService {
       purpose: input.purpose,
       includeSubtitles,
       subtitleLayouts,
+      ...(input.variantId ? { variantId: input.variantId } : {}),
     });
     // 占位块在成片里会被跳过，提醒 agent 时间轴上还有没放素材的地方。
     const skippedNoteClips = state.document.clips.filter(isNoteClip).length;
@@ -250,15 +267,16 @@ export class AgentEditingService {
     return this.editing.exportSubtitles({ videoId, expectedRevision: state.document.revision });
   }
 
-  /** 修改剪辑输出画布规格（画幅、缩放、位置）以及原声/译文字幕的默认样式。 */
+  /** 修改剪辑输出画布规格（画幅、缩放、位置）、原声/译文字幕默认样式以及当前版式的隐藏轨道。 */
   updateSettings(raw: unknown) {
     const input = updateEditSettingsInput.parse(raw);
     assert(
       input.canvas !== undefined ||
         input.subtitleStyle !== undefined ||
-        input.translationSubtitleStyle !== undefined,
+        input.translationSubtitleStyle !== undefined ||
+        input.hiddenTracks !== undefined,
       'MISSING_INPUT',
-      '请至少传入 canvas、subtitleStyle 或 translationSubtitleStyle 之一。',
+      '请至少传入 canvas、subtitleStyle、translationSubtitleStyle 或 hiddenTracks 之一。',
     );
     const state = this.requireTimeline(input.videoId);
     let nextDocument: EditDocument = state.document;
@@ -267,7 +285,16 @@ export class AgentEditingService {
         input.canvas === null
           ? undefined
           : storedCanvas({ ...(nextDocument.canvas ?? DEFAULT_CANVAS), ...input.canvas });
-      nextDocument = { ...nextDocument, canvas: nextCanvas };
+      const variants = nextDocument.variants?.map((variant) =>
+        variant.id === nextDocument.activeVariantId
+          ? { ...variant, name: variantRatioLabel(nextDocument.spec.aspectRatio, nextCanvas) }
+          : variant,
+      );
+      nextDocument = {
+        ...nextDocument,
+        canvas: nextCanvas,
+        ...(variants ? { variants } : {}),
+      };
     }
     if (input.subtitleStyle !== undefined) {
       const nextStyle = applySubtitleStylePatch(nextDocument.subtitleStyle, input.subtitleStyle);
@@ -291,18 +318,62 @@ export class AgentEditingService {
         },
       };
     }
+    if (input.hiddenTracks !== undefined) {
+      const nextHidden = input.hiddenTracks?.length ? [...new Set(input.hiddenTracks)] : undefined;
+      nextDocument = { ...nextDocument, hiddenTracks: nextHidden };
+    }
     const saved = this.editing.save(nextDocument);
     return {
       videoId: input.videoId,
       revision: saved.revision,
+      activeVariantId: saved.activeVariantId ?? null,
+      variants: variantSummaries(saved),
       spec: specSummary(saved),
       canvas: canvasSummary(saved),
+      hiddenTracks: saved.hiddenTracks ?? [],
       subtitleStyle: saved.subtitleStyle ?? null,
       resolvedSubtitleStyle: resolveSubtitleStyle(saved.subtitleStyle, undefined),
       translationStyle: saved.translationTrack?.style ?? null,
       resolvedTranslationStyle: saved.translationTrack
         ? resolveSubtitleStyle(saved.translationTrack.style, undefined)
         : null,
+    };
+  }
+
+  /** 新增、切换或删除多版式剪辑版式（如 16:9 与 9:16 共享时间轴，各自保存画布、样式与隐藏轨道）。 */
+  manageVariants(raw: unknown) {
+    const input = manageEditVariantsInput.parse(raw);
+    const state = this.requireTimeline(input.videoId);
+    let nextDocument: EditDocument;
+    if (input.action === 'add') {
+      assert(input.ratio, 'MISSING_RATIO', '新增版式时请传入 ratio（如 9:16）。');
+      nextDocument = addVariant(state.document, input.ratio as VariantRatio, randomUUID());
+    } else {
+      assert(input.variantId, 'MISSING_VARIANT_ID', '切换或删除版式时请传入 variantId。');
+      assert(
+        state.document.variants?.some((variant) => variant.id === input.variantId),
+        'INVALID_VARIANT',
+        '指定的版式不存在，请先用 get_edit_timeline 查看 variants。',
+      );
+      if (input.action === 'remove') {
+        assert(
+          (state.document.variants?.length ?? 0) > 1,
+          'CANNOT_REMOVE_LAST_VARIANT',
+          '至少保留一个成片版式，无法删除最后一个版式。',
+        );
+        nextDocument = removeVariant(state.document, input.variantId);
+      } else {
+        nextDocument = applyVariant(state.document, input.variantId);
+      }
+    }
+    const saved = this.editing.save(nextDocument);
+    return {
+      videoId: input.videoId,
+      revision: saved.revision,
+      activeVariantId: saved.activeVariantId ?? null,
+      variants: variantSummaries(saved),
+      canvas: canvasSummary(saved),
+      hiddenTracks: saved.hiddenTracks ?? [],
     };
   }
 
@@ -588,8 +659,11 @@ export class AgentEditingService {
       .map((output) => this.outputSummary(output, state));
     return {
       revision: document.revision,
+      activeVariantId: document.activeVariantId ?? null,
+      variants: variantSummaries(document),
       spec: specSummary(document),
       canvas: canvasSummary(document),
+      hiddenTracks: document.hiddenTracks ?? [],
       durationSeconds: seconds(programDuration(document.clips)),
       tracks,
       subtitles: {
@@ -638,9 +712,16 @@ export class AgentEditingService {
 
   /** 输出摘要；传入剪辑状态时标出它是否对应当前剪辑（剪辑改动后旧输出不再是最新）。 */
   private outputSummary(output: EditOutput, state?: EditingState) {
+    const expectedSignature = state
+      ? output.variantId &&
+        state.document.variants?.some((variant) => variant.id === output.variantId)
+        ? editSignature(variantDocumentForRender(state.document, output.variantId))
+        : state.signature
+      : undefined;
     return {
       id: output.id,
       purpose: output.purpose,
+      ...(output.variantId ? { variantId: output.variantId } : {}),
       status: output.status,
       ...(output.progress !== undefined
         ? { progress: Math.round(output.progress * 100) / 100 }
@@ -651,7 +732,7 @@ export class AgentEditingService {
       ...(state
         ? {
             matchesCurrentEdit:
-              output.signature === state.signature && output.editId === state.document.id,
+              output.signature === expectedSignature && output.editId === state.document.id,
           }
         : {}),
       ...(output.error ? { error: output.error } : {}),
@@ -694,7 +775,7 @@ function specSummary(document: EditDocument) {
   };
 }
 
-function canvasSummary(document: EditDocument) {
+function canvasSummary(document: Pick<EditDocument, 'spec' | 'canvas'>) {
   const canvas = document.canvas ?? DEFAULT_CANVAS;
   const frame = outputFrame(document);
   return {
@@ -705,6 +786,16 @@ function canvasSummary(document: EditDocument) {
     outputWidth: frame.width,
     outputHeight: frame.height,
   };
+}
+
+function variantSummaries(doc: Pick<EditDocument, 'spec' | 'activeVariantId' | 'variants'>) {
+  return (doc.variants ?? []).map((variant) => ({
+    id: variant.id,
+    name: variant.name,
+    active: variant.id === doc.activeVariantId,
+    canvas: canvasSummary({ spec: doc.spec, canvas: variant.canvas }),
+    hiddenTracks: variant.hiddenTracks ?? [],
+  }));
 }
 
 function applyGraphicLayerUpdates(

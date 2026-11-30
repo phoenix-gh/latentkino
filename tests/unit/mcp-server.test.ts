@@ -130,6 +130,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'list_prompt_fragments',
     'list_schemes',
     'list_videos',
+    'manage_edit_variants',
     'preview_template',
     'remove_edit_graphic',
     'render_video',
