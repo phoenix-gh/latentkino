@@ -525,20 +525,42 @@ export class EditingService {
       sources,
     ).filter((c) => c.outUs > c.inUs);
     const existing = this.db.list<EditDocument>('edit', videoId)[0];
-    const document: EditDocument =
-      (existing && upgradeCanvasScales(upgradeSubtitleTracks(existing))) ??
-      this.db.put(
-        'edit',
-        randomUUID(),
-        {
+    // 尚未采用任何段落前打开过剪辑页会留下空工程；段落采用后再次进入时自动按最新已采用 A-roll 回填 V1，
+    // 已有片段、字幕、图文、占位备注的工程，以及同一来源签名下手动清空的工程均不覆盖。
+    const emptyStaleEdit =
+      existing &&
+      existing.clips.length === 0 &&
+      !existing.subtitles?.length &&
+      !existing.graphics?.length &&
+      !existing.notes?.length &&
+      existing.sourceSignature !== signature &&
+      initialClips.length > 0;
+    const document: EditDocument = emptyStaleEdit
+      ? this.db.put(
+          'edit',
+          existing.id,
+          {
+            ...upgradeCanvasScales(upgradeSubtitleTracks(existing)),
+            spec: video.spec,
+            clips: positionedClips(initialClips),
+            sourceSignature: signature,
+          },
+          existing.revision,
           videoId,
-          spec: video.spec,
-          clips: positionedClips(initialClips),
-          sourceSignature: signature,
-        },
-        0,
-        videoId,
-      ).data;
+        ).data
+      : ((existing && upgradeCanvasScales(upgradeSubtitleTracks(existing))) ??
+        this.db.put(
+          'edit',
+          randomUUID(),
+          {
+            videoId,
+            spec: video.spec,
+            clips: positionedClips(initialClips),
+            sourceSignature: signature,
+          },
+          0,
+          videoId,
+        ).data);
     // 素材库显示导入的文件和当前段落的结果；旧段落的结果只在已有剪辑仍用到时保留。
     const usedSourceIds = new Set(document.clips.map((clip) => clip.sourceId));
     const visibleSources = sources.filter(

@@ -244,3 +244,26 @@ test(
     }),
   60000,
 );
+
+test(
+  '采用段落前已存在空剪辑工程，采用后再读取时间轴会自动按已采用结果回填 V1',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      const { agent, editing } = createServices(fixture);
+      // 模拟在段落尚未采用前打开过剪辑页，留下空剪辑工程。
+      const empty = editing.get(fixture.video.id);
+      expect(empty.document.clips).toEqual([]);
+
+      await adoptFirstSegment(fixture);
+      const timeline = openTimeline(agent, fixture.video.id);
+      expect(timeline.tracks.find((track) => track.track === 'video')?.clips).toHaveLength(1);
+      expect(timeline.durationSeconds).toBeGreaterThan(0);
+
+      // 同一来源签名下手动清空时间轴后，不应再自动回填。
+      const latest = editing.get(fixture.video.id).document;
+      editing.save({ ...latest, clips: [] });
+      const cleared = openTimeline(agent, fixture.video.id);
+      expect(cleared.tracks).toEqual([]);
+    }),
+  60000,
+);
