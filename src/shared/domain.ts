@@ -69,6 +69,8 @@ export interface ImageModelOptions {
   sizes?: string[];
   supportsReferences?: boolean;
   maxReferences?: number;
+  /** 同一图片接口同时执行的最大任务数，缺省为 1。 */
+  maxConcurrency?: number;
 }
 export type Mode = 'T2VA' | 'I2VA' | 'FL2VA' | 'L2VA' | 'Reference';
 export type VideoGenerationTarget =

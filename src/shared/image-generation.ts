@@ -3,11 +3,15 @@ import {
   type ImageGenerationTarget,
   type ModelConfig,
   type Project,
+  type Provider,
   type Settings,
   type VideoSpec,
 } from './domain';
 
 import { supportsModelCapability } from './model-capabilities';
+
+export const DEFAULT_IMAGE_CONCURRENCY = 1;
+export const MAX_IMAGE_CONCURRENCY = 16;
 
 export const DEFAULT_IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536', 'auto'];
 
@@ -69,6 +73,39 @@ export function imageSizePromptText(size: string): string {
 /** 新配置独立设置图片超时；旧图片模型继续沿用已有超时，不影响已创建任务快照。 */
 export function imageModelTimeoutMs(model: ModelConfig): number {
   return model.imageOptions?.timeoutMs ?? model.timeoutMs;
+}
+
+/** 单个图片接口的最大并发数；未设置或无效时回退为 1。 */
+export function imageModelConcurrency(model?: Pick<ModelConfig, 'imageOptions'>): number {
+  const value = model?.imageOptions?.maxConcurrency;
+  if (value === undefined || !Number.isInteger(value)) return DEFAULT_IMAGE_CONCURRENCY;
+  return Math.min(MAX_IMAGE_CONCURRENCY, Math.max(1, value));
+}
+
+/**
+ * 同一提供商下不同图片模型可能对应不同下游接口和限流配额，
+ * 并发桶按「提供商 + 模型」划分，互不阻塞。
+ */
+export function imageApiBucketKey(target: {
+  providerId: string;
+  modelId?: string;
+  model?: string;
+}): string {
+  const modelKey = target.modelId || target.model || '';
+  return `image-api:${target.providerId}:${modelKey}`;
+}
+
+/** 按当前设置解析该图片接口的并发上限；模型已被移除时回退为 1。 */
+export function resolveImageApiConcurrency(
+  providers: Provider[],
+  target: { providerId: string; modelId?: string; model?: string },
+): number {
+  const provider = providers.find((item) => item.id === target.providerId);
+  if (!provider) return DEFAULT_IMAGE_CONCURRENCY;
+  const model =
+    (target.modelId ? provider.models.find((item) => item.id === target.modelId) : undefined) ??
+    (target.model ? provider.models.find((item) => item.model === target.model) : undefined);
+  return imageModelConcurrency(model);
 }
 
 export function imageModelChoices(settings: Pick<Settings, 'providers'>) {

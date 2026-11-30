@@ -11,7 +11,12 @@ import type {
   ModelCapability,
 } from '../../shared/domain';
 import { Button, Field, Modal, unwrap, type ViewProps } from '../../renderer/ui';
-import { imageModelSizes, imageModelTimeoutMs } from '../../shared/image-generation';
+import {
+  imageModelConcurrency,
+  imageModelSizes,
+  imageModelTimeoutMs,
+  MAX_IMAGE_CONCURRENCY,
+} from '../../shared/image-generation';
 import { modelCapabilities, supportsModelCapability } from '../../shared/model-capabilities';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import { VideoModelOptionsEditor } from './VideoModelOptionsEditor';
@@ -556,6 +561,22 @@ function ImageModelOptionsEditor({
             onChange={(event) =>
               onChange({
                 imageOptions: { ...options, timeoutMs: Number(event.target.value) * 1000 },
+              })
+            }
+          />
+        </Field>
+        <Field
+          label={uiText('最大并发数')}
+          hint={uiText('该图片接口同时执行的任务上限（1 至 {0}），默认 1。', MAX_IMAGE_CONCURRENCY)}
+        >
+          <Input
+            type="number"
+            min={1}
+            max={MAX_IMAGE_CONCURRENCY}
+            value={imageModelConcurrency(model)}
+            onChange={(event) =>
+              onChange({
+                imageOptions: { ...options, maxConcurrency: Number(event.target.value) },
               })
             }
           />

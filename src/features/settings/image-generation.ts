@@ -9,6 +9,7 @@ import {
   imageModelSizes,
   imageModelTimeoutMs,
   isValidImageSize,
+  MAX_IMAGE_CONCURRENCY,
 } from '../../shared/image-generation';
 import { supportsModelCapability } from '../../shared/model-capabilities';
 import { isValidVideoSize, videoModelTimeoutMs } from '../../shared/video-generation';
@@ -154,6 +155,13 @@ export function validateImageModelOptions(provider: Pick<Provider, 'models'>) {
       Number.isFinite(timeoutMs) && timeoutMs >= 1000 && timeoutMs <= 1200000,
       'INVALID_TIMEOUT',
       '图片请求超时应为 1 至 1200 秒。',
+    );
+    const concurrency = model.imageOptions?.maxConcurrency;
+    assert(
+      concurrency === undefined ||
+        (Number.isInteger(concurrency) && concurrency >= 1 && concurrency <= MAX_IMAGE_CONCURRENCY),
+      'INVALID_IMAGE_CONCURRENCY',
+      `图片接口并发数应为 1 至 ${MAX_IMAGE_CONCURRENCY}。`,
     );
   }
 }

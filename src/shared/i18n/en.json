@@ -1418,6 +1418,8 @@
   "平台小时价格": "Hourly rate",
   "平视": "Eye level",
   "并发上限": "Concurrency limit",
+  "最大并发数": "Max concurrency",
+  "该图片接口同时执行的任务上限（1 至 {0}），默认 1。": "Maximum simultaneous tasks for this image API (1 to {0}), default 1.",
   "幼圆": "YouYuan",
   "应用将不再自动查询此任务，保留记录和已有结果，并解除本地再次生成的限制。此操作不会取消远端任务，服务端可能仍在执行或已经完成。": "The app will stop polling this task and allow generation again. Its record and available results will be kept. The remote task may still be running or may already have finished.",
   "应用常量": "Apply constant",

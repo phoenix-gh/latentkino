@@ -49,7 +49,13 @@ import { compileWorkflow } from '../workflows/compiler';
 import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { ComfyClient } from './comfy-client';
 import { probeMedia, probeAudioSource } from '../media/process';
-import { resolveApiImageSize, imageModelTimeoutMs } from '../../shared/image-generation';
+import {
+  imageApiBucketKey,
+  imageModelTimeoutMs,
+  resolveApiImageSize,
+  resolveImageApiConcurrency,
+} from '../../shared/image-generation';
+import { ImageApiConcurrencyTracker } from './image-api-concurrency';
 import { videoResolution } from '../../shared/video-resolution';
 import { toolMediaParameters } from '../h3-tool/rules';
 import { ImageApiJobRunner } from './image-api-runner';
@@ -95,8 +101,10 @@ export class GenerationService {
   private downloads = new Map<string, Promise<void>>();
   private ticking = false;
   private timer?: ReturnType<typeof setInterval>;
+  private unsubscribeImageConcurrency?: () => void;
   private imageApi: ImageApiJobRunner;
   private videoApi: VideoApiJobRunner;
+  private imageApiConcurrency: ImageApiConcurrencyTracker;
   constructor(
     private db: StudioDb,
     private projects: ProjectService,
@@ -107,7 +115,13 @@ export class GenerationService {
     logs?: LlmLogger,
     private runningHub?: RunningHubService,
     private colab?: ColabService,
+    imageApiConcurrency?: ImageApiConcurrencyTracker,
   ) {
+    this.imageApiConcurrency = imageApiConcurrency ?? new ImageApiConcurrencyTracker();
+    // 图片 API 任务释放槽位后立即尝试补位，不必等下一次 2 秒轮询。
+    this.unsubscribeImageConcurrency = this.imageApiConcurrency.onRelease(() => {
+      if (this.timer) void this.tick();
+    });
     // API 生图请求与文字请求写同一份控制台日志。
     this.imageApi = new ImageApiJobRunner(
       db,
@@ -141,6 +155,9 @@ export class GenerationService {
   }
   stop() {
     clearInterval(this.timer);
+    this.timer = undefined;
+    this.unsubscribeImageConcurrency?.();
+    this.unsubscribeImageConcurrency = undefined;
     this.imageApi.stop();
     this.videoApi.stop();
   }
@@ -879,20 +896,22 @@ export class GenerationService {
           continue;
         }
         if (candidate.snapshot.imageApi) {
-          // 结果不明的任务只保留待核对；它没有可执行步骤，不能阻塞同提供商的新任务或下载恢复。
+          // 结果不明的任务只保留待核对；它没有可执行步骤，不能阻塞同接口的新任务或下载恢复。
           if (!['created', 'downloading'].includes(candidate.status)) continue;
-          const apiKey = `image-api:${candidate.snapshot.imageApi.providerId}`;
-          if (this.inFlight.has(apiKey) || busy.has(apiKey)) continue;
-          busy.add(apiKey);
-          // 图片 API 可能持续数分钟，只限制同一提供商并发，不占住 ComfyUI 的轮询循环。
-          const processing = this.imageApi
+          const bucketKey = imageApiBucketKey(candidate.snapshot.imageApi);
+          const concurrency = resolveImageApiConcurrency(
+            this.settings.list().providers,
+            candidate.snapshot.imageApi,
+          );
+          if (!this.imageApiConcurrency.tryAcquire(bucketKey, candidate.id, concurrency)) continue;
+          // 按各图片接口配置的并发上限并行调度，不占住 ComfyUI 的轮询循环。
+          void this.imageApi
             .process(candidate)
             .catch(() => {
               // 常见失败由执行器持久化；兜底只记录任务标识，避免未捕获异常或认证信息泄漏。
               console.error('[图片生成] 后台任务处理异常，请查看任务记录。', candidate.id);
             })
-            .finally(() => this.inFlight.delete(apiKey));
-          this.inFlight.set(apiKey, processing);
+            .finally(() => this.imageApiConcurrency.release(candidate.id));
           continue;
         }
         const candidateServiceId = candidate.snapshot.serviceId;

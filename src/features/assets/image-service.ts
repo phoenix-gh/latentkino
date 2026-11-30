@@ -21,12 +21,15 @@ import {
   type ModelConfig,
 } from '../../shared/domain';
 import {
+  imageApiBucketKey,
   imageModelSizes,
   imageModelTimeoutMs,
+  resolveImageApiConcurrency,
   WORKFLOW_IMAGE_SIZES,
   imageSizeRatio,
   isValidImageSize,
 } from '../../shared/image-generation';
+import { ImageApiConcurrencyTracker } from '../jobs/image-api-concurrency';
 import type { AssetService } from './service';
 import type { SettingsService } from '../settings/service';
 import type { GenerationService } from '../jobs/service';
@@ -39,9 +42,14 @@ import type { ImageCreation, ImageCreationInput } from './image-types';
 export class ImageCreationService {
   private controllers = new Set<AbortController>();
   private taskControllers = new Map<string, AbortController>();
+  /** 等待图片接口并发槽位的独立创作任务，按提交顺序补位。 */
+  private pendingQueue: { id: string; bucketKey: string }[] = [];
+  private imageApiConcurrency: ImageApiConcurrencyTracker;
+  private unsubscribeConcurrency: () => void;
   cancel(creationId: string) {
     const record = this.db.require<ImageCreation>('image_creation', creationId);
     if (!isJobFollowUpActive(record)) return record;
+    this.pendingQueue = this.pendingQueue.filter((item) => item.id !== creationId);
     const saved = this.update(creationId, {
       status: 'interrupted',
       followUpStoppedAt: new Date().toISOString(),
@@ -58,7 +66,10 @@ export class ImageCreationService {
     private jobs: GenerationService,
     private notify: (event: unknown) => void,
     private logs?: LlmLogger,
+    imageApiConcurrency?: ImageApiConcurrencyTracker,
   ) {
+    this.imageApiConcurrency = imageApiConcurrency ?? new ImageApiConcurrencyTracker();
+    this.unsubscribeConcurrency = this.imageApiConcurrency.onRelease(() => this.drainQueue());
     for (const record of db.list<ImageCreation>('image_creation')) {
       if (record.followUpStoppedAt) continue;
       if (record.source === 'openai' && ['running', 'downloading'].includes(record.status)) {
@@ -227,9 +238,29 @@ export class ImageCreationService {
         );
       }
     }
+    const id = randomUUID();
+    const bucketKey =
+      input.source === 'openai'
+        ? imageApiBucketKey({
+            providerId: input.providerId!,
+            modelId: input.modelId,
+            model: imageModel?.model ?? input.model,
+          })
+        : undefined;
+    const acquired =
+      bucketKey !== undefined &&
+      this.imageApiConcurrency.tryAcquire(
+        bucketKey,
+        id,
+        resolveImageApiConcurrency(this.settings.list().providers, {
+          providerId: input.providerId!,
+          modelId: input.modelId,
+          model: imageModel?.model ?? input.model,
+        }),
+      );
     const record = this.db.put(
       'image_creation',
-      randomUUID(),
+      id,
       {
         ...input,
         model: imageModel?.model ?? input.model,
@@ -240,15 +271,38 @@ export class ImageCreationService {
           : undefined,
         contentSnapshot,
         jobId,
-        status: input.source === 'openai' ? 'running' : 'created',
+        status: acquired ? 'running' : 'created',
         fileIds: [],
         saved: {},
       },
       0,
       input.projectId,
     ).data as ImageCreation;
-    if (input.source === 'openai') void this.generate(record);
+    if (acquired) void this.generate(record);
+    else if (bucketKey) this.pendingQueue.push({ id: record.id, bucketKey });
     return record;
+  }
+  /** 有槽位空出时按提交顺序补位排队中的独立图片创作任务。 */
+  private drainQueue() {
+    if (this.disposed || !this.pendingQueue.length) return;
+    const providers = this.settings.list().providers;
+    const remaining: { id: string; bucketKey: string }[] = [];
+    for (const entry of this.pendingQueue) {
+      const current = this.db.get<ImageCreation>('image_creation', entry.id)?.data;
+      if (!current || current.status !== 'created' || current.followUpStoppedAt) continue;
+      const limit = resolveImageApiConcurrency(providers, {
+        providerId: current.providerId!,
+        modelId: current.modelId,
+        model: current.model,
+      });
+      if (this.imageApiConcurrency.tryAcquire(entry.bucketKey, current.id, limit)) {
+        const started = this.update(current.id, { status: 'running' });
+        void this.generate(started);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    this.pendingQueue = remaining;
   }
   private async generate(record: ImageCreation) {
     const controller = new AbortController();
@@ -299,6 +353,7 @@ export class ImageCreationService {
     } finally {
       this.controllers.delete(controller);
       this.taskControllers.delete(record.id);
+      this.imageApiConcurrency.release(record.id);
     }
   }
   retryDownload(creationId: string) {
@@ -442,6 +497,8 @@ export class ImageCreationService {
   }
   dispose() {
     this.disposed = true;
+    this.pendingQueue = [];
+    this.unsubscribeConcurrency();
     for (const controller of this.controllers) controller.abort();
   }
 }

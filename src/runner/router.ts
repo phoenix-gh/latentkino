@@ -57,6 +57,7 @@ import { WorkflowService } from '../features/workflows/service';
 import { deleteWorkflowConfiguration } from '../features/workflows/deletion';
 import { ComfyClient } from '../features/jobs/comfy-client';
 import { GenerationService } from '../features/jobs/service';
+import { ImageApiConcurrencyTracker } from '../features/jobs/image-api-concurrency';
 import { HistoryService } from '../features/history/service';
 import { MediaService } from '../features/media/service';
 import { CompositionService } from '../features/media/composition-service';
@@ -123,6 +124,8 @@ export function createRouter(
   const promptTemplates = new PromptTemplateService(db);
   const authoring = new AuthoringService(db, projects, settings, llm, promptTemplates);
   const workflows = new WorkflowService(db);
+  // 图片 API 并发槽位由任务队列和独立图片创作共享，按「提供商 + 模型」各自限流。
+  const imageApiConcurrency = new ImageApiConcurrencyTracker();
   const jobs = new GenerationService(
     db,
     projects,
@@ -133,6 +136,7 @@ export function createRouter(
     logs,
     runningHub,
     colab,
+    imageApiConcurrency,
   );
   const history = new HistoryService(db, projects, continuous);
   const media = new MediaService(db, assets.media);
@@ -186,7 +190,15 @@ export function createRouter(
       };
     },
   });
-  const images = new ImageCreationService(db, assets, settings, jobs, notify, logs);
+  const images = new ImageCreationService(
+    db,
+    assets,
+    settings,
+    jobs,
+    notify,
+    logs,
+    imageApiConcurrency,
+  );
   const h3Tool = new H3ToolService(db, assets.media, settings, jobs, llm, notify);
   const favorites = new FavoritesService(db, assets.media);
   const toolStoryboard = new ToolStoryboardService(db, assets.media, settings, llm, h3Tool);
