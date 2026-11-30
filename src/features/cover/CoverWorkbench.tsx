@@ -39,6 +39,7 @@ import {
 import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import { Button, unwrap } from '../../renderer/ui';
 import { confirmAction } from '../../renderer/dialogs';
+import { readEditingPreference, writeEditingPreference } from '../../renderer/editing-session';
 import { removeReferenceMention } from '../assets/reference-description';
 import { CoverAiDesignDialog } from './CoverAiDesignDialog';
 import { CoverPreviewStage } from './CoverPreviewStage';
@@ -188,6 +189,16 @@ function errorText(reason: unknown) {
   return reason instanceof Error ? reason.message : String(reason);
 }
 
+const COVER_PLATFORM_PREFERENCE_KEY = 'cover-selected-platform';
+
+/** 记住上次查看的发布渠道，切换视频或重新打开应用后保持在同一渠道。 */
+function readPreferredCoverPlatform(): CoverPlatformId {
+  const saved = readEditingPreference(COVER_PLATFORM_PREFERENCE_KEY);
+  return COVER_PLATFORM_IDS.includes(saved as CoverPlatformId)
+    ? (saved as CoverPlatformId)
+    : 'youtube';
+}
+
 function isTextInput(target: EventTarget | null) {
   return (
     target instanceof HTMLElement &&
@@ -211,7 +222,10 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
   const [imageTarget, setImageTarget] = useState<ImageGenerationTarget | undefined>();
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState('');
-  const [platform, setPlatform] = useState<CoverPlatformId>('youtube');
+  const [platform, setPlatform] = useState<CoverPlatformId>(readPreferredCoverPlatform);
+  useEffect(() => {
+    writeEditingPreference(COVER_PLATFORM_PREFERENCE_KEY, platform);
+  }, [platform]);
   const [showSafeZones, setShowSafeZones] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
