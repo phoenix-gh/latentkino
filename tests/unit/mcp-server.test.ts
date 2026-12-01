@@ -131,6 +131,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'list_prompt_fragments',
     'list_schemes',
     'list_videos',
+    'manage_edit_audio',
     'manage_edit_variants',
     'preview_template',
     'remove_edit_graphic',
@@ -171,6 +172,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(readOnly).not.toContain('update_edit_settings');
   expect(readOnly).not.toContain('save_edit_graphic');
   expect(readOnly).not.toContain('remove_edit_graphic');
+  expect(readOnly).not.toContain('manage_edit_audio');
   expect(readOnly).not.toContain('generate_subtitles');
   expect(readOnly).not.toContain('design_platform_cover');
   expect(readOnly).not.toContain('generate_cover_image');
@@ -183,6 +185,12 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     true,
   );
   expect(tools.find((tool) => tool.name === 'delete_video')?.annotations?.destructiveHint).toBe(
+    true,
+  );
+  expect(
+    tools.find((tool) => tool.name === 'manage_edit_audio')?.annotations?.destructiveHint,
+  ).toBe(true);
+  expect(tools.find((tool) => tool.name === 'manage_edit_audio')?.annotations?.destructiveHint).toBe(
     true,
   );
   expect(tools.find((tool) => tool.name === 'submit_segment_video')?.annotations).toMatchObject({

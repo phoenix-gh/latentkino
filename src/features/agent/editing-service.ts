@@ -56,6 +56,7 @@ import {
   editVideoInput,
   generateSubtitlesInput,
   importEditMediaInput,
+  manageEditAudioInput,
   manageEditVariantsInput,
   removeEditGraphicInput,
   renderVideoInput,
@@ -174,6 +175,7 @@ export class AgentEditingService {
           videoId: input.videoId,
           path: input.path,
           kind: effectiveKind,
+          title: input.title,
         });
     const imported = {
       sourceId: source.id,
@@ -241,6 +243,89 @@ export class AgentEditingService {
         volume: placedClip.volume,
       },
       revision: saved.revision,
+    };
+  }
+
+  /** 重命名或删除本集剪辑音频素材，以及修改或移除配乐/音效轨片段。 */
+  async manageAudio(raw: unknown) {
+    const input = manageEditAudioInput.parse(raw);
+    if (input.action === 'rename_source') {
+      assert(input.sourceId, 'MISSING_SOURCE_ID', '重命名音频素材时请传入 sourceId。');
+      assert(
+        input.title !== undefined,
+        'MISSING_TITLE',
+        '重命名音频素材时请传入 title（空字符串可恢复文件名）。',
+      );
+      const updated = this.editing.renameSource({
+        videoId: input.videoId,
+        sourceId: input.sourceId,
+        title: input.title,
+      });
+      return {
+        videoId: input.videoId,
+        action: input.action,
+        source: {
+          sourceId: updated.id,
+          title: updated.title,
+          ...(updated.fileName ? { fileName: updated.fileName } : {}),
+          ...(updated.customTitle ? { customTitle: updated.customTitle } : {}),
+          durationSeconds: seconds(updated.durationUs),
+        },
+      };
+    }
+    if (input.action === 'remove_source') {
+      assert(input.sourceId, 'MISSING_SOURCE_ID', '删除音频素材时请传入 sourceId。');
+      const removed = await this.editing.removeSource({
+        videoId: input.videoId,
+        sourceId: input.sourceId,
+      });
+      return {
+        videoId: input.videoId,
+        action: input.action,
+        removedSourceId: removed.sourceId,
+        removedFiles: removed.removedFiles,
+      };
+    }
+    assert(input.clipId, 'MISSING_CLIP_ID', '操作音频片段时请传入 clipId。');
+    const state = this.requireTimeline(input.videoId);
+    const document = state.document;
+    const targetClip = document.clips.find((clip) => clip.id === input.clipId);
+    assert(targetClip, 'NOT_FOUND', '时间轴上找不到指定音频片段。');
+    assert(
+      targetClip.track === 'music' || targetClip.track === 'sfx',
+      'INVALID_TRACK',
+      '只能对配乐（music）或音效（sfx）轨上的片段执行该操作。',
+    );
+    if (input.action === 'rename_clip') {
+      assert(
+        input.name !== undefined,
+        'MISSING_NAME',
+        '修改片段名称时请传入 name（空字符串可恢复素材名）。',
+      );
+      const nextName = input.name.trim() || undefined;
+      const nextClips = document.clips.map((clip) => {
+        if (clip.id !== targetClip.id) return clip;
+        const { name: _previousName, ...rest } = clip;
+        return nextName ? { ...rest, name: nextName } : rest;
+      });
+      const saved = this.editing.save({ ...document, clips: nextClips });
+      const savedClip = saved.clips.find((clip) => clip.id === targetClip.id) ?? targetClip;
+      const source = state.sources.find((item) => item.id === savedClip.sourceId);
+      return {
+        videoId: input.videoId,
+        action: input.action,
+        revision: saved.revision,
+        clip: this.clipSummary(savedClip, source),
+      };
+    }
+    const nextClips = document.clips.filter((clip) => clip.id !== targetClip.id);
+    const saved = this.editing.save({ ...document, clips: nextClips });
+    return {
+      videoId: input.videoId,
+      action: input.action,
+      revision: saved.revision,
+      removedClipId: targetClip.id,
+      track: targetClip.track,
     };
   }
 
@@ -757,6 +842,23 @@ export class AgentEditingService {
         ...(item.description ? { description: item.description } : {}),
         durationSeconds: seconds(item.durationUs),
       })),
+      audioSources: state.sources
+        .filter((source) => source.kind === 'audio')
+        .map((source) => {
+          const usedClipCount = document.clips.filter((clip) => clip.sourceId === source.id).length;
+          return {
+            sourceId: source.id,
+            title: source.title,
+            ...(source.fileName ? { fileName: source.fileName } : {}),
+            ...(source.customTitle ? { customTitle: source.customTitle } : {}),
+            durationSeconds: seconds(source.durationUs),
+            usedClipCount,
+            ...(source.sharedAssetId ? { sharedAssetId: source.sharedAssetId } : {}),
+            ...(source.audioCategory ? { audioCategory: source.audioCategory } : {}),
+            canRename: !source.segmentId && !source.sharedAssetId,
+            canRemove: !source.segmentId && !source.resultId && usedClipCount === 0,
+          };
+        }),
       outputs,
     };
   }
@@ -767,7 +869,7 @@ export class AgentEditingService {
       ...(clip.note
         ? { note: clip.note.title || clip.note.kind }
         : {
-            source: source?.title,
+            source: clip.name?.trim() || source?.title,
             segmentId: source?.segmentId,
             sourceKind: source?.kind,
             ...(source?.sharedAssetId ? { sharedAssetId: source.sharedAssetId } : {}),

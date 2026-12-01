@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { basename, join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { coverPublishTexts, MAIN_PUBLISH_LANGUAGE } from '../../shared/cover/publish';
@@ -8,7 +8,11 @@ import type { MediaStore } from '../../storage/media-store';
 import { GraphicDraftMedia, type GraphicDraftUpdate } from './graphic-draft-media';
 import { loopingApngInput, probeImagePlayback } from './animated-image-input';
 import type { ImagePlayback } from './animated-image';
-import { removeOrphanedFiles, unlinkFiles } from '../projects/project-removal';
+import {
+  removeOrphanedFiles,
+  removeRecordsAndOrphans,
+  unlinkFiles,
+} from '../projects/project-removal';
 import { assetHistoryVersions } from '../../shared/asset-editing';
 import { isAudioMediaAsset } from '../../shared/asset-content';
 import { graphicCanvasSchema, type GraphicCanvas } from './graphic-canvas';
@@ -163,6 +167,12 @@ const clipSchema = z.object({
   outUs: micros,
   startUs: micros,
   volume: z.number().min(0).max(2),
+  name: z
+    .string()
+    .trim()
+    .max(100)
+    .transform((value) => value || undefined)
+    .optional(),
   speed: z.number().min(MIN_CLIP_SPEED).max(MAX_CLIP_SPEED).optional(),
   note: z.object(noteLabelShape).optional(),
   transitionOut: z
@@ -515,7 +525,32 @@ export class EditingService {
           );
       }
     const resultVersions = segmentResultVersions(results);
+    const sharedAssetsById = new Map(
+      this.db
+        .list<Asset>('asset', project.id)
+        .filter((asset) => !asset.deletedAt)
+        .map((asset) => [asset.id, asset]),
+    );
     sources = sources.map((source) => {
+      if (source.sharedAssetId) {
+        const sharedAsset = sharedAssetsById.get(source.sharedAssetId);
+        if (sharedAsset && sharedAsset.name !== source.title) {
+          return { ...source, title: sharedAsset.name };
+        }
+        return source;
+      }
+      if (source.kind === 'audio' && !source.customTitle && !source.fileName) {
+        const originalFileName = source.title;
+        const knownTitle = this.resolveKnownMediaTitle(originalFileName);
+        if (knownTitle) {
+          return {
+            ...source,
+            title: knownTitle,
+            fileName: originalFileName,
+            customTitle: knownTitle,
+          };
+        }
+      }
       const segment = source.resultId
         ? segments.find((s) => s.adoptedResultId === source.resultId)
         : undefined;
@@ -1532,7 +1567,7 @@ export class EditingService {
       throw error;
     }
   }
-  async import(input: { videoId: string; path?: string; kind: 'video' | 'audio' }) {
+  async import(input: { videoId: string; path?: string; kind: 'video' | 'audio'; title?: string }) {
     this.projects.workspace(input.videoId);
     assert(input.path, 'INVALID_PATH');
     assert(input.kind === 'video' || input.kind === 'audio', 'INVALID_MEDIA');
@@ -1570,13 +1605,19 @@ export class EditingService {
       input.path,
       this.media.owner({ videoId: input.videoId }),
     );
+    const fileName = basename(input.path);
+    const explicitTitle = input.title?.trim().slice(0, 100) || undefined;
+    const resolvedTitle =
+      explicitTitle ?? (input.kind === 'audio' ? this.resolveKnownMediaTitle(fileName) : undefined);
     return this.db.put(
       'edit_source',
       randomUUID(),
       {
         videoId: input.videoId,
         fileId: file.id,
-        title: basename(input.path),
+        title: resolvedTitle ?? fileName,
+        fileName,
+        ...(resolvedTitle ? { customTitle: resolvedTitle } : {}),
         kind: input.kind,
         durationUs,
         hasAudio,
@@ -1586,6 +1627,101 @@ export class EditingService {
       0,
       input.videoId,
     ).data as EditSource;
+  }
+
+  /**
+   * 重命名本集本地导入的剪辑素材（如配乐、音效）；
+   * 传入空字符串时清除自定义名称，回退显示原始文件名。
+   */
+  renameSource(input: { videoId: string; sourceId: string; title: string }): EditSource {
+    const parsedTitle = z.string().trim().max(100, '名称不能超过 100 字。').parse(input.title);
+    const source = this.db.require<EditSource>('edit_source', input.sourceId);
+    assert(source.videoId === input.videoId, 'INVALID_SOURCE', '素材不属于当前视频。');
+    assert(
+      !source.segmentId && !source.sharedAssetId,
+      'INVALID_SOURCE',
+      '只有本地导入的剪辑素材可以直接重命名。',
+    );
+    const fileName = source.fileName ?? source.title;
+    const { customTitle: _previousCustomTitle, ...rest } = source;
+    const updated = this.db.put(
+      'edit_source',
+      source.id,
+      {
+        ...rest,
+        fileName,
+        title: parsedTitle || fileName,
+        ...(parsedTitle ? { customTitle: parsedTitle } : {}),
+      },
+      source.revision,
+      input.videoId,
+    ).data as EditSource;
+    this.notify({ type: 'editing.updated', payload: { videoId: input.videoId } });
+    return updated;
+  }
+
+  /**
+   * 彻底删除本集剪辑中导入的音频素材（不删除分镜生成结果；仍被时间轴引用的素材拒绝删除）。
+   * 对应媒体文件若不再被任何记录引用，会连同波形缓存与磁盘文件一起清理；仍被其他位置引用时保留文件。
+   */
+  async removeSource(input: { videoId: string; sourceId: string }) {
+    const paths = this.db.transaction(() => {
+      const source = this.db.require<EditSource>('edit_source', input.sourceId);
+      assert(source.videoId === input.videoId, 'INVALID_SOURCE', '素材不属于当前视频。');
+      assert(
+        source.kind === 'audio' && !source.segmentId && !source.resultId,
+        'INVALID_SOURCE',
+        '只能删除剪辑中导入的音频素材。',
+      );
+      const runningOutput = this.db
+        .list<EditOutput>('edit_output', input.videoId)
+        .some((output) => output.status === 'running');
+      assert(!runningOutput, 'BUSY', '成片或预览正在处理中，请等待结束后再删除素材。');
+      const document = this.db.list<EditDocument>('edit', input.videoId)[0];
+      const usedInTimeline = document?.clips.some((clip) => clip.sourceId === source.id);
+      assert(
+        !usedInTimeline,
+        'SOURCE_IN_USE',
+        '该音频仍在已保存的时间轴上使用，请先从时间轴删除对应片段并保存后再删除。',
+      );
+      const owned = this.db.subtree(source.id);
+      return removeRecordsAndOrphans(
+        this.db,
+        owned,
+        '该素材仍有任务正在处理，请等待结束后再删除。',
+      );
+    });
+    const result = await unlinkFiles(paths);
+    this.notify({ type: 'editing.updated', payload: { videoId: input.videoId } });
+    return { videoId: input.videoId, sourceId: input.sourceId, ...result };
+  }
+
+  /**
+   * 若导入的音频文件名是应用媒体库内的 UUID（如音乐制作工具生成的音频），
+   * 自动读取对应任务或共享素材的名称，避免时间轴直接显示一串 UUID 文件名。
+   */
+  private resolveKnownMediaTitle(fileName: string): string | undefined {
+    const stem = basename(fileName, extname(fileName));
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(stem)) {
+      return undefined;
+    }
+    const result = this.db
+      .list<GenerationResult>('result')
+      .find((item) => item.fileId.toLowerCase() === stem.toLowerCase());
+    if (result?.jobId) {
+      const job = this.db.get<Job>('job', result.jobId)?.data;
+      const toolTitle = job?.snapshot?.tool?.title?.trim();
+      if (toolTitle) return toolTitle;
+    }
+    const version = this.db
+      .list<AssetVersion>('asset_version')
+      .find((item) => item.fileId.toLowerCase() === stem.toLowerCase());
+    if (version?.assetId) {
+      const asset = this.db.get<Asset>('asset', version.assetId)?.data;
+      const assetName = !asset?.deletedAt ? asset?.name?.trim() : undefined;
+      if (assetName) return assetName;
+    }
+    return undefined;
   }
 
   /**

@@ -71,6 +71,16 @@ export function sourceLabel(source: Pick<EditSource, 'title' | 'version'> | unde
   return source.version ? `${source.title} · 第 ${source.version} 版` : source.title;
 }
 
+/** 时间轴与属性面板显示的片段名称：有自定义名称时优先显示，否则回退到素材名称或文件名。 */
+export function clipDisplayLabel(
+  clip: Pick<EditClip, 'name'> | undefined,
+  source: Pick<EditSource, 'title' | 'version'> | undefined,
+) {
+  const customName = clip?.name?.trim();
+  if (customName) return customName;
+  return sourceLabel(source);
+}
+
 export function groupVideoSources(
   sources: EditSource[],
   segments: SegmentSummary[],

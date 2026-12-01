@@ -14,6 +14,12 @@ export const importEditMediaInput = editVideoInput.extend({
     .min(1)
     .optional()
     .describe('本机媒体文件的绝对路径；与 sharedAssetId 二选一'),
+  title: z
+    .string()
+    .trim()
+    .max(100)
+    .optional()
+    .describe('可选；导入本机媒体时的自定义显示名称，省略时优先取关联音乐名，否则用文件名'),
   sharedAssetId: z
     .uuid()
     .optional()
@@ -262,4 +268,34 @@ export const saveEditGraphicInput = editVideoInput.extend({
 
 export const removeEditGraphicInput = editVideoInput.extend({
   graphicId: z.uuid().describe('要移除的图文 ID（来自 get_edit_timeline 的 graphics[].id）'),
+});
+
+export const manageEditAudioInput = editVideoInput.extend({
+  action: z
+    .enum(['rename_source', 'remove_source', 'rename_clip', 'remove_clip'])
+    .describe(
+      'rename_source 重命名本地导入的音频素材（传 title，空字符串回退显示文件名）；remove_source 删除未在时间轴使用的本地导入音频（清理孤立文件）；rename_clip 修改配乐/音效轨片段名称（传 name，空字符串回退素材名）；remove_clip 从时间轴移除配乐/音效片段',
+    ),
+  sourceId: z
+    .uuid()
+    .optional()
+    .describe(
+      'action=rename_source 或 remove_source 时必填（来自 get_edit_timeline.audioSources[].sourceId）',
+    ),
+  clipId: z
+    .uuid()
+    .optional()
+    .describe(
+      'action=rename_clip 或 remove_clip 时必填（来自 get_edit_timeline.tracks 中 music/sfx 片段 id）',
+    ),
+  title: z
+    .string()
+    .max(100)
+    .optional()
+    .describe('action=rename_source 时必填；传空字符串清除自定义名称并回退显示原始文件名'),
+  name: z
+    .string()
+    .max(100)
+    .optional()
+    .describe('action=rename_clip 时必填；传空字符串清除自定义片段名并回退显示素材名'),
 });

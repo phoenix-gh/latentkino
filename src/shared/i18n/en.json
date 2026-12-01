@@ -3688,5 +3688,14 @@
   "项目 BGM / 音效": "Project BGM / SFX",
   "共享音频素材：{0}": "Shared audio asset: {0}",
   "{0}\n拖到音效或配乐轨，双击插入音效轨": "{0}\nDrag to the SFX or music track, or double-click to insert on SFX",
-  "{0}\n拖到配乐或音效轨，双击插入配乐轨": "{0}\nDrag to the music or SFX track, or double-click to insert on music"
+  "{0}\n拖到配乐或音效轨，双击插入配乐轨": "{0}\nDrag to the music or SFX track, or double-click to insert on music",
+  "音频名称": "Audio name",
+  "留空显示文件名：{0}": "Leave empty to show filename: {0}",
+  "删除音频素材：{0}": "Delete audio asset: {0}",
+  "删除音频素材": "Delete audio asset",
+  "时间轴正在使用，请先删除时间轴上的片段": "In use on the timeline; remove its clips first",
+  "该音频仍在时间轴上使用，请先删除时间轴上的片段。": "This audio is still on the timeline. Remove its clips first.",
+  "该音频仍存在于已保存的剪辑中，请先保存剪辑后再删除。": "This audio is still in the saved edit. Save your edit before deleting it.",
+  "确定删除音频素材「{0}」？将从本集剪辑素材栏中移除。": "Delete audio asset “{0}”? It will be removed from this video’s editing bin.",
+  "已删除音频素材「{0}」。": "Deleted audio asset “{0}”."
 }

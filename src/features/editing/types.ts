@@ -35,6 +35,8 @@ export interface EditClip {
   outUs: number;
   startUs: number;
   volume: number;
+  /** 自定义显示名称；留空时回退到素材名称或文件名。 */
+  name?: string;
   /**
    * V1 上的剪辑占位块：没有素材（sourceId 为空），只提醒这里设计了一个环节（如冷开场），
    * 时长由 inUs–outUs 表示；放进素材替换后就是普通片段，不再带 note。
@@ -108,6 +110,10 @@ export interface EditSource extends Entity {
   videoId: string;
   fileId: string;
   title: string;
+  // 本地导入素材的原始文件名；自定义名称清空时回退显示这里。
+  fileName?: string;
+  // 本地导入素材的自定义显示名称；未设置时 title 显示文件名或自动关联的名称。
+  customTitle?: string;
   kind: 'video' | 'audio';
   durationUs: number;
   hasAudio: boolean;

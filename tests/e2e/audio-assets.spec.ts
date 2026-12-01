@@ -120,12 +120,37 @@ test('共享素材支持上传与新建 BGM/音效，并在成片剪辑中直接
       await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await expect(sharedBgm).toContainText('已用 ×1');
 
+      // 在属性面板修改配乐片段名称，清空后回退到默认素材名
+      const audioNameInput = page.getByRole('textbox', { name: '音频名称', exact: true });
+      await expect(audioNameInput).toBeVisible();
+      await audioNameInput.fill('开场轻快配乐');
+      await audioNameInput.press('Enter');
+      await expect(page.locator('.edit-timeline-clip.music')).toContainText('开场轻快配乐');
+      await audioNameInput.fill('');
+      await audioNameInput.press('Enter');
+      await expect(page.locator('.edit-timeline-clip.music')).toContainText('sunny-bgm');
+
       await sharedSfx.dblclick();
       await expect(page.locator('.edit-timeline-clip.sfx')).toHaveCount(1);
       await expect(sharedSfx).toContainText('已用 ×1');
 
       await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
+
+      // 5. 本地导入的音频素材可在素材栏中直接删除
+      await queueOpenDialog(app, { paths: [sfxPath] });
+      await page.getByRole('button', { name: '导入素材', exact: true }).click();
+      await page.getByRole('menuitem', { name: '导入音频', exact: true }).click();
+      const importedCard = page.getByLabel('音频素材：pop-sfx.wav', { exact: true });
+      await expect(importedCard).toBeVisible();
+      await importedCard.hover();
+      await page.getByRole('button', { name: '删除音频素材：pop-sfx.wav', exact: true }).click();
+      await page
+        .getByRole('alertdialog')
+        .getByRole('button', { name: '删除', exact: true })
+        .click();
+      await expect(importedCard).toHaveCount(0);
+
       expect(pageErrors).toEqual([]);
     } finally {
       await app.close();

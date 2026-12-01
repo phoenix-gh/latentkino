@@ -1,6 +1,8 @@
 import { uiText } from '../../renderer/i18n/text';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowRight, Volume2 } from 'lucide-react';
 import { Button } from '../../renderer/ui';
+import { Input } from '../../components/ui/input';
 import { PropertyFact, PropertySection, SecondsField } from './PropertyFields';
 import { sourceLabel } from './source-library';
 import {
@@ -32,6 +34,7 @@ export function ClipProperties({
   isLastMain,
   onPatch,
   onMove,
+  onRenameSource,
 }: {
   /** 已按时间轴排好位置的片段（startUs 有效）。 */
   clip: EditClip;
@@ -41,12 +44,35 @@ export function ClipProperties({
   isLastMain: boolean;
   onPatch: (patch: Partial<EditClip>) => void;
   onMove: (direction: number) => void;
+  /** 本地导入音频重命名（传空字符串时清除名称并回退到文件名）。 */
+  onRenameSource?: (title: string) => void;
 }) {
   const video = isVideoTrack(clip.track);
   const lengthUs = clipLengthUs(clip);
   const speed = clipSpeed(clip);
   const positionLabel =
     video && !isOverlayTrack(clip.track) ? uiText('时间轴位置') : uiText('开始时间（秒）');
+  const isSharedAudio = !video && Boolean(source.sharedAssetId);
+  const fallbackTitle = isSharedAudio ? sourceLabel(source) : (source.fileName ?? source.title);
+  const savedAudioName = isSharedAudio
+    ? (clip.name?.trim() ?? '')
+    : clip.name?.trim() || source.customTitle || '';
+  const [nameDraft, setNameDraft] = useState(savedAudioName);
+  useEffect(() => {
+    setNameDraft(savedAudioName);
+  }, [savedAudioName, clip.id, source.id]);
+
+  function commitAudioName() {
+    const trimmed = nameDraft.trim();
+    setNameDraft(trimmed);
+    if (trimmed === savedAudioName) return;
+    if (!isSharedAudio && onRenameSource) {
+      onRenameSource(trimmed);
+      if (clip.name) onPatch({ name: undefined });
+      return;
+    }
+    onPatch({ name: trimmed || undefined });
+  }
 
   const soundSection = (
     <PropertySection title={uiText('声音')}>
@@ -138,9 +164,30 @@ export function ClipProperties({
 
   return (
     <>
-      <p className="edit-property-name" title={uiText(sourceLabel(source))}>
-        {uiText(sourceLabel(source))}
-      </p>
+      {video ? (
+        <p className="edit-property-name" title={uiText(sourceLabel(source))}>
+          {uiText(sourceLabel(source))}
+        </p>
+      ) : (
+        <label className="edit-property-field">
+          <span>{uiText('名称')}</span>
+          <Input
+            aria-label={uiText('音频名称')}
+            maxLength={100}
+            disabled={busy}
+            value={nameDraft}
+            placeholder={
+              isSharedAudio ? fallbackTitle : uiText('留空显示文件名：{0}', fallbackTitle)
+            }
+            onChange={(event) => setNameDraft(event.target.value)}
+            onBlur={commitAudioName}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') event.currentTarget.blur();
+              if (event.key === 'Escape') setNameDraft(savedAudioName);
+            }}
+          />
+        </label>
+      )}
       <PropertyFact label={uiText('片段时长')} value={seconds(lengthUs)} />
       {soundSection}
       {video ? (

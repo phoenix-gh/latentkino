@@ -38,7 +38,7 @@
 全部段落都采用了生成结果并通过衔接检查后，本集就可以进入剪辑。`get_edit_timeline` 是入口：未就绪时它只列出哪些段落还没采用或待检查，不会创建剪辑工程；就绪后第一次读取会按已采用的 A-roll 自动铺好视频轨，之后剪辑工程独立保存，不再随段落自动重铺。
 
 1. **看时间轴。** `get_edit_timeline` 返回各轨片段（单位秒）、成片时长、字幕条数和最近的预览/成片。所有写操作都由应用读取最新修订号，不需要传 revision；用户在界面上同时编辑时，未保存的改动可能需要重新打开剪辑页。
-2. **配乐与音效。** `import_edit_media` 支持导入本机素材（`path`），也支持直接引用项目共享 BGM/音效素材（`sharedAssetId`，来自 `get_edit_timeline` 的 `sharedAudioAssets` 或 `list_assets`，不复制文件）；传 `placeAsMusic: true` 会铺到配乐轨并替换原有配乐，传 `placeAsSfx: true` 配合 `startSeconds` 可在指定时刻追加音效。
+2. **配乐与音效。** `import_edit_media` 支持导入本机素材（`path`，可选 `title` 自定义名称），也支持直接引用项目共享 BGM/音效素材（`sharedAssetId`，来自 `get_edit_timeline` 的 `sharedAudioAssets` 或 `list_assets`，不复制文件）；传 `placeAsMusic: true` 会铺到配乐轨并替换原有配乐，传 `placeAsSfx: true` 配合 `startSeconds` 可在指定时刻追加音效。已有音频素材列表见 `get_edit_timeline` 的 `audioSources`，可用 `manage_edit_audio` 重命名/删除本地导入音频素材（`rename_source` / `remove_source`），或重命名/移除配乐与音效轨片段（`rename_clip` / `remove_clip`）。
 3. **字幕。** `generate_subtitles` 在后台识别视频轨原声，可选第二行语言生成双语字幕。它立即返回，进度和失败段落在 `get_edit_timeline` 的 `subtitles.job` 中；完成后字幕轨被整体替换并保存，规则与界面上的“生成字幕”相同。
 4. **剪辑规格、多版式、轨道显隐、字幕样式与图文。** `get_edit_timeline` 同时返回原视频规格 `spec`、输出画布 `canvas`、多版式列表 `variants`（及当前 `activeVariantId`、`hiddenTracks`）、原声/译文字幕样式，以及当前时间轴上的图文列表 `graphics` 与项目共享图文 `sharedGraphics`。
    - **多版式剪辑**：调用 `manage_edit_variants`（`add` / `switch` / `remove`）可在共享同一条时间轴的前提下同时维护 `16:9` 与 `9:16` 等多个版式，每个版式独立保存自己的画布、字幕样式、图文位置与隐藏轨道。

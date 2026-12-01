@@ -66,6 +66,7 @@ import { programDisplayTimeUs } from './program-player';
 import { ClipStrip } from './ClipStrip';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import {
+  clipDisplayLabel,
   draggedSharedAudioType,
   draggedSourceKind,
   missingMainTrackClips,
@@ -1905,6 +1906,58 @@ export function EditingWorkbench({
       await load();
     }
   }
+  /** 重命名本地导入的音频素材并原地刷新来源列表，不覆盖当前未保存的时间轴草稿。 */
+  async function renameAudioSource(sourceId: string, title: string) {
+    const updated = await unwrap(
+      window.studio.editing.renameSource({ videoId: w.video.id, sourceId, title }),
+    );
+    if (!mounted.current) return;
+    setState((current) =>
+      current
+        ? {
+            ...current,
+            sources: current.sources.map((item) => (item.id === updated.id ? updated : item)),
+          }
+        : current,
+    );
+  }
+  /** 删除本集导入的音频素材：要求当前草稿与已保存时间轴均未引用，并清理撤销栈中指向该素材的旧快照。 */
+  async function removeAudioSource(target: EditSource) {
+    if (doc?.clips.some((clip) => clip.sourceId === target.id)) {
+      setNotice(uiText('该音频仍在时间轴上使用，请先删除时间轴上的片段。'));
+      return;
+    }
+    if (state?.document.clips.some((clip) => clip.sourceId === target.id)) {
+      setNotice(uiText('该音频仍存在于已保存的剪辑中，请先保存剪辑后再删除。'));
+      return;
+    }
+    const confirmed = await confirmAction(
+      uiText('确定删除音频素材「{0}」？将从本集剪辑素材栏中移除。', target.title),
+      { confirmLabel: uiText('删除') },
+    );
+    if (!confirmed) return;
+    await action(async () => {
+      await unwrap(
+        window.studio.editing.removeSource({ videoId: w.video.id, sourceId: target.id }),
+      );
+      if (!mounted.current) return;
+      setState((current) =>
+        current
+          ? {
+              ...current,
+              sources: current.sources.filter((item) => item.id !== target.id),
+            }
+          : current,
+      );
+      setPast((items) =>
+        items.filter((snapshot) => !snapshot.clips.some((clip) => clip.sourceId === target.id)),
+      );
+      setFuture((items) =>
+        items.filter((snapshot) => !snapshot.clips.some((clip) => clip.sourceId === target.id)),
+      );
+      setNotice(uiText('已删除音频素材「{0}」。', target.title));
+    });
+  }
   /** 将项目共享 BGM/音效链接为本集剪辑来源（不复制文件）并放到指定音轨。 */
   async function placeSharedAudio(
     shared: SharedAudioAsset,
@@ -2446,6 +2499,7 @@ export function EditingWorkbench({
               setThumbs((current) => ({ ...current, [sourceId]: fileId }))
             }
             onLibraryChange={changeLibrary}
+            onRemoveAudioSource={(target) => void removeAudioSource(target)}
             tab={libraryTab}
             onTabChange={setLibraryTab}
             noteCount={notes.length}
@@ -2695,6 +2749,7 @@ export function EditingWorkbench({
             />
           ) : selected && source ? (
             <ClipProperties
+              key={selected.id}
               clip={selected}
               source={source}
               busy={busy}
@@ -2702,6 +2757,7 @@ export function EditingWorkbench({
               isLastMain={mainClips.at(-1)?.id === selected.id}
               onPatch={patchClip}
               onMove={move}
+              onRenameSource={(title) => void action(() => renameAudioSource(source.id, title))}
             />
           ) : showCanvasSettings ? (
             <CanvasProperties
@@ -3136,12 +3192,13 @@ export function EditingWorkbench({
                     )}
                   </div>
                 );
+              const displayName = uiText(clipDisplayLabel(c, s));
               return (
                 <div
                   className={`edit-timeline-clip ${row.id} ${selectedId === action.id ? 'selected' : ''}`}
                   role="button"
                   tabIndex={0}
-                  aria-label={uiText('选择剪辑片段：{0}', uiText(sourceLabel(s)))}
+                  aria-label={uiText('选择剪辑片段：{0}', displayName)}
                   aria-pressed={selectedId === action.id}
                   onContextMenu={(event) => openClipMenu(event, action.id)}
                   onKeyDown={(e) => {
@@ -3159,7 +3216,7 @@ export function EditingWorkbench({
                 >
                   {c && s && <ClipStrip clip={c} source={s} pixelsPerSecond={zoom} />}
                   <span className="edit-clip-name">
-                    {uiText(sourceLabel(s))}
+                    {displayName}
                     {c?.volume === 0 && (
                       <VolumeX size={12} role="img" aria-label={uiText('静音')} />
                     )}

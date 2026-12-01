@@ -14,6 +14,7 @@ import {
   Play,
   Plus,
   SquareDashed,
+  Trash2,
   Type,
   Volume2,
   X,
@@ -57,6 +58,8 @@ interface Props {
   onThumbnail: (sourceId: string, fileId: string) => void;
   // 加入或移出素材栏；加入后返回的 Promise 结束时素材列表已刷新。
   onLibraryChange: (sourceIds: string[], inLibrary: boolean) => Promise<void>;
+  // 删除本集导入的音频素材（时间轴未使用时可用）。
+  onRemoveAudioSource?: (source: EditSource) => void;
   // 页签：视频音频素材、图文素材或剪辑占位；图文页和剪辑占位页的内容由工作台提供。
   tab: LibraryTab;
   onTabChange: (tab: LibraryTab) => void;
@@ -105,6 +108,7 @@ export function EditingSourceLibrary({
   onCollapse,
   onThumbnail,
   onLibraryChange,
+  onRemoveAudioSource,
   tab,
   onTabChange,
   graphicsPanel,
@@ -293,26 +297,81 @@ export function EditingSourceLibrary({
   }
 
   function renderAudioCards() {
-    return audioSources.map((source) => (
-      <div
-        key={source.id}
-        className="edit-source edit-source-draggable"
-        draggable={!busy}
-        onDragStart={(event) => startDrag(event, source)}
-        aria-label={uiText('音频素材：{0}', source.title)}
-        title={uiText('{0}\n拖到配乐或音效轨', source.title)}
-      >
-        <span className="edit-source-image">
-          <SourceThumbnail source={source} onImage={onThumbnail} />
-          <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
-          {/* 和视频同在一个网格里，左下角用音符标出音频素材。 */}
-          <span className="edit-source-kind" aria-hidden="true">
-            <Music size={11} />
+    return audioSources.map((source) => {
+      const usage = usageBySourceId.get(source.id) ?? 0;
+      const isPlaying = auditionFileId === source.fileId;
+      return (
+        <div
+          key={source.id}
+          className={`edit-source edit-source-draggable${isPlaying ? ' previewing' : ''}`}
+          draggable={!busy}
+          onDragStart={(event) => startDrag(event, source)}
+          aria-label={uiText('音频素材：{0}', source.title)}
+          title={uiText('{0}\n拖到配乐或音效轨', source.title)}
+        >
+          <span className="edit-source-image">
+            <SourceThumbnail source={source} onImage={onThumbnail} />
+            <span className="edit-source-duration">{labelDuration(source.durationUs)}</span>
+            {/* 和视频同在一个网格里，左下角用音符标出音频素材。 */}
+            <span className="edit-source-kind" aria-hidden="true">
+              <Music size={11} />
+            </span>
           </span>
-        </span>
-        <span className="edit-source-name">{source.title}</span>
-      </div>
-    ));
+          {usage > 0 && (
+            <button
+              type="button"
+              className="edit-source-badge edit-source-locate"
+              onClick={() => onLocate(source)}
+              aria-label={uiText('在时间轴上定位：{0}', source.title)}
+              title={
+                usage > 1
+                  ? uiText('时间轴上用了 {0} 处，点击依次定位', usage)
+                  : uiText('点击定位到时间轴上的片段')
+              }
+            >
+              {uiText('已用 ×{0}', usage)}
+            </button>
+          )}
+          <span className={`edit-source-tools${isPlaying ? ' is-visible' : ''}`}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={(event) => {
+                event.stopPropagation();
+                toggleAudition(source.fileId);
+              }}
+              aria-label={
+                isPlaying ? uiText('停止试听 {0}', source.title) : uiText('试听 {0}', source.title)
+              }
+              title={isPlaying ? uiText('停止试听') : uiText('试听')}
+            >
+              {isPlaying ? <Pause size={13} /> : <Play size={13} />}
+            </button>
+            {onRemoveAudioSource && (
+              <button
+                type="button"
+                className="edit-source-tool-danger"
+                disabled={busy || usage > 0}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  if (isPlaying) setAuditionFileId('');
+                  onRemoveAudioSource(source);
+                }}
+                aria-label={uiText('删除音频素材：{0}', source.title)}
+                title={
+                  usage > 0
+                    ? uiText('时间轴正在使用，请先删除时间轴上的片段')
+                    : uiText('删除音频素材')
+                }
+              >
+                <Trash2 size={13} />
+              </button>
+            )}
+          </span>
+          <span className="edit-source-name">{source.title}</span>
+        </div>
+      );
+    });
   }
 
   function renderSharedAudioCards() {

@@ -351,7 +351,8 @@
     opacity: 0;
   }
   .edit-source:hover .edit-source-tools,
-  .edit-source-tools:focus-within {
+  .edit-source-tools:focus-within,
+  .edit-source-tools.is-visible {
     opacity: 1;
   }
   .edit-source-tools button {
@@ -363,8 +364,15 @@
     background: rgb(0 0 0 / 0.65);
     color: #fff;
   }
-  .edit-source-tools button:hover {
+  .edit-source-tools button:hover:not(:disabled) {
     color: var(--primary);
+  }
+  .edit-source-tools .edit-source-tool-danger:hover:not(:disabled) {
+    color: #f87171;
+  }
+  .edit-source-tools button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
   /* 生成版本选择弹窗：左侧按段落列出版本，右侧预览。 */
   /* 生成版本选择弹窗：左侧按段落列出版本卡片网格，右侧大预览，两边各占一半。 */

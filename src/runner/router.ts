@@ -292,6 +292,8 @@ export function createRouter(
       adoptSegmentVideo: (input: unknown) => agentVideoCreation.adoptResult(input),
       getEditTimeline: (input: unknown) => agentEditing.getTimeline(input),
       importEditMedia: (input: unknown) => agentEditing.importMedia(input),
+      manageEditAudio: (input: unknown) =>
+        media.withExclusiveAccess(() => agentEditing.manageAudio(input)),
       generateSubtitles: (input: unknown) => agentEditing.generateSubtitles(input),
       renderVideo: (input: unknown) => agentEditing.renderVideo(input),
       cancelRender: (input: unknown) => agentEditing.cancelRender(input),
@@ -559,6 +561,19 @@ export function createRouter(
         editing.wechatPublishInfo(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
+      renameSource: (input: Parameters<EditingService['renameSource']>[0]) =>
+        editing.renameSource({
+          videoId: id(input.videoId),
+          sourceId: id(input.sourceId),
+          title: input.title,
+        }),
+      removeSource: (input: { videoId: string; sourceId: string }) =>
+        media.withExclusiveAccess(() =>
+          editing.removeSource({
+            videoId: id(input.videoId),
+            sourceId: id(input.sourceId),
+          }),
+        ),
       useSharedAudio: (input: Parameters<EditingService['useSharedAudio']>[0]) =>
         editing.useSharedAudio({
           videoId: id(input.videoId),
