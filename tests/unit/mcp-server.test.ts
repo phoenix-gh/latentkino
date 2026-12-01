@@ -190,9 +190,6 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(
     tools.find((tool) => tool.name === 'manage_edit_audio')?.annotations?.destructiveHint,
   ).toBe(true);
-  expect(tools.find((tool) => tool.name === 'manage_edit_audio')?.annotations?.destructiveHint).toBe(
-    true,
-  );
   expect(tools.find((tool) => tool.name === 'submit_segment_video')?.annotations).toMatchObject({
     readOnlyHint: false,
     idempotentHint: false,
