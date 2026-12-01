@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>YouTube Studio Upload Fixture</title>
+    <style>
+      body {
+        font:
+          14px system-ui,
+          sans-serif;
+        margin: 16px;
+      }
+      .hidden {
+        display: none;
+      }
+      tp-yt-paper-dialog#dialog {
+        display: block;
+        border: 1px solid #ccc;
+        padding: 16px;
+        margin-top: 12px;
+        background: white;
+      }
+      #textbox {
+        min-height: 28px;
+        border: 1px solid #bbb;
+        padding: 4px 8px;
+        margin: 4px 0 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <ytcp-header class="ytcpAppHeaderHost">
+      <ytcp-button class="ytcpAppHeaderCreateIcon">
+        <button id="create-btn" type="button">Create</button>
+      </ytcp-button>
+    </ytcp-header>
+
+    <div id="create-menu" class="hidden" role="menu">
+      <tp-yt-paper-item id="text-item-0" role="menuitem">Upload videos</tp-yt-paper-item>
+    </div>
+
+    <ytcp-uploads-dialog id="uploads-dialog" class="hidden">
+      <tp-yt-paper-dialog id="dialog" role="dialog">
+        <h2>Upload videos</h2>
+        <ytcp-uploads-file-picker id="ytcp-uploads-dialog-file-picker">
+          <p>Drag and drop video files to upload</p>
+          <input id="video-file-input" type="file" name="Filedata" accept="video/*,.mp4" />
+        </ytcp-uploads-file-picker>
+        <video id="video-preview" width="160" height="90" muted></video>
+
+        <div id="details-panel" class="hidden">
+          <ytcp-social-suggestions-textbox id="title-textarea">
+            <div
+              id="textbox"
+              contenteditable="true"
+              aria-label="Add a title that describes your video"
+            ></div>
+          </ytcp-social-suggestions-textbox>
+          <ytcp-social-suggestions-textbox id="description-textarea">
+            <div
+              id="textbox"
+              contenteditable="true"
+              aria-label="Tell viewers about your video"
+            ></div>
+          </ytcp-social-suggestions-textbox>
+          <ytcp-video-thumbnail-editor>
+            <input id="file-loader" type="file" accept="image/jpeg,image/png" />
+            <img id="thumb-preview" alt="Video thumbnail" width="160" height="90" />
+          </ytcp-video-thumbnail-editor>
+          <button id="publish-btn" type="button">Publish</button>
+          <span id="publishes">0</span>
+        </div>
+      </tp-yt-paper-dialog>
+    </ytcp-uploads-dialog>
+
+    <script>
+      const createBtn = document.getElementById('create-btn');
+      const createMenu = document.getElementById('create-menu');
+      const uploadItem = document.getElementById('text-item-0');
+      const uploadsDialog = document.getElementById('uploads-dialog');
+      const videoFileInput = document.getElementById('video-file-input');
+      const videoPreview = document.getElementById('video-preview');
+      const detailsPanel = document.getElementById('details-panel');
+      const thumbInput = document.getElementById('file-loader');
+      const thumbPreview = document.getElementById('thumb-preview');
+      const publishBtn = document.getElementById('publish-btn');
+      const publishes = document.getElementById('publishes');
+
+      createBtn.addEventListener('click', () => {
+        createMenu.classList.remove('hidden');
+      });
+
+      uploadItem.addEventListener('click', () => {
+        createMenu.classList.add('hidden');
+        uploadsDialog.classList.remove('hidden');
+      });
+
+      videoFileInput.addEventListener('change', () => {
+        const file = videoFileInput.files?.[0];
+        if (!file) return;
+        videoPreview.src = URL.createObjectURL(file);
+        detailsPanel.classList.remove('hidden');
+      });
+
+      thumbInput.addEventListener('change', () => {
+        const file = thumbInput.files?.[0];
+        if (!file) return;
+        thumbPreview.src = URL.createObjectURL(file);
+      });
+
+      publishBtn.addEventListener('click', () => {
+        publishes.textContent = String(Number(publishes.textContent) + 1);
+      });
+    </script>
+  </body>
+</html>

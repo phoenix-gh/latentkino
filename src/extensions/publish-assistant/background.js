@@ -3,18 +3,22 @@ const coverTypes = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', we
 const originPlatforms = {
   'https://channels.weixin.qq.com': 'wechat-channels',
   'https://member.bilibili.com': 'bilibili',
+  'https://studio.youtube.com': 'youtube',
 };
 
 function parsePublishInfo(text, expectedPlatform) {
   const isBilibili = expectedPlatform === 'bilibili';
+  const isYoutube = expectedPlatform === 'youtube';
   let info;
   try {
     info = JSON.parse(text);
   } catch {
     throw new Error(
-      isBilibili
-        ? '请先在 Studio 的「封面与发布」页切换到 B 站并复制 B 站发布 JSON。'
-        : '请先在 Studio 的「发布视频」页复制视频号发布 JSON。',
+      isYoutube
+        ? '请先在 Studio 的「封面与发布」页切换到 YouTube 并复制 YouTube 发布 JSON。'
+        : isBilibili
+          ? '请先在 Studio 的「封面与发布」页切换到 B 站并复制 B 站发布 JSON。'
+          : '请先在 Studio 的「发布视频」页复制视频号发布 JSON。',
     );
   }
   if (
@@ -23,10 +27,19 @@ function parsePublishInfo(text, expectedPlatform) {
     info.version !== 1
   ) {
     throw new Error(
-      isBilibili
-        ? '剪贴板里的内容不是 Studio 的 B 站发布 JSON（版本 1）。'
-        : '剪贴板里的内容不是 Studio 的视频号发布 JSON（版本 1）。',
+      isYoutube
+        ? '剪贴板里的内容不是 Studio 的 YouTube 发布 JSON（版本 1）。'
+        : isBilibili
+          ? '剪贴板里的内容不是 Studio 的 B 站发布 JSON（版本 1）。'
+          : '剪贴板里的内容不是 Studio 的视频号发布 JSON（版本 1）。',
     );
+  }
+  if (isYoutube) {
+    const textFields = ['title', 'description', 'videoPath', 'coverPath'];
+    if (!textFields.every((key) => typeof info[key] === 'string')) {
+      throw new Error('发布 JSON 的字段不完整，请在 Studio 重新复制。');
+    }
+    return info;
   }
   if (isBilibili) {
     const textFields = ['title', 'description', 'videoPath', 'coverPath'];
@@ -100,6 +113,14 @@ async function prepare(text, expectedPlatform) {
     readMedia(info.coverPath, coverTypes, '封面'),
     readMedia(coverPath4x3, coverTypes, '4:3 封面'),
   ]);
+  if (expectedPlatform === 'youtube') {
+    return {
+      title: info.title,
+      description: info.description,
+      video,
+      cover,
+    };
+  }
   if (expectedPlatform === 'bilibili') {
     return {
       title: info.title,

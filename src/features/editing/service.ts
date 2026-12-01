@@ -806,6 +806,38 @@ export class EditingService {
     };
   }
 
+  youtubePublishInfo(videoId: string) {
+    const video = this.db.require<Video>('video', videoId);
+    const cover = video.cover;
+    const youtubePlan = cover?.platforms?.youtube;
+    const publishTexts = cover ? coverPublishTexts(cover) : undefined;
+    const englishText = publishTexts?.en;
+    const mainText = publishTexts?.[MAIN_PUBLISH_LANGUAGE];
+    const title =
+      youtubePlan?.publishTitle.trim() ||
+      englishText?.title.trim() ||
+      mainText?.title.trim() ||
+      video.title;
+    const description = youtubePlan?.publishDescription.trim()
+      ? youtubePlan.publishDescription
+      : englishText?.description.trim()
+        ? englishText.description
+        : (mainText?.description ?? '');
+    const adoptedByRatio = youtubePlan?.adoptedFileIdsByRatio;
+    const coverPath = this.publishFilePath(
+      adoptedByRatio?.['16:9'] ?? youtubePlan?.adoptedFileId ?? cover?.adoptedFileId,
+    );
+    return {
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'youtube',
+      title,
+      description,
+      videoPath: this.resolvePublishedVideoPath(videoId, bilibiliTargetPriority),
+      coverPath,
+    };
+  }
+
   private resolvePublishedVideoPath(
     videoId: string,
     priority: (target: EditRenderTarget) => number,

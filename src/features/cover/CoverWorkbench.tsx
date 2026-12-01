@@ -844,14 +844,21 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
   }
 
   function copyPublishInfo() {
-    const isBilibili = platform === 'bilibili';
+    const targetPlatform = platform;
     return runAction('copy-publish', async () => {
-      const info = isBilibili
-        ? await unwrap(window.studio.editing.bilibiliPublishInfo({ videoId: video.id }))
-        : await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
+      const info =
+        targetPlatform === 'youtube'
+          ? await unwrap(window.studio.editing.youtubePublishInfo({ videoId: video.id }))
+          : targetPlatform === 'bilibili'
+            ? await unwrap(window.studio.editing.bilibiliPublishInfo({ videoId: video.id }))
+            : await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
       await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
       const messages = [
-        isBilibili ? uiText('已复制 B 站发布 JSON。') : uiText('已复制视频号发布 JSON。'),
+        targetPlatform === 'youtube'
+          ? uiText('已复制 YouTube 发布 JSON。')
+          : targetPlatform === 'bilibili'
+            ? uiText('已复制 B 站发布 JSON。')
+            : uiText('已复制视频号发布 JSON。'),
       ];
       if (!info.videoPath)
         messages.push(uiText('要带上成片路径，请先在「成片剪辑」导出当前版本。'));
@@ -952,7 +959,11 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
             onClick={() => void copyPublishInfo()}
           >
             <Copy size={15} />
-            {platform === 'bilibili' ? uiText('复制 B 站发布 JSON') : uiText('复制视频号发布 JSON')}
+            {platform === 'youtube'
+              ? uiText('复制 YouTube 发布 JSON')
+              : platform === 'bilibili'
+                ? uiText('复制 B 站发布 JSON')
+                : uiText('复制视频号发布 JSON')}
           </Button>
         </div>
       </div>

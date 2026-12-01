@@ -6,7 +6,7 @@ import { createFrameFixture } from '../helpers/continuous-fixture';
 
 const origin = 'https://member.bilibili.com';
 const publishUrl = origin + '/platform/upload/video/frame';
-const extensionDirectory = resolve('src/extensions/wechat-channels');
+const extensionDirectory = resolve('src/extensions/publish-assistant');
 const formFixture = resolve('tests/fixtures/bilibili-publish.html');
 
 async function extensionClipboard(page: Page) {

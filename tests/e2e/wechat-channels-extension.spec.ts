@@ -6,7 +6,7 @@ import { createFrameFixture } from '../helpers/continuous-fixture';
 
 const origin = 'https://channels.weixin.qq.com';
 const publishUrl = origin + '/platform/post/create';
-const extensionDirectory = resolve('src/extensions/wechat-channels');
+const extensionDirectory = resolve('src/extensions/publish-assistant');
 
 // 拦截测试站点的页面响应，使用真实扩展、文件权限、媒体解码和上传控件。测试数据不会发到微信。
 const formFixture = resolve('tests/fixtures/wechat-channels-publish.html');

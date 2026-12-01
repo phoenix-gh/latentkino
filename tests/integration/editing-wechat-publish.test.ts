@@ -275,3 +275,75 @@ test('B 站发布信息优先选用 16:9 横版成片、专属封面，并从其
       assets.media.resolve(portraitFile.id),
     );
   }));
+
+test('YouTube 发布信息优先选用 16:9 横版成片、专属标题简介与封面', async () =>
+  withContinuousFixture(async (fixture) => {
+    const { db, projects, video, assets } = fixture;
+    const editor = new EditingService(db, projects, assets.media, () => {});
+    const initial = editor.get(video.id).document;
+    const withPortrait = addVariant(initial, '9:16', 'variant-9x16');
+    const landscapeVariantId = withPortrait.variants![0].id;
+    const saved = editor.save(applyVariant(withPortrait, 'variant-9x16'));
+    const landscapeSignature = editSignature(variantDocumentForRender(saved, landscapeVariantId));
+    const landscapeFile = await assets.media.writeBuffer(Buffer.from('yt-16x9'), '.mp4');
+    const ytCover = await assets.media.writeBuffer(Buffer.from('yt-cover'), '.png');
+
+    const stored = db.require<typeof video>('video', video.id);
+    db.put(
+      'video',
+      video.id,
+      {
+        ...stored,
+        cover: {
+          scene: '',
+          characterNames: [],
+          headlines: [],
+          headline: { text: '', emphasis: [] },
+          layout: 'bottom',
+          platforms: {
+            youtube: {
+              aspectRatio: '16:9',
+              style: 'impact',
+              scene: '',
+              characterNames: [],
+              headline: { text: 'STARRY ROOM', emphasis: [] },
+              headlines: [],
+              layout: 'bottom',
+              publishTitle: 'Rainy Day Indoor Camping: Starry Room Story',
+              publishDescription: 'A cozy slow English story for kids.\nSubscribe for more!',
+              adoptedFileId: ytCover.id,
+            },
+          },
+        },
+      },
+      stored.revision,
+    );
+
+    db.put(
+      'edit_output',
+      randomUUID(),
+      {
+        videoId: video.id,
+        editId: saved.id,
+        editRevision: saved.revision,
+        variantId: landscapeVariantId,
+        signature: landscapeSignature,
+        purpose: 'export',
+        status: 'succeeded',
+        includeSubtitles: true,
+        fileId: landscapeFile.id,
+      },
+      0,
+      video.id,
+    );
+
+    expect(editor.youtubePublishInfo(video.id)).toEqual({
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'youtube',
+      title: 'Rainy Day Indoor Camping: Starry Room Story',
+      description: 'A cozy slow English story for kids.\nSubscribe for more!',
+      videoPath: assets.media.resolve(landscapeFile.id),
+      coverPath: assets.media.resolve(ytCover.id),
+    });
+  }));

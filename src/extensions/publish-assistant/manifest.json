@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "MK Video Studio · 多平台发布",
-  "version": "1.1.0",
+  "name": "MK Video Studio · 发布助手",
+  "version": "1.2.0",
   "minimum_chrome_version": "148",
-  "description": "在视频号助手、B 站创作中心中，从 MK Video Studio 剪贴板填写发布资料和选择本机媒体。",
+  "description": "在视频号助手、B 站创作中心、YouTube Studio 中，从 MK Video Studio 剪贴板填写发布资料和选择本机媒体。",
   "permissions": ["clipboardRead"],
   "host_permissions": ["file:///*"],
   "message_serialization": "structured_clone",
@@ -17,6 +17,11 @@
     {
       "matches": ["https://member.bilibili.com/*"],
       "js": ["bilibili.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://studio.youtube.com/*"],
+      "js": ["youtube.js"],
       "run_at": "document_idle"
     }
   ]

@@ -100,6 +100,7 @@ test('更多导出：保存 SRT、取消保存、导出无字幕版，保留字�
         };
         return capture;
       });
+      await page.getByRole('tab', { name: '视频号', exact: true }).click();
       const copyButton = page.getByRole('button', { name: '复制视频号发布 JSON' });
       await page.getByLabel('发布标题（简体中文）').fill(shortTitle);
       await page.getByLabel('视频简介（简体中文）').fill(description);
