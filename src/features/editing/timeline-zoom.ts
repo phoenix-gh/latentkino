@@ -4,6 +4,7 @@
 export const MIN_ZOOM = 10;
 export const MAX_ZOOM = 150;
 export const DEFAULT_ZOOM = 80;
+export const ZOOM_STEP = 5;
 
 function zoomKey(videoId: string) {
   return `editing.timelineZoom.${videoId}`;
@@ -11,6 +12,32 @@ function zoomKey(videoId: string) {
 
 export function clampZoom(zoom: number) {
   return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
+}
+
+/** 按滚轮方向缩放时间轴：向上（deltaY < 0）放大，向下（deltaY > 0）缩小，步长对齐滑块刻度。 */
+export function zoomByWheel(currentZoom: number, deltaY: number) {
+  if (!Number.isFinite(deltaY) || deltaY === 0) return clampZoom(currentZoom);
+  const step = Math.max(ZOOM_STEP, Math.round((currentZoom * 0.15) / ZOOM_STEP) * ZOOM_STEP);
+  const next = deltaY < 0 ? currentZoom + step : currentZoom - step;
+  return clampZoom(next);
+}
+
+/** 缩放后保持鼠标指向的时间点停在原屏幕位置，避免时间轴突然漂移。 */
+export function scrollLeftForZoomAnchor(input: {
+  currentZoom: number;
+  nextZoom: number;
+  scrollLeft: number;
+  pointerX: number;
+  startLeft: number;
+}) {
+  const clampedPointerX = Math.max(0, input.pointerX);
+  const contentX = input.scrollLeft + clampedPointerX - input.startLeft;
+  if (contentX <= 0 || input.currentZoom <= 0) return 0;
+  const anchorSeconds = contentX / input.currentZoom;
+  return Math.max(
+    0,
+    Math.round(input.startLeft + anchorSeconds * input.nextZoom - clampedPointerX),
+  );
 }
 
 export function readTimelineZoom(videoId: string) {

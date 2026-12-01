@@ -147,9 +147,12 @@ import { ExportProgressDialog } from './ExportProgressDialog';
 import {
   MAX_ZOOM,
   MIN_ZOOM,
+  ZOOM_STEP,
   clampZoom,
   readTimelineZoom,
+  scrollLeftForZoomAnchor,
   writeTimelineZoom,
+  zoomByWheel,
 } from './timeline-zoom';
 
 type State = ReturnType<EditingService['get']>;
@@ -200,6 +203,7 @@ const TIMELINE_START_LEFT = 10;
 const MEDIA_ROW_HEIGHT = 64;
 const TEXT_ROW_HEIGHT = 28;
 const TIME_STATE_INTERVAL_MS = 100;
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 export function EditingWorkbench({
   workspace: w,
   onStage,
@@ -269,6 +273,10 @@ export function EditingWorkbench({
   const timelineBody = useRef<HTMLDivElement>(null);
   // 时间轴组件不提供读取横向滚动的方法，通过 onScroll 记录，用于换算拖放落点。
   const timelineScrollLeft = useRef(0);
+  // 供滚轮缩放监听读取最新缩放值，以及在缩放重绘后把滚动条对齐到指针锚点。
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const pendingZoomScrollLeft = useRef<number | undefined>(undefined);
   const timeline = useRef<TimelineState>(null),
     mounted = useRef(true),
     documentRef = useRef(doc),
@@ -554,9 +562,6 @@ export function EditingWorkbench({
             next.document.clips[0]?.id ??
             '',
         );
-        const savedTime = Number(readEditingPreference(`editing-position:${w.video.id}`));
-        if (Number.isFinite(savedTime) && savedTime >= 0)
-          setTime(Math.min(savedTime, programDuration(next.document.clips) / 1e6));
       }
     }
     return next;
@@ -607,16 +612,37 @@ export function EditingWorkbench({
     if (!doc || !state) return;
     if (!showCanvasSettings)
       writeEditingPreference(`editing-selected-clip:${w.video.id}`, selectedId);
-    writeEditingPreference(`editing-position:${w.video.id}`, String(time));
-  }, [doc, state, selectedId, time, w.video.id, showCanvasSettings]);
-  // 时间轴只有横向内容，普通鼠标滚轮（纵向）在这里改为左右滚动；触控板横扫和 Shift+滚轮
-  // 本身就是横向，交给浏览器处理。需要非被动监听才能阻止外层页面跟着上下滚动。
+  }, [doc, state, selectedId, w.video.id, showCanvasSettings]);
+  // 时间轴只有横向内容：Ctrl/Cmd+滚轮用于缩放时间轴（以指针处时间点为锚点）；
+  // 普通鼠标滚轮（纵向）改为左右滚动；触控板横扫和 Shift+滚轮本身就是横向，交给浏览器处理。
+  // 需要非被动监听才能阻止浏览器缩放或外层页面跟着上下滚动。
   const timelineReady = Boolean(doc && state);
   useEffect(() => {
     const body = timelineBody.current;
     if (!timelineReady || !body) return;
-    const scrollTimelineByWheel = (event: WheelEvent) => {
-      if (event.ctrlKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+    const handleTimelineWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        event.preventDefault();
+        const currentZoom = zoomRef.current;
+        const nextZoom = zoomByWheel(currentZoom, event.deltaY);
+        if (nextZoom === currentZoom) return;
+        const editArea = body.querySelector('.timeline-editor-edit-area');
+        if (editArea) {
+          const pointerX = event.clientX - editArea.getBoundingClientRect().left;
+          pendingZoomScrollLeft.current = scrollLeftForZoomAnchor({
+            currentZoom,
+            nextZoom,
+            scrollLeft: timelineScrollLeft.current,
+            pointerX,
+            startLeft: TIMELINE_START_LEFT,
+          });
+        }
+        zoomRef.current = nextZoom;
+        setZoom(nextZoom);
+        writeTimelineZoom(w.video.id, nextZoom);
+        return;
+      }
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
       // 滚轮按行滚动时 deltaY 是行数，换算成像素。
       const pixels =
@@ -627,9 +653,21 @@ export function EditingWorkbench({
       const scrollLeft = Math.min(maxScrollLeft, Math.max(0, timelineScrollLeft.current + pixels));
       timeline.current?.setScrollLeft(scrollLeft);
     };
-    body.addEventListener('wheel', scrollTimelineByWheel, { passive: false });
-    return () => body.removeEventListener('wheel', scrollTimelineByWheel);
-  }, [timelineReady]);
+    body.addEventListener('wheel', handleTimelineWheel, { passive: false });
+    return () => body.removeEventListener('wheel', handleTimelineWheel);
+  }, [timelineReady, w.video.id]);
+  useEffect(() => {
+    const targetScrollLeft = pendingZoomScrollLeft.current;
+    if (targetScrollLeft === undefined) return;
+    pendingZoomScrollLeft.current = undefined;
+    const grid = timelineBody.current?.querySelector(
+      '.timeline-editor-edit-area .ReactVirtualized__Grid',
+    );
+    const maxScrollLeft = grid ? Math.max(0, grid.scrollWidth - grid.clientWidth) : Infinity;
+    const boundedScrollLeft = Math.min(maxScrollLeft, Math.max(0, targetScrollLeft));
+    timelineScrollLeft.current = boundedScrollLeft;
+    timeline.current?.setScrollLeft(boundedScrollLeft);
+  }, [zoom]);
   useEffect(() => {
     timeline.current?.setTime(Math.min(time, duration));
     if (time > duration) setTime(duration);
@@ -1999,6 +2037,15 @@ export function EditingWorkbench({
     edit({ ...currentDoc, clips: result.clips });
     selectItem(result.clipId);
   }
+  /** 按档位加快或减慢预览播放倍速（仅影响本次预览，不改变片段速度或导出）。 */
+  function stepPlaybackRate(delta: -1 | 1) {
+    setPlaybackRate((current) => {
+      const currentIndex = PLAYBACK_RATES.indexOf(current as (typeof PLAYBACK_RATES)[number]);
+      const baseIndex = currentIndex === -1 ? PLAYBACK_RATES.indexOf(1) : currentIndex;
+      const nextIndex = Math.max(0, Math.min(PLAYBACK_RATES.length - 1, baseIndex + delta));
+      return PLAYBACK_RATES[nextIndex];
+    });
+  }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       // 弹窗内的空格、删除和撤销属于弹窗交互，不能穿透操作背后的剪辑草稿。
@@ -2016,6 +2063,15 @@ export function EditingWorkbench({
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         void action(save);
+      } else if (
+        (e.ctrlKey || e.metaKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !showSourceMonitor &&
+        (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        stepPlaybackRate(e.key === 'ArrowRight' ? 1 : -1);
       } else if (e.key === 'Delete') remove();
       else if (e.ctrlKey || e.metaKey || e.altKey || showSourceMonitor) return;
       else if (e.key === ' ') {
@@ -2891,7 +2947,7 @@ export function EditingWorkbench({
               value={playbackRate}
               onChange={(event) => setPlaybackRate(Number(event.target.value))}
             >
-              {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+              {PLAYBACK_RATES.map((rate) => (
                 <option key={rate} value={rate}>
                   {rate}×
                 </option>
@@ -2904,7 +2960,7 @@ export function EditingWorkbench({
               type="range"
               min={MIN_ZOOM}
               max={MAX_ZOOM}
-              step={5}
+              step={ZOOM_STEP}
               value={zoom}
               onChange={(e) => changeZoom(Number(e.target.value))}
             />

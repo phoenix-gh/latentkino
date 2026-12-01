@@ -238,19 +238,9 @@ export default function App() {
   function navigate(next: () => void) {
     guard.current ? guard.current(next) : next();
   }
-  /** 焦点在项目视频列表内时，用 W/A/上/左 切上一集，S/D/下/右 切下一集。 */
-  function handleVideoListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.metaKey || event.ctrlKey || event.altKey || videos.length < 2) return;
-    const key = event.key.toLowerCase();
-    const delta =
-      key === 'w' || key === 'a' || key === 'arrowup' || key === 'arrowleft'
-        ? -1
-        : key === 's' || key === 'd' || key === 'arrowdown' || key === 'arrowright'
-          ? 1
-          : 0;
-    if (!delta) return;
-    event.preventDefault();
-    if (busy) return;
+  /** 切换到上一集或下一集；在列表内按键时保留列表焦点，全局快捷键只滚动定位。 */
+  function switchAdjacentVideo(delta: -1 | 1, focusListButton: boolean) {
+    if (busy || videos.length < 2) return;
     const currentIndex = videos.findIndex((item) => item.id === workspace?.video.id);
     const nextIndex = (currentIndex === -1 ? 0 : currentIndex) + delta;
     if (nextIndex < 0 || nextIndex >= videos.length) return;
@@ -258,11 +248,36 @@ export default function App() {
     navigate(() => {
       const nextButton =
         videoListRef.current?.querySelectorAll<HTMLButtonElement>('button')[nextIndex];
-      nextButton?.focus();
+      if (focusListButton) nextButton?.focus();
       nextButton?.scrollIntoView({ block: 'nearest' });
       void run(() => openVideo(target.id));
     });
   }
+  /** 焦点在项目视频列表内时，用上下方向键切换上一集或下一集。 */
+  function handleVideoListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || videos.length < 2)
+      return;
+    const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (!delta) return;
+    event.preventDefault();
+    switchAdjacentVideo(delta, true);
+  }
+  // 仅在制作步骤页面（创意与脚本、素材准备、分镜/视频创作、成片剪辑、封面发布）启用全局 Ctrl+↑/↓ 切换视频。
+  // 使用捕获阶段，避免页面内局部控件 stopPropagation 后吞掉全局切集快捷键。
+  useEffect(() => {
+    const handleGlobalVideoSwitch = (event: KeyboardEvent) => {
+      if (navigationScope !== 'project' || page !== 'workspace' || !workspace) return;
+      if (modal || document.querySelector('[data-dialog-layer][data-open]')) return;
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+      if (!delta) return;
+      event.preventDefault();
+      event.stopPropagation();
+      switchAdjacentVideo(delta, false);
+    };
+    window.addEventListener('keydown', handleGlobalVideoSwitch, true);
+    return () => window.removeEventListener('keydown', handleGlobalVideoSwitch, true);
+  }, [navigationScope, page, workspace, modal, busy, videos]);
   function switchNavigationScope(scope: 'project' | 'tools') {
     navigate(() => {
       setNavigationScope(scope);
@@ -451,7 +466,7 @@ export default function App() {
                 ref={videoListRef}
                 className="video-nav"
                 onKeyDown={handleVideoListKeyDown}
-                title={uiText('聚焦列表后可用 W/A/S/D 切换上一集或下一集')}
+                title={uiText('在制作步骤页面可用 Ctrl + ↑/↓ 切换上一集或下一集')}
               >
                 {videos.map((v, i) => (
                   <button

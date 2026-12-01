@@ -2998,7 +2998,7 @@
   "请选择支持 {0} 的视频模型或工作流。": "Choose a video model or workflow that supports {0}.",
   "请选择生成段。": "Select a segment to generate.",
   "请选择目标资产": "Select target asset",
-  "聚焦列表后可用 W/A/S/D 切换上一集或下一集": "When focused, press W/A/S/D to switch to the previous or next video",
+  "在制作步骤页面可用 Ctrl + ↑/↓ 切换上一集或下一集": "Press Ctrl + Up/Down in production step pages to switch to the previous or next video",
   "请选择语音工作流": "Select a speech workflow",
   "请通过右上角返回创意开发，确认完整内容并更新段落规划后开始生成。": "Return to Creative development at the top right, confirm the full description, and update the plan before generating.",
   "请通过桌面应用打开工作台。": "Open the workspace in the desktop app.",

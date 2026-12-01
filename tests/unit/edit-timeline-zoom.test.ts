@@ -2,8 +2,11 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   DEFAULT_ZOOM,
   MAX_ZOOM,
+  MIN_ZOOM,
   readTimelineZoom,
+  scrollLeftForZoomAnchor,
   writeTimelineZoom,
+  zoomByWheel,
 } from '../../src/features/editing/timeline-zoom';
 
 function memoryStorage() {
@@ -46,5 +49,36 @@ describe('timeline zoom preference', () => {
     });
     expect(readTimelineZoom('v1')).toBe(DEFAULT_ZOOM);
     expect(() => writeTimelineZoom('v1', 100)).not.toThrow();
+  });
+
+  test('zooms in on wheel up and out on wheel down within bounds', () => {
+    expect(zoomByWheel(DEFAULT_ZOOM, -100)).toBe(90);
+    expect(zoomByWheel(DEFAULT_ZOOM, 100)).toBe(70);
+    expect(zoomByWheel(DEFAULT_ZOOM, 0)).toBe(DEFAULT_ZOOM);
+    expect(zoomByWheel(MIN_ZOOM, -100)).toBe(15);
+    expect(zoomByWheel(MIN_ZOOM, 100)).toBe(MIN_ZOOM);
+    expect(zoomByWheel(MAX_ZOOM, -100)).toBe(MAX_ZOOM);
+  });
+
+  test('keeps the hovered timestamp aligned under the pointer when zooming', () => {
+    const startLeft = 20;
+    const pointerX = startLeft + 8 * 80;
+    const nextScrollLeft = scrollLeftForZoomAnchor({
+      currentZoom: 80,
+      nextZoom: 90,
+      scrollLeft: 0,
+      pointerX,
+      startLeft,
+    });
+    expect(nextScrollLeft).toBe(80);
+    expect(
+      scrollLeftForZoomAnchor({
+        currentZoom: 80,
+        nextZoom: 90,
+        scrollLeft: 0,
+        pointerX: 10,
+        startLeft,
+      }),
+    ).toBe(0);
   });
 });
