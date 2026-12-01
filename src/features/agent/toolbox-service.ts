@@ -5,8 +5,9 @@
  * 不提交生成任务，也不修改界面草稿；生成始终由用户在界面上确认。
  */
 import { z } from 'zod';
-import type { Mode } from '../../shared/domain';
+import { assert, type Mode } from '../../shared/domain';
 import type { StudioDb } from '../../storage/database';
+import { isMusicWorkflow, resolveAudioCapabilities } from '../workflows/audio-capabilities';
 import { MODE_REQUIREMENTS } from '../../shared/generation-modes';
 import { BUILTIN_ADAPTER_IDS } from '../../shared/prompt-adapter';
 import type { SettingsService } from '../settings/service';
@@ -32,9 +33,29 @@ const promptGuideInputSchema = z.object({
 });
 
 const historyInputSchema = z.object({
-  kind: z.enum(['image', 'video']),
+  kind: z.enum(['image', 'video', 'music']),
   limit: z.number().int().min(1).max(20).optional(),
   offset: z.number().int().min(0).optional(),
+});
+
+const generateMusicInputSchema = z.object({
+  prompt: z.string().trim().min(1, '请填写音乐风格或画面氛围描述。').max(4000),
+  mode: z.enum(['instrumental', 'vocal']).optional(),
+  title: z.string().trim().max(100).optional(),
+  lyrics: z.string().max(20_000).optional(),
+  negativePrompt: z.string().max(4000).optional(),
+  durationSeconds: z.number().min(5).max(300).optional(),
+  seed: z.number().int().min(-1).max(2147483647).optional(),
+  workflowId: z.string().uuid().optional(),
+  extraParams: z
+    .record(z.string().min(1), z.union([z.string().max(4000), z.number().finite(), z.boolean()]))
+    .optional(),
+});
+
+const manageMusicHistoryInputSchema = z.object({
+  action: z.enum(['rename', 'delete']),
+  jobId: z.string().uuid(),
+  title: z.string().trim().max(100).optional(),
 });
 
 /** 参考素材在提交给 H3 时的标签写法，与 references.ts 中 toolReferences 的编号规则一致。 */
@@ -90,6 +111,15 @@ export class AgentToolboxService {
         referenceLimits: { ...H3_TOOL_REFERENCE_LIMITS },
         maxShots: H3_TOOL_MAX_SHOTS,
       },
+      music: {
+        workflows: settings.workflows.filter(isMusicWorkflow).map((workflow) => ({
+          id: workflow.id,
+          name: workflow.name,
+          capabilities: resolveAudioCapabilities(workflow),
+          maxSeconds: workflow.maxSeconds,
+          exposedParams: workflow.exposedParams ?? [],
+        })),
+      },
     };
   }
 
@@ -130,10 +160,12 @@ export class AgentToolboxService {
   }
 
   /** 工具箱历史的精简摘要：提示词、参数、状态和结果文件编号，不返回完整生成快照。 */
-  history(rawInput: { kind: 'image' | 'video'; limit?: number; offset?: number }) {
+  history(rawInput: { kind: 'image' | 'video' | 'music'; limit?: number; offset?: number }) {
     const input = historyInputSchema.parse(rawInput);
+    const kind =
+      input.kind === 'image' ? 'h3-image' : input.kind === 'music' ? 'music' : 'h3-video';
     const page = this.h3Tool.list({
-      kind: input.kind === 'image' ? 'h3-image' : 'h3-video',
+      kind,
       limit: input.limit ?? 5,
       offset: input.offset ?? 0,
     });
@@ -142,11 +174,91 @@ export class AgentToolboxService {
       items: page.items.map(summarizeHistoryItem),
     };
   }
+
+  /** 提交 ComfyUI 音乐生成任务；自动按所选工作流能力补齐纯音乐占位歌词与暴露参数。 */
+  generateMusic(rawInput: unknown) {
+    const input = generateMusicInputSchema.parse(rawInput);
+    const settings = this.settings.list();
+    const musicWorkflows = settings.workflows.filter(isMusicWorkflow);
+    const workflow = input.workflowId
+      ? musicWorkflows.find((item) => item.id === input.workflowId)
+      : (musicWorkflows.find((item) => item.audioCapabilities?.role === 'music') ??
+        musicWorkflows.find((item) => item.id !== settings.speechWorkflowId) ??
+        musicWorkflows[0]);
+    assert(
+      workflow,
+      'WORKFLOW_NOT_CONFIGURED',
+      '请先在「ComfyUI 工作流」中启用音乐音频工作流，或通过 toolbox_capabilities 确认可用的 workflowId。',
+    );
+    const capabilities = resolveAudioCapabilities(workflow);
+    const mode = input.mode ?? (input.lyrics ? 'vocal' : 'instrumental');
+    const lyrics =
+      input.lyrics !== undefined
+        ? input.lyrics
+        : mode === 'instrumental' && capabilities.supportsLyrics
+          ? capabilities.instrumentalLyrics || undefined
+          : undefined;
+    const job = this.h3Tool.generateMusic({
+      prompt: input.prompt,
+      title: input.title,
+      lyrics,
+      negativePrompt: capabilities.supportsNegativePrompt ? input.negativePrompt : undefined,
+      durationSeconds: capabilities.supportsDuration ? input.durationSeconds : undefined,
+      seed: capabilities.supportsSeed ? input.seed : -1,
+      workflowId: workflow.id,
+      extraParams: input.extraParams,
+    });
+    return {
+      jobId: job.id,
+      status: job.status,
+      workflowId: workflow.id,
+      workflowName: workflow.name,
+      title: job.snapshot.tool?.title ?? null,
+    };
+  }
+
+  /** 重命名或删除工具箱音乐生成历史。 */
+  async manageMusicHistory(rawInput: unknown) {
+    const input = manageMusicHistoryInputSchema.parse(rawInput);
+    if (input.action === 'delete') {
+      await this.h3Tool.remove({ jobId: input.jobId });
+      return { action: 'delete' as const, jobId: input.jobId, removed: true };
+    }
+    const updated = this.h3Tool.rename({ jobId: input.jobId, title: input.title ?? '' });
+    return {
+      action: 'rename' as const,
+      jobId: updated.id,
+      title: updated.snapshot.tool?.title ?? null,
+    };
+  }
 }
 
 function summarizeHistoryItem(job: ToolHistoryItem) {
   const tool = job.snapshot.tool;
   const isImage = tool?.kind === 'h3-image';
+  const isMusic = tool?.kind === 'music';
+  if (isMusic) {
+    return {
+      jobId: job.id,
+      createdAt: job.createdAt,
+      status: job.status,
+      progress: job.progress,
+      error: job.error,
+      title: tool.title ?? null,
+      workflowId: job.snapshot.workflow?.id,
+      workflowName: job.snapshot.workflow?.name,
+      prompt: tool.input.prompt,
+      lyrics: tool.musicOptions?.lyrics,
+      negativePrompt: tool.musicOptions?.negativePrompt,
+      durationSeconds: job.snapshot.plannedSeconds,
+      extraParams: tool.extraParams,
+      results: job.results.map((result) => ({
+        resultId: result.id,
+        fileId: result.fileId,
+        durationSeconds: result.info?.durationSeconds,
+      })),
+    };
+  }
   return {
     jobId: job.id,
     createdAt: job.createdAt,

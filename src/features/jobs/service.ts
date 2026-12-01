@@ -45,7 +45,7 @@ import {
   type Mode,
   type VideoGenerationTarget,
 } from '../../shared/domain';
-import { compileWorkflow } from '../workflows/compiler';
+import { compileWorkflow, exposedParamKey } from '../workflows/compiler';
 import { acceptsReferenceSlot } from '../workflows/binding-rules';
 import { ComfyClient } from './comfy-client';
 import { probeMedia, probeAudioSource } from '../media/process';
@@ -772,6 +772,9 @@ export class GenerationService {
     audioNames: string[] = [],
   ): Record<string, unknown> {
     if (snapshot.tool) {
+      const extraEntries = Object.entries(snapshot.tool.extraParams ?? {}).map(
+        ([key, value]) => [exposedParamKey(key), value] as const,
+      );
       return {
         ...snapshot.videoSpec,
         generationMode: snapshot.mode,
@@ -780,6 +783,7 @@ export class GenerationService {
         lyrics: snapshot.tool.musicOptions?.lyrics ?? '',
         durationSeconds: snapshot.plannedSeconds,
         seed: snapshot.seed,
+        ...Object.fromEntries(extraEntries),
         ...toolMediaParameters(
           snapshot.tool.input,
           snapshot.tool.media,

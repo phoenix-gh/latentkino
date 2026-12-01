@@ -1,7 +1,7 @@
 import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
-import { useEffect, useState } from 'react';
-import { Music, Pencil, Sparkles, Trash2 } from 'lucide-react';
-import { Button, Status, mediaUrl, unwrap } from '../../renderer/ui';
+import { useEffect, useRef, useState } from 'react';
+import { Music, Pencil, SlidersHorizontal, Sparkles, Trash2 } from 'lucide-react';
+import { Button, Modal, Status, mediaUrl, unwrap } from '../../renderer/ui';
 import { confirmAction } from '../../renderer/dialogs';
 import type { Settings } from '../../shared/domain';
 import { NativeSelect } from '../../components/ui/native-select';
@@ -25,6 +25,7 @@ interface MusicDraft {
   durationSeconds: number;
   seed: number;
   workflowId: string;
+  extraParams: Record<string, string | number | boolean>;
 }
 
 const DRAFT_KEY = 'music-tool-draft-v1';
@@ -73,6 +74,7 @@ const DEFAULT_DRAFT: MusicDraft = {
   durationSeconds: 30,
   seed: -1,
   workflowId: '',
+  extraParams: {},
 };
 
 function readDraft(): MusicDraft {
@@ -95,6 +97,8 @@ function readDraft(): MusicDraft {
           : DEFAULT_DRAFT.durationSeconds,
       seed: typeof parsed.seed === 'number' && Number.isInteger(parsed.seed) ? parsed.seed : -1,
       workflowId: typeof parsed.workflowId === 'string' ? parsed.workflowId : '',
+      extraParams:
+        parsed.extraParams && typeof parsed.extraParams === 'object' ? parsed.extraParams : {},
     };
   } catch {
     return DEFAULT_DRAFT;
@@ -111,8 +115,14 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
   const [durationSeconds, setDurationSeconds] = useState(initialDraft.durationSeconds);
   const [seed, setSeed] = useState(initialDraft.seed);
   const [workflowId, setWorkflowId] = useState(initialDraft.workflowId);
+  const [extraParams, setExtraParams] = useState<Record<string, string | number | boolean>>(
+    initialDraft.extraParams,
+  );
   const [pending, setPending] = useState(false);
   const [selectedId, setSelectedId] = useState('');
+  const [playRequest, setPlayRequest] = useState(0);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [renamingId, setRenamingId] = useState('');
   const [renameDraft, setRenameDraft] = useState('');
   const [offset, setOffset] = useState(0);
@@ -152,7 +162,9 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
   const effectiveDuration = availableDurations.includes(durationSeconds)
     ? durationSeconds
     : availableDurations[0];
-  const showAdvanced = capabilities.supportsNegativePrompt || capabilities.supportsSeed;
+  const exposedParams = selectedWorkflow?.exposedParams ?? [];
+  const showAdvanced =
+    capabilities.supportsNegativePrompt || capabilities.supportsSeed || exposedParams.length > 0;
   const history = useToolHistory('music', offset, { successfulOnly: true, selectedId });
   const current =
     history.items.find((item) => item.id === selectedId) ??
@@ -165,6 +177,14 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
   }, [history.error]);
 
   useEffect(() => {
+    if (!playRequest || !fileId) return;
+    const audio = audioRef.current;
+    if (!audio) return;
+    audio.currentTime = 0;
+    void audio.play().catch(() => {});
+  }, [playRequest, fileId]);
+
+  useEffect(() => {
     try {
       const draft: MusicDraft = {
         mode,
@@ -174,10 +194,11 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
         durationSeconds,
         seed,
         workflowId,
+        extraParams,
       };
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
     } catch {}
-  }, [mode, prompt, lyrics, negativePrompt, durationSeconds, seed, workflowId]);
+  }, [mode, prompt, lyrics, negativePrompt, durationSeconds, seed, workflowId, extraParams]);
 
   function showNotice(message: string) {
     setNotice((currentNotice) => ({ message, sequence: currentNotice.sequence + 1 }));
@@ -210,6 +231,11 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
             ? capabilities.instrumentalLyrics || undefined
             : undefined
           : lyrics.trim() || undefined;
+      const activeExtraParams: Record<string, string | number | boolean> = {};
+      for (const param of exposedParams) {
+        const value = extraParams[param.id] ?? param.defaultValue;
+        if (value !== undefined && value !== '') activeExtraParams[param.id] = value;
+      }
       const job = await unwrap(
         window.studio.h3Tool.generateMusic({
           prompt,
@@ -220,6 +246,7 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
           durationSeconds: capabilities.supportsDuration ? effectiveDuration : undefined,
           seed: capabilities.supportsSeed ? seed : -1,
           workflowId: effectiveWorkflowId || undefined,
+          extraParams: Object.keys(activeExtraParams).length ? activeExtraParams : undefined,
         }),
       );
       setSelectedId(job.id);
@@ -287,6 +314,7 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
     }
     setSeed(current.snapshot.tool?.input.seed ?? -1);
     setWorkflowId(current.snapshot.workflow?.id ?? '');
+    setExtraParams(current.snapshot.tool?.extraParams ?? {});
   }
 
   return (
@@ -394,19 +422,33 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
                 )}
                 <div className="image-tool-composer-toolbar">
                   <div className="image-tool-options">
-                    <NativeSelect
-                      className="border-0 bg-transparent shadow-none dark:bg-transparent"
-                      aria-label={uiText('音乐工作流')}
-                      value={effectiveWorkflowId}
-                      onChange={(event) => setWorkflowId(event.target.value)}
-                    >
-                      <option value="">{uiText('请选择 ComfyUI 音频工作流')}</option>
-                      {workflows.map((workflow) => (
-                        <option key={workflow.id} value={workflow.id}>
-                          {workflow.name}
-                        </option>
-                      ))}
-                    </NativeSelect>
+                    <div className="music-workflow-picker">
+                      <NativeSelect
+                        className="border-0 bg-transparent shadow-none dark:bg-transparent"
+                        aria-label={uiText('音乐工作流')}
+                        value={effectiveWorkflowId}
+                        onChange={(event) => setWorkflowId(event.target.value)}
+                      >
+                        <option value="">{uiText('请选择 ComfyUI 音频工作流')}</option>
+                        {workflows.map((workflow) => (
+                          <option key={workflow.id} value={workflow.id}>
+                            {workflow.name}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                      {showAdvanced && (
+                        <button
+                          type="button"
+                          className="music-workflow-settings"
+                          aria-label={uiText('工作流高级设置')}
+                          title={uiText('高级设置')}
+                          disabled={pending}
+                          onClick={() => setAdvancedOpen(true)}
+                        >
+                          <SlidersHorizontal size={14} />
+                        </button>
+                      )}
+                    </div>
                     {capabilities.supportsDuration && (
                       <NativeSelect
                         className="border-0 bg-transparent shadow-none dark:bg-transparent"
@@ -443,43 +485,6 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
                 </div>
               </div>
             </div>
-            {showAdvanced && (
-              <details className="music-advanced-options">
-                <summary>{uiText('高级参数')}</summary>
-                <div className="music-advanced-fields">
-                  {capabilities.supportsNegativePrompt && (
-                    <label className="music-field">
-                      <span>{uiText('负面提示词（可选，绑定 negativePrompt 参数）')}</span>
-                      <input
-                        type="text"
-                        aria-label={uiText('负面提示词')}
-                        value={negativePrompt}
-                        onChange={(event) => setNegativePrompt(event.target.value)}
-                        placeholder="vocals, singing, speech, harsh distortion"
-                      />
-                    </label>
-                  )}
-                  {capabilities.supportsSeed && (
-                    <label className="music-field music-seed-field">
-                      <span>{uiText('随机种子（-1 为每次随机）')}</span>
-                      <input
-                        type="number"
-                        aria-label={uiText('随机种子')}
-                        min={-1}
-                        max={2147483647}
-                        value={seed}
-                        onChange={(event) => {
-                          const next = Number.parseInt(event.target.value, 10);
-                          setSeed(
-                            Number.isNaN(next) ? -1 : Math.max(-1, Math.min(2147483647, next)),
-                          );
-                        }}
-                      />
-                    </label>
-                  )}
-                </div>
-              </details>
-            )}
           </div>
         </section>
         <aside className="h3-tool-output" aria-label={uiText('音乐试听与生成历史')}>
@@ -492,6 +497,7 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
                 <Music size={36} />
                 {fileId ? (
                   <audio
+                    ref={audioRef}
                     key={fileId}
                     src={mediaUrl(fileId)}
                     controls
@@ -564,6 +570,11 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
                     tabIndex={0}
                     aria-pressed={current?.id === item.id}
                     onClick={() => setSelectedId(item.id)}
+                    onDoubleClick={() => {
+                      if (renamingId === item.id) return;
+                      setSelectedId(item.id);
+                      setPlayRequest((count) => count + 1);
+                    }}
                     onKeyDown={(event) => {
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
@@ -591,14 +602,7 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
                           }}
                         />
                       ) : (
-                        <strong
-                          className="music-history-title"
-                          title={displayTitle}
-                          onDoubleClick={(event) => {
-                            event.stopPropagation();
-                            startRename(item.id, item.snapshot.tool?.title ?? '');
-                          }}
-                        >
+                        <strong className="music-history-title" title={displayTitle}>
                           {displayTitle}
                         </strong>
                       )}
@@ -667,6 +671,122 @@ export function MusicToolPage({ settings }: { settings: Settings }) {
           </section>
         </aside>
       </div>
+      {advancedOpen && showAdvanced && (
+        <Modal title={uiText('高级设置')} onClose={() => setAdvancedOpen(false)}>
+          <div className="music-advanced-fields">
+            {capabilities.supportsNegativePrompt && (
+              <label className="music-field">
+                <span>{uiText('负面提示词（可选，绑定 negativePrompt 参数）')}</span>
+                <input
+                  type="text"
+                  aria-label={uiText('负面提示词')}
+                  value={negativePrompt}
+                  onChange={(event) => setNegativePrompt(event.target.value)}
+                  placeholder="vocals, singing, speech, harsh distortion"
+                />
+              </label>
+            )}
+            {capabilities.supportsSeed && (
+              <label className="music-field music-seed-field">
+                <span>{uiText('随机种子（-1 为每次随机）')}</span>
+                <input
+                  type="number"
+                  aria-label={uiText('随机种子')}
+                  min={-1}
+                  max={2147483647}
+                  value={seed}
+                  onChange={(event) => {
+                    const next = Number.parseInt(event.target.value, 10);
+                    setSeed(Number.isNaN(next) ? -1 : Math.max(-1, Math.min(2147483647, next)));
+                  }}
+                />
+              </label>
+            )}
+            {exposedParams.map((param) => {
+              const currentValue = extraParams[param.id] ?? param.defaultValue;
+              const setParamValue = (value: string | number | boolean) =>
+                setExtraParams((prev) => ({ ...prev, [param.id]: value }));
+              if (param.type === 'boolean') {
+                return (
+                  <label key={param.id} className="check-row">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(currentValue)}
+                      onChange={(event) => setParamValue(event.target.checked)}
+                    />
+                    {param.label}
+                  </label>
+                );
+              }
+              if (param.type === 'select' && param.options?.length) {
+                return (
+                  <label key={param.id} className="music-field">
+                    <span>{param.label}</span>
+                    <NativeSelect
+                      aria-label={param.label}
+                      value={String(currentValue ?? param.options[0])}
+                      onChange={(event) => setParamValue(event.target.value)}
+                    >
+                      {param.options.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  </label>
+                );
+              }
+              if (param.type === 'number') {
+                return (
+                  <label key={param.id} className="music-field music-seed-field">
+                    <span>{param.label}</span>
+                    <input
+                      type="number"
+                      aria-label={param.label}
+                      min={param.min}
+                      max={param.max}
+                      step={param.step ?? 'any'}
+                      value={currentValue === undefined ? '' : Number(currentValue)}
+                      onChange={(event) => {
+                        const parsed = Number(event.target.value);
+                        if (!Number.isNaN(parsed)) setParamValue(parsed);
+                      }}
+                    />
+                  </label>
+                );
+              }
+              return (
+                <label key={param.id} className="music-field">
+                  <span>{param.label}</span>
+                  <input
+                    type="text"
+                    aria-label={param.label}
+                    value={String(currentValue ?? '')}
+                    onChange={(event) => setParamValue(event.target.value)}
+                  />
+                </label>
+              );
+            })}
+          </div>
+          <div className="modal-actions">
+            <Button
+              small
+              onClick={() => {
+                setSeed(-1);
+                setNegativePrompt(
+                  effectiveMode === 'instrumental' ? INSTRUMENTAL_NEGATIVE_DEFAULT : '',
+                );
+                setExtraParams({});
+              }}
+            >
+              {uiText('恢复默认')}
+            </Button>
+            <Button primary small onClick={() => setAdvancedOpen(false)}>
+              {uiText('完成')}
+            </Button>
+          </div>
+        </Modal>
+      )}
       <NoticeToast key={notice.sequence} message={notice.message} />
     </section>
   );

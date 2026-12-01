@@ -365,12 +365,31 @@ export interface AudioWorkflowCapabilities {
   instrumentalLyrics?: string;
 }
 
+export type ExposedParamType = 'number' | 'text' | 'boolean' | 'select';
+
+/** 工作流自定义暴露给界面「高级参数」的可调节点输入（如 BPM、调式、步数、CFG 等）。 */
+export interface ExposedWorkflowParam {
+  id: string;
+  label: string;
+  nodeId: string;
+  input: string;
+  type: ExposedParamType;
+  defaultValue?: string | number | boolean;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: string[];
+  hint?: string;
+}
+
 export interface Workflow extends Entity {
   name: string;
   serviceId?: Id;
   outputType: 'image' | 'video' | 'audio';
   /** 仅音频工作流使用：声明是语音还是音乐，以及是否支持歌词、时长等能力。 */
   audioCapabilities?: AudioWorkflowCapabilities;
+  /** 自定义暴露给界面高级参数区的节点输入。 */
+  exposedParams?: ExposedWorkflowParam[];
   modes: Mode[];
   template: ApiWorkflow;
   /** 普通 JSON 的原始画布只用于显示布局；执行和参数修改以 template 为准。 */

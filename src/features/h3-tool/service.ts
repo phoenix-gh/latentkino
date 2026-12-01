@@ -41,7 +41,7 @@ import type { LlmClient } from '../authoring/llm-client';
 import { parseGeneratedPrompts } from '../authoring/parse-prompts';
 import { buildRewriteRequest } from '../prompts/adapter-runtime';
 import { operationVariableKeys, ADAPTER_REWRITE_OPERATION_KEY } from '../prompts/operations';
-import { compileWorkflow } from '../workflows/compiler';
+import { compileWorkflow, exposedParamKey } from '../workflows/compiler';
 import { probeMedia } from '../media/process';
 import { toolPrompt, toolReferences, toolDescription } from './references';
 import { beatsIssue } from '../storyboard/shot-beats';
@@ -419,20 +419,29 @@ export class H3ToolService {
 
   generateMusic(raw: {
     prompt: string;
+    title?: string;
     lyrics?: string;
     negativePrompt?: string;
     durationSeconds?: number;
     seed?: number;
     workflowId?: string;
+    extraParams?: Record<string, string | number | boolean>;
   }): Job {
     const input = z
       .object({
         prompt: z.string().trim().min(1, '请填写音乐风格或画面氛围描述。').max(4000),
+        title: z.string().trim().max(100).optional(),
         lyrics: z.string().max(20_000).optional(),
         negativePrompt: z.string().max(4000).optional(),
         durationSeconds: z.number().min(5).max(300).optional(),
         seed: z.number().int().min(-1).max(2147483647).optional(),
         workflowId: z.string().uuid().optional(),
+        extraParams: z
+          .record(
+            z.string().min(1),
+            z.union([z.string().max(4000), z.number().finite(), z.boolean()]),
+          )
+          .optional(),
       })
       .parse(raw);
     const workflowId = input.workflowId;
@@ -456,6 +465,7 @@ export class H3ToolService {
     const snapshot: GenerationSnapshot = {
       tool: {
         kind: 'music',
+        ...(input.title ? { title: input.title } : {}),
         input: {
           ...DEFAULT_H3_INPUT,
           prompt: input.prompt,
@@ -467,6 +477,9 @@ export class H3ToolService {
           ...(lyrics ? { lyrics } : {}),
           ...(negativePrompt ? { negativePrompt } : {}),
         },
+        ...(input.extraParams && Object.keys(input.extraParams).length
+          ? { extraParams: input.extraParams }
+          : {}),
       },
       workflow: structuredClone(workflow),
       serviceId: this.settings.generationServiceId(workflow.serviceId),
@@ -699,6 +712,9 @@ export class H3ToolService {
   }
 
   private parameters(snapshot: GenerationSnapshot, names: string[]) {
+    const extraEntries = Object.entries(snapshot.tool?.extraParams ?? {}).map(
+      ([key, value]) => [exposedParamKey(key), value] as const,
+    );
     return {
       ...snapshot.videoSpec,
       prompt: snapshot.prompt,
@@ -707,6 +723,7 @@ export class H3ToolService {
       generationMode: snapshot.mode,
       durationSeconds: snapshot.plannedSeconds,
       seed: snapshot.seed,
+      ...Object.fromEntries(extraEntries),
       ...toolMediaParameters(
         snapshot.tool!.input,
         snapshot.tool!.media,

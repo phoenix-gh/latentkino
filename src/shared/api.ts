@@ -17,6 +17,8 @@ export const API_METHODS = {
     'toolboxCapabilities',
     'toolboxPromptGuide',
     'toolboxHistory',
+    'toolboxGenerateMusic',
+    'toolboxManageMusicHistory',
     'applyToolboxDraft',
     'takeToolboxDraft',
     'listSchemes',

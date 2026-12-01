@@ -47,7 +47,7 @@ export function registerToolboxTools(server: McpServer, dependencies: StudioTool
     {
       title: '工具箱可用参数',
       description:
-        '查询工具箱生图、生视频当前可用的参数：图片比例和分辨率；视频各模式（T2VA 文生视频、I2VA 首帧、L2VA 尾帧、FL2VA 首尾帧、Reference 参考）是否已配置、可选时长和分辨率、画面比例、参考素材数量上限和镜头数上限。优化提示词前先调用，确保给出的参数界面可以提交。',
+        '查询工具箱生图、生视频、音乐制作当前可用的参数：图片比例和分辨率；视频各模式是否已配置及可选时长和分辨率；音乐制作的可用 ComfyUI 工作流、各工作流能力开关（纯音乐/歌词/时长/负面词/种子）及自定义暴露的高级参数（exposedParams）。优化提示词或生成音乐前先调用。',
       annotations: READ_ONLY,
     },
     () => callAsJson(dependencies, 'agent.toolboxCapabilities'),
@@ -72,15 +72,17 @@ export function registerToolboxTools(server: McpServer, dependencies: StudioTool
     {
       title: '工具箱生成历史',
       description:
-        '查看工具箱最近的生图或生视频记录：原始提示词、实际提交的提示词、参数、状态和失败原因。includePreviews 为 true 时附带结果预览图（视频为首帧缩略图），可用来对比效果、继续改进提示词。',
+        '查看工具箱最近的生图、生视频或音乐制作记录：原始提示词、实际提交的提示词、参数、自定义标题、状态和失败原因。图片/视频在 includePreviews 为 true 时附带结果预览图；音乐返回音频时长和结果 fileId。',
       inputSchema: {
-        kind: z.enum(['image', 'video']).describe('image 为生图历史，video 为生视频历史'),
+        kind: z
+          .enum(['image', 'video', 'music'])
+          .describe('image 为生图历史，video 为生视频历史，music 为音乐制作历史'),
         limit: z.number().int().min(1).max(20).default(5).describe('返回条数，默认 5'),
         offset: z.number().int().min(0).default(0).describe('跳过的条数，用于翻页'),
         includePreviews: z
           .boolean()
           .default(true)
-          .describe(`是否附带结果预览图，最多 ${MAX_HISTORY_PREVIEWS} 张`),
+          .describe(`是否附带结果预览图（仅 image/video），最多 ${MAX_HISTORY_PREVIEWS} 张`),
       },
       annotations: READ_ONLY,
     },
@@ -95,9 +97,92 @@ export function registerToolboxTools(server: McpServer, dependencies: StudioTool
       const content: CallToolResult['content'] = [
         { type: 'text', text: JSON.stringify(page, null, 2) },
       ];
-      if (includePreviews) content.push(...(await historyPreviews(dependencies, page)));
+      if (includePreviews && kind !== 'music') {
+        content.push(...(await historyPreviews(dependencies, page)));
+      }
       return { content };
     },
+  );
+
+  server.registerTool(
+    'toolbox_generate_music',
+    {
+      title: '工具箱生成音乐（ComfyUI）',
+      description:
+        '使用 ComfyUI 音频工作流生成背景音乐（BGM）或带歌词歌曲。先调用 toolbox_capabilities 查看 music.workflows 中可用的工作流、能力开关（是否支持歌词/时长/负面词/种子）与自定义暴露的高级参数（exposedParams）。任务提交后用 toolbox_history（kind=music）轮询进度。',
+      inputSchema: {
+        prompt: z.string().trim().min(1).max(4000).describe('乐曲风格、配器、情绪与节奏描述'),
+        mode: z
+          .enum(['instrumental', 'vocal'])
+          .optional()
+          .describe(
+            'instrumental 为纯音乐（BGM），vocal 为带歌词歌曲；省略时有 lyrics 按 vocal 否则按 instrumental',
+          ),
+        title: z
+          .string()
+          .trim()
+          .max(100)
+          .optional()
+          .describe('可选自定义音乐名称，显示在历史列表中'),
+        lyrics: z
+          .string()
+          .max(20_000)
+          .optional()
+          .describe('歌词与段落标记（如 [verse] / [chorus]）'),
+        negativePrompt: z
+          .string()
+          .max(4000)
+          .optional()
+          .describe('负面提示词（如 vocals, singing）'),
+        durationSeconds: z
+          .number()
+          .min(5)
+          .max(300)
+          .optional()
+          .describe('目标时长（秒），仅支持时长的工作流生效'),
+        seed: z
+          .number()
+          .int()
+          .min(-1)
+          .max(2147483647)
+          .optional()
+          .describe('随机种子，-1 为每次随机'),
+        workflowId: z
+          .string()
+          .uuid()
+          .optional()
+          .describe(
+            '指定音乐工作流 ID（来自 toolbox_capabilities 的 music.workflows[].id）；省略时自动选择默认音乐工作流',
+          ),
+        extraParams: z
+          .record(
+            z.string().min(1),
+            z.union([z.string().max(4000), z.number().finite(), z.boolean()]),
+          )
+          .optional()
+          .describe(
+            '工作流自定义暴露的高级参数值，键为 toolbox_capabilities 中 exposedParams[].id',
+          ),
+      },
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.toolboxGenerateMusic', input),
+  );
+
+  server.registerTool(
+    'toolbox_manage_music_history',
+    {
+      title: '重命名或删除音乐历史',
+      description:
+        '对工具箱生成的音乐记录进行重命名（action=rename，传入 title；传空字符串清除自定义名称）或删除（action=delete，同时清理音频文件）。jobId 来自 toolbox_history（kind=music）或 toolbox_generate_music。',
+      inputSchema: {
+        action: z.enum(['rename', 'delete']).describe('rename 重命名；delete 删除记录与音频文件'),
+        jobId: z.string().uuid().describe('音乐生成任务 ID'),
+        title: z.string().trim().max(100).optional().describe('仅 action=rename 时使用：新名称'),
+      },
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.toolboxManageMusicHistory', input),
   );
 
   server.registerTool(

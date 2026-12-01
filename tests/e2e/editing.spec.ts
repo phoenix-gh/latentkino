@@ -90,7 +90,8 @@ test('editing timeline trims, splits, undoes, imports music, previews, exports a
       await expect(page.locator('.edit-timeline-clip.music')).toHaveCount(1);
       await page.getByLabel('音频开始时间（秒）').fill('0');
       await page.getByLabel('音频开始时间（秒）').press('Enter');
-      await selectOption(page.getByLabel('音轨', { exact: true }), 'sfx');
+      await page.locator('.edit-timeline-clip.music').click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '移到 音效', exact: true }).click();
       await page.getByRole('button', { name: '保存剪辑', exact: true }).click();
       await expect(page.getByRole('button', { name: '保存剪辑', exact: true })).toBeDisabled();
       // 实时播放：可见画面就绪后再暂停截图。

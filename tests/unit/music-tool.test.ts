@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { compileWorkflow } from '../../src/features/workflows/compiler';
+import { compileWorkflow, exposedParamKey } from '../../src/features/workflows/compiler';
 import { BINDING_SOURCES } from '../../src/features/workflows/binding-rules';
 import {
   DEFAULT_INSTRUMENTAL_LYRICS,
@@ -131,4 +131,47 @@ test('音频用途过滤：音乐制作与语音合成工作流互不干扰，�
   expect(isMusicWorkflow(legacyAudio)).toBe(true);
   expect(isSpeechWorkflow(legacyAudio)).toBe(true);
   expect(normalizeAudioCapabilities('video', { role: 'music' })).toBeUndefined();
+});
+
+test('compileWorkflow 支持写入工作流自定义的暴露高级参数（BPM、调式、开关等）', () => {
+  const compiled = compileWorkflow(
+    {
+      template: {
+        '94': {
+          class_type: 'TextEncodeAceStepAudio1.5',
+          inputs: {
+            tags: '',
+            bpm: 95,
+            keyscale: 'E minor',
+            generate_audio_codes: true,
+          },
+        },
+      },
+      mappings: [{ source: 'prompt', nodeId: '94', input: 'tags' }],
+      exposedParams: [
+        { id: 'bpm', label: '节奏 BPM', nodeId: '94', input: 'bpm', type: 'number' },
+        { id: 'key', label: '调式', nodeId: '94', input: 'keyscale', type: 'select' },
+        {
+          id: 'codes',
+          label: '生成音频码',
+          nodeId: '94',
+          input: 'generate_audio_codes',
+          type: 'boolean',
+        },
+      ],
+    },
+    {
+      prompt: 'warm acoustic guitar',
+      [exposedParamKey('bpm')]: 128,
+      [exposedParamKey('key')]: 'C major',
+      [exposedParamKey('codes')]: false,
+    },
+  );
+
+  expect(compiled['94'].inputs).toEqual({
+    tags: 'warm acoustic guitar',
+    bpm: 128,
+    keyscale: 'C major',
+    generate_audio_codes: false,
+  });
 });

@@ -58,6 +58,12 @@
 3. **生成并采用封面。** `generate_cover_image` 按平台方案提交异步生图任务，也可直接附带 `imagePrompt` 先保存再出图，或传 `refineInstruction` 基于已有版本微调；之后用 `get_publish_package` 轮询进度，出图后用 `adopt_cover` 选定版本作为该平台封面。
 4. **标题与简介。** `write_publish_texts` 支持三种模式：`generate` 由应用语言模型按剧本写通用文案，`translate` 把已保存的简体中文译成其他语言，`set` 直接保存 agent 自己编写的通用文案（`texts`）或平台专属文案（`platforms`）。需要话题时直接写成简介中的 `#话题`，返回结果会按平台字数规范给出 `warnings`。
 
+## 工具箱音乐制作（ComfyUI）
+
+1. **查看音乐工作流与暴露参数。** 调用 `toolbox_capabilities`，读取 `music.workflows` 中已启用的 ComfyUI 音频工作流、各自的能力开关（是否支持纯音乐/歌词/时长/负面词/种子）以及自定义暴露的高级参数（`exposedParams`，含 `id`、`label`、`type`、`defaultValue` 等）。
+2. **生成音乐。** 调用 `toolbox_generate_music`，传入乐曲风格 `prompt`、模式 `mode`（`instrumental` 纯音乐或 `vocal` 带歌词歌曲）、可选 `lyrics` / `durationSeconds` / `negativePrompt` / `seed` / `title`，以及按 `exposedParams[].id` 索引的 `extraParams`。
+3. **查询与管理历史。** 调用 `toolbox_history`（`kind: "music"`）查看生成进度、参数与音频结果；调用 `toolbox_manage_music_history`（`rename` / `delete`）重命名或删除音乐记录。
+
 ## 保存模板会影响谁
 
 通过 MCP 定制内置方案时，先从它复制出自定义方案。新方案以来源当时生效的模板为起点，之后独立编辑。保存模板后，所有使用这份模板的视频下次生成对应环节时都会读到新正文。已有脚本、分镜和成片保留原结果；如果只想调整本集已经写好的内容，直接编辑该成果即可。新方案需在目标视频选用，或设为项目默认供跟随默认方案的视频使用。

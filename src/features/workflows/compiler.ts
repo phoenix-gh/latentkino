@@ -1,4 +1,14 @@
-import { assert, type ApiWorkflow, type ListBinding, type Mapping } from '../../shared/domain';
+import {
+  assert,
+  type ApiWorkflow,
+  type ExposedWorkflowParam,
+  type ListBinding,
+  type Mapping,
+} from '../../shared/domain';
+
+export function exposedParamKey(paramId: string) {
+  return `exposed:${paramId}`;
+}
 import { expandListBinding } from './list-bindings';
 import { VIDEO_RESOLUTION_VALUES, videoResolutionLabel } from '../../shared/video-resolution';
 
@@ -66,7 +76,12 @@ export function validateAspectRatioMapping(mapping: Mapping) {
   }
 }
 export function compileWorkflow(
-  workflow: { template: ApiWorkflow; mappings: Mapping[]; listBindings?: ListBinding[] },
+  workflow: {
+    template: ApiWorkflow;
+    mappings: Mapping[];
+    listBindings?: ListBinding[];
+    exposedParams?: ExposedWorkflowParam[];
+  },
   params: Record<string, unknown>,
 ): ApiWorkflow {
   const output = structuredClone(workflow.template);
@@ -141,6 +156,30 @@ export function compileWorkflow(
       value = matched.value;
     }
     node.inputs[mapping.input] = value;
+  }
+  for (const exposed of workflow.exposedParams ?? []) {
+    const rawValue = params[exposedParamKey(exposed.id)];
+    if (rawValue === undefined || rawValue === null || rawValue === '') continue;
+    const node = output[exposed.nodeId];
+    if (!node || !Object.hasOwn(node.inputs, exposed.input)) continue;
+    const existing = node.inputs[exposed.input];
+    if (
+      Array.isArray(existing) &&
+      existing.length === 2 &&
+      typeof existing[0] === 'string' &&
+      Number.isInteger(existing[1])
+    ) {
+      continue;
+    }
+    if (exposed.type === 'number') {
+      const numeric = Number(rawValue);
+      if (!Number.isFinite(numeric)) continue;
+      node.inputs[exposed.input] = numeric;
+    } else if (exposed.type === 'boolean') {
+      node.inputs[exposed.input] = Boolean(rawValue);
+    } else {
+      node.inputs[exposed.input] = String(rawValue);
+    }
   }
   applyUnboundSeed(output, workflow.mappings, params.seed);
   for (const id of suppliedMediaNodes) emptyMediaNodes.delete(id);

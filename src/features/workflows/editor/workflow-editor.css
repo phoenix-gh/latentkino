@@ -453,3 +453,35 @@
 .workflow-model-missing {
   color: var(--warning);
 }
+
+.exposed-params-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.exposed-param-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+}
+
+.exposed-param-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 1fr) 110px auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.exposed-param-extra {
+  display: flex;
+  gap: 6px;
+}
+
+.exposed-param-extra > * {
+  flex: 1;
+}

@@ -2016,7 +2016,7 @@
   }
   /* 轨道标签列只放色块，尽量窄，把宽度留给时间轴。 */
   .edit-track-labels {
-    width: 80px;
+    width: 86px;
     flex-shrink: 0;
     border-right: 1px solid var(--border);
     background: var(--muted);
@@ -2024,10 +2024,12 @@
   .edit-track-labels > div {
     position: relative;
     height: 64px;
-    display: flex;
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) 18px;
     align-items: center;
-    justify-content: center;
-    gap: 4px;
+    justify-items: center;
+    gap: 2px;
+    padding: 0 4px;
     font-size: 11px;
     border-bottom: 1px solid var(--border);
   }
@@ -2040,6 +2042,7 @@
   }
   /* 轨道标签列上方的大号当前时间。 */
   .edit-track-labels > div:first-child {
+    display: flex;
     height: 42px;
     font-variant-numeric: tabular-nums;
     font-size: 13px;
@@ -2048,6 +2051,7 @@
     color: var(--foreground);
   }
   .edit-track-chip {
+    grid-column: 2;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -2071,20 +2075,21 @@
   .edit-track-chip.subtitle {
     background: #9a7b4f;
   }
-  /* 删除空视频轨的按钮只在鼠标移到标签上或键盘聚焦时出现。 */
-  /* 浮在标签右上角，不占布局宽度。 */
+  /* 删除空轨道的按钮只在鼠标移到标签上或键盘聚焦时出现，固定在右侧图标列并与标签垂直居中对齐。 */
   .edit-track-remove {
-    position: absolute;
-    top: 3px;
-    right: 3px;
-    display: flex;
-    opacity: 0;
+    grid-column: 3;
+    display: inline-flex;
     align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    opacity: 0;
     border: 0;
     background: transparent;
-    padding: 2px;
+    padding: 0;
     border-radius: 4px;
     color: var(--muted-foreground);
+    cursor: pointer;
   }
   .edit-track-remove:hover:not(:disabled) {
     color: var(--destructive, var(--primary));
@@ -2098,6 +2103,7 @@
     opacity: 0.4;
   }
   .edit-track-visibility {
+    grid-column: 1;
     display: inline-flex;
     align-items: center;
     justify-content: center;

@@ -231,6 +231,9 @@ export function createRouter(
         agentToolbox.promptGuide(input),
       toolboxHistory: (input: Parameters<AgentToolboxService['history']>[0]) =>
         agentToolbox.history(input),
+      toolboxGenerateMusic: (input: unknown) => agentToolbox.generateMusic(input),
+      toolboxManageMusicHistory: (input: unknown) =>
+        media.withExclusiveAccess(() => agentToolbox.manageMusicHistory(input)),
       applyToolboxDraft: (input: unknown) => agentDrafts.apply(input),
       takeToolboxDraft: (input: Parameters<AgentDraftService['take']>[0]) =>
         agentDrafts.take(input),

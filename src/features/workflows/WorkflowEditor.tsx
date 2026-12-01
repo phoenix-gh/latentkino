@@ -29,6 +29,7 @@ import { WorkflowGraph } from './editor/WorkflowGraph';
 import { CapabilitySection, OutputNodeSection } from './editor/CapabilitySection';
 import { ListBindingSection } from './editor/ListBindingSection';
 import { ParameterBindingSection } from './editor/ParameterBindingSection';
+import { ExposedParamsSection } from './editor/ExposedParamsSection';
 import { ModelDependencySection } from './editor/ModelDependencySection';
 import {
   applyDependencyEdits,
@@ -620,6 +621,11 @@ export function WorkflowEditor({
               />
             )}
           </ParameterBindingSection>
+          <ExposedParamsSection
+            template={template}
+            exposedParams={draft.exposedParams ?? []}
+            onChange={(exposedParams) => patch({ exposedParams })}
+          />
           {analysis && <BindingAnalysisDetails analysis={analysis} />}
         </TabsContent>
       </Tabs>

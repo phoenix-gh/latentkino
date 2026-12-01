@@ -71,6 +71,8 @@ export interface ToolSnapshot {
     lyrics?: string;
     negativePrompt?: string;
   };
+  /** 工作流暴露给界面「高级参数」的自定义覆写值（按 ExposedWorkflowParam.id 索引）。 */
+  extraParams?: Record<string, string | number | boolean>;
   board?: { sessionId: string; target: ToolBoardTarget; signature: string };
 }
 

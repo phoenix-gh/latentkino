@@ -11,7 +11,13 @@ import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import { adapterOptions } from '../prompts/adapter-templates';
 import { normalizeAudioCapabilities } from './audio-capabilities';
-import { assert, type Workflow, type ComfyService } from '../../shared/domain';
+import {
+  assert,
+  type ApiWorkflow,
+  type ComfyService,
+  type ExposedWorkflowParam,
+  type Workflow,
+} from '../../shared/domain';
 import { deleteWorkflowConfiguration } from './deletion';
 import { canvasSchema } from './canvas-workflow';
 export class WorkflowService {
@@ -111,10 +117,12 @@ export class WorkflowService {
       '请选择可用的提示词写法。',
     );
     const audioCapabilities = normalizeAudioCapabilities(input.outputType, input.audioCapabilities);
+    const exposedParams = normalizeExposedParams(input.template, input.exposedParams);
     const value = {
       ...input,
       serviceId,
       audioCapabilities,
+      ...(exposedParams ? { exposedParams } : { exposedParams: undefined }),
       modes: input.modes ?? ['I2VA'],
       listBindings,
       maxSeconds: input.maxSeconds ?? 10,
@@ -154,4 +162,67 @@ export class WorkflowService {
   remove(input: { workflowId: string; revision: number }): Workflow {
     return deleteWorkflowConfiguration(this.db, input.workflowId, input.revision);
   }
+}
+
+function normalizeExposedParams(
+  template: ApiWorkflow,
+  items: ExposedWorkflowParam[] | undefined,
+): ExposedWorkflowParam[] | undefined {
+  if (!items?.length) return undefined;
+  const result: ExposedWorkflowParam[] = [];
+  const seenIds = new Set<string>();
+  for (const item of items) {
+    const id = item.id?.trim();
+    const label = item.label?.trim();
+    const nodeId = item.nodeId?.trim();
+    const inputName = item.input?.trim();
+    if (!id || !label || !nodeId || !inputName || seenIds.has(id)) continue;
+    const node = template[nodeId];
+    assert(
+      node && Object.hasOwn(node.inputs, inputName),
+      'INVALID_EXPOSED_PARAM',
+      `暴露参数“${label}”指向的节点输入 ${nodeId}.${inputName} 不存在。`,
+    );
+    const existing = node.inputs[inputName];
+    assert(
+      !(
+        Array.isArray(existing) &&
+        existing.length === 2 &&
+        typeof existing[0] === 'string' &&
+        Number.isInteger(existing[1])
+      ),
+      'INVALID_EXPOSED_PARAM',
+      `暴露参数“${label}”不能指向连线输入 ${nodeId}.${inputName}。`,
+    );
+    assert(
+      ['number', 'text', 'boolean', 'select'].includes(item.type),
+      'INVALID_EXPOSED_PARAM',
+      `暴露参数“${label}”的类型无效。`,
+    );
+    seenIds.add(id);
+    const options =
+      item.type === 'select'
+        ? [...new Set((item.options ?? []).map((value) => value.trim()).filter(Boolean))]
+        : undefined;
+    result.push({
+      id,
+      label,
+      nodeId,
+      input: inputName,
+      type: item.type,
+      ...(item.defaultValue !== undefined ? { defaultValue: item.defaultValue } : {}),
+      ...(item.type === 'number' && typeof item.min === 'number' && Number.isFinite(item.min)
+        ? { min: item.min }
+        : {}),
+      ...(item.type === 'number' && typeof item.max === 'number' && Number.isFinite(item.max)
+        ? { max: item.max }
+        : {}),
+      ...(item.type === 'number' && typeof item.step === 'number' && item.step > 0
+        ? { step: item.step }
+        : {}),
+      ...(options?.length ? { options } : {}),
+      ...(item.hint?.trim() ? { hint: item.hint.trim() } : {}),
+    });
+  }
+  return result.length ? result : undefined;
 }

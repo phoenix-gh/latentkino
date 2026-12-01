@@ -1,6 +1,5 @@
 import { uiText } from '../../renderer/i18n/text';
 import { ArrowLeft, ArrowRight, Volume2 } from 'lucide-react';
-import { NativeSelect } from '../../components/ui/native-select';
 import { Button } from '../../renderer/ui';
 import { PropertyFact, PropertySection, SecondsField } from './PropertyFields';
 import { sourceLabel } from './source-library';
@@ -49,117 +48,120 @@ export function ClipProperties({
   const positionLabel =
     video && !isOverlayTrack(clip.track) ? uiText('时间轴位置') : uiText('开始时间（秒）');
 
+  const soundSection = (
+    <PropertySection title={uiText('声音')}>
+      <label className="edit-property-field">
+        <span className="edit-property-volume">
+          <Volume2 size={14} />
+          {uiText('音量')}
+          <strong>{Math.round(clip.volume * 100)}%</strong>
+        </span>
+        <input
+          aria-label={uiText('片段音量')}
+          type="range"
+          min={0}
+          max={2}
+          step={0.05}
+          disabled={busy}
+          value={clip.volume}
+          onChange={(event) => onPatch({ volume: Number(event.target.value) })}
+        />
+      </label>
+    </PropertySection>
+  );
+
+  const speedSection = (
+    <PropertySection title={uiText('速度')}>
+      <ClipSpeed speed={speed} busy={busy} onChange={(next) => onPatch({ speed: next })} />
+    </PropertySection>
+  );
+
+  const timingSection = (
+    <PropertySection title={uiText('时间与区间')}>
+      {video && !isOverlayTrack(clip.track) ? (
+        <PropertyFact
+          label={positionLabel}
+          value={uiText(
+            '{0} – {1} 秒',
+            (clip.startUs / 1e6).toFixed(2),
+            ((clip.startUs + lengthUs) / 1e6).toFixed(2),
+          )}
+        />
+      ) : (
+        <>
+          <SecondsField
+            label={positionLabel}
+            ariaLabel={video ? uiText('上层片段开始时间（秒）') : uiText('音频开始时间（秒）')}
+            valueUs={clip.startUs}
+            disabled={busy}
+            onCommit={(startUs) => onPatch({ startUs })}
+          />
+          <PropertyFact label={uiText('结束时间')} value={seconds(clip.startUs + lengthUs)} />
+        </>
+      )}
+      <div className="edit-property-grid">
+        <SecondsField
+          label={uiText('入点（秒）')}
+          ariaLabel={uiText('素材入点（秒）')}
+          valueUs={clip.inUs}
+          disabled={busy}
+          onCommit={(inUs) => {
+            if (inUs >= clip.outUs) return false;
+            onPatch({ inUs });
+          }}
+        />
+        <SecondsField
+          label={uiText('出点（秒）')}
+          ariaLabel={uiText('素材出点（秒）')}
+          valueUs={clip.outUs}
+          disabled={busy}
+          onCommit={(outUs) => {
+            if (outUs <= clip.inUs || outUs > source.durationUs) return false;
+            onPatch({ outUs });
+          }}
+        />
+      </div>
+      {clip.track === 'video' && (
+        <div className="edit-property-actions">
+          <Button small disabled={busy || isFirstMain} onClick={() => onMove(-1)}>
+            <ArrowLeft size={14} />
+            {uiText('前移')}
+          </Button>
+          <Button small disabled={busy || isLastMain} onClick={() => onMove(1)}>
+            {uiText('后移')}
+            <ArrowRight size={14} />
+          </Button>
+        </div>
+      )}
+    </PropertySection>
+  );
+
   return (
     <>
       <p className="edit-property-name" title={uiText(sourceLabel(source))}>
         {uiText(sourceLabel(source))}
       </p>
-      <PropertySection title={uiText('素材区间')}>
-        <div className="edit-property-grid">
-          <SecondsField
-            label={uiText('入点（秒）')}
-            ariaLabel={uiText('素材入点（秒）')}
-            valueUs={clip.inUs}
-            disabled={busy}
-            onCommit={(inUs) => {
-              if (inUs >= clip.outUs) return false;
-              onPatch({ inUs });
-            }}
-          />
-          <SecondsField
-            label={uiText('出点（秒）')}
-            ariaLabel={uiText('素材出点（秒）')}
-            valueUs={clip.outUs}
-            disabled={busy}
-            onCommit={(outUs) => {
-              if (outUs <= clip.inUs || outUs > source.durationUs) return false;
-              onPatch({ outUs });
-            }}
-          />
-        </div>
-        <PropertyFact label={uiText('片段时长')} value={seconds(lengthUs)} />
-      </PropertySection>
-      <PropertySection title={uiText('速度')}>
-        <ClipSpeed speed={speed} busy={busy} onChange={(next) => onPatch({ speed: next })} />
-      </PropertySection>
-      <PropertySection title={uiText('时间轴')}>
-        {video && !isOverlayTrack(clip.track) ? (
-          <PropertyFact
-            label={positionLabel}
-            value={uiText(
-              '{0} – {1} 秒',
-              (clip.startUs / 1e6).toFixed(2),
-              ((clip.startUs + lengthUs) / 1e6).toFixed(2),
-            )}
-          />
-        ) : (
-          <>
-            <SecondsField
-              label={positionLabel}
-              ariaLabel={video ? uiText('上层片段开始时间（秒）') : uiText('音频开始时间（秒）')}
-              valueUs={clip.startUs}
-              disabled={busy}
-              onCommit={(startUs) => onPatch({ startUs })}
+      <PropertyFact label={uiText('片段时长')} value={seconds(lengthUs)} />
+      {soundSection}
+      {video ? (
+        <>
+          {speedSection}
+          <PropertySection title={uiText('遮罩')}>
+            <MaskProperties
+              mask={clip.mask}
+              baseTrack={clip.track === 'video'}
+              busy={busy}
+              onChange={(mask) => onPatch({ mask })}
             />
-            <PropertyFact label={uiText('结束时间')} value={seconds(clip.startUs + lengthUs)} />
-          </>
-        )}
-        {clip.track === 'video' && (
-          <div className="edit-property-actions">
-            <Button small disabled={busy || isFirstMain} onClick={() => onMove(-1)}>
-              <ArrowLeft size={14} />
-              {uiText('前移')}
-            </Button>
-            <Button small disabled={busy || isLastMain} onClick={() => onMove(1)}>
-              {uiText('后移')}
-              <ArrowRight size={14} />
-            </Button>
-          </div>
-        )}
-      </PropertySection>
-      {video && (
-        <PropertySection title={uiText('遮罩')}>
-          <MaskProperties
-            mask={clip.mask}
-            baseTrack={clip.track === 'video'}
-            busy={busy}
-            onChange={(mask) => onPatch({ mask })}
-          />
-        </PropertySection>
+          </PropertySection>
+          {timingSection}
+        </>
+      ) : (
+        <>
+          {timingSection}
+          {speedSection}
+        </>
       )}
-      <PropertySection title={uiText('声音')}>
-        {!video && (
-          <label className="edit-property-field">
-            <span>{uiText('音轨')}</span>
-            <NativeSelect
-              aria-label={uiText('音轨')}
-              disabled={busy}
-              value={clip.track}
-              onChange={(event) => onPatch({ track: event.target.value as 'music' | 'sfx' })}
-            >
-              <option value="music">{uiText('配乐')}</option>
-              <option value="sfx">{uiText('音效')}</option>
-            </NativeSelect>
-          </label>
-        )}
-        <label className="edit-property-field">
-          <span className="edit-property-volume">
-            <Volume2 size={14} />
-            {uiText('音量')}
-            <strong>{Math.round(clip.volume * 100)}%</strong>
-          </span>
-          <input
-            aria-label={uiText('片段音量')}
-            type="range"
-            min={0}
-            max={2}
-            step={0.05}
-            disabled={busy}
-            value={clip.volume}
-            onChange={(event) => onPatch({ volume: Number(event.target.value) })}
-          />
-        </label>
-      </PropertySection>
     </>
   );
 }
