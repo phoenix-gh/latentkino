@@ -151,12 +151,21 @@ function srtTime(milliseconds: number): string {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')},${String(milliseconds % 1000).padStart(3, '0')}`;
 }
 
-// whisper 把静音、音乐等非语音片段写成 [BLANK_AUDIO]、(music) 这类整句标记，不是台词。
-const NON_SPEECH = /^[[(（【][^\])）】]*[\])）】]$/;
+// whisper 常把静音、音乐、笑声等非语音写成 [BLANK_AUDIO]、(laughs)、*blows*、♪ 等标记；
+// 有时整句都是标记，有时会夹在真实台词前面（如 "[laughs] Not that hard!"）。
+const INLINE_NON_SPEECH =
+  /\[[^\]]*\]|\([^)]*\)|【[^】]*】|（[^）]*）|\*[^*\n]+\*|[♪♫][^♪♫\n]*[♪♫]?/g;
+const HAS_SPEECH_CHAR = /[\p{L}\p{N}]/u;
 
-/** 是否是台词：空白和整句的非语音标记（[BLANK_AUDIO]、(music) 等）不算。 */
+/** 去掉 Whisper 输出里的环境声/音乐标记；清理后不含文字或数字（如残缺括号 "[ ["、纯标点）时返回空串。 */
+export function cleanSpeechText(text: string): string {
+  const cleaned = text.replace(INLINE_NON_SPEECH, ' ').replace(/\s+/g, ' ').trim();
+  return HAS_SPEECH_CHAR.test(cleaned) ? cleaned : '';
+}
+
+/** 是否是有效台词：空白、纯非语音标记（[BLANK_AUDIO]、(music) 等）和纯标点不算。 */
 export function isSpeechText(text: string) {
-  return !!text && !NON_SPEECH.test(text);
+  return !!cleanSpeechText(text);
 }
 
 // ffmpeg whisper 写 JSON 时不转义台词里的双引号和反斜杠，台词带引号（如讲解段引用原句）时
@@ -181,10 +190,10 @@ export function parseWhisperJson(text: string): TranscriptCue[] {
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
     const item = parseWhisperLine(line);
-    const cueText = String(item.text ?? '').trim();
+    const cueText = cleanSpeechText(String(item.text ?? ''));
     const startMs = Number(item.start);
     const endMs = Number(item.end);
-    if (!isSpeechText(cueText)) continue;
+    if (!cueText) continue;
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) continue;
     cues.push({ startMs, endMs, text: cueText });
   }

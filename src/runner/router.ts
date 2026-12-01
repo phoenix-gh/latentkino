@@ -49,6 +49,7 @@ import { EncryptedSecretStore } from '../storage/secret-store';
 import type { Project, Video, Segment, Asset, Provider, ComfyService } from '../shared/domain';
 import { assert, type Workflow, type Stage, type Job } from '../shared/domain';
 import { LlmClient } from '../features/authoring/llm-client';
+import { promptAssetSummary } from '../features/prompts/context';
 import { resolvePrompt } from '../features/prompts/prompt-resolver';
 import { publishLanguageLabel } from '../shared/cover/publish';
 import { AuthoringService } from '../features/authoring/service';
@@ -172,12 +173,17 @@ export function createRouter(
     paddingMs: () => subtitleModel.status().paddingMs,
     translator: (project, videoId, language) => {
       const { provider, model } = settings.resolveModel(project.defaultModelRef);
+      const characters = projects
+        .workspace(videoId)
+        .assets.filter((asset) => asset.type === 'character' && !asset.deletedAt)
+        .map(promptAssetSummary);
       return (lines) => {
         const request = resolvePrompt(db, {
           operation: 'subtitleTranslation',
           videoId,
           values: {
             target_language: `${publishLanguageLabel(language)}（${language}）`,
+            episode_characters: JSON.stringify(characters),
             subtitle_lines: JSON.stringify(lines),
           },
         });

@@ -333,8 +333,8 @@ const graphicAssetSchema = z.object({
   hint: z.string().max(200).optional(),
   ...graphicContentShape,
 });
-// 语言检测与时间修正都会影响结果，自动检测不能复用旧版强制英语的缓存。
-const TRANSCRIPT_CACHE_VERSION = 8;
+// 语言检测、环境音误识别过滤、空隙补识与时间修正都会影响结果，变更规则时递增版本使旧缓存失效。
+const TRANSCRIPT_CACHE_VERSION = 9;
 /** 字幕识别：每次识别前按设置取当前识别方式（本地 whisper 或 API）；测试可替换成假的识别。 */
 export interface SubtitleRecognition {
   recognizer: (onPrepare: () => void) => SubtitleRecognizer | Promise<SubtitleRecognizer>;

@@ -407,3 +407,10 @@ test('分镜模板不要求写“停住”“定住”：动作做完自然停�
   for (const file of storyboards)
     expect(JSON.stringify(file.template), file.path).toContain('不写“停住”“定住”');
 });
+
+test('字幕翻译模板带入本集角色并要求角色名保持原文不音译', () => {
+  const file = BUILTIN_FILES.find((item) => item.path === 'tools/subtitle-translation.md')!;
+  expect(file.template?.systemPrompt).toContain('保持原文写法，不音译');
+  expect(file.template?.taskPrompt).toContain('{{episode_characters}}');
+  expect(operationVariableKeys('subtitleTranslation')).toContain('episode_characters');
+});

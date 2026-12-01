@@ -14,8 +14,9 @@ import { createOpenAiClient } from '../settings/openai-client';
 import type { LlmLogger } from '../logs/console';
 import type { LlmLogContext } from '../../shared/llm-log';
 import { resolveToolPath, runMediaTool } from '../media/process';
-import { isSpeechText, refineCueTiming, type TranscriptCue } from './subtitles';
-import { detectSpeechRegions } from './subtitle-transcriber';
+import { hasSpeechInRange, type AudioSpeechFrame } from './speech-regions';
+import { cleanSpeechText, refineCueTiming, type TranscriptCue } from './subtitles';
+import { analyzeSpeechAudio } from './subtitle-transcriber';
 
 export interface ClipAudio {
   path: string;
@@ -25,25 +26,71 @@ export interface ClipAudio {
   logContext?: LlmLogContext;
 }
 
+// verbose_json 的段级置信度阈值，过滤重复幻觉与无 VAD 支撑的环境音误识别。
+const MAX_COMPRESSION_RATIO = 2.4;
+const HIGH_NO_SPEECH_PROB = 0.8;
+const MODERATE_NO_SPEECH_PROB = 0.6;
+const LOW_AVG_LOGPROB = -1.0;
+const NO_VAD_NO_SPEECH_PROB = 0.5;
+// exp(-0.5) ≈ 0.61，与本地 DTW 词级阈值 0.60 口径一致。
+const NO_VAD_AVG_LOGPROB = -0.5;
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function isAmbientApiSegment(
+  segment: Record<string, unknown>,
+  startMs: number,
+  endMs: number,
+  frames?: readonly AudioSpeechFrame[],
+): boolean {
+  const compressionRatio = finiteNumber(segment.compression_ratio);
+  if (compressionRatio !== undefined && compressionRatio > MAX_COMPRESSION_RATIO) return true;
+  const noSpeechProb = finiteNumber(segment.no_speech_prob);
+  const avgLogprob = finiteNumber(segment.avg_logprob);
+  if (noSpeechProb !== undefined && noSpeechProb >= HIGH_NO_SPEECH_PROB) return true;
+  if (
+    noSpeechProb !== undefined &&
+    noSpeechProb >= MODERATE_NO_SPEECH_PROB &&
+    avgLogprob !== undefined &&
+    avgLogprob < LOW_AVG_LOGPROB
+  ) {
+    return true;
+  }
+  if (frames && !hasSpeechInRange(frames, startMs, endMs)) {
+    if (noSpeechProb !== undefined && noSpeechProb >= NO_VAD_NO_SPEECH_PROB) return true;
+    if (avgLogprob !== undefined && avgLogprob < NO_VAD_AVG_LOGPROB) return true;
+  }
+  return false;
+}
+
 /** 把识别接口的回复换成字幕句子；没有分句时间时整段作为一条，时长为送去识别的音频长度。 */
-export function transcriptionCues(response: unknown, durationMs: number): TranscriptCue[] {
+export function transcriptionCues(
+  response: unknown,
+  durationMs: number,
+  frames?: readonly AudioSpeechFrame[],
+): TranscriptCue[] {
   const reply = response as { text?: unknown; segments?: unknown } | string;
   if (typeof reply === 'object' && reply && Array.isArray(reply.segments) && reply.segments.length)
-    return reply.segments
-      .map((segment: any) => ({
-        startMs: Math.round(Number(segment?.start) * 1000),
-        endMs: Math.round(Number(segment?.end) * 1000),
-        text: String(segment?.text ?? '').trim(),
-      }))
-      .filter(
-        (cue) =>
-          isSpeechText(cue.text) &&
-          Number.isFinite(cue.startMs) &&
-          Number.isFinite(cue.endMs) &&
-          cue.endMs > cue.startMs,
-      );
-  const text = String(typeof reply === 'string' ? reply : (reply?.text ?? '')).trim();
-  return isSpeechText(text) ? [{ startMs: 0, endMs: Math.round(durationMs), text }] : [];
+    return reply.segments.flatMap((segment: any) => {
+      const startMs = Math.round(Number(segment?.start) * 1000);
+      const endMs = Math.round(Number(segment?.end) * 1000);
+      const text = cleanSpeechText(String(segment?.text ?? ''));
+      if (!text || !Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+        return [];
+      }
+      if (
+        segment &&
+        typeof segment === 'object' &&
+        isAmbientApiSegment(segment, startMs, endMs, frames)
+      ) {
+        return [];
+      }
+      return [{ startMs, endMs, text }];
+    });
+  const text = cleanSpeechText(String(typeof reply === 'string' ? reply : (reply?.text ?? '')));
+  return text ? [{ startMs: 0, endMs: Math.round(durationMs), text }] : [];
 }
 
 function httpStatus(error: unknown) {
@@ -147,9 +194,13 @@ export async function apiTranscribe(
         throw requestError(retryError);
       }
     }
-    // 识别服务给的句子时间同样可能从片头算起，按实际人声范围收紧。
-    const cues = transcriptionCues(response, (input.outUs - input.inUs) / 1000);
-    return cues.length ? refineCueTiming(cues, await detectSpeechRegions(input)) : [];
+    // 识别服务给的句子时间同样可能从片头算起，先结合逐帧 VAD 过滤环境音误识别，再按实际人声范围收紧。
+    const durationMs = (input.outUs - input.inUs) / 1000;
+    const rawCues = transcriptionCues(response, durationMs);
+    if (!rawCues.length) return [];
+    const analysis = await analyzeSpeechAudio(input);
+    const cues = transcriptionCues(response, durationMs, analysis.frames);
+    return cues.length ? refineCueTiming(cues, analysis.regions) : [];
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

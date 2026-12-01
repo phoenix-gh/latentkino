@@ -305,7 +305,12 @@ const STORYBOARD_OPERATIONS: Record<StoryboardOperationKey, OperationDefinition>
     label: '字幕翻译',
     family: 'tool',
     produces: 'text',
-    variables: variableList(['target_language', 'subtitle_lines', 'output_requirements']),
+    variables: variableList([
+      'target_language',
+      'episode_characters',
+      'subtitle_lines',
+      'output_requirements',
+    ]),
     outputContract: STORYBOARD_OUTPUT_CONTRACTS.subtitleTranslation,
     defaults: builtinOperationTemplate(TOOLS_DIRECTORY, 'subtitleTranslation'),
   },

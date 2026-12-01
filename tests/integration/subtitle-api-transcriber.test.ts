@@ -135,11 +135,36 @@ test('识别请求失败时说明 HTTP 状态', async () => {
   });
 });
 
-test('transcriptionCues 忽略空白和非语音标记', () => {
+test('transcriptionCues 忽略空白、非语音标记、重复幻觉与无 VAD 支撑的低置信环境音', () => {
   expect(transcriptionCues({ text: '  ' }, 1000)).toEqual([]);
   expect(transcriptionCues('Plain text reply', 1500)).toEqual([
     { startMs: 0, endMs: 1500, text: 'Plain text reply' },
   ]);
+  const frames = [
+    { startMs: 0, endMs: 1000, probability: 0.95, rms: 0.08 },
+    { startMs: 1000, endMs: 4000, probability: 0.05, rms: 0.04 },
+  ];
+  expect(
+    transcriptionCues(
+      {
+        segments: [
+          {
+            start: 0.1,
+            end: 0.9,
+            text: ' [laughs] Real line!',
+            no_speech_prob: 0.1,
+            avg_logprob: -0.2,
+          },
+          { start: 1.0, end: 1.8, text: ' Pfft!', no_speech_prob: 0.2, avg_logprob: -0.8 },
+          { start: 1.8, end: 2.5, text: ' Wind noise', no_speech_prob: 0.85, avg_logprob: -0.2 },
+          { start: 2.5, end: 3.2, text: ' Loop loop loop', compression_ratio: 2.8 },
+          { start: 3.2, end: 3.8, text: ' [ [' },
+        ],
+      },
+      4000,
+      frames,
+    ),
+  ).toEqual([{ startMs: 100, endMs: 900, text: 'Real line!' }]);
 });
 
 test('每次识别请求都写进控制台日志，重试单独一条，日志里不含音频内容', async () => {

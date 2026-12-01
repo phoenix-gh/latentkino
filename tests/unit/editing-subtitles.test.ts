@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   buildAss,
+  cleanSpeechText,
   refineCueTiming,
   parseWhisperJson,
   placeTranscript,
@@ -14,13 +15,20 @@ describe('parseWhisperJson', () => {
       '{"start":0,"end":5700,"text":" Oh dear! Emma, look at the kitchen. "}',
       '{"start":5700,"end":9000,"text":"[BLANK_AUDIO]"}',
       '{"start":9000,"end":9500,"text":"(upbeat music)"}',
+      '{"start":9500,"end":9800,"text":"[ ["}',
+      '{"start":9800,"end":10100,"text":"]"}',
+      '{"start":10100,"end":10500,"text":"*blows*"}',
+      '{"start":10500,"end":11200,"text":"[laughs] Not that hard!"}',
       '',
-      '{"start":9500,"end":14000,"text":"Could you go to the store please?"}',
+      '{"start":11200,"end":14000,"text":"Could you go to the store please?"}',
     ].join('\n');
     expect(parseWhisperJson(text)).toEqual([
       { startMs: 0, endMs: 5700, text: 'Oh dear! Emma, look at the kitchen.' },
-      { startMs: 9500, endMs: 14000, text: 'Could you go to the store please?' },
+      { startMs: 10500, endMs: 11200, text: 'Not that hard!' },
+      { startMs: 11200, endMs: 14000, text: 'Could you go to the store please?' },
     ]);
+    expect(cleanSpeechText('♪ upbeat music ♪')).toBe('');
+    expect(cleanSpeechText('(sighs) Okay, let us go.')).toBe('Okay, let us go.');
   });
 
   test('keeps lines whose text has unescaped double quotes', () => {
