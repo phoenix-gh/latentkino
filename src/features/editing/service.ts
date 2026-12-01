@@ -119,11 +119,59 @@ import {
   type EditVariant,
   type SharedAudioAsset,
 } from './types';
-import { syncActiveVariant, variantDocumentForRender } from './variants';
+import { syncActiveVariant, variantDocumentForRender, variantRatioLabel } from './variants';
 export const editSignature = (doc: Parameters<typeof editContent>[0]) =>
   createHash('sha256')
     .update(editContent(upgradeCanvasScales(doc)))
     .digest('hex');
+
+export interface EditRenderTarget {
+  variantId?: string;
+  name: string;
+  ratio: string;
+  signature: string;
+  isActive: boolean;
+}
+
+/**
+ * 计算已保存剪辑文档所有可导出版式的渲染签名与画幅比例。
+ * 导出记录写入的是剥离 variants/activeVariantId 后的版式签名，发布与导出查询统一用这里对齐。
+ */
+export function editRenderTargets(doc: EditDocument): EditRenderTarget[] {
+  const upgraded = upgradeSubtitleTracks(doc);
+  if (upgraded.variants?.length) {
+    return upgraded.variants.map((variant) => {
+      const variantDoc = variantDocumentForRender(upgraded, variant.id);
+      return {
+        variantId: variant.id,
+        name: variant.name,
+        ratio: variantRatioLabel(upgraded.spec.aspectRatio, variant.canvas),
+        signature: editSignature(variantDoc),
+        isActive: variant.id === upgraded.activeVariantId,
+      };
+    });
+  }
+  const ratio = variantRatioLabel(upgraded.spec.aspectRatio, upgraded.canvas);
+  return [
+    {
+      name: ratio,
+      ratio,
+      signature: editSignature(variantDocumentForRender(upgraded)),
+      isActive: true,
+    },
+  ];
+}
+
+function isPortraitRatio(ratio: string): boolean {
+  const [width, height] = ratio.split(':').map(Number);
+  return Number.isFinite(width) && Number.isFinite(height) && height > width;
+}
+
+function wechatTargetPriority(target: EditRenderTarget): number {
+  if (target.ratio === '9:16') return 0;
+  if (isPortraitRatio(target.ratio)) return 1;
+  return target.isActive ? 2 : 3;
+}
 
 const canvasSchema = z
   .object({
@@ -690,26 +738,39 @@ export class EditingService {
     );
     // 发布页可以直接打开，只读取已保存的剪辑，不为尚未剪辑的视频创建时间轴。
     const savedEdit = this.db.list<EditDocument>('edit', videoId)[0];
-    const signature = savedEdit && editSignature(upgradeSubtitleTracks(savedEdit));
-    const completedExports = savedEdit
+    const succeededExports = savedEdit
       ? this.db
           .list<EditOutput>('edit_output', videoId)
           .filter(
             (output) =>
-              output.signature === signature &&
               output.editId === savedEdit.id &&
               output.purpose === 'export' &&
               output.status === 'succeeded' &&
               output.fileId,
           )
       : [];
+    // 多规格并存时：视频号优先竖版（9:16 / 3:4），其次当前选中版式，再回退到其他已导出版式。
+    const orderedTargets = savedEdit
+      ? [...editRenderTargets(savedEdit)].sort(
+          (left, right) => wechatTargetPriority(left) - wechatTargetPriority(right),
+        )
+      : [];
     let videoPath = '';
-    for (const output of completedExports) {
-      const path = this.publishFilePath(output.fileId);
-      if (!path) continue;
-      videoPath = path;
-      // 默认导出包含字幕。只有无字幕版本可用时，也可以直接拿来发布。
-      if (output.includeSubtitles !== false) break;
+    for (const target of orderedTargets) {
+      const matched = succeededExports.filter((output) => output.signature === target.signature);
+      // 同一版式内优先带字幕的最新成功导出；只有无字幕版本可用时也直接拿来发布。
+      const candidates = [
+        ...matched.filter((output) => output.includeSubtitles !== false).reverse(),
+        ...matched.filter((output) => output.includeSubtitles === false).reverse(),
+      ];
+      for (const output of candidates) {
+        const path = this.publishFilePath(output.fileId);
+        if (path) {
+          videoPath = path;
+          break;
+        }
+      }
+      if (videoPath) break;
     }
     return {
       source: 'mk-video-studio',

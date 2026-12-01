@@ -30,8 +30,7 @@ import { isJobFollowUpActive } from '../../shared/asset-job-state';
 import type { StudioDb } from '../../storage/database';
 import type { ProjectService } from '../projects/service';
 import type { CoverService } from '../cover/service';
-import { editSignature } from '../editing/service';
-import { upgradeSubtitleTracks } from '../editing/subtitles';
+import { editRenderTargets } from '../editing/service';
 import type { EditDocument, EditOutput } from '../editing/types';
 import {
   editablePlatformPlan,
@@ -513,15 +512,25 @@ export class AgentPublishService {
         message: '还没有成片剪辑，请先在「成片剪辑」完成剪辑并导出。',
       };
     }
-    const signature = editSignature(upgradeSubtitleTracks(savedEdit));
+    const targets = editRenderTargets(savedEdit);
+    const orderedTargets = [
+      ...targets.filter((target) => target.isActive),
+      ...targets.filter((target) => !target.isActive),
+    ];
+    const targetSignatures = new Set(targets.map((target) => target.signature));
     const exports = this.db
       .list<EditOutput>('edit_output', videoId)
       .filter((output) => output.purpose === 'export' && output.editId === savedEdit.id);
-    const current = exports.filter(
-      (output) => output.signature === signature && output.status === 'succeeded' && output.fileId,
-    );
-    const chosen =
-      current.filter((output) => output.includeSubtitles !== false).at(-1) ?? current.at(-1);
+    let chosen: EditOutput | undefined;
+    for (const target of orderedTargets) {
+      const matched = exports.filter(
+        (output) =>
+          output.signature === target.signature && output.status === 'succeeded' && output.fileId,
+      );
+      chosen =
+        matched.filter((output) => output.includeSubtitles !== false).at(-1) ?? matched.at(-1);
+      if (chosen) break;
+    }
     if (chosen) {
       return {
         status: 'ready' as const,
@@ -533,7 +542,7 @@ export class AgentPublishService {
       };
     }
     const rendering = exports.find(
-      (output) => output.signature === signature && output.status === 'running',
+      (output) => targetSignatures.has(output.signature) && output.status === 'running',
     );
     if (rendering) {
       return { status: 'rendering' as const, message: '成片正在导出，稍后再读取发布包。' };
