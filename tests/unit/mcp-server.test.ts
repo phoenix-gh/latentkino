@@ -122,6 +122,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'get_usage_guide',
     'get_video_context',
     'get_video_storyboard',
+    'import_asset_audio',
     'import_asset_image',
     'import_edit_media',
     'list_asset_compositions',
@@ -175,6 +176,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(readOnly).not.toContain('generate_cover_image');
   expect(readOnly).not.toContain('adopt_cover');
   expect(readOnly).not.toContain('adopt_asset_version');
+  expect(readOnly).not.toContain('import_asset_audio');
   expect(readOnly).not.toContain('adopt_segment_video');
   expect(readOnly).not.toContain('write_publish_texts');
   expect(tools.find((tool) => tool.name === 'delete_project')?.annotations?.destructiveHint).toBe(

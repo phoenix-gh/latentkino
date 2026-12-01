@@ -5,11 +5,7 @@
  * 写入只改动素材草稿、角色资料、升级共享或导入候选/参考图；不删除素材，也不直接提交生图或采纳。
  */
 import { z } from 'zod';
-import {
-  DESIGN_ASSET_TYPES,
-  LIBRARY_ASSET_TYPES,
-  LIBRARY_IMAGE_TYPES,
-} from '../shared/asset-content';
+import { DESIGN_ASSET_TYPES, LIBRARY_ASSET_TYPES } from '../shared/asset-content';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
@@ -116,11 +112,14 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '素材列表（共享与本集）',
       description:
-        '列出素材库中的图片与音色。不传 videoId 时返回项目共享素材；传 videoId 时同时返回本集素材（含从本集升级的共享素材）和同项目其他可用共享素材。',
+        '列出素材库中的图片与音频（角色、场景、道具、其他图片、音色、BGM、音效）。不传 videoId 时返回项目共享素材；传 videoId 时同时返回本集素材（含从本集升级的共享素材）和同项目其他可用共享素材。',
       inputSchema: {
         projectId: z.string().uuid().describe('项目 id'),
         videoId: z.string().uuid().optional().describe('可选；传入则查询该视频的本集素材'),
-        type: z.enum(LIBRARY_ASSET_TYPES).optional().describe('可选；按类型筛选'),
+        type: z
+          .enum(LIBRARY_ASSET_TYPES)
+          .optional()
+          .describe('可选；按类型筛选：character / scene / prop / other / voice / bgm / sfx'),
       },
       annotations: READ_ONLY,
     },
@@ -183,20 +182,29 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
     {
       title: '新建共享或本集素材',
       description:
-        '新建图片素材。不传 videoId 时创建项目共享素材；角色、场景、道具也可传 videoId 创建本集素材。创建后用户可在界面上检查并生成图片。',
+        '新建图片或音频素材。不传 videoId 时创建项目共享素材；角色、场景、道具和音色可传 videoId 创建本集素材；other、bgm、sfx 只能作为项目共享素材（不能传 videoId）。创建 BGM/音效/音色后可用 import_asset_audio 导入音频版本。',
       inputSchema: {
         projectId: z.string().uuid().describe('项目 id'),
-        videoId: z.string().uuid().optional().describe('可选；不传为共享素材，传入为本集素材'),
+        videoId: z
+          .string()
+          .uuid()
+          .optional()
+          .describe('可选；不传为共享素材，传入为本集素材（other / bgm / sfx 不支持）'),
         type: z
-          .enum(LIBRARY_IMAGE_TYPES)
-          .describe('character 角色、scene 场景、prop 道具、other 其他共享图片'),
+          .enum(LIBRARY_ASSET_TYPES)
+          .describe(
+            'character 角色、scene 场景、prop 道具、other 其他共享图片、voice 音色、bgm 项目共享 BGM、sfx 项目共享音效',
+          ),
         name: z.string().min(1).max(100).describe('素材名称'),
         summary: z
           .string()
           .optional()
-          .describe('简短描述（角色对应 brief，场景和道具对应 description）'),
-        design: z.string().optional().describe('美术设定，详细描述外观、服装、材质或空间结构'),
-        prompt: z.string().optional().describe('生图提示词'),
+          .describe('简短描述（角色对应 brief，场景、道具、音色、BGM、音效对应 description）'),
+        design: z
+          .string()
+          .optional()
+          .describe('仅图片素材：美术设定，详细描述外观、服装、材质或空间结构'),
+        prompt: z.string().optional().describe('仅图片素材：生图提示词'),
         traits: z
           .string()
           .optional()
@@ -204,7 +212,9 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
         composition: z
           .string()
           .optional()
-          .describe('构图 id（来自 list_asset_compositions）或 none 表示无构图，不传用方案默认'),
+          .describe(
+            '仅图片素材：构图 id（来自 list_asset_compositions）或 none 表示无构图，不传用方案默认',
+          ),
       },
       annotations: EDITS_CONTENT,
     },
@@ -316,11 +326,40 @@ export function registerAssetTools(server: McpServer, dependencies: StudioToolDe
   );
 
   server.registerTool(
+    'import_asset_audio',
+    {
+      title: '导入素材音频版本（音色 / BGM / 音效）',
+      description:
+        '把本机音频或视频音轨导入音频素材（voice / bgm / sfx）的新版本。省略 startSeconds 与 endSeconds 时整条导入（BGM/音效纯音频保留原始格式与立体声，音色统一转为单声道 wav）；传入起止时间时按区间截取。首个版本自动采纳；后续版本可传 adopt=true 直接采纳或之后调用 adopt_asset_version。',
+      inputSchema: {
+        assetId: z.string().uuid().describe('音频素材 id（type 为 voice / bgm / sfx）'),
+        path: z.string().min(1).describe('本机音频或视频文件的绝对路径'),
+        startSeconds: z
+          .number()
+          .min(0)
+          .optional()
+          .describe('可选；截取起点（秒），需与 endSeconds 同时传入'),
+        endSeconds: z
+          .number()
+          .positive()
+          .optional()
+          .describe('可选；截取终点（秒），需大于 startSeconds'),
+        adopt: z
+          .boolean()
+          .optional()
+          .describe('可选；导入为后续版本时是否同时设为当前正式采纳版本（首版自动采纳）'),
+      },
+      annotations: EDITS_CONTENT,
+    },
+    (input) => callAsJson(dependencies, 'agent.importAssetAudio', input),
+  );
+
+  server.registerTool(
     'adopt_asset_version',
     {
       title: '采用素材版本',
       description:
-        '将素材的一个已保存版本（图片或音色）设为当前正式采用版本。versionId 取自 get_asset 返回的 versions 或 import_asset_image 返回的 versionId。expectedRevision 可选，传入时校验资产最新 revision，省略时自动使用最新修订号。',
+        '将素材的一个已保存版本（图片、音色、BGM 或音效）设为当前正式采用版本。versionId 取自 get_asset 返回的 versions 或 import_asset_image / import_asset_audio 返回的 versionId。expectedRevision 可选，传入时校验资产最新 revision，省略时自动使用最新修订号。',
       inputSchema: {
         assetId: z.string().uuid().describe('素材 id'),
         versionId: z.string().uuid().describe('要采用的素材版本 id'),

@@ -32,17 +32,23 @@ function roundTenth(value: number) {
 
 export function VoiceClipDialog({
   source,
+  title,
+  recommendRange = true,
   onConfirm,
   onClose,
 }: {
   source: VoiceClipSource;
+  /** 弹窗标题；音色默认「截取参考音频」，BGM/音效传入「截取音频」。 */
+  title?: string;
+  /** 音色需要 5–30 秒参考建议；BGM 与音效不限制推荐时长。 */
+  recommendRange?: boolean;
   onConfirm: (range: VoiceClipRange) => Promise<void>;
   onClose: () => void;
 }) {
   const totalSeconds = clipTotalSeconds(source.durationSeconds);
   const [startSeconds, setStartSeconds] = useState(0);
   const [endSeconds, setEndSeconds] = useState(() =>
-    Math.min(totalSeconds, RECOMMENDED_MAX_SECONDS),
+    recommendRange ? Math.min(totalSeconds, RECOMMENDED_MAX_SECONDS) : totalSeconds,
   );
   const [playing, setPlaying] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -51,7 +57,9 @@ export function VoiceClipDialog({
   const clipSeconds = roundTenth(endSeconds - startSeconds);
   const rangeValid = startSeconds >= 0 && endSeconds > startSeconds && endSeconds <= totalSeconds;
   const outsideRecommendation =
-    rangeValid && (clipSeconds < RECOMMENDED_MIN_SECONDS || clipSeconds > RECOMMENDED_MAX_SECONDS);
+    recommendRange &&
+    rangeValid &&
+    (clipSeconds < RECOMMENDED_MIN_SECONDS || clipSeconds > RECOMMENDED_MAX_SECONDS);
   const selection = totalSeconds
     ? { start: startSeconds / totalSeconds, end: endSeconds / totalSeconds }
     : undefined;
@@ -101,7 +109,7 @@ export function VoiceClipDialog({
   }
 
   return (
-    <Modal title={uiText('截取参考音频')} wide onClose={onClose}>
+    <Modal title={title ?? uiText('截取参考音频')} wide onClose={onClose}>
       <div className="voice-clip-dialog">
         {source.isVideo ? (
           <video

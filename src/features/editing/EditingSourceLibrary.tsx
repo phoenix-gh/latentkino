@@ -2,7 +2,7 @@
 // 其他生成版本通过「选择生成版本」弹窗挑进来；单击版本在素材监视器里预览和截取，
 // 拖到时间轴按默认区间添加。音乐与音效和视频放在同一个网格里，拖到音轨添加。
 import { uiText } from '../../renderer/i18n/text';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   Clapperboard,
@@ -10,28 +10,35 @@ import {
   ListPlus,
   Music,
   PanelLeftClose,
+  Pause,
+  Play,
   Plus,
   SquareDashed,
   Type,
+  Volume2,
   X,
 } from 'lucide-react';
 import { ActionMenu } from '../../components/action-menu/ActionMenu';
 import type { Segment } from '../../shared/domain';
-import { Button } from '../../renderer/ui';
+import { ASSET_TYPE_LABELS } from '../../shared/asset-content';
+import { mediaUrl } from '../../renderer/ui';
+import { VoiceWaveform } from '../assets/VoiceWaveform';
 import { SourceThumbnail } from './SourceThumbnail';
 import { SourceVersionDialog } from './SourceVersionDialog';
 import {
   editSourceDragType,
   groupVideoSources,
+  sharedAudioDragType,
   sourceLabel,
   workingLibrary,
   type SegmentSourceGroup,
   type VideoSourceTake,
 } from './source-library';
-import type { EditClip, EditSource } from './types';
+import type { EditClip, EditSource, SharedAudioAsset } from './types';
 
 interface Props {
   sources: EditSource[];
+  sharedAudioAssets?: SharedAudioAsset[];
   segments: Pick<Segment, 'id' | 'title' | 'adoptedResultId'>[];
   clips: EditClip[];
   busy: boolean;
@@ -41,6 +48,8 @@ interface Props {
   onLocate: (source: EditSource) => void;
   // 双击视频素材：按默认区间插到时间轴上选中的视频片段之后（没有选中时追加到末尾）。
   onInsert: (source: EditSource) => void;
+  // 双击项目共享 BGM/音效：按对应轨道插入到当前播放头位置。
+  onInsertSharedAudio?: (asset: SharedAudioAsset) => void;
   onAppendAdopted: () => void;
   appendAdoptedCount: number;
   onImport: (kind: EditSource['kind']) => void;
@@ -81,6 +90,7 @@ function labelDuration(durationUs: number) {
 
 export function EditingSourceLibrary({
   sources,
+  sharedAudioAssets = [],
   segments,
   clips,
   busy,
@@ -88,6 +98,7 @@ export function EditingSourceLibrary({
   onPreview,
   onLocate,
   onInsert,
+  onInsertSharedAudio,
   onAppendAdopted,
   appendAdoptedCount,
   onImport,
@@ -104,6 +115,9 @@ export function EditingSourceLibrary({
   const [versionDialog, setVersionDialog] = useState<VersionDialogState>();
   // 「导入」菜单的位置（视口坐标）；视频和音频走各自的文件对话框。
   const [importMenu, setImportMenu] = useState<{ left: number; top: number }>();
+  // 正在试听的项目共享 BGM/音效文件 id；单播放器互斥播放，切页或卸载时自动停播。
+  const [auditionFileId, setAuditionFileId] = useState('');
+  const auditionPlayer = useRef<HTMLAudioElement>(null);
   // ActionMenu 依赖 onClose 注册全局监听，保持引用稳定。
   const closeImportMenu = useCallback(() => setImportMenu(undefined), []);
   const allVideos = useMemo(
@@ -111,10 +125,57 @@ export function EditingSourceLibrary({
     [sources, segments, clips],
   );
   const library = useMemo(() => workingLibrary(allVideos), [allVideos]);
-  const audioSources = sources.filter((source) => source.kind === 'audio');
+  // 已在「项目 BGM / 音效」区列出的共享素材不再重复出现在本集导入音频里，避免同一音频出现两张卡。
+  const sharedAudioIds = useMemo(
+    () => new Set(sharedAudioAssets.map((item) => item.assetId)),
+    [sharedAudioAssets],
+  );
+  const audioSources = sources.filter(
+    (source) =>
+      source.kind === 'audio' &&
+      (!source.sharedAssetId || !sharedAudioIds.has(source.sharedAssetId)),
+  );
+  const sharedSourceByAssetId = useMemo(() => {
+    const map = new Map<string, EditSource>();
+    for (const source of sources) {
+      if (source.kind === 'audio' && source.sharedAssetId) {
+        map.set(`${source.sharedAssetId}:${source.fileId}`, source);
+      }
+    }
+    return map;
+  }, [sources]);
+  const usageBySourceId = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const clip of clips) {
+      counts.set(clip.sourceId, (counts.get(clip.sourceId) ?? 0) + 1);
+    }
+    return counts;
+  }, [clips]);
   const hasVideo =
     library.segments.length > 0 || library.imported.length > 0 || library.detached.length > 0;
   const hasSource = hasVideo || audioSources.length > 0;
+
+  useEffect(() => {
+    const element = auditionPlayer.current;
+    if (!element) return;
+    if (!auditionFileId || tab !== 'media') {
+      element.pause();
+      if (tab !== 'media' && auditionFileId) setAuditionFileId('');
+      return;
+    }
+    element.src = mediaUrl(auditionFileId);
+    element.currentTime = 0;
+    void element.play().catch(() => setAuditionFileId(''));
+  }, [auditionFileId, tab]);
+
+  function toggleAudition(fileId: string) {
+    setAuditionFileId((current) => (current === fileId ? '' : fileId));
+  }
+
+  function startSharedAudioDrag(event: React.DragEvent, asset: SharedAudioAsset) {
+    event.dataTransfer.setData(sharedAudioDragType(asset.type), asset.assetId);
+    event.dataTransfer.effectAllowed = 'copy';
+  }
 
   async function confirmVersions(sourceIds: string[]) {
     await onLibraryChange(sourceIds, true);
@@ -254,6 +315,77 @@ export function EditingSourceLibrary({
     ));
   }
 
+  function renderSharedAudioCards() {
+    return sharedAudioAssets.map((item) => {
+      const linkedSource = sharedSourceByAssetId.get(`${item.assetId}:${item.fileId}`);
+      const usage = linkedSource ? (usageBySourceId.get(linkedSource.id) ?? 0) : 0;
+      const isPlaying = auditionFileId === item.fileId;
+      const typeLabel = uiText(ASSET_TYPE_LABELS[item.type]);
+      const targetTrackHint =
+        item.type === 'sfx'
+          ? uiText('{0}\n拖到音效或配乐轨，双击插入音效轨', item.name)
+          : uiText('{0}\n拖到配乐或音效轨，双击插入配乐轨', item.name);
+      return (
+        <div
+          key={item.assetId}
+          className={`edit-source edit-source-draggable edit-source-shared-audio${isPlaying ? ' previewing' : ''}`}
+          draggable={!busy}
+          onDragStart={(event) => startSharedAudioDrag(event, item)}
+          onDoubleClick={() => !busy && onInsertSharedAudio?.(item)}
+          aria-label={uiText('共享音频素材：{0}', item.name)}
+          title={item.description ? `${targetTrackHint}\n${item.description}` : targetTrackHint}
+        >
+          <span className="edit-source-image edit-source-audio-art">
+            <VoiceWaveform fileId={item.fileId} className="edit-source-waveform" />
+            <span className="edit-source-duration">{labelDuration(item.durationUs)}</span>
+            <span
+              className={`edit-source-kind${item.type === 'sfx' ? ' edit-source-kind-sfx' : ''}`}
+            >
+              {item.type === 'sfx' ? (
+                <Volume2 size={10} aria-hidden="true" />
+              ) : (
+                <Music size={10} aria-hidden="true" />
+              )}
+              <span>{typeLabel}</span>
+            </span>
+          </span>
+          {usage > 0 && linkedSource && (
+            <button
+              type="button"
+              className="edit-source-badge edit-source-locate"
+              onClick={() => onLocate(linkedSource)}
+              aria-label={uiText('在时间轴上定位：{0}', item.name)}
+              title={
+                usage > 1
+                  ? uiText('时间轴上用了 {0} 处，点击依次定位', usage)
+                  : uiText('点击定位到时间轴上的片段')
+              }
+            >
+              {uiText('已用 ×{0}', usage)}
+            </button>
+          )}
+          <button
+            type="button"
+            className={`edit-source-audition${isPlaying ? ' is-playing' : ''}`}
+            disabled={busy}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleAudition(item.fileId);
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            aria-label={
+              isPlaying ? uiText('停止试听 {0}', item.name) : uiText('试听 {0}', item.name)
+            }
+            title={isPlaying ? uiText('停止试听') : uiText('试听')}
+          >
+            {isPlaying ? <Pause size={11} /> : <Play size={11} />}
+          </button>
+          <span className="edit-source-name">{item.name}</span>
+        </div>
+      );
+    });
+  }
+
   function openImportMenu(event: React.MouseEvent<HTMLButtonElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
     setImportMenu({ left: rect.left, top: rect.bottom + 4 });
@@ -349,6 +481,17 @@ export function EditingSourceLibrary({
               </p>
             )}
           </div>
+          {sharedAudioAssets.length > 0 && (
+            <div className="edit-source-list">
+              <span className="edit-source-list-title">{uiText('项目 BGM / 音效')}</span>
+              <div className="edit-source-grid">{renderSharedAudioCards()}</div>
+            </div>
+          )}
+          <audio
+            ref={auditionPlayer}
+            onPause={() => setAuditionFileId('')}
+            onEnded={() => setAuditionFileId('')}
+          />
         </>
       )}
       {importMenu && (

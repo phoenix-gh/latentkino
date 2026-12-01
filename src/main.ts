@@ -459,6 +459,16 @@ const startup = app
         if (!selection) return { ok: true, value: null };
         input = { projectId: input.projectId, type: input.type, paths: selection.paths };
       }
+      if (method === 'voices.upload') {
+        const selection = await desktopDialogs!.chooseFiles({
+          title: input.type === 'sfx' ? '上传音效素材' : '上传 BGM 素材',
+          kind: 'open',
+          multiple: true,
+          extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'],
+        });
+        if (!selection) return { ok: true, value: null };
+        input = { projectId: input.projectId, type: input.type, paths: selection.paths };
+      }
       if (method === 'assets.import') {
         const selection = await desktopDialogs!.chooseFiles({
           title: '导入参考素材',

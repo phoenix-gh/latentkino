@@ -93,6 +93,17 @@ export interface EditNote extends EditNoteLabel {
   durationUs: number;
   suggestions: { segmentId: string; inUs: number; outUs: number }[];
 }
+/** 项目共享音频素材（BGM / 音效）的剪辑引用摘要，按项目已采纳版本列出。 */
+export interface SharedAudioAsset {
+  assetId: string;
+  versionId: string;
+  fileId: string;
+  type: 'bgm' | 'sfx';
+  name: string;
+  description?: string;
+  durationUs: number;
+}
+
 export interface EditSource extends Entity {
   videoId: string;
   fileId: string;
@@ -102,6 +113,10 @@ export interface EditSource extends Entity {
   hasAudio: boolean;
   resultId?: string;
   segmentId?: string;
+  // 引用项目共享 BGM / 音效素材时记录来源身份，复用原媒体文件不重复复制。
+  sharedAssetId?: string;
+  sharedAssetVersionId?: string;
+  audioCategory?: 'bgm' | 'sfx';
   defaultInUs: number;
   defaultOutUs: number;
   // 同一段落第几次生成（按生成时间从 1 开始）；读取时计算，不落库，导入素材没有。

@@ -1,10 +1,11 @@
 /**
- * 素材库里的音色卡片：波形缩略图、名称、时长与语言，可直接试听当前采用版本。
+ * 素材库里的音频卡片（音色、BGM、音效）：波形缩略图、名称、类型徽标与时长，可直接试听当前采用版本。
  */
 import { uiText } from '../../renderer/i18n/text';
 import { useRef, useState } from 'react';
 import { MoreHorizontal, Pause, Pencil, Play, Trash2 } from 'lucide-react';
 import type { Asset, AssetVersion } from '../../shared/domain';
+import { ASSET_TYPE_LABELS, isVoiceAsset } from '../../shared/asset-content';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import {
@@ -38,6 +39,8 @@ export function VoiceAssetCard({
 }) {
   const [playing, setPlaying] = useState(false);
   const player = useRef<HTMLAudioElement>(null);
+  const voice = isVoiceAsset(asset);
+  const typeLabel = uiText(ASSET_TYPE_LABELS[asset.type]);
 
   function togglePlay() {
     const element = player.current;
@@ -52,7 +55,10 @@ export function VoiceAssetCard({
   }
 
   return (
-    <article className={cn('asset-card voice-asset-card', selected && 'is-selected')}>
+    <article
+      className={cn('asset-card voice-asset-card', selected && 'is-selected')}
+      data-asset-type={asset.type}
+    >
       <button
         type="button"
         className="asset-art voice-asset-art"
@@ -63,19 +69,19 @@ export function VoiceAssetCard({
         {adoptedVersion ? (
           <VoiceWaveform fileId={adoptedVersion.fileId} />
         ) : (
-          <span className="muted">{uiText('还没有参考音频')}</span>
+          <span className="muted">{voice ? uiText('还没有参考音频') : uiText('还没有音频')}</span>
         )}
       </button>
       <div className="asset-card-body">
         <div className="section-heading">
           <h3 title={asset.description || asset.name}>{asset.name}</h3>
           <Badge variant="secondary" className="asset-card-type">
-            {uiText('音色')}
+            {typeLabel}
           </Badge>
         </div>
         <div className="voice-card-meta">
           <span>{formatVoiceDuration(adoptedVersion?.durationSeconds)}</span>
-          {asset.voiceLanguage && (
+          {voice && asset.voiceLanguage && (
             <span>{uiText(LANGUAGE_LABELS[asset.voiceLanguage]) ?? asset.voiceLanguage}</span>
           )}
           {adoptedVersion && (
@@ -120,7 +126,7 @@ export function VoiceAssetCard({
             <DropdownMenuGroup>
               <DropdownMenuItem onSelect={onEdit}>
                 <Pencil />
-                {uiText('编辑音色')}
+                {voice ? uiText('编辑音色') : uiText('编辑{0}', typeLabel)}
               </DropdownMenuItem>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />

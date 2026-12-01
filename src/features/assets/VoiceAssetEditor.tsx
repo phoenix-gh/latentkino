@@ -1,13 +1,15 @@
 /**
- * 音色编辑页：左侧是名称、音色描述、语言和逐字文本（失焦即保存，不走草稿），
- * 右侧是当前采用版本的播放器和版本列表。新增版本可导入本地音频/视频，
- * 或从本项目的视频结果、剪辑素材中截取；首个版本自动采用，之后手动采用。
+ * 音频素材编辑页（音色、BGM、音效）：
+ * - 左侧为名称与说明（失焦即保存，不走草稿）；音色额外包含语言和逐字文本。
+ * - 右侧为当前试听版本的播放器和版本列表；BGM/音效支持整条直接导入，也支持本地音视频与项目视频截取。
+ * - 首个版本自动采用，之后手动采用。
  */
 import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Check, Plus, X } from 'lucide-react';
 import type { Asset, AssetVersion, Project } from '../../shared/domain';
+import { ASSET_TYPE_LABELS, isVoiceAsset } from '../../shared/asset-content';
 import { Button, Modal, mediaUrl, unwrap } from '../../renderer/ui';
 import { Input } from '../../components/ui/input';
 import { Textarea } from '../../components/ui/textarea';
@@ -31,18 +33,9 @@ const LANGUAGE_OPTIONS: [string, string][] = [
   ['ja', '日语'],
 ];
 
-const AUDIO_AND_VIDEO_EXTENSIONS = [
-  'wav',
-  'mp3',
-  'm4a',
-  'flac',
-  'aac',
-  'ogg',
-  'mp4',
-  'mov',
-  'mkv',
-  'webm',
-];
+const AUDIO_EXTENSIONS = ['mp3', 'wav', 'm4a', 'flac', 'aac', 'ogg'];
+
+const AUDIO_AND_VIDEO_EXTENSIONS = [...AUDIO_EXTENSIONS, 'mp4', 'mov', 'mkv', 'webm'];
 
 /** prepared 表示来源是为本次截取临时提取的整轨音频，放弃截取时需要删除。 */
 type PendingClip = VoiceClipSource & { resultId?: string; prepared: boolean };
@@ -83,6 +76,8 @@ export function VoiceAssetEditor({
   const [sources, setSources] = useState<VoiceSourceOption[]>();
   const [preparing, setPreparing] = useState(false);
 
+  const voice = isVoiceAsset(asset);
+  const typeLabel = uiText(ASSET_TYPE_LABELS[asset.type]);
   const voiceVersions = versions
     .filter((version) => version.assetId === asset.id)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
@@ -99,12 +94,12 @@ export function VoiceAssetEditor({
     const unchanged =
       name.trim() === asset.name &&
       description === (asset.description ?? '') &&
-      language === (asset.voiceLanguage ?? '') &&
-      transcript === (asset.voiceTranscript ?? '');
+      (!voice ||
+        (language === (asset.voiceLanguage ?? '') && transcript === (asset.voiceTranscript ?? '')));
     if (unchanged) return;
     if (!name.trim()) {
       setName(asset.name);
-      toast.error(uiText('请输入音色名称。'));
+      toast.error(voice ? uiText('请输入音色名称。') : uiText('请输入素材名称。'));
       return;
     }
     try {
@@ -114,8 +109,7 @@ export function VoiceAssetEditor({
           expectedRevision: asset.revision,
           name,
           description,
-          voiceTranscript: transcript,
-          voiceLanguage: language,
+          ...(voice ? { voiceTranscript: transcript, voiceLanguage: language } : {}),
         }),
       );
       await onRefresh();
@@ -136,11 +130,37 @@ export function VoiceAssetEditor({
     }
   }
 
+  /** BGM 与音效可直接导入整条音频文件，保留原始立体声与编码格式，无需弹窗截取。 */
+  async function importWholeAudioFile() {
+    try {
+      const selection = await unwrap(
+        window.studio.desktop.chooseFiles({
+          title: uiText('选择音频文件'),
+          kind: 'open',
+          extensions: AUDIO_EXTENSIONS,
+        }),
+      );
+      const path = selection?.paths[0];
+      if (!path) return;
+      setPreparing(true);
+      try {
+        const version = await unwrap(window.studio.voices.import({ assetId: asset.id, path }));
+        setListeningVersionId(version.id);
+        toast.success(uiText('已添加音频版本'), { duration: 3500 });
+        await onRefresh();
+      } finally {
+        setPreparing(false);
+      }
+    } catch (error) {
+      toast.error(errorMessage(error));
+    }
+  }
+
   async function importFromFile() {
     try {
       const selection = await unwrap(
         window.studio.desktop.chooseFiles({
-          title: uiText('选择参考音频或视频'),
+          title: voice ? uiText('选择参考音频或视频') : uiText('选择音频或视频'),
           kind: 'open',
           extensions: AUDIO_AND_VIDEO_EXTENSIONS,
         }),
@@ -197,7 +217,9 @@ export function VoiceAssetEditor({
           );
       setPendingClip(undefined);
       setListeningVersionId(version.id);
-      toast.success(uiText('已添加音色版本'), { duration: 3500 });
+      toast.success(voice ? uiText('已添加音色版本') : uiText('已添加音频版本'), {
+        duration: 3500,
+      });
       await onRefresh();
     } catch (error) {
       toast.error(errorMessage(error));
@@ -213,22 +235,44 @@ export function VoiceAssetEditor({
           expectedRevision: asset.revision,
         }),
       );
-      toast.success(uiText('已采用该音色版本'), { duration: 3500 });
+      toast.success(voice ? uiText('已采用该音色版本') : uiText('已采用该音频版本'), {
+        duration: 3500,
+      });
       await onRefresh();
     } catch (error) {
       toast.error(errorMessage(error));
     }
   }
 
+  const descriptionLabel = voice
+    ? uiText('音色描述')
+    : asset.type === 'bgm'
+      ? uiText('BGM 说明')
+      : uiText('音效说明');
+  const descriptionPlaceholder = voice
+    ? uiText('例如：二十多岁女声，明亮，语速偏快')
+    : asset.type === 'bgm'
+      ? uiText('例如：轻快温暖的钢琴与木吉他，适合日常对话背景')
+      : uiText('例如：清脆的叮咚提示音，用于字幕弹出或转场强调');
+  const emptyAudioHint = voice
+    ? uiText('还没有参考音频。导入一段 5–30 秒干净的单人说话录音。')
+    : asset.type === 'bgm'
+      ? uiText('还没有音频。直接导入整段 BGM，或从音频、视频中截取一段。')
+      : uiText('还没有音频。直接导入整段音效，或从音频、视频中截取一段。');
+
   return (
     <section
       className="ea-editor voice-asset-editor"
-      aria-label={uiText('编辑音色 {0}', asset.name)}
+      aria-label={voice ? uiText('编辑音色 {0}', asset.name) : uiText('编辑音频 {0}', asset.name)}
     >
       <header className="voice-editor-heading">
         <h2>{asset.name}</h2>
-        <Badge variant="secondary">{uiText('音色')}</Badge>
-        <Button aria-label={uiText('关闭音色编辑')} title={uiText('关闭')} onClick={onClose}>
+        <Badge variant="secondary">{typeLabel}</Badge>
+        <Button
+          aria-label={voice ? uiText('关闭音色编辑') : uiText('关闭音频编辑')}
+          title={uiText('关闭')}
+          onClick={onClose}
+        >
           <X size={16} />
         </Button>
       </header>
@@ -237,46 +281,50 @@ export function VoiceAssetEditor({
           <label>
             {uiText('名称')}
             <Input
-              aria-label={uiText('音色名称')}
+              aria-label={voice ? uiText('音色名称') : uiText('素材名称')}
               value={name}
               onChange={(event) => setName(event.target.value)}
               onBlur={() => void saveProfile()}
             />
           </label>
           <label>
-            {uiText('音色描述')}
+            {descriptionLabel}
             <Textarea
-              aria-label={uiText('音色描述')}
-              placeholder={uiText('例如：二十多岁女声，明亮，语速偏快')}
+              aria-label={descriptionLabel}
+              placeholder={descriptionPlaceholder}
               value={description}
               onChange={(event) => setDescription(event.target.value)}
               onBlur={() => void saveProfile()}
             />
           </label>
-          <label>
-            {uiText('语言')}
-            <NativeSelect
-              aria-label={uiText('音色语言')}
-              value={language}
-              onChange={(event) => setLanguage(event.target.value)}
-              onBlur={() => void saveProfile()}
-            >
-              {LANGUAGE_OPTIONS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {uiText(label)}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-          <label>
-            {uiText('逐字文本（可选）')}
-            <Textarea
-              aria-label={uiText('参考音频逐字文本')}
-              value={transcript}
-              onChange={(event) => setTranscript(event.target.value)}
-              onBlur={() => void saveProfile()}
-            />
-          </label>
+          {voice && (
+            <>
+              <label>
+                {uiText('语言')}
+                <NativeSelect
+                  aria-label={uiText('音色语言')}
+                  value={language}
+                  onChange={(event) => setLanguage(event.target.value)}
+                  onBlur={() => void saveProfile()}
+                >
+                  {LANGUAGE_OPTIONS.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {uiText(label)}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </label>
+              <label>
+                {uiText('逐字文本（可选）')}
+                <Textarea
+                  aria-label={uiText('参考音频逐字文本')}
+                  value={transcript}
+                  onChange={(event) => setTranscript(event.target.value)}
+                  onBlur={() => void saveProfile()}
+                />
+              </label>
+            </>
+          )}
         </div>
         <div className="voice-editor-versions">
           {listeningVersion ? (
@@ -287,23 +335,28 @@ export function VoiceAssetEditor({
               src={mediaUrl(listeningVersion.fileId)}
             />
           ) : (
-            <p className="muted">
-              {uiText('还没有参考音频。导入一段 5–30 秒干净的单人说话录音。')}
-            </p>
+            <p className="muted">{emptyAudioHint}</p>
           )}
           <div className="voice-versions-heading">
             <h3>{uiText('版本')}</h3>
             <DropdownMenu>
               <DropdownMenuTrigger
                 disabled={preparing}
-                render={<Button aria-label={uiText('新增音色版本')} />}
+                render={
+                  <Button aria-label={voice ? uiText('新增音色版本') : uiText('新增音频版本')} />
+                }
               >
                 <Plus size={16} />
                 {preparing ? uiText('准备中…') : uiText('新增版本')}
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
+                {!voice && (
+                  <DropdownMenuItem onSelect={() => void importWholeAudioFile()}>
+                    {uiText('直接导入音频')}
+                  </DropdownMenuItem>
+                )}
                 <DropdownMenuItem onSelect={() => void importFromFile()}>
-                  {uiText('导入音频或视频')}
+                  {voice ? uiText('导入音频或视频') : uiText('导入并截取音频/视频')}
                 </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => void openVideoSources()}>
                   {uiText('从项目视频截取')}
@@ -371,6 +424,8 @@ export function VoiceAssetEditor({
       {pendingClip && (
         <VoiceClipDialog
           source={pendingClip}
+          title={voice ? uiText('截取参考音频') : uiText('截取音频')}
+          recommendRange={voice}
           onConfirm={saveClip}
           onClose={() => void cancelClip()}
         />

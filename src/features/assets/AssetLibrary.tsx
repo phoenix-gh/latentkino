@@ -3,10 +3,13 @@ import { readEditingPreference, writeEditingPreference } from '../../renderer/ed
 import { confirmAction } from '../../renderer/dialogs';
 import {
   ASSET_TYPE_LABELS,
+  AUDIO_MEDIA_ASSET_TYPES,
   assetSummary,
+  isAudioAsset,
+  isAudioMediaAssetType,
   isDesignAsset,
-  isVoiceAsset,
   LIBRARY_IMAGE_TYPES,
+  type AudioMediaAssetType,
 } from '../../shared/asset-content';
 import { VoiceAssetCard } from './VoiceAssetCard';
 import { VoiceAssetEditor } from './VoiceAssetEditor';
@@ -27,8 +30,23 @@ import {
 } from './new-creation-draft';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Upload, Sparkles, Check, Search, Image as ImageIcon, AudioLines } from 'lucide-react';
+import {
+  Upload,
+  Sparkles,
+  Check,
+  Search,
+  Image as ImageIcon,
+  AudioLines,
+  Music,
+  Volume2,
+} from 'lucide-react';
 import type {
   Project,
   Workspace,
@@ -54,6 +72,7 @@ const TYPE_LABELS: Record<string, string> = {
   prop: '道具',
   frame: '镜头画面',
 };
+const UPLOAD_ASSET_TYPES = [...LIBRARY_IMAGE_TYPES, ...AUDIO_MEDIA_ASSET_TYPES] as const;
 export function AssetLibrary({
   project,
   workspace,
@@ -144,20 +163,37 @@ export function AssetLibrary({
   // 每次点击“创作图片”都重新挂载编辑器，按询问结果读取草稿或从空白开始。
   const [creationKey, setCreationKey] = useState(0);
   const [uploadType, setUploadType] = useState<Asset['type']>('character');
-  /** 新建音色直接存为共享素材并打开编辑页，名称在编辑页修改。 */
-  async function createVoice() {
+  /** 新建音色、BGM 或音效直接存为项目共享素材并打开编辑页，名称在编辑页修改。 */
+  async function createAudioAsset(type: 'voice' | AudioMediaAssetType) {
     if (!(await prepareEditorAction())) return;
+    const defaultName = type === 'voice' ? '新音色' : type === 'bgm' ? '新 BGM' : '新音效';
     await view.run(async () => {
-      const voice = await unwrap(
-        window.studio.assets.create({ projectId: project.id, type: 'voice', name: '新音色' }),
+      const created = await unwrap(
+        window.studio.assets.create({ projectId: project.id, type, name: defaultName }),
       );
       await load();
+      await view.refresh();
       setCreation(undefined);
-      setSelectedId(voice.id);
+      setSelectedId(created.id);
     });
   }
   const upload = () =>
     view.run(async () => {
+      if (isAudioMediaAssetType(uploadType)) {
+        const uploaded = await unwrap(
+          window.studio.voices.upload({ projectId: project.id, type: uploadType }),
+        );
+        if (!uploaded?.length) return;
+        await load();
+        await view.refresh();
+        setCreation(undefined);
+        setSelectedId(uploaded[0].id);
+        toast.success(
+          uiText('已上传 {0} 个{1}素材', uploaded.length, uiText(ASSET_TYPE_LABELS[uploadType])),
+          { duration: 3500 },
+        );
+        return;
+      }
       await unwrap(window.studio.images.upload({ projectId: project.id, type: uploadType }));
       await load();
       await view.refresh();
@@ -179,7 +215,7 @@ export function AssetLibrary({
         value={uploadType}
         onChange={(e) => setUploadType(e.target.value as Asset['type'])}
       >
-        {LIBRARY_IMAGE_TYPES.map((type) => (
+        {UPLOAD_ASSET_TYPES.map((type) => (
           <option key={type} value={type}>
             {uiText(ASSET_TYPE_LABELS[type])}
           </option>
@@ -189,10 +225,29 @@ export function AssetLibrary({
         <Upload size={16} />
         {uiText('上传素材')}
       </Button>
-      <Button disabled={view.busy} onClick={() => void createVoice()}>
+      <Button disabled={view.busy} onClick={() => void createAudioAsset('voice')}>
         <AudioLines size={16} />
         {uiText('新建音色')}
       </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          disabled={view.busy}
+          render={<Button disabled={view.busy} aria-label={uiText('新建 BGM 或音效')} />}
+        >
+          <Music size={16} />
+          {uiText('新建音频')}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem onSelect={() => void createAudioAsset('bgm')}>
+            <Music size={15} />
+            {uiText('新建 BGM')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void createAudioAsset('sfx')}>
+            <Volume2 size={15} />
+            {uiText('新建音效')}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Button primary onClick={openNewCreation}>
         <Sparkles size={16} />
         {uiText('创作图片')}
@@ -292,7 +347,11 @@ export function AssetLibrary({
         <div className="page-heading ea-heading">
           <div>
             <h1>{uiText('共享素材')}</h1>
-            <p>{uiText('在项目内复用图片和音色。「其他」图片可用于封面和剪辑。')}</p>
+            <p>
+              {uiText(
+                '在项目内复用图片、音色、BGM 和音效。「其他」图片可用于封面和剪辑，BGM 和音效可直接用于剪辑。',
+              )}
+            </p>
           </div>
           {entries}
         </div>
@@ -324,7 +383,7 @@ export function AssetLibrary({
                     .includes(search.toLowerCase()),
                 )
                 .map((asset) => {
-                  if (isVoiceAsset(asset))
+                  if (isAudioAsset(asset))
                     return (
                       <VoiceAssetCard
                         key={asset.id}
@@ -363,7 +422,7 @@ export function AssetLibrary({
             </div>
           )}
         </section>
-        {selectedAsset && isVoiceAsset(selectedAsset) && (
+        {selectedAsset && isAudioAsset(selectedAsset) && (
           <VoiceAssetEditor
             key={selectedAsset.id}
             asset={selectedAsset}
@@ -374,7 +433,7 @@ export function AssetLibrary({
             onStateChange={reportEditorState}
           />
         )}
-        {selectedAsset && !isVoiceAsset(selectedAsset) && (
+        {selectedAsset && !isAudioAsset(selectedAsset) && (
           <ImageCreationEditor
             key={selectedAsset.id}
             asset={selectedAsset}

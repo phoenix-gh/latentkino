@@ -52,6 +52,7 @@ import {
   type EditClip,
   type EditDocument,
   type EditSource,
+  type SharedAudioAsset,
   clipEndUs,
   clipSourceUs,
   clipSpeed,
@@ -65,12 +66,14 @@ import { programDisplayTimeUs } from './program-player';
 import { ClipStrip } from './ClipStrip';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import {
+  draggedSharedAudioType,
   draggedSourceKind,
   missingMainTrackClips,
   editSourceDragType,
   insertVideoClipAfter,
   insertVideoClipAt,
   replaceClipRange,
+  sharedAudioDragType,
   sourceLabel,
   videoBoundaryUs,
   videoInsertIndex,
@@ -109,6 +112,7 @@ import {
 } from './graphics';
 import { measureGraphic } from './graphics-measure';
 import { assetImageChoices } from '../../shared/asset-editing';
+import { isAudioMediaAsset } from '../../shared/asset-content';
 import { ClipProperties } from './ClipProperties';
 import { CanvasProperties } from './CanvasProperties';
 import { outputFrame, storedCanvas, type OutputCanvas } from './output-canvas';
@@ -346,6 +350,9 @@ export function EditingWorkbench({
       s.continuityState,
     ]),
     results: w.results.map((r) => r.id),
+    sharedAudio: w.assets
+      .filter((asset) => !asset.deletedAt && !asset.videoId && isAudioMediaAsset(asset))
+      .map((asset) => [asset.id, asset.name, asset.adoptedVersionId]),
   });
   const dirty =
     (!!doc && !!state && editContent(doc) !== editContent(state.document)) ||
@@ -1609,7 +1616,11 @@ export function EditingWorkbench({
    * 指针所在行 → 轨道（指针在第一行上方、即时间刻度区时不是有效落点，返回 undefined），
    * 指针横坐标 → 时间，以及落点指示线的位置（V1 吸附到片段边界，其他轨道即指针时间）。
    */
-  function resolveDropTarget(event: React.DragEvent, kind: EditSource['kind']) {
+  function resolveDropTarget(
+    event: React.DragEvent,
+    kind: EditSource['kind'],
+    defaultAudioTrack: AudioTrack = 'music',
+  ) {
     const body = timelineBody.current;
     const area = body?.querySelector('.timeline-editor-edit-area');
     if (!doc || !body || !area) return;
@@ -1623,15 +1634,15 @@ export function EditingWorkbench({
     // 上层视频轨只由用户通过「+」添加；拖到最上方轨道之上（刻度区）不是有效落点。
     const aboveRows = !!rows.length && event.clientY < rows[0].getBoundingClientRect().top;
     if (aboveRows) return;
-    // 最下方的图文轨、字幕轨不接收视频；音频拖到那里（或还没有音轨时拖到任何地方）放进配乐轨，
-    // 配乐轨随之出现。
+    // 最下方的图文轨、字幕轨不接收视频；音频拖到那里（或还没有音轨时拖到任何地方）按默认音轨放置，
+    // 对应音轨随之出现。
     if (rowIndex >= trackRows.length && kind !== 'audio') return;
-    const rowTrack: EditClip['track'] = trackRows[rowIndex] ?? 'music';
+    const rowTrack: EditClip['track'] = trackRows[rowIndex] ?? defaultAudioTrack;
     const track: EditClip['track'] =
       kind === 'audio'
-        ? rowTrack === 'sfx'
-          ? 'sfx'
-          : 'music'
+        ? rowTrack === 'sfx' || rowTrack === 'music'
+          ? rowTrack
+          : defaultAudioTrack
         : rowTrack === 'video2' || rowTrack === 'video3'
           ? rowTrack
           : 'video';
@@ -1702,6 +1713,17 @@ export function EditingWorkbench({
       event.dataTransfer.dropEffect = 'copy';
       return;
     }
+    const sharedAudioType = draggedSharedAudioType(event.dataTransfer.types);
+    if (sharedAudioType) {
+      if (busy) return;
+      const defaultTrack: AudioTrack = sharedAudioType === 'sfx' ? 'sfx' : 'music';
+      const target = resolveDropTarget(event, 'audio', defaultTrack);
+      setDropIndicator(target ? { left: target.indicatorLeft, track: target.track } : undefined);
+      if (!target) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      return;
+    }
     const kind = draggedSourceKind(event.dataTransfer.types);
     if (!kind || busy) return;
     const target = resolveDropTarget(event, kind);
@@ -1738,6 +1760,20 @@ export function EditingWorkbench({
       const index = videoInsertIndex(doc.clips, target.pointerUs);
       edit({ ...doc, clips: insertVideoClipAt(doc.clips, block, index) });
       selectItem(block.id);
+      return;
+    }
+    const sharedAudioType = draggedSharedAudioType(event.dataTransfer.types);
+    if (sharedAudioType) {
+      if (busy || !doc) return;
+      event.preventDefault();
+      const assetId = event.dataTransfer.getData(sharedAudioDragType(sharedAudioType));
+      const shared = state?.sharedAudioAssets.find((item) => item.assetId === assetId);
+      const defaultTrack: AudioTrack = sharedAudioType === 'sfx' ? 'sfx' : 'music';
+      const target = resolveDropTarget(event, 'audio', defaultTrack);
+      if (!shared || !target) return;
+      void action(() =>
+        placeSharedAudio(shared, target.track === 'sfx' ? 'sfx' : 'music', target.pointerUs),
+      );
       return;
     }
     const kind = draggedSourceKind(event.dataTransfer.types);
@@ -1868,6 +1904,47 @@ export function EditingWorkbench({
     if (imported && mounted.current) {
       await load();
     }
+  }
+  /** 将项目共享 BGM/音效链接为本集剪辑来源（不复制文件）并放到指定音轨。 */
+  async function placeSharedAudio(
+    shared: SharedAudioAsset,
+    targetTrack: AudioTrack,
+    pointerUs: number,
+  ) {
+    const existingSource = state?.sources.find(
+      (item) =>
+        item.kind === 'audio' &&
+        item.sharedAssetId === shared.assetId &&
+        item.fileId === shared.fileId,
+    );
+    const audioSource =
+      existingSource ??
+      (await unwrap(
+        window.studio.editing.useSharedAudio({
+          videoId: w.video.id,
+          assetId: shared.assetId,
+          versionId: shared.versionId,
+        }),
+      ));
+    if (!mounted.current) return;
+    if (!existingSource) {
+      setState((current) => {
+        if (!current) return current;
+        const rest = current.sources.filter((item) => item.id !== audioSource.id);
+        return { ...current, sources: [...rest, audioSource] };
+      });
+    }
+    const currentDoc = documentRef.current;
+    if (!currentDoc) return;
+    const result = dropClip(currentDoc, {
+      source: audioSource,
+      rowTrack: targetTrack,
+      pointerUs,
+      fps: currentDoc.spec.fps,
+      durationUs: programDuration(currentDoc.clips),
+    });
+    edit({ ...currentDoc, clips: result.clips });
+    selectItem(result.clipId);
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -2336,6 +2413,7 @@ export function EditingWorkbench({
         {!collapsed && (
           <EditingSourceLibrary
             sources={state.sources}
+            sharedAudioAssets={state.sharedAudioAssets}
             segments={w.segments}
             clips={doc.clips}
             busy={busy}
@@ -2352,6 +2430,15 @@ export function EditingWorkbench({
                 inUs: source.defaultInUs,
                 outUs: source.defaultOutUs,
               })
+            }
+            onInsertSharedAudio={(shared) =>
+              void action(() =>
+                placeSharedAudio(
+                  shared,
+                  shared.type === 'sfx' ? 'sfx' : 'music',
+                  Math.round(playhead() * 1e6),
+                ),
+              )
             }
             onImport={(kind) => action(() => importMedia(kind))}
             onCollapse={() => setCollapsed(true)}

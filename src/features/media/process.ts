@@ -168,7 +168,7 @@ export async function probeMedia(path: string): Promise<MediaInfo> {
  */
 export async function probeAudioSource(
   path: string,
-): Promise<{ durationSeconds: number; hasAudio: boolean }> {
+): Promise<{ durationSeconds: number; hasAudio: boolean; hasVideo: boolean }> {
   const text = await runMediaTool(resolveToolPath('ffprobe'), [
     '-v',
     'error',
@@ -185,9 +185,16 @@ export async function probeAudioSource(
     throw new StudioError('INVALID_MEDIA', '无法读取媒体信息。');
   }
   const audio = data.streams?.find((stream: any) => stream.codec_type === 'audio');
+  // 忽略内嵌封面图（attached_pic），避免把带封面的 mp3 误判成视频文件。
+  const hasVideo = Boolean(
+    data.streams?.some(
+      (stream: any) => stream.codec_type === 'video' && stream.disposition?.attached_pic !== 1,
+    ),
+  );
   return {
     durationSeconds: Number(data.format?.duration ?? audio?.duration ?? 0),
     hasAudio: !!audio,
+    hasVideo,
   };
 }
 

@@ -279,6 +279,7 @@ export function createRouter(
       updateCharacterProfile: (input: unknown) => agentAssets.updateCharacterProfile(input),
       shareAsset: (input: unknown) => agentAssets.shareAsset(input),
       importAssetImage: (input: unknown) => agentAssets.importAssetImage(input),
+      importAssetAudio: (input: unknown) => agentAssets.importAssetAudio(input),
       adoptAssetVersion: (input: unknown) => agentAssets.adoptAssetVersion(input),
       generateVideoScript: (input: unknown) => agentScripts.generateVideoScript(input),
       getScriptGenerationStatus: (input: unknown) => agentScripts.getScriptGenerationStatus(input),
@@ -558,6 +559,12 @@ export function createRouter(
         editing.wechatPublishInfo(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
+      useSharedAudio: (input: Parameters<EditingService['useSharedAudio']>[0]) =>
+        editing.useSharedAudio({
+          videoId: id(input.videoId),
+          assetId: id(input.assetId),
+          versionId: input.versionId === undefined ? undefined : id(input.versionId),
+        }),
       setInLibrary: (input: Parameters<EditingService['setInLibrary']>[0]) =>
         editing.setInLibrary({ ...input, videoId: id(input.videoId) }),
       render: (input: Parameters<EditingService['render']>[0]) => editing.render(input),
@@ -854,6 +861,20 @@ export function createRouter(
         notify({ type: 'asset.updated', entityId: result.assetId });
         return result;
       },
+      upload: async (input: { projectId: string; type: 'bgm' | 'sfx'; paths?: string[] }) => {
+        assert(
+          Array.isArray(input.paths) && input.paths.length > 0,
+          'INVALID_PATH',
+          '请选择音频文件。',
+        );
+        const created = await voiceAssets.uploadAudioAssets({
+          projectId: id(input.projectId),
+          type: input.type,
+          paths: input.paths,
+        });
+        for (const asset of created) notify({ type: 'asset.updated', entityId: asset.id });
+        return created;
+      },
       discardPrepared: (input: { fileId: string }) =>
         voiceAssets.discardPreparedSource({ fileId: id(input.fileId) }),
       clipFromResult: async (input: Parameters<VoiceAssetService['clipVoiceFromResult']>[0]) => {
@@ -869,10 +890,10 @@ export function createRouter(
         assert(
           typeof input.name === 'string' &&
             typeof input.description === 'string' &&
-            typeof input.voiceTranscript === 'string' &&
-            typeof input.voiceLanguage === 'string',
+            (input.voiceTranscript === undefined || typeof input.voiceTranscript === 'string') &&
+            (input.voiceLanguage === undefined || typeof input.voiceLanguage === 'string'),
           'INVALID_INPUT',
-          '音色资料必须是文字。',
+          '音频资料必须是文字。',
         );
         const result = voiceAssets.updateVoiceProfile({ ...input, assetId: id(input.assetId) });
         notify({ type: 'asset.updated', entityId: result.id });

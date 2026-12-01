@@ -192,7 +192,7 @@ export interface Asset extends Entity {
   sourceAssetVersionId?: Id;
   adoptedVersionId?: Id;
   projectId: Id;
-  type: 'character' | 'scene' | 'prop' | 'other' | 'frame' | 'voice';
+  type: 'character' | 'scene' | 'prop' | 'other' | 'frame' | 'voice' | 'bgm' | 'sfx';
   name: string;
   /** 角色内容字段；场景、道具及镜头画面使用 description。 */
   brief?: string;

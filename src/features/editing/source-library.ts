@@ -42,6 +42,7 @@ type SegmentSummary = Pick<Segment, 'id' | 'title' | 'adoptedResultId'>;
 // 素材拖到时间轴时的数据类型。素材种类写进类型名，因为拖动经过（dragover）时浏览器只给类型、不给数据，
 // 落点指示线需要据此判断落到视频轨还是音轨。
 const EDIT_SOURCE_DRAG_PREFIX = 'application/x-mk-edit-source-';
+const SHARED_AUDIO_DRAG_PREFIX = 'application/x-mk-edit-shared-audio-';
 
 export function editSourceDragType(kind: EditSource['kind']) {
   return `${EDIT_SOURCE_DRAG_PREFIX}${kind}`;
@@ -51,6 +52,17 @@ export function editSourceDragType(kind: EditSource['kind']) {
 export function draggedSourceKind(types: readonly string[]): EditSource['kind'] | undefined {
   if (types.includes(editSourceDragType('video'))) return 'video';
   if (types.includes(editSourceDragType('audio'))) return 'audio';
+  return undefined;
+}
+
+/** 项目共享音频（BGM / 音效）拖到时间轴时的数据类型，类别写进类型名以便 dragover 选择默认音轨。 */
+export function sharedAudioDragType(type: 'bgm' | 'sfx') {
+  return `${SHARED_AUDIO_DRAG_PREFIX}${type}`;
+}
+
+export function draggedSharedAudioType(types: readonly string[]): 'bgm' | 'sfx' | undefined {
+  if (types.includes(sharedAudioDragType('bgm'))) return 'bgm';
+  if (types.includes(sharedAudioDragType('sfx'))) return 'sfx';
   return undefined;
 }
 

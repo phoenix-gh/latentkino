@@ -1,4 +1,4 @@
-import { isLibraryAsset, isVoiceAsset } from '../../shared/asset-content';
+import { isLibraryAsset, isSharedOnlyAssetType, isVoiceAsset } from '../../shared/asset-content';
 import { randomUUID } from 'node:crypto';
 import {
   RETENTION_LEVELS,
@@ -93,9 +93,9 @@ export class AssetService {
   ): Asset {
     this.db.require('project', input.projectId);
     assert(
-      input.type !== 'other' || !input.videoId,
+      !isSharedOnlyAssetType(input.type) || !input.videoId,
       'INVALID_ASSET',
-      '其他图片请存入项目共享素材。',
+      input.type === 'other' ? '其他图片请存入项目共享素材。' : 'BGM 和音效请存入项目共享素材。',
     );
     if (input.videoId)
       assert(

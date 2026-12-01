@@ -61,7 +61,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '读取剪辑时间轴与进度',
       description:
-        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：视频原规格（spec）、输出画布规格（canvas，含实际输出像素宽高）、多版式列表（variants / activeVariantId）与当前隐藏轨道（hiddenTracks）、各轨片段（秒）、成片时长、字幕条数与样式（subtitles.style / resolvedStyle / translationStyle）、后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
+        '剪辑的入口和进度查询。先返回 readiness：全部段落采用结果并通过检查才能剪辑，未就绪时列出各段原因，此时若还没有剪辑工程则不会创建。就绪后返回时间轴摘要：视频原规格（spec）、输出画布规格（canvas，含实际输出像素宽高）、多版式列表（variants / activeVariantId）与当前隐藏轨道（hiddenTracks）、各轨片段（秒）、成片时长、项目共享 BGM/音效列表（sharedAudioAssets）、字幕条数与样式（subtitles.style / resolvedStyle / translationStyle）、后台字幕任务进度（subtitles.job）、最近的预览/成片输出（状态、进度、是否对应当前剪辑、完成后的本机 path）。注意：首次读取会按已采用的 A-roll 自动铺好 V1 并创建剪辑工程。generate_subtitles、render_video 启动后用本工具轮询进度。\nEntry point and progress poll for editing; first call initializes the timeline from adopted A-roll results.',
       inputSchema: editVideoInput.shape,
       annotations: READ_ONLY,
     },
@@ -70,9 +70,9 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
   server.registerTool(
     'import_edit_media',
     {
-      title: '导入剪辑素材 / 铺配乐',
+      title: '导入剪辑素材 / 引用共享 BGM 与音效',
       description:
-        '把本机视频或音频导入本集剪辑素材库，返回 sourceId。音频传 placeAsMusic=true 时直接铺到配乐轨：从 0 秒开始、裁到成片时长（不循环），音量用 volume（默认 1），并替换配乐轨上已有的片段后保存。铺配乐要求剪辑已就绪。\nImport local media into the edit library; audio can be placed as background music.',
+        '把本机视频或音频（path）导入本集剪辑素材库，或直接引用项目共享 BGM/音效素材（sharedAssetId，可选 versionId，不复制磁盘文件），返回 sourceId。音频传 placeAsMusic=true 时铺到配乐轨（从 startSeconds 默认 0 开始、裁到成片时长，替换原有配乐）；传 placeAsSfx=true 时在 startSeconds（默认 0）处追加到音效轨（保留已有音效），音量用 volume（默认 1）。铺音轨要求剪辑已就绪。\nImport local media or reference a project-shared BGM/SFX asset into the edit library, optionally placing on the music or sfx track.',
       inputSchema: importEditMediaInput.shape,
       annotations: EDITS_CONTENT,
     },

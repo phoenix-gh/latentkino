@@ -13,6 +13,12 @@
 .voice-waveform-bar {
   fill: var(--primary);
 }
+.voice-asset-card[data-asset-type='bgm'] .voice-waveform-bar {
+  fill: #5d9a72;
+}
+.voice-asset-card[data-asset-type='sfx'] .voice-waveform-bar {
+  fill: #c27b38;
+}
 .voice-waveform-bar.is-outside {
   opacity: 0.25;
 }

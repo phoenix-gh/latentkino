@@ -10,6 +10,7 @@ import { loopingApngInput, probeImagePlayback } from './animated-image-input';
 import type { ImagePlayback } from './animated-image';
 import { removeOrphanedFiles, unlinkFiles } from '../projects/project-removal';
 import { assetHistoryVersions } from '../../shared/asset-editing';
+import { isAudioMediaAsset } from '../../shared/asset-content';
 import { graphicCanvasSchema, type GraphicCanvas } from './graphic-canvas';
 import type { ProjectService } from '../projects/service';
 import type { BoardShot } from '../storyboard/types';
@@ -45,6 +46,7 @@ import {
 } from '../../shared/domain';
 import {
   ffmpegFilterPath,
+  probeAudioSource,
   probeGraphicImage,
   probeMedia,
   resolveToolPath,
@@ -111,6 +113,7 @@ import {
   type EditOutput,
   type EditSource,
   type EditVariant,
+  type SharedAudioAsset,
 } from './types';
 import { syncActiveVariant, variantDocumentForRender } from './variants';
 export const editSignature = (doc: Parameters<typeof editContent>[0]) =>
@@ -622,6 +625,7 @@ export class EditingService {
     return {
       document,
       sharedGraphicAssets: this.db.list<SharedGraphicAsset>('shared_graphic', project.id),
+      sharedAudioAssets: this.listSharedAudioAssets(project.id),
       sources: visibleSources,
       initialClips: positionedClips(initialClips),
       sourceSignature: signature,
@@ -1582,6 +1586,122 @@ export class EditingService {
       0,
       input.videoId,
     ).data as EditSource;
+  }
+
+  /**
+   * 在当前视频的剪辑工程中引用项目共享 BGM / 音效素材。
+   * 直接指向共享素材已保存的媒体文件（不复制磁盘文件）；同素材同文件已建立来源时直接复用。
+   */
+  async useSharedAudio(input: {
+    videoId: string;
+    assetId: string;
+    versionId?: string;
+  }): Promise<EditSource> {
+    const { project } = this.projects.workspace(input.videoId);
+    const asset = this.db.require<Asset>('asset', input.assetId);
+    assert(
+      !asset.deletedAt &&
+        !asset.videoId &&
+        asset.projectId === project.id &&
+        isAudioMediaAsset(asset),
+      'INVALID_ASSET',
+      '请选择本项目可用的共享 BGM 或音效素材。',
+    );
+    const targetVersionId = input.versionId ?? asset.adoptedVersionId;
+    assert(targetVersionId, 'AUDIO_NOT_READY', '该音频素材还没有可使用的版本。');
+    const version = this.db.require<AssetVersion>('asset_version', targetVersionId);
+    assert(
+      version.assetId === asset.id && version.projectId === project.id,
+      'INVALID_SOURCE',
+      '指定的版本不属于该音频素材。',
+    );
+    const file = this.db.require<MediaFile>('file', version.fileId);
+    const existing = this.db
+      .list<EditSource>('edit_source', input.videoId)
+      .find(
+        (source) =>
+          source.kind === 'audio' && source.fileId === file.id && source.sharedAssetId === asset.id,
+      );
+    if (existing) {
+      if (
+        existing.title === asset.name &&
+        existing.sharedAssetVersionId === version.id &&
+        existing.audioCategory === asset.type &&
+        existing.inLibrary === true
+      )
+        return existing;
+      return this.db.put(
+        'edit_source',
+        existing.id,
+        {
+          ...existing,
+          title: asset.name,
+          sharedAssetVersionId: version.id,
+          audioCategory: asset.type,
+          inLibrary: true,
+        },
+        existing.revision,
+        input.videoId,
+      ).data as EditSource;
+    }
+    const durationSeconds =
+      version.durationSeconds && version.durationSeconds > 0
+        ? version.durationSeconds
+        : (await probeAudioSource(this.media.resolve(file.id))).durationSeconds;
+    const durationUs = Math.round(durationSeconds * 1e6);
+    assert(
+      Number.isSafeInteger(durationUs) && durationUs > 0,
+      'INVALID_MEDIA',
+      '音频素材时长不可读取。',
+    );
+    return this.db.put(
+      'edit_source',
+      randomUUID(),
+      {
+        videoId: input.videoId,
+        fileId: file.id,
+        title: asset.name,
+        kind: 'audio',
+        durationUs,
+        hasAudio: true,
+        sharedAssetId: asset.id,
+        sharedAssetVersionId: version.id,
+        audioCategory: asset.type,
+        defaultInUs: 0,
+        defaultOutUs: durationUs,
+        inLibrary: true,
+      },
+      0,
+      input.videoId,
+    ).data as EditSource;
+  }
+
+  /** 列出项目内已有可用版本的共享 BGM 与音效，供剪辑素材栏与外部 agent 直接选用。 */
+  private listSharedAudioAssets(projectId: string): SharedAudioAsset[] {
+    const assets = this.db.list<Asset>('asset', projectId);
+    const items: SharedAudioAsset[] = [];
+    for (const asset of assets) {
+      if (asset.deletedAt || asset.videoId || !isAudioMediaAsset(asset) || !asset.adoptedVersionId)
+        continue;
+      const version = this.db.get<AssetVersion>('asset_version', asset.adoptedVersionId)?.data;
+      if (!version || version.assetId !== asset.id) continue;
+      const file = this.db.get<MediaFile>('file', version.fileId)?.data;
+      const durationUs = Math.round((version.durationSeconds ?? 0) * 1e6);
+      if (!file || durationUs <= 0) continue;
+      items.push({
+        assetId: asset.id,
+        versionId: version.id,
+        fileId: file.id,
+        type: asset.type,
+        name: asset.name,
+        ...(asset.description?.trim() ? { description: asset.description.trim() } : {}),
+        durationUs,
+      });
+    }
+    return items.sort((left, right) => {
+      if (left.type !== right.type) return left.type === 'bgm' ? -1 : 1;
+      return left.name.localeCompare(right.name, 'zh-CN');
+    });
   }
   /** 单独导出字幕，不创建成片记录，也不更改剪辑工程。 */
   async exportSubtitles(input: { videoId: string; expectedRevision: number }) {

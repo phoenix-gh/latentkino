@@ -17,6 +17,8 @@ const assetNames: Record<string, string> = {
   prop: '道具',
   other: '其他',
   voice: '音色',
+  bgm: 'BGM',
+  sfx: '音效',
   frame: '图片',
 };
 function component(value: string): string {

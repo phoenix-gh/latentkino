@@ -17,12 +17,11 @@ import {
 import {
   assetSummary,
   assetSummaryFields,
+  isAudioAsset,
   isDesignAsset,
   isLibraryAsset,
   isLibraryImageType,
-  isVoiceAsset,
   LIBRARY_ASSET_TYPES,
-  LIBRARY_IMAGE_TYPES,
   DESIGN_ASSET_TYPES,
 } from '../../shared/asset-content';
 import { isEpisodeAsset } from '../../shared/asset-scope';
@@ -59,7 +58,7 @@ const listCompositionsSchema = z.object({
 const createAssetSchema = z.object({
   projectId: z.string().uuid(),
   videoId: z.string().uuid().optional(),
-  type: z.enum(LIBRARY_IMAGE_TYPES),
+  type: z.enum(LIBRARY_ASSET_TYPES),
   name: z.string().trim().min(1, '请输入素材名称。').max(100),
   summary: z.string().max(10_000).optional(),
   design: z.string().max(50_000).optional(),
@@ -112,6 +111,14 @@ const importAssetImageSchema = z.discriminatedUnion('target', [
     paths: z.array(z.string().min(1)).min(1).max(9),
   }),
 ]);
+
+const importAssetAudioSchema = z.object({
+  assetId: z.string().uuid(),
+  path: z.string().trim().min(1, '请提供本机音频或视频文件路径。'),
+  startSeconds: z.number().min(0).optional(),
+  endSeconds: z.number().positive().optional(),
+  adopt: z.boolean().optional(),
+});
 
 export class AgentAssetService {
   constructor(
@@ -333,6 +340,7 @@ export class AgentAssetService {
         isAdopted: version.id === asset.adoptedVersionId,
         sourceJobId: version.sourceJobId,
         durationSeconds: version.durationSeconds,
+        sourceRange: version.sourceRange,
         createdAt: version.createdAt,
       })),
       previewFiles,
@@ -356,6 +364,12 @@ export class AgentAssetService {
   /** 新建共享素材（无 videoId）或本集素材（带 videoId），并通知界面刷新。 */
   createAsset(rawInput: unknown) {
     const input = createAssetSchema.parse(rawInput);
+    const isImage = isLibraryImageType(input.type);
+    assert(
+      isImage || (!input.design && !input.prompt && !input.composition),
+      'INVALID_ASSET_TYPE',
+      '音频素材不支持美术设定、生图提示词或构图。',
+    );
     const summaryFields = assetSummaryFields(input.type, input.summary ?? '');
     let created = this.assets.create({
       projectId: input.projectId,
@@ -363,9 +377,10 @@ export class AgentAssetService {
       type: input.type,
       name: input.name,
       ...summaryFields,
-      design: input.design,
-      prompt: input.prompt ?? '',
-      templateSelections: input.composition ? { composition: input.composition } : undefined,
+      design: isImage ? input.design : undefined,
+      prompt: isImage ? (input.prompt ?? '') : '',
+      templateSelections:
+        isImage && input.composition ? { composition: input.composition } : undefined,
     });
     if (input.type === 'character' && input.traits?.trim()) {
       created = this.assets.updateTraits({
@@ -383,7 +398,7 @@ export class AgentAssetService {
       type: created.type,
       name: created.name,
       revision: created.revision,
-      draftRevision: 0,
+      ...(isImage ? { draftRevision: 0 } : {}),
     };
   }
 
@@ -521,21 +536,54 @@ export class AgentAssetService {
     };
   }
 
+  /** 导入本机音频或视频音轨为音频素材（音色、BGM、音效）的新版本；首版自动采用，后续可通过 adopt=true 直接采用。 */
+  async importAssetAudio(rawInput: unknown) {
+    const input = importAssetAudioSchema.parse(rawInput);
+    assert(this.voiceAssets, 'INVALID_ASSET_TYPE', '当前环境不支持导入音频素材。');
+    const version = await this.voiceAssets.importVoice({
+      assetId: input.assetId,
+      path: input.path,
+      startSeconds: input.startSeconds,
+      endSeconds: input.endSeconds,
+    });
+    let latestAsset = this.db.require<Asset>('asset', input.assetId);
+    if (input.adopt && latestAsset.adoptedVersionId !== version.id) {
+      latestAsset = this.voiceAssets.adoptVoice({
+        assetId: latestAsset.id,
+        versionId: version.id,
+        expectedRevision: latestAsset.revision,
+      });
+      this.notify({ type: 'asset.adopted', entityId: latestAsset.id });
+    } else {
+      this.notify({ type: 'asset.updated', entityId: latestAsset.id });
+    }
+    return {
+      assetId: latestAsset.id,
+      type: latestAsset.type,
+      versionId: version.id,
+      fileId: version.fileId,
+      durationSeconds: version.durationSeconds,
+      sourceRange: version.sourceRange,
+      adopted: latestAsset.adoptedVersionId === version.id,
+      revision: latestAsset.revision,
+    };
+  }
+
   private resolveSchemeId(projectId?: string, videoId?: string): string | undefined {
     if (videoId) return videoSchemeId(this.db, videoId);
     if (projectId) return this.db.require<Project>('project', projectId).creativeSchemeId;
     return undefined;
   }
 
-  /** 采用素材的一个已保存版本（图片或音色），使其成为当前正式版本并通知界面刷新。 */
+  /** 采用素材的一个已保存版本（图片、音色、BGM 或音效），使其成为当前正式版本并通知界面刷新。 */
   adoptAssetVersion(rawInput: unknown) {
     const input = adoptAssetVersionSchema.parse(rawInput);
     const asset = this.db.require<Asset>('asset', input.assetId);
     assert(!asset.deletedAt, 'ASSET_DELETED', '素材已删除。');
     const expectedRevision = input.expectedRevision ?? asset.revision;
     let adopted: Asset;
-    if (isVoiceAsset(asset)) {
-      assert(this.voiceAssets, 'INVALID_ASSET_TYPE', '当前环境不支持采用音色版本。');
+    if (isAudioAsset(asset)) {
+      assert(this.voiceAssets, 'INVALID_ASSET_TYPE', '当前环境不支持采用音频版本。');
       adopted = this.voiceAssets.adoptVoice({
         assetId: input.assetId,
         versionId: input.versionId,
@@ -593,6 +641,9 @@ export class AgentAssetService {
       defaultVoiceAssetId: asset.type === 'character' ? asset.defaultVoiceAssetId : undefined,
       adoptedVersionId: asset.adoptedVersionId,
       adoptedFileId: adopted?.fileId,
+      ...(adopted?.durationSeconds !== undefined
+        ? { durationSeconds: adopted.durationSeconds }
+        : {}),
       versionCount: versions.length,
       hasDraft: Boolean(storedDraft),
       revision: asset.revision,

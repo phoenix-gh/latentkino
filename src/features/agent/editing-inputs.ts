@@ -8,13 +8,49 @@ import { VARIANT_RATIOS } from '../editing/variants';
 /** MCP 和后台路由共用的剪辑输入约定；剪辑工程的修订号由服务读取最新值，调用方不必传。 */
 export const editVideoInput = z.object({ videoId: z.uuid().describe('本集视频 ID') });
 export const importEditMediaInput = editVideoInput.extend({
-  path: z.string().trim().min(1).describe('本机媒体文件的绝对路径'),
-  kind: z.enum(['video', 'audio']).describe('video 为视频素材，audio 为音频（配乐、音效）'),
+  path: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe('本机媒体文件的绝对路径；与 sharedAssetId 二选一'),
+  sharedAssetId: z
+    .uuid()
+    .optional()
+    .describe(
+      '项目共享 BGM 或音效素材 ID（来自 list_assets 或 get_edit_timeline.sharedAudioAssets）；与 path 二选一，不复制磁盘文件',
+    ),
+  versionId: z
+    .uuid()
+    .optional()
+    .describe('仅配合 sharedAssetId 使用：指定该音频素材的某个历史版本 ID，省略时使用当前采纳版本'),
+  kind: z
+    .enum(['video', 'audio'])
+    .optional()
+    .describe('video 为视频素材，audio 为音频（配乐、音效）；传入 sharedAssetId 时默认为 audio'),
   placeAsMusic: z
     .boolean()
     .optional()
-    .describe('仅音频：导入后铺到配乐轨，从 0 秒开始、裁到成片时长；会替换配乐轨上已有的片段'),
-  volume: z.number().min(0).max(2).optional().describe('铺为配乐时的音量，1 为原音量，默认 1'),
+    .describe(
+      '仅音频：导入或引用后铺到配乐轨，从 startSeconds（默认 0）开始、裁到成片时长；会替换配乐轨上已有的片段',
+    ),
+  placeAsSfx: z
+    .boolean()
+    .optional()
+    .describe(
+      '仅音频：导入或引用后铺到音效轨，在 startSeconds（默认 0）处追加一条音效片段，不覆盖已有音效',
+    ),
+  startSeconds: z
+    .number()
+    .min(0)
+    .optional()
+    .describe('铺到配乐轨或音效轨时的起始时间（秒），默认 0'),
+  volume: z
+    .number()
+    .min(0)
+    .max(2)
+    .optional()
+    .describe('铺到配乐或音效轨时的音量，1 为原音量，默认 1'),
 });
 export const generateSubtitlesInput = editVideoInput.extend({
   secondLanguage: z

@@ -125,54 +125,120 @@ export class AgentEditingService {
     return { videoId, readiness, ...this.timelineSummary(state) };
   }
 
-  /** 导入素材；音频可选择直接铺到配乐轨（替换原有配乐）并保存。 */
+  /** 导入本机素材或引用项目共享 BGM/音效；音频可选择铺到配乐轨（替换原有配乐）或音效轨（追加）。 */
   async importMedia(raw: unknown) {
     const input = importEditMediaInput.parse(raw);
+    const hasPath = Boolean(input.path);
+    const hasSharedAsset = Boolean(input.sharedAssetId);
     assert(
-      !input.placeAsMusic || input.kind === 'audio',
-      'INVALID_MEDIA',
-      '只有音频可以铺为配乐。',
+      hasPath !== hasSharedAsset,
+      'INVALID_INPUT',
+      '请提供本机路径 path 或项目共享音频素材 sharedAssetId 之一（不能同时传入）。',
     );
-    // 铺配乐需要剪辑工程，先确认可以剪辑，避免导入后才发现无法放置。
-    if (input.placeAsMusic) this.requireTimeline(input.videoId);
-    const source = await this.editing.import({
-      videoId: input.videoId,
-      path: input.path,
-      kind: input.kind,
-    });
+    assert(
+      !input.versionId || hasSharedAsset,
+      'INVALID_INPUT',
+      'versionId 只能配合 sharedAssetId 使用。',
+    );
+    const effectiveKind = hasSharedAsset ? (input.kind ?? 'audio') : input.kind;
+    assert(
+      effectiveKind === 'video' || effectiveKind === 'audio',
+      'INVALID_INPUT',
+      '导入本机文件时请指定 kind（video 或 audio）。',
+    );
+    assert(
+      !hasSharedAsset || effectiveKind === 'audio',
+      'INVALID_MEDIA',
+      '项目共享 BGM / 音效素材只能以 audio 类型引用。',
+    );
+    assert(
+      !(input.placeAsMusic && input.placeAsSfx),
+      'INVALID_INPUT',
+      'placeAsMusic 与 placeAsSfx 不能同时为 true。',
+    );
+    const placingAudio = Boolean(input.placeAsMusic || input.placeAsSfx);
+    assert(
+      !placingAudio || effectiveKind === 'audio',
+      'INVALID_MEDIA',
+      input.placeAsMusic ? '只有音频可以铺为配乐。' : '只有音频可以铺为音效。',
+    );
+    // 铺音轨需要剪辑工程，先确认可以剪辑，避免导入后才发现无法放置。
+    if (placingAudio) this.requireTimeline(input.videoId);
+    const source = hasSharedAsset
+      ? await this.editing.useSharedAudio({
+          videoId: input.videoId,
+          assetId: input.sharedAssetId!,
+          versionId: input.versionId,
+        })
+      : await this.editing.import({
+          videoId: input.videoId,
+          path: input.path,
+          kind: effectiveKind,
+        });
     const imported = {
       sourceId: source.id,
       title: source.title,
       kind: source.kind,
       durationSeconds: seconds(source.durationUs),
+      ...(source.sharedAssetId ? { sharedAssetId: source.sharedAssetId } : {}),
+      ...(source.audioCategory ? { audioCategory: source.audioCategory } : {}),
     };
-    if (!input.placeAsMusic) return { source: imported };
+    if (!placingAudio) return { source: imported };
     const document = this.requireTimeline(input.videoId).document;
     const programUs = programDuration(document.clips);
-    assert(programUs > 0, 'EMPTY_EDIT', '时间轴上还没有视频片段，无法铺配乐。');
-    const musicClip: EditClip = {
+    assert(programUs > 0, 'EMPTY_EDIT', '时间轴上还没有视频片段，无法铺入音轨。');
+    const startUs = Math.round((input.startSeconds ?? 0) * 1_000_000);
+    assert(startUs < programUs, 'INVALID_RANGE', '音轨放置起点超出成片时长。');
+    const outUs = Math.min(source.durationUs, programUs - startUs);
+    if (input.placeAsMusic) {
+      const musicClip: EditClip = {
+        id: randomUUID(),
+        sourceId: source.id,
+        track: 'music',
+        inUs: 0,
+        outUs,
+        startUs,
+        volume: input.volume ?? 1,
+      };
+      const replacedClipCount = document.clips.filter((clip) => clip.track === 'music').length;
+      const saved = this.editing.save({
+        ...document,
+        clips: [...document.clips.filter((clip) => clip.track !== 'music'), musicClip],
+      });
+      const placedClip = saved.clips.find((clip) => clip.id === musicClip.id) ?? musicClip;
+      return {
+        source: imported,
+        music: {
+          clipId: placedClip.id,
+          start: seconds(placedClip.startUs),
+          end: seconds(placedClip.startUs + clipLengthUs(placedClip)),
+          volume: placedClip.volume,
+          replacedClipCount,
+        },
+        revision: saved.revision,
+      };
+    }
+    const sfxClip: EditClip = {
       id: randomUUID(),
       sourceId: source.id,
-      track: 'music',
+      track: 'sfx',
       inUs: 0,
-      outUs: Math.min(source.durationUs, programUs),
-      startUs: 0,
+      outUs,
+      startUs,
       volume: input.volume ?? 1,
     };
-    const replacedClipCount = document.clips.filter((clip) => clip.track === 'music').length;
     const saved = this.editing.save({
       ...document,
-      clips: [...document.clips.filter((clip) => clip.track !== 'music'), musicClip],
+      clips: [...document.clips, sfxClip],
     });
-    const placedClip = saved.clips.find((clip) => clip.id === musicClip.id) ?? musicClip;
+    const placedClip = saved.clips.find((clip) => clip.id === sfxClip.id) ?? sfxClip;
     return {
       source: imported,
-      music: {
+      sfx: {
         clipId: placedClip.id,
         start: seconds(placedClip.startUs),
         end: seconds(placedClip.startUs + clipLengthUs(placedClip)),
         volume: placedClip.volume,
-        replacedClipCount,
       },
       revision: saved.revision,
     };
@@ -683,6 +749,14 @@ export class AgentEditingService {
       sharedGraphics: state.sharedGraphicAssets
         .filter((item) => Boolean(item.asset.canvas))
         .map(sharedGraphicSummary),
+      sharedAudioAssets: state.sharedAudioAssets.map((item) => ({
+        assetId: item.assetId,
+        versionId: item.versionId,
+        type: item.type,
+        name: item.name,
+        ...(item.description ? { description: item.description } : {}),
+        durationSeconds: seconds(item.durationUs),
+      })),
       outputs,
     };
   }
@@ -692,7 +766,13 @@ export class AgentEditingService {
       id: clip.id,
       ...(clip.note
         ? { note: clip.note.title || clip.note.kind }
-        : { source: source?.title, segmentId: source?.segmentId, sourceKind: source?.kind }),
+        : {
+            source: source?.title,
+            segmentId: source?.segmentId,
+            sourceKind: source?.kind,
+            ...(source?.sharedAssetId ? { sharedAssetId: source.sharedAssetId } : {}),
+            ...(source?.audioCategory ? { audioCategory: source.audioCategory } : {}),
+          }),
       start: seconds(clip.startUs),
       end: seconds(clip.startUs + clipLengthUs(clip)),
       in: seconds(clip.inUs),
