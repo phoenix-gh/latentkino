@@ -83,6 +83,8 @@ export const API_METHODS = {
     'importHistoryImage',
     'generateImage',
     'generateSpeech',
+    'generateMusic',
+    'rename',
     'rewriteShots',
     'writeBoardPrompt',
     'generateBoardImage',

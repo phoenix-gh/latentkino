@@ -15,6 +15,7 @@ export const BINDING_SOURCES = [
   'fps',
   'seed',
   'negativePrompt',
+  'lyrics',
   'firstFrame',
   'lastFrame',
   'referenceImages',
@@ -31,7 +32,18 @@ export interface BindingSourceInfo {
 
 export const BINDING_SOURCE_INFO: BindingSourceInfo[] = [
   { source: 'prompt', label: '提示词', hint: '本次提交语言的最终提示词', group: 'content' },
-  { source: 'negativePrompt', label: '负面提示词', hint: '当前固定为空', group: 'content' },
+  {
+    source: 'negativePrompt',
+    label: '负面提示词',
+    hint: '音乐制作可填写需要排除的元素（如 vocals），其他场景默认为空',
+    group: 'content',
+  },
+  {
+    source: 'lyrics',
+    label: '歌词',
+    hint: '音乐工作流（如 ACE-Step）使用；纯背景音乐可留空或填 [instrumental]',
+    group: 'content',
+  },
   { source: 'aspectRatio', label: '画面比例', hint: '如 16:9 的文本', group: 'spec' },
   {
     source: 'resolution',

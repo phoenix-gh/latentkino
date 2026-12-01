@@ -5,13 +5,16 @@ import { Input } from '../../../components/ui/input';
 import { NativeSelect } from '../../../components/ui/native-select';
 import { adapterName, adapterOptions, workflowAdapterId } from '../../prompts/adapter-templates';
 import { Field } from '../../../renderer/ui';
-import type { ApiWorkflow, Mode, Workflow } from '../../../shared/domain';
+import type { ApiWorkflow, AudioWorkflowRole, Mode, Workflow } from '../../../shared/domain';
 import { GENERATION_MODES } from '../../../shared/generation-modes';
+import { resolveAudioCapabilities } from '../audio-capabilities';
 import { detectOutputNodes, nodeDisplayName } from '../template-nodes';
 
 type CapabilityDraft = Pick<
   Workflow,
   | 'outputType'
+  | 'audioCapabilities'
+  | 'mappings'
   | 'modes'
   | 'maxSeconds'
   | 'maxReferences'
@@ -33,7 +36,115 @@ export function CapabilitySection({
   onDurationOptionsChange: (text: string) => void;
 }) {
   const isVideo = draft.outputType === 'video';
-  if (draft.outputType === 'audio') return null;
+  if (draft.outputType === 'audio') {
+    const resolved = resolveAudioCapabilities(draft);
+    const updateAudio = (patch: Partial<NonNullable<Workflow['audioCapabilities']>>) => {
+      onChange({
+        audioCapabilities: {
+          ...draft.audioCapabilities,
+          ...patch,
+        },
+      });
+    };
+    return (
+      <section className="workflow-editor-section" aria-label={uiText('音频生成能力')}>
+        <div className="workflow-editor-section-heading">
+          <h3>{uiText('音频生成能力')}</h3>
+        </div>
+        <div className="form-grid three">
+          <Field
+            label={uiText('音频用途')}
+            hint={uiText('用于区分语音合成与音乐制作下拉列表；留空时两边都可选。')}
+          >
+            <NativeSelect
+              aria-label={uiText('音频用途')}
+              value={resolved.role ?? ''}
+              onChange={(event) =>
+                updateAudio({
+                  role: (event.target.value || undefined) as AudioWorkflowRole | undefined,
+                })
+              }
+            >
+              <option value="">{uiText('未指定（语音与音乐均可用）')}</option>
+              <option value="music">{uiText('音乐制作（BGM / 歌曲）')}</option>
+              <option value="speech">{uiText('语音合成（TTS）')}</option>
+            </NativeSelect>
+          </Field>
+          {resolved.role !== 'speech' && resolved.supportsDuration && (
+            <Field label={uiText('最长生成时长（秒）')}>
+              <Input
+                type="number"
+                min={5}
+                max={300}
+                value={draft.maxSeconds}
+                onChange={(event) => onChange({ maxSeconds: Number(event.target.value) })}
+              />
+            </Field>
+          )}
+          {resolved.role !== 'speech' &&
+            resolved.supportsInstrumental &&
+            resolved.supportsLyrics && (
+              <Field
+                label={uiText('纯音乐歌词占位值')}
+                hint={uiText(
+                  '纯音乐模式传给 lyrics 的文本，ACE-Step 建议填 [instrumental]，可留空。',
+                )}
+              >
+                <Input
+                  value={draft.audioCapabilities?.instrumentalLyrics ?? resolved.instrumentalLyrics}
+                  onChange={(event) => updateAudio({ instrumentalLyrics: event.target.value })}
+                  placeholder="[instrumental]"
+                />
+              </Field>
+            )}
+        </div>
+        {resolved.role !== 'speech' && (
+          <div className="mode-checkboxes" role="group" aria-label={uiText('音乐制作能力选项')}>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={resolved.supportsInstrumental}
+                onChange={(event) => updateAudio({ supportsInstrumental: event.target.checked })}
+              />
+              {uiText('支持纯音乐（BGM）')}
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={resolved.supportsLyrics}
+                onChange={(event) => updateAudio({ supportsLyrics: event.target.checked })}
+              />
+              {uiText('支持歌词 / 人声歌曲')}
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={resolved.supportsDuration}
+                onChange={(event) => updateAudio({ supportsDuration: event.target.checked })}
+              />
+              {uiText('支持指定时长')}
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={resolved.supportsNegativePrompt}
+                onChange={(event) => updateAudio({ supportsNegativePrompt: event.target.checked })}
+              />
+              {uiText('支持负面提示词')}
+            </label>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={resolved.supportsSeed}
+                onChange={(event) => updateAudio({ supportsSeed: event.target.checked })}
+              />
+              {uiText('支持随机种子')}
+            </label>
+          </div>
+        )}
+      </section>
+    );
+  }
 
   function toggleMode(mode: Mode, checked: boolean) {
     onChange({

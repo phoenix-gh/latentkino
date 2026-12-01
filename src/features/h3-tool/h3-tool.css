@@ -1762,3 +1762,212 @@
   font-size: 12px;
   color: var(--muted-foreground);
 }
+.music-style-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.music-preset-chip {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--control-background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.music-preset-chip:hover {
+  border-color: var(--primary);
+  color: var(--foreground);
+  background: var(--muted);
+}
+.music-advanced-options {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--card);
+  font-size: 12px;
+}
+.music-advanced-options > summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  user-select: none;
+}
+.music-advanced-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+}
+.music-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.music-field > span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.music-field > input {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--control-background);
+  color: var(--foreground);
+  font-size: 13px;
+}
+.music-seed-field > input {
+  max-width: 180px;
+}
+.music-mode-bar {
+  display: inline-flex;
+  gap: 6px;
+}
+.music-mode-tab {
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--control-background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.music-mode-tab:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.music-mode-tab.active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+.music-lyrics-box {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+.music-lyrics-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 16px 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.music-lyric-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.music-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.music-history-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--control-background);
+  cursor: pointer;
+  min-width: 0;
+}
+.music-history-row:hover {
+  border-color: var(--ring);
+}
+.music-history-row.selected {
+  border-color: var(--primary);
+  background: var(--selection);
+}
+.music-history-row-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.music-history-icon {
+  flex: none;
+  color: var(--primary);
+}
+.music-history-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.music-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12px;
+}
+.music-rename-trigger {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 4px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted-foreground);
+  opacity: 0;
+  cursor: pointer;
+}
+.music-history-row:hover .music-rename-trigger,
+.music-history-row.selected .music-rename-trigger,
+.music-rename-trigger:focus-visible {
+  opacity: 1;
+}
+.music-rename-trigger:hover {
+  color: var(--foreground);
+  background: var(--muted);
+}
+.music-delete-trigger:hover {
+  color: var(--destructive);
+}
+.music-history-duration {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted-foreground);
+}
+.music-history-row-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+.music-history-prompt {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.music-history-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}

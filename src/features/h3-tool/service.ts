@@ -119,7 +119,7 @@ export class H3ToolService {
     input: {
       offset?: number;
       limit?: number;
-      kind?: 'h3-video' | 'h3-image' | 'h3-board' | 'speech';
+      kind?: 'h3-video' | 'h3-image' | 'h3-board' | 'speech' | 'music';
       sessionId?: string;
       targetKey?: string;
       successfulOnly?: boolean;
@@ -417,6 +417,105 @@ export class H3ToolService {
     return this.enqueue(snapshot);
   }
 
+  generateMusic(raw: {
+    prompt: string;
+    lyrics?: string;
+    negativePrompt?: string;
+    durationSeconds?: number;
+    seed?: number;
+    workflowId?: string;
+  }): Job {
+    const input = z
+      .object({
+        prompt: z.string().trim().min(1, '请填写音乐风格或画面氛围描述。').max(4000),
+        lyrics: z.string().max(20_000).optional(),
+        negativePrompt: z.string().max(4000).optional(),
+        durationSeconds: z.number().min(5).max(300).optional(),
+        seed: z.number().int().min(-1).max(2147483647).optional(),
+        workflowId: z.string().uuid().optional(),
+      })
+      .parse(raw);
+    const workflowId = input.workflowId;
+    assert(workflowId, 'WORKFLOW_NOT_CONFIGURED', '请先选择 ComfyUI 音频工作流。');
+    const workflow = this.db.require<Workflow>('workflow', workflowId);
+    assert(
+      workflow.enabled && workflow.outputType === 'audio',
+      'INVALID_WORKFLOW',
+      '请选择已启用的 ComfyUI 音频工作流。',
+    );
+    assert(
+      workflow.mappings.some((mapping) => mapping.source === 'prompt'),
+      'MISSING_BINDING',
+      '音乐工作流必须将提示词绑定到 prompt 参数。',
+    );
+    const durationSeconds = input.durationSeconds ?? 30;
+    const seedInput = input.seed ?? -1;
+    const resolvedSeed = seedInput === -1 ? randomInt(0, 2147483647) : seedInput;
+    const lyrics = input.lyrics?.trim() ?? '';
+    const negativePrompt = input.negativePrompt?.trim() ?? '';
+    const snapshot: GenerationSnapshot = {
+      tool: {
+        kind: 'music',
+        input: {
+          ...DEFAULT_H3_INPUT,
+          prompt: input.prompt,
+          seconds: durationSeconds,
+          seed: seedInput,
+        },
+        media: [],
+        musicOptions: {
+          ...(lyrics ? { lyrics } : {}),
+          ...(negativePrompt ? { negativePrompt } : {}),
+        },
+      },
+      workflow: structuredClone(workflow),
+      serviceId: this.settings.generationServiceId(workflow.serviceId),
+      execution: this.settings.generationTarget(workflow.serviceId),
+      prompt: input.prompt,
+      prompts: { zh: '', en: input.prompt, submitLanguage: 'en', syncState: 'synced' },
+      description: '音乐制作',
+      references: [],
+      plannedSeconds: durationSeconds,
+      videoSpec: {
+        width: 0,
+        height: 0,
+        aspectRatio: '1:1',
+        fps: 24,
+        targetSeconds: durationSeconds,
+      },
+      seed: resolvedSeed,
+    };
+    compileWorkflow(workflow, this.parameters(snapshot, []));
+    return this.enqueue(snapshot);
+  }
+
+  rename(raw: { jobId: string; title: string }): Job {
+    const input = z
+      .object({
+        jobId: z.string().uuid(),
+        title: z.string().trim().max(100),
+      })
+      .parse(raw);
+    const job = this.db.require<Job>('job', input.jobId);
+    assert(job.snapshot.tool, 'INVALID_JOB', '只能重命名工具箱生成的记录。');
+    const { title: _previousTitle, ...restTool } = job.snapshot.tool;
+    const nextTool = input.title ? { ...restTool, title: input.title } : restTool;
+    const updated = this.db.put(
+      'job',
+      job.id,
+      {
+        ...job,
+        snapshot: {
+          ...job.snapshot,
+          tool: nextTool,
+        },
+      },
+      job.revision,
+    ).data;
+    this.notify({ type: 'job.updated', payload: { jobId: job.id } });
+    return updated;
+  }
+
   queueToolImage(input: {
     prompt: string;
     media?: ToolMedia[];
@@ -603,7 +702,8 @@ export class H3ToolService {
     return {
       ...snapshot.videoSpec,
       prompt: snapshot.prompt,
-      negativePrompt: '',
+      negativePrompt: snapshot.tool?.musicOptions?.negativePrompt ?? '',
+      lyrics: snapshot.tool?.musicOptions?.lyrics ?? '',
       generationMode: snapshot.mode,
       durationSeconds: snapshot.plannedSeconds,
       seed: snapshot.seed,

@@ -4,7 +4,7 @@ import type { ToolHistoryItem } from './types';
 
 /** 订阅现有任务更新，切页不影响后台执行；旧请求不能覆盖较新的历史结果。 */
 export function useToolHistory(
-  kind: 'h3-video' | 'h3-image' | 'h3-board' | 'speech',
+  kind: 'h3-video' | 'h3-image' | 'h3-board' | 'speech' | 'music',
   offset = 0,
   filter?: {
     recordId?: string;

@@ -5,6 +5,7 @@ import { ComfyPage } from '../features/comfy/ComfyPage';
 import { H3ToolPage } from '../features/h3-tool/H3ToolPage';
 import { ImageToolPage } from '../features/h3-tool/ImageToolPage';
 import { SpeechToolPage } from '../features/h3-tool/SpeechToolPage';
+import { MusicToolPage } from '../features/h3-tool/MusicToolPage';
 import { FavoritesPage } from '../features/favorites/FavoritesPage';
 import { TaskDrawerButton } from '../features/jobs/TaskDrawer';
 import { CloudGpuPage } from '../features/cloud/CloudGpuPage';
@@ -44,6 +45,7 @@ import {
   WandSparkles,
   ImagePlus,
   AudioLines,
+  Music,
   Star,
 } from 'lucide-react';
 import type { Project, Video, Workspace, Settings, Stage } from '../shared/domain';
@@ -74,7 +76,7 @@ export default function App() {
     if (['projects', 'videos', 'assets', 'project-settings', 'workspace'].includes(page)) {
       lastProjectPage.current = page;
       setNavigationScope('project');
-    } else if (['tools', 'image-tool', 'speech-tool', 'favorites'].includes(page))
+    } else if (['tools', 'image-tool', 'speech-tool', 'music-tool', 'favorites'].includes(page))
       setNavigationScope('tools');
   }, [page]);
   // 新建项目时选的制作方式；新建视频统一沿用所属项目的方式。
@@ -320,9 +322,11 @@ export default function App() {
                 ? uiText('工具箱 / 图片生成')
                 : page === 'speech-tool'
                   ? uiText('工具箱 / 语音生成')
-                  : page === 'favorites'
-                    ? uiText('工具箱 / 收藏库')
-                    : uiText('工具箱')
+                  : page === 'music-tool'
+                    ? uiText('工具箱 / 音乐制作')
+                    : page === 'favorites'
+                      ? uiText('工具箱 / 收藏库')
+                      : uiText('工具箱')
             : (project?.name ?? uiText('项目'))}
           {page === 'workspace' && workspace && (
             <>
@@ -513,6 +517,13 @@ export default function App() {
                   {uiText('语音生成')}
                 </button>
                 <button
+                  className={page === 'music-tool' ? 'active' : ''}
+                  onClick={() => navigate(() => setPage('music-tool'))}
+                >
+                  <Music />
+                  {uiText('音乐制作')}
+                </button>
+                <button
                   className={page === 'favorites' ? 'active' : ''}
                   onClick={() => navigate(() => setPage('favorites'))}
                 >
@@ -562,6 +573,7 @@ export default function App() {
         )}
         {page === 'image-tool' && settings && <ImageToolPage settings={settings} />}
         {page === 'speech-tool' && settings && <SpeechToolPage settings={settings} />}
+        {page === 'music-tool' && settings && <MusicToolPage settings={settings} />}
         {page === 'favorites' && <FavoritesPage />}
         {page === 'comfy' && settings && (
           <ComfyPage

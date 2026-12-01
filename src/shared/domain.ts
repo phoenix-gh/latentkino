@@ -351,10 +351,26 @@ export interface ListBinding {
   loader: { nodeId: string; input: string };
   required?: boolean;
 }
+export type AudioWorkflowRole = 'speech' | 'music';
+
+/** 音频工作流的用途与能力声明，用于音乐制作页与语音生成页自动适配界面控件。 */
+export interface AudioWorkflowCapabilities {
+  role?: AudioWorkflowRole;
+  supportsInstrumental?: boolean;
+  supportsLyrics?: boolean;
+  supportsDuration?: boolean;
+  supportsNegativePrompt?: boolean;
+  supportsSeed?: boolean;
+  /** 纯音乐模式下传给 lyrics 绑定的占位标记（如 ACE-Step 的 [instrumental]）；留空表示传空字符串。 */
+  instrumentalLyrics?: string;
+}
+
 export interface Workflow extends Entity {
   name: string;
   serviceId?: Id;
   outputType: 'image' | 'video' | 'audio';
+  /** 仅音频工作流使用：声明是语音还是音乐，以及是否支持歌词、时长等能力。 */
+  audioCapabilities?: AudioWorkflowCapabilities;
   modes: Mode[];
   template: ApiWorkflow;
   /** 普通 JSON 的原始画布只用于显示布局；执行和参数修改以 template 为准。 */

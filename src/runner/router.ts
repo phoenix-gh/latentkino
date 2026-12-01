@@ -331,6 +331,9 @@ export function createRouter(
       list: (input: Parameters<H3ToolService['list']>[0]) => h3Tool.list(input),
       generateSpeech: (input: Parameters<H3ToolService['generateSpeech']>[0]) =>
         h3Tool.generateSpeech(input),
+      generateMusic: (input: Parameters<H3ToolService['generateMusic']>[0]) =>
+        h3Tool.generateMusic(input),
+      rename: (input: Parameters<H3ToolService['rename']>[0]) => h3Tool.rename(input),
       remove: (input: Parameters<H3ToolService['remove']>[0]) =>
         media.withExclusiveAccess(() => h3Tool.remove(input)),
       create: (input: Parameters<H3ToolService['create']>[0]) => h3Tool.create(input),

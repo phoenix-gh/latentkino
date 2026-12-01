@@ -776,7 +776,8 @@ export class GenerationService {
         ...snapshot.videoSpec,
         generationMode: snapshot.mode,
         prompt: snapshot.prompt,
-        negativePrompt: '',
+        negativePrompt: snapshot.tool.musicOptions?.negativePrompt ?? '',
+        lyrics: snapshot.tool.musicOptions?.lyrics ?? '',
         durationSeconds: snapshot.plannedSeconds,
         seed: snapshot.seed,
         ...toolMediaParameters(

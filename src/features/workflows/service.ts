@@ -10,6 +10,7 @@ import {
 import { randomUUID } from 'node:crypto';
 import type { StudioDb } from '../../storage/database';
 import { adapterOptions } from '../prompts/adapter-templates';
+import { normalizeAudioCapabilities } from './audio-capabilities';
 import { assert, type Workflow, type ComfyService } from '../../shared/domain';
 import { deleteWorkflowConfiguration } from './deletion';
 import { canvasSchema } from './canvas-workflow';
@@ -109,9 +110,11 @@ export class WorkflowService {
       'ADAPTER_NOT_FOUND',
       '请选择可用的提示词写法。',
     );
+    const audioCapabilities = normalizeAudioCapabilities(input.outputType, input.audioCapabilities);
     const value = {
       ...input,
       serviceId,
+      audioCapabilities,
       modes: input.modes ?? ['I2VA'],
       listBindings,
       maxSeconds: input.maxSeconds ?? 10,

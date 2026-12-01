@@ -57,13 +57,19 @@ export interface H3ToolInput {
 
 /** 工具输入独立保存，不创建项目或素材库；执行快照只携带当前模式实际使用的文件。 */
 export interface ToolSnapshot {
-  kind: 'h3-video' | 'h3-image' | 'h3-board' | 'speech';
+  kind: 'h3-video' | 'h3-image' | 'h3-board' | 'speech' | 'music';
+  /** 用户自定义名称（例如音乐制作重命名）；为空时界面回退显示工作流名称。 */
+  title?: string;
   input: H3ToolInput;
   media: ToolMedia[];
   imageOptions?: {
     aspectRatio: string;
     resolution: import('./image-options').ImageToolResolution;
     target?: import('../../shared/domain').ImageGenerationTarget;
+  };
+  musicOptions?: {
+    lyrics?: string;
+    negativePrompt?: string;
   };
   board?: { sessionId: string; target: ToolBoardTarget; signature: string };
 }

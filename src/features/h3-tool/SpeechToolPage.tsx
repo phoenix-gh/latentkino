@@ -8,6 +8,7 @@ import { NoticeToast } from '../../renderer/NoticeToast';
 import { useToolHistory } from './useToolHistory';
 import { Textarea } from '../../components/ui/textarea';
 import { FavoriteButton } from '../favorites/FavoriteButton';
+import { isSpeechWorkflow } from '../workflows/audio-capabilities';
 
 const DRAFT_KEY = 'speech-tool-text-v1';
 function readText() {
@@ -26,9 +27,7 @@ export function SpeechToolPage({ settings }: { settings: Settings }) {
   const [selectedId, setSelectedId] = useState('');
   const [offset, setOffset] = useState(0);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
-  const workflows = settings.workflows.filter(
-    (workflow) => workflow.enabled && workflow.outputType === 'audio',
-  );
+  const workflows = settings.workflows.filter(isSpeechWorkflow);
   const effectiveWorkflowId = workflowId || settings.speechWorkflowId || '';
   const history = useToolHistory('speech', offset, { successfulOnly: true, selectedId });
   const current =
