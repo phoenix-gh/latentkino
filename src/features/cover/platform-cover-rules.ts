@@ -9,6 +9,7 @@ import {
   COVER_PLATFORMS,
   resolvePlatformPlan,
   type CoverAiDesign,
+  type CoverAspectRatio,
   type CoverPlatformId,
   type CoverPlatformPlan,
   type CoverTemplate,
@@ -109,16 +110,23 @@ export function platformCoverAssetId(
   return undefined;
 }
 
-/** 读取指定平台已采用的封面文件：避免把其他平台写入顶层的 adoptedFileId 误算成 YouTube 已采用。 */
+/** 读取指定平台已采用的封面文件：避免把其他平台写入顶层的 adoptedFileId 误算成 YouTube 已采用；多比例平台支持按画幅读取。 */
 export function platformAdoptedFileId(
   cover: VideoCover,
   platform: CoverPlatformId,
+  aspectRatio?: CoverAspectRatio,
 ): string | undefined {
-  const stored = cover.platforms?.[platform]?.adoptedFileId;
+  const plan = cover.platforms?.[platform];
+  if (aspectRatio && plan?.adoptedFileIdsByRatio) {
+    const byRatio = plan.adoptedFileIdsByRatio[aspectRatio];
+    if (byRatio) return byRatio;
+    if (Object.keys(plan.adoptedFileIdsByRatio).length > 0) return undefined;
+  }
+  const stored = plan?.adoptedFileId;
   if (stored) return stored;
   if (platform !== 'youtube' || !cover.adoptedFileId) return undefined;
   const ownedByOtherPlatform = Object.entries(cover.platforms ?? {}).some(
-    ([key, plan]) => key !== 'youtube' && plan?.adoptedFileId === cover.adoptedFileId,
+    ([key, item]) => key !== 'youtube' && item?.adoptedFileId === cover.adoptedFileId,
   );
   return ownedByOtherPlatform ? undefined : cover.adoptedFileId;
 }

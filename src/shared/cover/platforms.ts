@@ -362,6 +362,9 @@ export function patchPlatformPlan(
     assetId: withScene.assetId,
     backgroundVersionId: withScene.backgroundVersionId,
     adoptedFileId: withScene.adoptedFileId,
+    ...(withScene.adoptedFileIdsByRatio
+      ? { adoptedFileIdsByRatio: withScene.adoptedFileIdsByRatio }
+      : {}),
   };
   const nextPlatforms: Partial<Record<CoverPlatformId, CoverPlatformPlan>> = {
     ...cover.platforms,

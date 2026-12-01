@@ -559,6 +559,8 @@ export function createRouter(
       get: (input: { videoId: string }) => editing.get(id(input.videoId)),
       wechatPublishInfo: (input: { videoId: string }) =>
         editing.wechatPublishInfo(id(input.videoId)),
+      bilibiliPublishInfo: (input: { videoId: string }) =>
+        editing.bilibiliPublishInfo(id(input.videoId)),
       save: (input: Parameters<EditingService['save']>[0]) => editing.save(input),
       import: (input: Parameters<EditingService['import']>[0]) => editing.import(input),
       renameSource: (input: Parameters<EditingService['renameSource']>[0]) =>

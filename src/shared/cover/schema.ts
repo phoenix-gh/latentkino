@@ -172,6 +172,7 @@ const platformPlanSchema = z
     assetId: z.string().optional(),
     backgroundVersionId: z.string().optional(),
     adoptedFileId: z.string().optional(),
+    adoptedFileIdsByRatio: z.partialRecord(aspectRatioSchema, z.string()).optional(),
   })
   .strict();
 

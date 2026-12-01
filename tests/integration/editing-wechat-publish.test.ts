@@ -171,3 +171,107 @@ test('多规格导出时，视频号发布优先 9:16 竖版，其次其他竖�
       assets.media.resolve(landscapeFile.id),
     );
   }));
+
+test('B 站发布信息优先选用 16:9 横版成片、专属封面，并从其他平台话题回退提取标签', async () =>
+  withContinuousFixture(async (fixture) => {
+    const { db, projects, video, assets } = fixture;
+    const editor = new EditingService(db, projects, assets.media, () => {});
+    const initial = editor.get(video.id).document;
+    const withPortrait = addVariant(initial, '9:16', 'variant-9x16');
+    const landscapeVariantId = withPortrait.variants![0].id;
+    // 当前停留在 9:16，验证 B 站仍优先选 16:9 横版成片。
+    const saved = editor.save(applyVariant(withPortrait, 'variant-9x16'));
+    const landscapeSignature = editSignature(variantDocumentForRender(saved, landscapeVariantId));
+    const portraitSignature = editSignature(variantDocumentForRender(saved, 'variant-9x16'));
+    const landscapeFile = await assets.media.writeBuffer(Buffer.from('bili-16x9'), '.mp4');
+    const portraitFile = await assets.media.writeBuffer(Buffer.from('bili-9x16'), '.mp4');
+    const biliCover = await assets.media.writeBuffer(Buffer.from('bili-cover-16x9'), '.png');
+    const biliCover4x3 = await assets.media.writeBuffer(Buffer.from('bili-cover-4x3'), '.png');
+
+    const stored = db.require<typeof video>('video', video.id);
+    db.put(
+      'video',
+      video.id,
+      {
+        ...stored,
+        cover: {
+          scene: '',
+          characterNames: [],
+          headlines: [],
+          headline: { text: '', emphasis: [] },
+          layout: 'bottom',
+          platforms: {
+            bilibili: {
+              aspectRatio: '16:9',
+              style: 'poster',
+              scene: '',
+              characterNames: [],
+              headline: { text: '周末小摊', emphasis: [] },
+              headlines: [],
+              layout: 'bottom',
+              publishTitle: '水獭周末摆摊，结果第一单就翻车了？',
+              publishDescription: '完整版无删减，欢迎三连支持！',
+              adoptedFileId: biliCover.id,
+              adoptedFileIdsByRatio: {
+                '16:9': biliCover.id,
+                '4:3': biliCover4x3.id,
+              },
+            },
+            wechat: {
+              aspectRatio: '3:4',
+              style: 'poster',
+              scene: '',
+              characterNames: [],
+              headline: { text: '周末小摊', emphasis: [] },
+              headlines: [],
+              layout: 'top',
+              publishTitle: '周末小摊开张啦',
+              publishDescription: '水獭摆摊日常 #动画短片 #搞笑日常',
+            },
+          },
+        },
+      },
+      stored.revision,
+    );
+
+    const recordExport = (variantId: string, signature: string, fileId: string) =>
+      db.put(
+        'edit_output',
+        randomUUID(),
+        {
+          videoId: video.id,
+          editId: saved.id,
+          editRevision: saved.revision,
+          variantId,
+          signature,
+          purpose: 'export',
+          status: 'succeeded',
+          includeSubtitles: true,
+          fileId,
+        },
+        0,
+        video.id,
+      );
+
+    recordExport('variant-9x16', portraitSignature, portraitFile.id);
+    recordExport(landscapeVariantId, landscapeSignature, landscapeFile.id);
+
+    const info = editor.bilibiliPublishInfo(video.id);
+    expect(info).toEqual({
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'bilibili',
+      title: '水獭周末摆摊，结果第一单就翻车了？',
+      description: '完整版无删减，欢迎三连支持！',
+      tags: ['动画短片', '搞笑日常'],
+      videoPath: assets.media.resolve(landscapeFile.id),
+      coverPath: assets.media.resolve(biliCover.id),
+      coverPath4x3: assets.media.resolve(biliCover4x3.id),
+    });
+
+    // 16:9 文件丢失时自动回退到可用的 9:16 成片。
+    await unlink(assets.media.resolve(landscapeFile.id));
+    expect(editor.bilibiliPublishInfo(video.id).videoPath).toBe(
+      assets.media.resolve(portraitFile.id),
+    );
+  }));

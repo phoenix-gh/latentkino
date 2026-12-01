@@ -228,6 +228,8 @@ export interface CoverPlatformPlan {
   assetId?: string;
   backgroundVersionId?: string;
   adoptedFileId?: string;
+  /** 多比例平台（如 B 站 16:9 / 4:3）按画幅分别记录的采用封面文件。 */
+  adoptedFileIdsByRatio?: Partial<Record<CoverAspectRatio, string>>;
 }
 
 /** LLM 一次输出的完整平台封面与文案设计结果：核心为可直接送给生图模型的 imagePrompt 与平台合规发布文案。 */

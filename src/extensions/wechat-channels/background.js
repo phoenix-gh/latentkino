@@ -1,19 +1,44 @@
 const videoTypes = { mp4: 'video/mp4', mov: 'video/quicktime' };
 const coverTypes = { png: 'image/png', jpeg: 'image/jpeg', jpg: 'image/jpeg', webp: 'image/webp' };
+const originPlatforms = {
+  'https://channels.weixin.qq.com': 'wechat-channels',
+  'https://member.bilibili.com': 'bilibili',
+};
 
-function parsePublishInfo(text) {
+function parsePublishInfo(text, expectedPlatform) {
+  const isBilibili = expectedPlatform === 'bilibili';
   let info;
   try {
     info = JSON.parse(text);
   } catch {
-    throw new Error('请先在 Studio 的「发布视频」页复制视频号发布 JSON。');
+    throw new Error(
+      isBilibili
+        ? '请先在 Studio 的「封面与发布」页切换到 B 站并复制 B 站发布 JSON。'
+        : '请先在 Studio 的「发布视频」页复制视频号发布 JSON。',
+    );
   }
   if (
     info?.source !== 'mk-video-studio' ||
-    info.platform !== 'wechat-channels' ||
+    info.platform !== expectedPlatform ||
     info.version !== 1
   ) {
-    throw new Error('剪贴板里的内容不是 Studio 的视频号发布 JSON（版本 1）。');
+    throw new Error(
+      isBilibili
+        ? '剪贴板里的内容不是 Studio 的 B 站发布 JSON（版本 1）。'
+        : '剪贴板里的内容不是 Studio 的视频号发布 JSON（版本 1）。',
+    );
+  }
+  if (isBilibili) {
+    const textFields = ['title', 'description', 'videoPath', 'coverPath'];
+    if (
+      !textFields.every((key) => typeof info[key] === 'string') ||
+      (info.coverPath4x3 !== undefined && typeof info.coverPath4x3 !== 'string') ||
+      !Array.isArray(info.tags) ||
+      !info.tags.every((tag) => typeof tag === 'string')
+    ) {
+      throw new Error('发布 JSON 的字段不完整，请在 Studio 重新复制。');
+    }
+    return info;
   }
   const textFields = ['shortTitle', 'description', 'videoPath', 'coverPath'];
   if (
@@ -60,16 +85,31 @@ async function readMedia(path, types, label) {
   }
 }
 
-async function prepare(text) {
-  const info = parsePublishInfo(text);
-  if ((info.videoPath || info.coverPath) && !(await chrome.extension.isAllowedFileSchemeAccess())) {
+async function prepare(text, expectedPlatform) {
+  const info = parsePublishInfo(text, expectedPlatform);
+  const coverPath4x3 = expectedPlatform === 'bilibili' ? (info.coverPath4x3 ?? '') : '';
+  if (
+    (info.videoPath || info.coverPath || coverPath4x3) &&
+    !(await chrome.extension.isAllowedFileSchemeAccess())
+  ) {
     throw new Error('请在扩展详情中开启「允许访问文件网址」，然后再点 MK 发布。');
   }
-  // 先读取两份文件再改表单；结构化消息传递 File，视频不经过 Base64 或 JSON。
-  const [video, cover] = await Promise.all([
+  // 先读取文件再改表单；结构化消息传递 File，视频不经过 Base64 或 JSON。
+  const [video, cover, cover4x3] = await Promise.all([
     readMedia(info.videoPath, videoTypes, '成片'),
     readMedia(info.coverPath, coverTypes, '封面'),
+    readMedia(coverPath4x3, coverTypes, '4:3 封面'),
   ]);
+  if (expectedPlatform === 'bilibili') {
+    return {
+      title: info.title,
+      description: info.description,
+      tags: info.tags,
+      video,
+      cover,
+      cover4x3,
+    };
+  }
   return {
     shortTitle: info.shortTitle,
     description: info.description,
@@ -80,16 +120,21 @@ async function prepare(text) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const expectedPlatform = originPlatforms[sender.origin];
   if (
     sender.id !== chrome.runtime.id ||
     sender.frameId !== 0 ||
-    sender.origin !== 'https://channels.weixin.qq.com' ||
+    !expectedPlatform ||
     message?.type !== 'prepare-publish'
   )
     return;
-  prepare(message.text).then(
-    (payload) => respond({ payload }),
-    (error) => respond({ error: error.message }),
-  );
+  (async () => {
+    try {
+      const payload = await prepare(message.text, expectedPlatform);
+      respond({ payload });
+    } catch (error) {
+      respond({ error: error.message });
+    }
+  })();
   return true;
 });

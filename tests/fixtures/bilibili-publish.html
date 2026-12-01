@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>B 站视频投稿测试页</title>
+    <style>
+      body {
+        font:
+          14px system-ui,
+          sans-serif;
+        margin: 16px;
+      }
+      .hidden {
+        display: none;
+      }
+      .cover-empty {
+        display: inline-flex;
+        padding: 8px 16px;
+        border: 1px dashed #ccc;
+        cursor: pointer;
+      }
+      .cover-editor.bcc-dialog__wrap {
+        position: fixed;
+        inset: 40px;
+        background: #0004;
+      }
+      .bcc-dialog {
+        background: white;
+        border: 1px solid #ccc;
+        padding: 16px;
+      }
+      .cover-editor-panel-canvas {
+        display: grid;
+        gap: 8px;
+        margin: 8px 0;
+      }
+      .ratio-card {
+        border: 1px solid #ddd;
+        padding: 8px;
+      }
+      .ratio-card.active {
+        border-color: #00a1d6;
+      }
+      .cover-editor-panel-canvas-title span.text {
+        cursor: pointer;
+      }
+      .cover-editor-button {
+        display: flex;
+        gap: 8px;
+        margin-top: 12px;
+      }
+      .cover-editor-button .button {
+        display: inline-block;
+        padding: 6px 14px;
+        border: 1px solid #ccc;
+        cursor: pointer;
+      }
+      .cover-editor-button .button.submit {
+        background: #00a1d6;
+        color: white;
+        border-color: #00a1d6;
+      }
+      .cover-editor-button .button.disabled {
+        opacity: 0.4;
+        pointer-events: none;
+      }
+      .tag-list {
+        display: flex;
+        gap: 6px;
+        margin: 6px 0;
+      }
+      .label-item-v2-2-container {
+        padding: 2px 8px;
+        background: #f1f2f3;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="bcc-upload-wrapper">
+      <input id="video-upload" type="file" accept=".mp4,.mov,video/*" />
+    </div>
+    <video id="video-preview" width="160" height="90" muted></video>
+
+    <form id="publish-form" class="hidden">
+      <div class="form-item">
+        <div class="cover">
+          <h3>封面</h3>
+          <img id="cover-img-4x3" alt="4:3封面" width="120" height="90" />
+          <img id="cover-img-16x9" alt="16:9封面" width="160" height="90" />
+          <output id="cover-names"></output>
+          <div id="open-cover-dialog" class="cover-empty">
+            <div class="cover-empty-pill">
+              <span class="add-text">添加封面</span>
+            </div>
+          </div>
+          <div id="cover-dialog" class="cover-editor bcc-dialog__wrap hidden">
+            <div class="bcc-dialog">
+              <div class="bcc-dialog__header">
+                <div class="cover-editor-head">封面制作</div>
+              </div>
+              <div class="bcc-dialog__body">
+                <div class="cover-editor-panel-canvas">
+                  <div id="card-4x3" class="ratio-card active">
+                    <div class="cover-editor-panel-canvas-title">
+                      <span class="text">首页推荐封面（4:3）</span>
+                      <div class="operation">
+                        <div class="sync ratio_4_3 sync-checkbox-wrapper">双比例同步改动</div>
+                      </div>
+                    </div>
+                  </div>
+                  <div id="card-16x9" class="ratio-card inactive">
+                    <div class="cover-editor-panel-canvas-title">
+                      <span class="text">个人空间封面（16:9）</span>
+                    </div>
+                    <div id="empty-16x9" class="cover-editor-panel-canvas-empty">
+                      <div class="bcc-upload-wrapper">
+                        <input
+                          id="cover-upload-16x9"
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                        />
+                        <span class="empty-uploader-text">拖拽图片或点击上传</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="bcc-upload-wrapper">
+                  <input id="cover-upload" type="file" accept="image/png,image/jpeg,image/webp" />
+                  <div class="cover-upload">
+                    <div class="upload-area">
+                      <div class="main-text">
+                        <span class="upload-text">上传封面</span>
+                      </div>
+                      <span class="sub-text">拖拽图片或点击上传</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="cover-editor-button">
+                  <div id="cancel-cover" class="button">取消</div>
+                  <div id="confirm-cover" class="button submit disabled">完成</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="video-title-content">
+        <input id="title-input" type="text" maxlength="80" placeholder="请输入稿件标题" />
+      </div>
+      <div class="tag-container">
+        <div id="tag-list" class="tag-list"></div>
+        <div class="tag-input-wrp">
+          <input id="tag-input" type="text" placeholder="按回车键Enter创建标签" />
+        </div>
+      </div>
+      <div class="desc-text-content">
+        <div
+          id="desc-input"
+          class="ql-editor"
+          contenteditable="true"
+          data-placeholder="填写更全面的相关信息，让更多的人能找到你的视频吧"
+        ></div>
+      </div>
+      <button id="submit-btn" type="submit">立即投稿</button>
+      <output id="submits">0</output>
+    </form>
+
+    <!-- 模拟页面底部无关的隐藏文件上传框，确保封面上传不会误命中 -->
+    <input id="unrelated-file" type="file" accept="image/*" style="display: none" />
+
+    <script>
+      const videoInput = document.getElementById('video-upload');
+      const videoPreview = document.getElementById('video-preview');
+      const form = document.getElementById('publish-form');
+      const tagInput = document.getElementById('tag-input');
+      const tagList = document.getElementById('tag-list');
+      const openCoverBtn = document.getElementById('open-cover-dialog');
+      const coverDialog = document.getElementById('cover-dialog');
+      const coverUpload = document.getElementById('cover-upload');
+      const coverUpload16x9 = document.getElementById('cover-upload-16x9');
+      const empty16x9 = document.getElementById('empty-16x9');
+      const card4x3 = document.getElementById('card-4x3');
+      const card16x9 = document.getElementById('card-16x9');
+      const coverImg4x3 = document.getElementById('cover-img-4x3');
+      const coverImg16x9 = document.getElementById('cover-img-16x9');
+      const coverNames = document.getElementById('cover-names');
+      const confirmCover = document.getElementById('confirm-cover');
+      const cancelCover = document.getElementById('cancel-cover');
+      const submits = document.getElementById('submits');
+      let activeRatio = '4:3';
+      const pendingCovers = { '4:3': null, '16:9': null };
+
+      function setActiveRatio(ratio) {
+        activeRatio = ratio;
+        card4x3.classList.toggle('active', ratio === '4:3');
+        card4x3.classList.toggle('inactive', ratio !== '4:3');
+        card16x9.classList.toggle('active', ratio === '16:9');
+        card16x9.classList.toggle('inactive', ratio !== '16:9');
+        for (const card of [card4x3, card16x9]) {
+          card.querySelector('.operation')?.remove();
+        }
+        const hostCard = ratio === '4:3' ? card4x3 : card16x9;
+        const operation = document.createElement('div');
+        operation.className = 'operation';
+        const sync = document.createElement('div');
+        sync.className = `sync ratio_${ratio === '4:3' ? '4_3' : '16_9'} sync-checkbox-wrapper`;
+        sync.textContent = '双比例同步改动';
+        operation.append(sync);
+        hostCard.querySelector('.cover-editor-panel-canvas-title').append(operation);
+      }
+
+      card4x3.querySelector('span.text').addEventListener('click', () => setActiveRatio('4:3'));
+      card16x9.querySelector('span.text').addEventListener('click', () => setActiveRatio('16:9'));
+
+      videoInput.addEventListener('change', () => {
+        const file = videoInput.files?.[0];
+        if (!file) return;
+        videoPreview.src = URL.createObjectURL(file);
+        form.classList.remove('hidden');
+      });
+
+      tagInput.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        const value = tagInput.value.trim();
+        if (!value) return;
+        const chip = document.createElement('span');
+        chip.className = 'label-item-v2-2-container';
+        chip.textContent = value;
+        tagList.append(chip);
+        tagInput.value = '';
+      });
+
+      openCoverBtn.addEventListener('click', () => {
+        setActiveRatio('4:3');
+        coverDialog.classList.remove('hidden');
+      });
+
+      cancelCover.addEventListener('click', () => {
+        coverDialog.classList.add('hidden');
+      });
+
+      coverUpload.addEventListener('change', () => {
+        const file = coverUpload.files?.[0];
+        if (!file) return;
+        pendingCovers[activeRatio] = { url: URL.createObjectURL(file), name: file.name };
+        if (activeRatio === '16:9') empty16x9.classList.add('hidden');
+        if (pendingCovers['4:3'] && pendingCovers['16:9']) {
+          confirmCover.classList.remove('disabled');
+        }
+      });
+
+      coverUpload16x9.addEventListener('change', () => {
+        const file = coverUpload16x9.files?.[0];
+        if (!file) return;
+        pendingCovers['16:9'] = { url: URL.createObjectURL(file), name: file.name };
+        empty16x9.classList.add('hidden');
+        if (pendingCovers['4:3'] && pendingCovers['16:9']) {
+          confirmCover.classList.remove('disabled');
+        }
+      });
+
+      confirmCover.addEventListener('click', () => {
+        if (!pendingCovers['4:3'] || !pendingCovers['16:9']) return;
+        coverImg4x3.src = pendingCovers['4:3'].url;
+        coverImg16x9.src = pendingCovers['16:9'].url;
+        coverNames.textContent = `${pendingCovers['4:3'].name}|${pendingCovers['16:9'].name}`;
+        coverDialog.classList.add('hidden');
+      });
+
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        submits.textContent = String(Number(submits.textContent) + 1);
+      });
+    </script>
+  </body>
+</html>

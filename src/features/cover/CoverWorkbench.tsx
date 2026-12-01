@@ -71,7 +71,7 @@ export interface CoverWorkbenchProps {
 
 type CoverPlatformEdits = Omit<
   CoverPlatformPlan,
-  'assetId' | 'backgroundVersionId' | 'adoptedFileId'
+  'assetId' | 'backgroundVersionId' | 'adoptedFileId' | 'adoptedFileIdsByRatio'
 >;
 
 type CoverEdits = Pick<
@@ -94,7 +94,13 @@ function stripPlatformServerFields(platforms: VideoCover['platforms']): CoverEdi
   for (const id of COVER_PLATFORM_IDS) {
     const plan = platforms[id];
     if (!plan) continue;
-    const { assetId: _a, backgroundVersionId: _b, adoptedFileId: _c, ...rest } = plan;
+    const {
+      assetId: _a,
+      backgroundVersionId: _b,
+      adoptedFileId: _c,
+      adoptedFileIdsByRatio: _d,
+      ...rest
+    } = plan;
     cleaned[id] = rest;
   }
   return Object.keys(cleaned).length ? cleaned : undefined;
@@ -117,6 +123,7 @@ function mergePlatformServerFields(
             assetId: serverPlan.assetId,
             backgroundVersionId: serverPlan.backgroundVersionId,
             adoptedFileId: serverPlan.adoptedFileId,
+            adoptedFileIdsByRatio: serverPlan.adoptedFileIdsByRatio,
           }
         : localPlan;
     } else if (serverPlan) {
@@ -148,12 +155,16 @@ function restorePlatformEdits(
         assetId: currentPlan?.assetId,
         backgroundVersionId: currentPlan?.backgroundVersionId,
         adoptedFileId: currentPlan?.adoptedFileId,
+        adoptedFileIdsByRatio: currentPlan?.adoptedFileIdsByRatio,
       };
       continue;
     }
     if (
       currentPlan &&
-      (currentPlan.assetId || currentPlan.backgroundVersionId || currentPlan.adoptedFileId)
+      (currentPlan.assetId ||
+        currentPlan.backgroundVersionId ||
+        currentPlan.adoptedFileId ||
+        currentPlan.adoptedFileIdsByRatio)
     ) {
       const baseline = resolvePlatformPlan(baseWithoutPlatforms, id).plan;
       restored[id] = {
@@ -161,6 +172,7 @@ function restorePlatformEdits(
         assetId: currentPlan.assetId,
         backgroundVersionId: currentPlan.backgroundVersionId,
         adoptedFileId: currentPlan.adoptedFileId,
+        adoptedFileIdsByRatio: currentPlan.adoptedFileIdsByRatio,
       };
     }
   }
@@ -270,7 +282,7 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
   const chosenVersion =
     versions.find((version) => version.id === activePlan.backgroundVersionId) ?? versions.at(-1);
   const activeCoverFileId = chosenVersion?.fileId;
-  const activeAdoptedFileId = platformAdoptedFileId(cover, platform);
+  const activeAdoptedFileId = platformAdoptedFileId(cover, platform, activePlan.aspectRatio);
   const isCurrentAdopted = !!activeCoverFileId && activeCoverFileId === activeAdoptedFileId;
 
   const coverJobs = workspace.jobs.filter(
@@ -635,6 +647,14 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
   function switchAspectRatio(nextRatio: CoverAspectRatio) {
     if (nextRatio === aspectRatio) return;
     stepPlan({ aspectRatio: nextRatio });
+    // 切换画幅时，如果目标画幅已有采用封面，自动把画布切到对应的历史版本，方便分别核对 16:9 与 4:3。
+    const targetAdoptedFileId = platformAdoptedFileId(latestCover.current, platform, nextRatio);
+    const matchedVersion = targetAdoptedFileId
+      ? versions.find((item) => item.fileId === targetAdoptedFileId)
+      : undefined;
+    if (matchedVersion && matchedVersion.id !== chosenVersion?.id && !busy) {
+      void pickCoverVersion(matchedVersion.id);
+    }
   }
 
   function designPlatform(
@@ -823,14 +843,20 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
     }
   }
 
-  function copyWechatPublishInfo() {
+  function copyPublishInfo() {
+    const isBilibili = platform === 'bilibili';
     return runAction('copy-publish', async () => {
-      const info = await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
+      const info = isBilibili
+        ? await unwrap(window.studio.editing.bilibiliPublishInfo({ videoId: video.id }))
+        : await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
       await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
-      const messages = [uiText('已复制视频号发布 JSON。')];
+      const messages = [
+        isBilibili ? uiText('已复制 B 站发布 JSON。') : uiText('已复制视频号发布 JSON。'),
+      ];
       if (!info.videoPath)
         messages.push(uiText('要带上成片路径，请先在「成片剪辑」导出当前版本。'));
-      if (!info.coverPath) messages.push(uiText('要带上封面路径，请先采用封面。'));
+      const hasCover = Boolean(info.coverPath || ('coverPath4x3' in info && info.coverPath4x3));
+      if (!hasCover) messages.push(uiText('要带上封面路径，请先采用封面。'));
       toast.success(messages.join(' '));
     });
   }
@@ -846,10 +872,15 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
           expectedRevision: revision.current,
           fileId: activeCoverFileId,
           platform,
+          aspectRatio: activePlan.aspectRatio,
         }),
       );
       acceptServerVideo(saved);
-      toast.success(uiText('已采用 {0} 封面', uiText(spec.label)));
+      toast.success(
+        spec.aspectRatios.length > 1
+          ? uiText('已采用 {0}（{1}）封面', uiText(spec.label), activePlan.aspectRatio)
+          : uiText('已采用 {0} 封面', uiText(spec.label)),
+      );
       await refresh();
     });
   }
@@ -918,10 +949,10 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
             small
             loading={pending === 'copy-publish'}
             disabled={busy}
-            onClick={() => void copyWechatPublishInfo()}
+            onClick={() => void copyPublishInfo()}
           >
             <Copy size={15} />
-            {uiText('复制视频号发布 JSON')}
+            {platform === 'bilibili' ? uiText('复制 B 站发布 JSON') : uiText('复制视频号发布 JSON')}
           </Button>
         </div>
       </div>
@@ -975,16 +1006,25 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
             <div className="cover-canvas-controls">
               {spec.aspectRatios.length > 1 && (
                 <div className="cover-chips" role="group" aria-label={uiText('画幅比例')}>
-                  {spec.aspectRatios.map((ratio) => (
-                    <button
-                      type="button"
-                      key={ratio}
-                      aria-pressed={aspectRatio === ratio}
-                      onClick={() => switchAspectRatio(ratio)}
-                    >
-                      {ratio}
-                    </button>
-                  ))}
+                  {spec.aspectRatios.map((ratio) => {
+                    const ratioAdopted = Boolean(platformAdoptedFileId(cover, platform, ratio));
+                    return (
+                      <button
+                        type="button"
+                        key={ratio}
+                        aria-pressed={aspectRatio === ratio}
+                        title={
+                          ratioAdopted
+                            ? uiText('{0} 已采用封面', ratio)
+                            : uiText('切换到 {0} 制作并采用封面', ratio)
+                        }
+                        onClick={() => switchAspectRatio(ratio)}
+                      >
+                        <span>{ratio}</span>
+                        {ratioAdopted && <i className="cover-tab-dot" aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               <div className="cover-chips">

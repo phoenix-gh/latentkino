@@ -177,6 +177,7 @@ export const API_METHODS = {
   ],
   editing: [
     'wechatPublishInfo',
+    'bilibiliPublishInfo',
     'waveform',
     'transitionSounds',
     'maskImage',

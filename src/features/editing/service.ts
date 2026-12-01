@@ -167,10 +167,28 @@ function isPortraitRatio(ratio: string): boolean {
   return Number.isFinite(width) && Number.isFinite(height) && height > width;
 }
 
+function isLandscapeRatio(ratio: string): boolean {
+  const [width, height] = ratio.split(':').map(Number);
+  return Number.isFinite(width) && Number.isFinite(height) && width > height;
+}
+
 function wechatTargetPriority(target: EditRenderTarget): number {
   if (target.ratio === '9:16') return 0;
   if (isPortraitRatio(target.ratio)) return 1;
   return target.isActive ? 2 : 3;
+}
+
+function bilibiliTargetPriority(target: EditRenderTarget): number {
+  if (target.ratio === '16:9') return 0;
+  if (isLandscapeRatio(target.ratio)) return 1;
+  return target.isActive ? 2 : 3;
+}
+
+function extractHashtags(text: string): string[] {
+  return Array.from(
+    text.matchAll(/(?:^|\s)#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*)/gu),
+    (match) => match[1],
+  );
 }
 
 const canvasSchema = z
@@ -732,30 +750,81 @@ export class EditingService {
       ? wechatPlan.publishDescription
       : (publishText?.description ?? '');
     const shortTitle = wechatPlan?.publishTitle.trim() || publishText?.title.trim() || video.title;
-    const topics = Array.from(
-      description.matchAll(/(?:^|\s)#([\p{L}\p{N}_][\p{L}\p{M}\p{N}_]*)/gu),
-      (match) => match[1],
+    const topics = extractHashtags(description);
+    return {
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'wechat-channels',
+      shortTitle,
+      description,
+      topics: [...new Set(topics)],
+      videoPath: this.resolvePublishedVideoPath(videoId, wechatTargetPriority),
+      coverPath: this.publishFilePath(wechatPlan?.adoptedFileId ?? cover?.adoptedFileId),
+    };
+  }
+
+  bilibiliPublishInfo(videoId: string) {
+    const video = this.db.require<Video>('video', videoId);
+    const cover = video.cover;
+    const bilibiliPlan = cover?.platforms?.bilibili;
+    const publishText = cover && coverPublishTexts(cover)[MAIN_PUBLISH_LANGUAGE];
+    const description = bilibiliPlan?.publishDescription.trim()
+      ? bilibiliPlan.publishDescription
+      : (publishText?.description ?? '');
+    const title = bilibiliPlan?.publishTitle.trim() || publishText?.title.trim() || video.title;
+    // B 站简介通常不带 #话题，若本平台简介没有标签，回退从通用文案或其他中文平台话题提取建议标签（最多 10 个）。
+    const tagSources = [
+      bilibiliPlan?.publishDescription ?? '',
+      publishText?.description ?? '',
+      cover?.platforms?.wechat?.publishDescription ?? '',
+      cover?.platforms?.xiaohongshu?.publishDescription ?? '',
+      cover?.platforms?.douyin?.publishDescription ?? '',
+    ];
+    const tags: string[] = [];
+    for (const source of tagSources) {
+      for (const topic of extractHashtags(source)) {
+        if (!tags.includes(topic)) tags.push(topic);
+        if (tags.length >= 10) break;
+      }
+      if (tags.length >= 10) break;
+    }
+    const adoptedByRatio = bilibiliPlan?.adoptedFileIdsByRatio;
+    const coverPath = this.publishFilePath(
+      adoptedByRatio?.['16:9'] ?? bilibiliPlan?.adoptedFileId ?? cover?.adoptedFileId,
     );
+    const coverPath4x3 = this.publishFilePath(adoptedByRatio?.['4:3']);
+    return {
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'bilibili',
+      title,
+      description,
+      tags,
+      videoPath: this.resolvePublishedVideoPath(videoId, bilibiliTargetPriority),
+      coverPath,
+      coverPath4x3,
+    };
+  }
+
+  private resolvePublishedVideoPath(
+    videoId: string,
+    priority: (target: EditRenderTarget) => number,
+  ): string {
     // 发布页可以直接打开，只读取已保存的剪辑，不为尚未剪辑的视频创建时间轴。
     const savedEdit = this.db.list<EditDocument>('edit', videoId)[0];
-    const succeededExports = savedEdit
-      ? this.db
-          .list<EditOutput>('edit_output', videoId)
-          .filter(
-            (output) =>
-              output.editId === savedEdit.id &&
-              output.purpose === 'export' &&
-              output.status === 'succeeded' &&
-              output.fileId,
-          )
-      : [];
-    // 多规格并存时：视频号优先竖版（9:16 / 3:4），其次当前选中版式，再回退到其他已导出版式。
-    const orderedTargets = savedEdit
-      ? [...editRenderTargets(savedEdit)].sort(
-          (left, right) => wechatTargetPriority(left) - wechatTargetPriority(right),
-        )
-      : [];
-    let videoPath = '';
+    if (!savedEdit) return '';
+    const succeededExports = this.db
+      .list<EditOutput>('edit_output', videoId)
+      .filter(
+        (output) =>
+          output.editId === savedEdit.id &&
+          output.purpose === 'export' &&
+          output.status === 'succeeded' &&
+          output.fileId,
+      );
+    const orderedTargets = [...editRenderTargets(savedEdit)].sort(
+      (left, right) => priority(left) - priority(right),
+    );
     for (const target of orderedTargets) {
       const matched = succeededExports.filter((output) => output.signature === target.signature);
       // 同一版式内优先带字幕的最新成功导出；只有无字幕版本可用时也直接拿来发布。
@@ -765,23 +834,10 @@ export class EditingService {
       ];
       for (const output of candidates) {
         const path = this.publishFilePath(output.fileId);
-        if (path) {
-          videoPath = path;
-          break;
-        }
+        if (path) return path;
       }
-      if (videoPath) break;
     }
-    return {
-      source: 'mk-video-studio',
-      version: 1,
-      platform: 'wechat-channels',
-      shortTitle,
-      description,
-      topics: [...new Set(topics)],
-      videoPath,
-      coverPath: this.publishFilePath(wechatPlan?.adoptedFileId ?? cover?.adoptedFileId),
-    };
+    return '';
   }
 
   private publishFilePath(fileId: string | undefined): string {

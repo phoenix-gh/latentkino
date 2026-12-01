@@ -235,10 +235,14 @@ export class CoverService {
           assetId: serverPlan?.assetId,
           backgroundVersionId: serverPlan?.backgroundVersionId,
           adoptedFileId: serverPlan?.adoptedFileId,
+          adoptedFileIdsByRatio: serverPlan?.adoptedFileIdsByRatio,
         };
       } else if (
         serverPlan &&
-        (serverPlan.assetId || serverPlan.backgroundVersionId || serverPlan.adoptedFileId)
+        (serverPlan.assetId ||
+          serverPlan.backgroundVersionId ||
+          serverPlan.adoptedFileId ||
+          serverPlan.adoptedFileIdsByRatio)
       ) {
         // 避免旧版或并发请求缺少其他平台键时抹掉服务端已生成的图片与采用状态。
         mergedPlatforms[platformId] = serverPlan;
@@ -1159,9 +1163,21 @@ export class CoverService {
                   plan.backgroundVersionId === version.id
                     ? nextVersionId
                     : plan.backgroundVersionId;
+                const nextAdoptedFileIdsByRatio =
+                  !fileStillUsedBySibling && plan.adoptedFileIdsByRatio
+                    ? Object.fromEntries(
+                        Object.entries(plan.adoptedFileIdsByRatio).filter(
+                          ([, fileId]) => fileId !== version.fileId,
+                        ),
+                      )
+                    : plan.adoptedFileIdsByRatio;
+                const normalizedByRatio =
+                  nextAdoptedFileIdsByRatio && Object.keys(nextAdoptedFileIdsByRatio).length
+                    ? nextAdoptedFileIdsByRatio
+                    : undefined;
                 const nextAdoptedFileId =
                   !fileStillUsedBySibling && plan.adoptedFileId === version.fileId
-                    ? undefined
+                    ? Object.values(normalizedByRatio ?? {})[0]
                     : plan.adoptedFileId;
                 return [
                   key,
@@ -1169,6 +1185,7 @@ export class CoverService {
                     ...plan,
                     backgroundVersionId: nextBackgroundVersionId,
                     adoptedFileId: nextAdoptedFileId,
+                    adoptedFileIdsByRatio: normalizedByRatio,
                   },
                 ];
               }),
@@ -1256,18 +1273,29 @@ export class CoverService {
     return { fileId: file.id };
   }
 
-  /** 采用封面：同时记录为视频主封面与对应平台的采用封面（供视频号 JSON 等读取）。 */
+  /** 采用封面：同时记录为视频主封面与对应平台（及画幅）的采用封面（供视频号、B 站发布 JSON 等读取）。 */
   adopt(input: {
     videoId: string;
     expectedRevision: number;
     fileId: string;
     platform?: CoverPlatformId;
+    aspectRatio?: CoverAspectRatio;
   }): Video {
     this.db.require('file', input.fileId);
     const cover = this.get({ videoId: input.videoId });
-    const nextCover = input.platform
-      ? patchPlatformPlan(cover, input.platform, { adoptedFileId: input.fileId })
-      : cover;
+    let nextCover = cover;
+    if (input.platform) {
+      const existingPlan = resolvePlatformPlan(cover, input.platform).plan;
+      const targetRatio = input.aspectRatio ?? existingPlan.aspectRatio;
+      const nextByRatio: Partial<Record<CoverAspectRatio, string>> = {
+        ...existingPlan.adoptedFileIdsByRatio,
+        [targetRatio]: input.fileId,
+      };
+      nextCover = patchPlatformPlan(cover, input.platform, {
+        adoptedFileId: input.fileId,
+        adoptedFileIdsByRatio: nextByRatio,
+      });
+    }
     return this.writeCover(this.video(input.videoId), input.expectedRevision, {
       ...nextCover,
       adoptedFileId: input.fileId,
