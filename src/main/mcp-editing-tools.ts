@@ -159,18 +159,21 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
   server.registerTool(
     'save_edit_graphic',
     {
-      title: '新增或修改剪辑图文（标题栏 / 子画布）',
+      title: '新增或修改剪辑图文（文字卡 / 角标 / 标题 / 图片 / 子画布）',
       description:
-        '在剪辑时间轴上新增或更新图文叠加（如顶部标题栏、Logo + 分集标题等子画布图文）。支持直接从同项目另一集复制（copyFrom: { videoId, graphicId }）、从项目共享图文库复制（sharedGraphicId）或修改当前集已有图文（graphicId），再通过 layerUpdates 按 layerId 或 matchText 替换其中文字/颜色/字号。应用会自动用系统字体将子画布重新渲染为透明 PNG 并保存，新建时默认从 0 秒铺满整集时长。先用 get_edit_timeline 查看 graphics 与 sharedGraphics。\nAdd or update a canvas graphic overlay (e.g. episode header banner), copying from another episode or shared library and updating text layers.',
+        '在剪辑时间轴上新增或更新任意类型的图文叠加，支持全部属性编辑：\n1) 文字图文（template=card / corner / title）：支持文字行 lines（含每行出现延迟 atSeconds）、字体 font、文字卡底色 color（yellow/white/purple/custom）、自定义底色 background、自定义文字色 textColor、背景不透明度 backgroundOpacity。\n2) 普通图片图文（template=image）：支持本机图片 imagePath、宽度比例 scale、不透明度 opacity。\n3) 子画布图文（canvas）：支持完整子画布 canvas，或基于已有/复制子画布用 canvasPatch 改名称和尺寸、layerUpdates 改/删/重排图层、addLayers 新增图层，以及 canvasScale 和 opacity；子画布内容变化时自动用系统字体重渲染透明 PNG。\n4) 通用属性：支持 copyFrom（从同项目另一集复制）、sharedGraphicId（从共享图文库复制）、graphicId（原地更新）、轨道 track（1–3）、时间 startSeconds / endSeconds（新建默认铺满整集）、位置预设 position 与自定义中心 center（传 null 恢复预设）。先用 get_edit_timeline 查看 graphics 与 sharedGraphics。\nAdd or update any timeline graphic overlay (text card/corner/title, image, or multi-layer canvas) with full property editing.',
       inputSchema: saveEditGraphicInput.shape,
       annotations: EDITS_CONTENT,
     },
     async (input) => {
+      const prepared = await dependencies.callStudio('agent.prepareEditGraphic', input);
+      if (!prepared.ok) return errorResult(prepared.error.code, prepared.error.message);
+      if (!prepared.value?.needsRender) {
+        return callAsJson(dependencies, 'agent.saveEditGraphic', input);
+      }
       if (!dependencies.renderGraphicCanvas) {
         return errorResult('UNSUPPORTED', '当前环境不支持渲染图文子画布。');
       }
-      const prepared = await dependencies.callStudio('agent.prepareEditGraphic', input);
-      if (!prepared.ok) return errorResult(prepared.error.code, prepared.error.message);
       let dataUrl: string;
       try {
         dataUrl = await dependencies.renderGraphicCanvas(prepared.value.canvas);

@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { CANVAS_RATIOS, MAX_CANVAS_SCALE, MIN_CANVAS_SCALE } from '../editing/output-canvas';
 import { MIN_SUBTITLE_BACKGROUND_OPACITY, MIN_SUBTITLE_WIDTH } from '../editing/subtitle-style';
-import { graphicCanvasSchema } from '../editing/graphic-canvas';
-import { MAX_GRAPHIC_TRACKS } from '../editing/graphics';
+import { graphicCanvasSchema, MAX_CANVAS_SIDE, MAX_LAYER_SIZE } from '../editing/graphic-canvas';
+import { GRAPHIC_FONTS, MAX_GRAPHIC_TRACKS, type GraphicFont } from '../editing/graphics';
 import { VARIANT_RATIOS } from '../editing/variants';
 
 /** MCP 和后台路由共用的剪辑输入约定；剪辑工程的修订号由服务读取最新值，调用方不必传。 */
@@ -198,7 +198,42 @@ export const manageEditVariantsInput = editVideoInput.extend({
     .describe('action=switch 或 remove 时必填：版式 ID（来自 get_edit_timeline 的 variants[].id）'),
 });
 
-/** 对子画布中某个图层的局部修改：可用 layerId 或 matchText（文字图层内容）定位。 */
+const GRAPHIC_FONT_FAMILIES = GRAPHIC_FONTS.map((font) => font.family) as [
+  GraphicFont,
+  ...GraphicFont[],
+];
+
+/** 文字图文的文字行定义（每行可单独设置相对图文开始的延迟出现时刻）。 */
+const graphicLineInputSchema = z.object({
+  id: z.string().min(1).optional().describe('行 ID；省略时自动生成'),
+  text: z.string().max(300).describe('该行文字内容（可用 \\n 手动换行）'),
+  atSeconds: z
+    .number()
+    .min(0)
+    .optional()
+    .describe('相对图文开始的出现时刻（秒），默认 0（与图文同时出现）'),
+});
+
+/** 对子画布整体属性（名称、尺寸）的局部修改。 */
+const graphicCanvasPatchSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional().describe('子画布图文名称'),
+  width: z
+    .number()
+    .int()
+    .min(32)
+    .max(MAX_CANVAS_SIDE)
+    .optional()
+    .describe(`子画布宽度（像素，32–${MAX_CANVAS_SIDE}）`),
+  height: z
+    .number()
+    .int()
+    .min(32)
+    .max(MAX_CANVAS_SIDE)
+    .optional()
+    .describe(`子画布高度（像素，32–${MAX_CANVAS_SIDE}）`),
+});
+
+/** 对子画布中某个图层的局部修改、重排或删除：可用 layerId 或 matchText（文字图层内容）定位。 */
 const graphicLayerUpdateSchema = z.object({
   layerId: z
     .uuid()
@@ -209,17 +244,80 @@ const graphicLayerUpdateSchema = z.object({
     .min(1)
     .optional()
     .describe('按当前文字内容精确匹配文字图层（如 "It\'s upside down"），无需手动查 layerId'),
+  remove: z
+    .boolean()
+    .optional()
+    .describe('设为 true 从子画布删除该图层（子画布最终需至少保留 1 个图层）'),
+  order: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('将该图层移动到指定层级索引（0 为最底层，越大越靠上）'),
   text: z.string().max(2000).optional().describe('文字图层的新正文'),
-  fill: hexColor.optional().describe('新颜色 #RRGGBB'),
+  fill: hexColor.optional().describe('文字或线条图层的新颜色 #RRGGBB'),
   size: z.number().min(1).max(600).optional().describe('文字字号'),
-  font: z.string().min(1).max(100).optional().describe('字体名称'),
-  bold: z.boolean().optional().describe('是否粗体'),
-  align: z.enum(['left', 'center', 'right']).optional().describe('对齐方式'),
+  font: z.string().min(1).max(100).optional().describe('文字字体名称'),
+  bold: z.boolean().optional().describe('文字是否粗体'),
+  align: z.enum(['left', 'center', 'right']).optional().describe('文字对齐方式'),
   x: z.number().finite().optional().describe('图层 X 坐标（子画布像素）'),
   y: z.number().finite().optional().describe('图层 Y 坐标（子画布像素）'),
-  width: z.number().positive().optional().describe('图层宽度（子画布像素）'),
-  height: z.number().positive().optional().describe('线条图层高度（子画布像素）'),
+  width: z.number().positive().max(MAX_LAYER_SIZE).optional().describe('图层宽度（子画布像素）'),
+  height: z
+    .number()
+    .positive()
+    .max(MAX_LAYER_SIZE)
+    .optional()
+    .describe('线条图层高度（子画布像素）'),
+  name: z.string().max(200).optional().describe('图片图层的显示名称'),
+  fileId: z.uuid().optional().describe('图片图层引用的项目内图片文件 ID'),
+  aspect: z.number().finite().positive().optional().describe('图片图层的宽高比（width / height）'),
 });
+
+const graphicLayerAddCommon = {
+  id: z.uuid().optional().describe('可选图层 UUID，省略时自动生成'),
+  index: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('插入的层级索引（0 为最底层）；省略时放到最上层'),
+  x: z.number().finite().describe('图层 X 坐标（子画布像素）'),
+  y: z.number().finite().describe('图层 Y 坐标（子画布像素）'),
+  width: z.number().positive().max(MAX_LAYER_SIZE).describe('图层宽度（子画布像素）'),
+};
+
+/** 在现有或复制的子画布中新增图层（文字、分隔线或项目图片）。 */
+const graphicLayerAddSchema = z.discriminatedUnion('kind', [
+  z.object({
+    ...graphicLayerAddCommon,
+    kind: z.literal('text'),
+    text: z.string().max(2000).describe('文字内容'),
+    size: z.number().min(1).max(600).describe('字号'),
+    fill: hexColor.describe('文字颜色 #RRGGBB'),
+    font: z
+      .string()
+      .min(1)
+      .max(100)
+      .default('Microsoft YaHei')
+      .describe('字体名称，默认 Microsoft YaHei'),
+    bold: z.boolean().default(true).describe('是否粗体，默认 true'),
+    align: z.enum(['left', 'center', 'right']).default('left').describe('对齐方式，默认 left'),
+  }),
+  z.object({
+    ...graphicLayerAddCommon,
+    kind: z.literal('line'),
+    height: z.number().positive().max(MAX_LAYER_SIZE).describe('线条高度（子画布像素）'),
+    fill: hexColor.describe('线条颜色 #RRGGBB'),
+  }),
+  z.object({
+    ...graphicLayerAddCommon,
+    kind: z.literal('image'),
+    fileId: z.uuid().describe('项目内图片文件 ID'),
+    name: z.string().max(200).default('图片').describe('图片名称'),
+    aspect: z.number().finite().positive().describe('图片宽高比（width / height）'),
+  }),
+]);
 
 export const saveEditGraphicInput = editVideoInput.extend({
   graphicId: z.uuid().optional().describe('已有图文 ID；传入时原地更新，省略时新增一条图文'),
@@ -229,19 +327,94 @@ export const saveEditGraphicInput = editVideoInput.extend({
       graphicId: z.uuid().describe('来源视频中的图文 ID'),
     })
     .optional()
-    .describe('从同项目另一集的图文复制子画布和位置/缩放设置'),
+    .describe('从同项目另一集的图文复制内容、样式和位置/缩放设置（支持文字、图片与子画布图文）'),
   sharedGraphicId: z
     .uuid()
     .optional()
     .describe('从项目共享图文库复制（来自 get_edit_timeline 的 sharedGraphics[].id）'),
+  template: z
+    .enum(['card', 'corner', 'title', 'image'])
+    .optional()
+    .describe(
+      '图文模板：card（文字卡）/ corner（角标）/ title（标题）/ image（图片或子画布）。新建文字图文默认 card，传入 canvas 或 imagePath 时自动为 image',
+    ),
+  lines: z
+    .array(graphicLineInputSchema)
+    .min(1)
+    .max(12)
+    .optional()
+    .describe('文字图文（card / corner / title）的文字行列表（1–12 行）'),
+  font: z
+    .enum(GRAPHIC_FONT_FAMILIES)
+    .nullable()
+    .optional()
+    .describe(
+      `文字图文字体（${GRAPHIC_FONT_FAMILIES.join(' / ')}）；传 null 恢复默认（Arial / 微软雅黑）`,
+    ),
+  color: z
+    .enum(['yellow', 'white', 'purple', 'custom'])
+    .optional()
+    .describe('文字卡（card）底色预设：yellow / white / purple / custom（搭配 background）'),
+  background: hexColor
+    .nullable()
+    .optional()
+    .describe('文字卡自定义底色 #RRGGBB（传入时自动启用 custom 底色；传 null 清除自定义底色）'),
+  textColor: hexColor
+    .nullable()
+    .optional()
+    .describe('文字卡自定义文字颜色 #RRGGBB；传 null 恢复按底色自动选黑或白'),
+  backgroundOpacity: z
+    .number()
+    .min(0)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('文字卡背景不透明度（0 无背景到 1 不透明）；传 null 恢复默认 1'),
+  imagePath: z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(
+      '本机图片绝对路径（PNG/JPG/WebP/GIF/APNG），用于新建或替换普通图片图文；与 canvas 互斥',
+    ),
+  scale: z
+    .number()
+    .min(0.05)
+    .max(1)
+    .optional()
+    .describe('普通图片图文宽度占成片宽度的比例（0.05–1），省略时沿用来源或默认 0.14'),
+  canvasScale: z
+    .number()
+    .min(0.05)
+    .max(1)
+    .optional()
+    .describe('子画布图文相对完整入画尺寸的比例（0.05–1），省略时沿用来源或默认 0.8'),
+  opacity: z
+    .number()
+    .min(0.1)
+    .max(1)
+    .nullable()
+    .optional()
+    .describe('图片或子画布图文的不透明度（0.1–1）；传 null 恢复默认 1'),
   canvas: graphicCanvasSchema
     .optional()
-    .describe('直接传入完整子画布定义（新建或整份替换时使用）；与 copyFrom/sharedGraphicId 互斥'),
+    .describe(
+      '直接传入完整子画布定义（新建或整份替换时使用）；与 copyFrom/sharedGraphicId/imagePath 互斥',
+    ),
+  canvasPatch: graphicCanvasPatchSchema
+    .optional()
+    .describe('在复制或已有子画布基础上局部修改子画布名称、宽度或高度'),
   layerUpdates: z
     .array(graphicLayerUpdateSchema)
     .min(1)
     .optional()
-    .describe('在复制或已有子画布基础上局部修改图层（最常用于替换每集标题文字）'),
+    .describe('在复制或已有子画布基础上局部修改、重排或删除图层（如替换每集标题文字）'),
+  addLayers: z
+    .array(graphicLayerAddSchema)
+    .min(1)
+    .optional()
+    .describe('在复制或已有子画布基础上新增文字、分隔线或图片图层'),
   track: z
     .number()
     .int()
@@ -251,19 +424,20 @@ export const saveEditGraphicInput = editVideoInput.extend({
     .describe(`图文轨编号（1–${MAX_GRAPHIC_TRACKS}），省略时沿用来源或默认 1`),
   startSeconds: z.number().min(0).optional().describe('开始时间（秒），新建时默认 0'),
   endSeconds: z.number().positive().optional().describe('结束时间（秒），新建时默认铺满整集时长'),
+  position: z
+    .enum(['top-left', 'top-right', 'bottom-left', 'bottom-right', 'left', 'center', 'right'])
+    .optional()
+    .describe('位置预设；仅传 position 而未同时传 center 时会清除自定义 center 使预设生效'),
   center: z
     .object({
       x: z.number().min(0).max(1),
       y: z.number().min(0).max(1),
     })
+    .nullable()
     .optional()
-    .describe('图文中心在成片画布中的相对位置（0–1），省略时沿用来源或居中偏上'),
-  canvasScale: z
-    .number()
-    .min(0.05)
-    .max(2)
-    .optional()
-    .describe('图文宽度占成片宽度的比例（0.05–2），省略时沿用来源或默认 0.8'),
+    .describe(
+      '图文中心在成片画布中的相对位置（0–1）；传 null 清除自定义位置、恢复按 position 预设摆放',
+    ),
 });
 
 export const removeEditGraphicInput = editVideoInput.extend({

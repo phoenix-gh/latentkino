@@ -39,7 +39,21 @@ import {
   type CanvasLayer,
   type GraphicCanvas,
 } from '../editing/graphic-canvas';
-import type { EditGraphic, SharedGraphicAsset } from '../editing/graphics';
+import {
+  DEFAULT_IMAGE_SCALE,
+  MIN_GRAPHIC_US,
+  defaultPosition,
+  maxLineEm,
+  type EditGraphic,
+  type GraphicColor,
+  type GraphicContent,
+  type GraphicImage,
+  type GraphicLine,
+  type GraphicPosition,
+  type GraphicTemplate,
+  type SharedGraphicAsset,
+} from '../editing/graphics';
+import { wrapText } from '../editing/graphics-measure';
 import {
   AUDIO_TRACKS,
   VIDEO_TRACKS,
@@ -529,36 +543,29 @@ export class AgentEditingService {
   }
 
   /**
-   * 预处理图文保存请求：解析来源子画布（当前图文、同项目其他集图文、共享图文库或完整 canvas），
-   * 套用 layerUpdates 并校验合法性，返回待主进程渲染成透明 PNG 的 GraphicCanvas。
+   * 预处理图文保存请求：校验输入、解析目标图文形态（文字图文、普通图片图文或子画布图文）。
+   * 仅当子画布内容需要重新渲染为透明 PNG 时返回 needsRender=true 与待渲染的 GraphicCanvas。
    */
   prepareGraphic(raw: unknown) {
     const input = saveEditGraphicInput.parse(raw);
     const state = this.requireTimeline(input.videoId);
     const resolved = this.resolveGraphicDraft(state, input);
-    return { canvas: resolved.canvas };
+    if (resolved.kind === 'canvas') {
+      return { needsRender: resolved.needsRender, canvas: resolved.canvas };
+    }
+    return { needsRender: false as const };
   }
 
   /**
-   * 将主进程渲染好的子画布透明 PNG 写入媒体库，并在剪辑时间轴上新增或更新该图文。
-   * 新建图文默认从 0 秒铺满整集时长，方便批量为多集添加片头/顶部标题栏。
+   * 在剪辑时间轴上新增或更新图文，完整支持文字图文（card / corner / title）、
+   * 普通图片图文与子画布图文的全部属性编辑。新建时默认从 0 秒铺满整集时长。
    */
   async saveGraphic(raw: unknown) {
     const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const dataUrl = record.dataUrl;
-    assert(
-      typeof dataUrl === 'string' && dataUrl.length > 0,
-      'INVALID_MEDIA',
-      '缺少子画布渲染结果。',
-    );
     const input = saveEditGraphicInput.parse(raw);
     const state = this.requireTimeline(input.videoId);
     const resolved = this.resolveGraphicDraft(state, input);
-    const image = await this.editing.saveGraphicCanvas({
-      videoId: input.videoId,
-      canvas: resolved.canvas,
-      dataUrl,
-    });
     const document = state.document;
     const totalUs = programDuration(document.clips);
     const existing = resolved.existing;
@@ -570,20 +577,97 @@ export class AgentEditingService {
     const endUs =
       input.endSeconds !== undefined ? Math.round(input.endSeconds * 1_000_000) : defaultEndUs;
     assert(endUs > startUs, 'INVALID_GRAPHIC', '图文结束时间必须大于开始时间。');
+    assert(endUs - startUs >= MIN_GRAPHIC_US, 'INVALID_GRAPHIC', '图文的显示时长不能短于 0.5 秒。');
     const track = input.track ?? resolved.baseTrack;
-    const graphic: EditGraphic = {
-      id: existing?.id ?? randomUUID(),
-      startUs,
-      endUs,
-      track,
-      template: 'image',
-      position: existing?.position ?? resolved.basePosition,
-      center: input.center ?? resolved.baseCenter,
-      canvasScale: input.canvasScale ?? resolved.baseCanvasScale,
-      canvas: resolved.canvas,
-      image,
-      lines: [],
-    };
+    const placement = resolveGraphicPlacement(
+      input,
+      resolved.base,
+      resolved.kind,
+      resolved.template,
+    );
+
+    let graphic: EditGraphic;
+    if (resolved.kind === 'canvas') {
+      let image: GraphicImage;
+      if (resolved.needsRender) {
+        assert(
+          typeof dataUrl === 'string' && dataUrl.length > 0,
+          'INVALID_MEDIA',
+          '缺少子画布渲染结果。',
+        );
+        image = await this.editing.saveGraphicCanvas({
+          videoId: input.videoId,
+          canvas: resolved.canvas,
+          dataUrl,
+        });
+      } else {
+        assert(resolved.existing?.image, 'INVALID_MEDIA', '现有子画布图文缺少图片快照。');
+        image = resolved.existing.image;
+      }
+      const opacity =
+        input.opacity === null ? undefined : (input.opacity ?? resolved.base?.opacity);
+      graphic = {
+        id: existing?.id ?? randomUUID(),
+        startUs,
+        endUs,
+        track,
+        template: 'image',
+        ...(placement.position !== undefined ? { position: placement.position } : {}),
+        ...(placement.center !== undefined ? { center: placement.center } : {}),
+        canvasScale: input.canvasScale ?? resolved.base?.canvasScale ?? 0.8,
+        ...(opacity !== undefined ? { opacity } : {}),
+        canvas: resolved.canvas,
+        image,
+        lines: [],
+      };
+    } else if (resolved.kind === 'image') {
+      const image = input.imagePath
+        ? await this.editing.importGraphicImage({
+            videoId: input.videoId,
+            path: input.imagePath,
+          })
+        : resolved.image;
+      assert(image, 'INVALID_GRAPHIC', '图片图文缺少图片。');
+      const opacity =
+        input.opacity === null ? undefined : (input.opacity ?? resolved.base?.opacity);
+      graphic = {
+        id: existing?.id ?? randomUUID(),
+        startUs,
+        endUs,
+        track,
+        template: 'image',
+        ...(placement.position !== undefined ? { position: placement.position } : {}),
+        ...(placement.center !== undefined ? { center: placement.center } : {}),
+        scale: input.scale ?? resolved.base?.scale ?? DEFAULT_IMAGE_SCALE,
+        ...(opacity !== undefined ? { opacity } : {}),
+        image,
+        lines: [],
+      };
+    } else {
+      assert(
+        resolved.lines.every((line) => line.atUs < endUs - startUs),
+        'INVALID_GRAPHIC',
+        '图文的每行文字出现时刻必须小于图文显示时长。',
+      );
+      const measuredLines = measureGraphicLinesInNode(
+        resolved.template,
+        resolved.lines,
+        outputFrame(document),
+      );
+      const style = resolveTextGraphicStyle(input, resolved.base, resolved.template);
+      graphic = {
+        id: existing?.id ?? randomUUID(),
+        startUs,
+        endUs,
+        track,
+        template: resolved.template,
+        ...(placement.position !== undefined ? { position: placement.position } : {}),
+        ...(placement.center !== undefined ? { center: placement.center } : {}),
+        ...style,
+        lines: measuredLines,
+      };
+    }
+
     const previousGraphics = document.graphics ?? [];
     const nextGraphics = existing
       ? previousGraphics.map((item) => (item.id === existing.id ? graphic : item))
@@ -628,8 +712,8 @@ export class AgentEditingService {
 
   private resolveGraphicDraft(
     state: EditingState,
-    input: ReturnType<typeof saveEditGraphicInput.parse>,
-  ) {
+    input: SaveEditGraphicInput,
+  ): ResolvedGraphicDraft {
     const document = state.document;
     const existing = input.graphicId
       ? (document.graphics ?? []).find((item) => item.id === input.graphicId)
@@ -638,16 +722,18 @@ export class AgentEditingService {
     const sourceCount =
       Number(Boolean(input.copyFrom)) +
       Number(Boolean(input.sharedGraphicId)) +
-      Number(Boolean(input.canvas));
-    assert(sourceCount <= 1, 'INVALID_INPUT', 'copyFrom、sharedGraphicId 与 canvas 不能同时传入。');
-    let baseCanvas: GraphicCanvas | undefined;
+      Number(Boolean(input.canvas)) +
+      Number(Boolean(input.imagePath));
+    assert(
+      sourceCount <= 1,
+      'INVALID_INPUT',
+      'copyFrom、sharedGraphicId、canvas 与 imagePath 不能同时传入。',
+    );
+
+    let base: GraphicContent | undefined;
     let baseTrack = existing?.track ?? 1;
-    let basePosition = existing?.position ?? ('top-left' as const);
-    let baseCenter = existing?.center ?? { x: 0.5, y: 0.25 };
-    let baseCanvasScale = existing?.canvasScale ?? 0.8;
-    if (input.canvas) {
-      baseCanvas = input.canvas;
-    } else if (input.copyFrom) {
+    let copiedFromSource = false;
+    if (input.copyFrom) {
       const targetVideo = this.projects.workspace(input.videoId).video;
       const sourceVideo = this.projects.workspace(input.copyFrom.videoId).video;
       assert(
@@ -660,37 +746,120 @@ export class AgentEditingService {
         (item) => item.id === input.copyFrom!.graphicId,
       );
       assert(
-        sourceGraphic?.canvas,
+        sourceGraphic,
         'NOT_FOUND',
-        '来源视频中找不到指定的子画布图文，请先用 get_edit_timeline 确认图文 ID。',
+        '来源视频中找不到指定的图文，请先用 get_edit_timeline 确认图文 ID。',
       );
-      baseCanvas = sourceGraphic.canvas;
+      base = sourceGraphic;
       baseTrack = sourceGraphic.track ?? 1;
-      basePosition = sourceGraphic.position ?? basePosition;
-      baseCenter = sourceGraphic.center ?? baseCenter;
-      baseCanvasScale = sourceGraphic.canvasScale ?? baseCanvasScale;
+      copiedFromSource = true;
     } else if (input.sharedGraphicId) {
       const shared = state.sharedGraphicAssets.find((item) => item.id === input.sharedGraphicId);
-      assert(shared?.asset.canvas, 'NOT_FOUND', '项目共享图文库中找不到指定子画布图文。');
-      baseCanvas = shared.asset.canvas;
-      baseCenter = shared.asset.center ?? baseCenter;
-      baseCanvasScale = shared.asset.canvasScale ?? baseCanvasScale;
-    } else if (existing?.canvas) {
-      baseCanvas = existing.canvas;
+      assert(shared, 'NOT_FOUND', '项目共享图文库中找不到指定图文。');
+      base = shared.asset;
+      copiedFromSource = true;
+    } else if (existing) {
+      base = existing;
     }
+
+    const hasCanvasEdits = Boolean(input.canvasPatch || input.layerUpdates || input.addLayers);
+    const hasTextEdits =
+      input.lines !== undefined ||
+      input.font !== undefined ||
+      input.color !== undefined ||
+      input.background !== undefined ||
+      input.textColor !== undefined ||
+      input.backgroundOpacity !== undefined;
+    const wantsTextTemplate = Boolean(input.template && input.template !== 'image');
+
+    const isCanvasTarget =
+      Boolean(input.canvas) ||
+      (!input.imagePath && !input.lines && !wantsTextTemplate && Boolean(base?.canvas));
+    if (isCanvasTarget) {
+      assert(!wantsTextTemplate, 'INVALID_INPUT', '子画布图文的 template 必须为 image。');
+      assert(
+        !hasTextEdits,
+        'INVALID_INPUT',
+        '子画布图文请通过 canvas、canvasPatch、layerUpdates 或 addLayers 编辑文字与样式。',
+      );
+      const sourceCanvas = input.canvas ?? base?.canvas;
+      assert(sourceCanvas, 'MISSING_INPUT', '缺少子画布定义。');
+      const updatedCanvas = applyGraphicCanvasEdits(sourceCanvas, input);
+      const parsedCanvas = graphicCanvasSchema.parse(updatedCanvas);
+      const needsRender =
+        !existing || Boolean(input.canvas) || copiedFromSource || hasCanvasEdits || !existing.image;
+      return {
+        kind: 'canvas',
+        template: 'image',
+        existing,
+        base,
+        baseTrack,
+        canvas: parsedCanvas,
+        needsRender,
+      };
+    }
+
     assert(
-      baseCanvas,
-      'MISSING_INPUT',
-      '新建图文请提供 copyFrom、sharedGraphicId 或 canvas；更新已有图文时该图文需包含子画布。',
+      !hasCanvasEdits,
+      'INVALID_INPUT',
+      '只有子画布图文支持 canvasPatch、layerUpdates 或 addLayers。',
     );
-    const updatedCanvas = applyGraphicLayerUpdates(baseCanvas, input.layerUpdates);
+
+    const isImageTarget =
+      Boolean(input.imagePath) ||
+      (!input.lines && !wantsTextTemplate && base?.template === 'image' && !base.canvas);
+    if (isImageTarget) {
+      assert(
+        !wantsTextTemplate,
+        'INVALID_INPUT',
+        '图片图文的 template 必须为 image；如需改为文字图文请同时提供 lines。',
+      );
+      assert(
+        !hasTextEdits,
+        'INVALID_INPUT',
+        '图片图文不支持 lines、font、color、background 等文字图文属性。',
+      );
+      assert(input.imagePath || base?.image, 'MISSING_INPUT', '图片图文缺少图片。');
+      return {
+        kind: 'image',
+        template: 'image',
+        existing,
+        base,
+        baseTrack,
+        image: base?.image,
+      };
+    }
+
+    const template: Exclude<GraphicTemplate, 'image'> =
+      input.template && input.template !== 'image'
+        ? input.template
+        : base && base.template !== 'image'
+          ? base.template
+          : 'card';
+    const rawLines = input.lines
+      ? input.lines.map((line) => ({
+          id: line.id ?? randomUUID(),
+          text: line.text,
+          atUs: Math.round((line.atSeconds ?? 0) * 1_000_000),
+        }))
+      : base && base.template !== 'image'
+        ? base.lines.map((line) => ({
+            ...line,
+            id: copiedFromSource ? randomUUID() : line.id,
+          }))
+        : undefined;
+    assert(
+      rawLines && rawLines.some((line) => line.text.trim()),
+      'MISSING_INPUT',
+      '新建图文请提供 lines（文字图文）、imagePath（图片图文）、canvas（子画布图文）、copyFrom 或 sharedGraphicId；文字图文至少需要一行非空文字。',
+    );
     return {
+      kind: 'text',
+      template,
       existing,
-      canvas: graphicCanvasSchema.parse(updatedCanvas),
+      base,
       baseTrack,
-      basePosition,
-      baseCenter,
-      baseCanvasScale,
+      lines: rawLines,
     };
   }
 
@@ -831,9 +1000,7 @@ export class AgentEditingService {
       },
       graphicCount: document.graphics?.length ?? 0,
       graphics: (document.graphics ?? []).map(graphicSummary),
-      sharedGraphics: state.sharedGraphicAssets
-        .filter((item) => Boolean(item.asset.canvas))
-        .map(sharedGraphicSummary),
+      sharedGraphics: state.sharedGraphicAssets.map(sharedGraphicSummary),
       sharedAudioAssets: state.sharedAudioAssets.map((item) => ({
         assetId: item.assetId,
         versionId: item.versionId,
@@ -980,13 +1147,149 @@ function variantSummaries(doc: Pick<EditDocument, 'spec' | 'activeVariantId' | '
   }));
 }
 
-function applyGraphicLayerUpdates(
+type SaveEditGraphicInput = ReturnType<typeof saveEditGraphicInput.parse>;
+
+type ResolvedGraphicDraft =
+  | {
+      kind: 'canvas';
+      template: 'image';
+      existing?: EditGraphic;
+      base?: GraphicContent;
+      baseTrack: number;
+      canvas: GraphicCanvas;
+      needsRender: boolean;
+    }
+  | {
+      kind: 'image';
+      template: 'image';
+      existing?: EditGraphic;
+      base?: GraphicContent;
+      baseTrack: number;
+      image?: GraphicImage;
+    }
+  | {
+      kind: 'text';
+      template: Exclude<GraphicTemplate, 'image'>;
+      existing?: EditGraphic;
+      base?: GraphicContent;
+      baseTrack: number;
+      lines: GraphicLine[];
+    };
+
+/**
+ * 解析图文在画面中的摆放方式（position 预设与自定义 center）。
+ * 仅传 position 而未同时传 center 时清除自定义 center，使位置预设生效（与界面交互一致）。
+ */
+function resolveGraphicPlacement(
+  input: SaveEditGraphicInput,
+  base: GraphicContent | undefined,
+  kind: ResolvedGraphicDraft['kind'],
+  template: GraphicTemplate,
+) {
+  const defaultPos: GraphicPosition = kind === 'canvas' ? 'top-left' : defaultPosition(template);
+  if (input.center === null) {
+    return {
+      position: input.position ?? base?.position ?? defaultPos,
+      center: undefined,
+    };
+  }
+  if (input.center !== undefined) {
+    return {
+      position: input.position ?? base?.position ?? defaultPos,
+      center: input.center,
+    };
+  }
+  if (input.position !== undefined) {
+    return {
+      position: input.position,
+      center: undefined,
+    };
+  }
+  if (base) {
+    return {
+      position: base.position,
+      center: base.center,
+    };
+  }
+  if (kind === 'canvas') {
+    return {
+      position: 'top-left' as const,
+      center: { x: 0.5, y: 0.25 },
+    };
+  }
+  return {
+    position: defaultPos,
+    center: undefined,
+  };
+}
+
+/** 合并文字图文样式属性：null 表示恢复默认，传入自定义底色时自动启用 custom 模式。 */
+function resolveTextGraphicStyle(
+  input: SaveEditGraphicInput,
+  base: GraphicContent | undefined,
+  template: Exclude<GraphicTemplate, 'image'>,
+) {
+  const baseText = base && base.template !== 'image' ? base : undefined;
+  const font = input.font === null ? undefined : (input.font ?? baseText?.font);
+  const style: Partial<GraphicContent> = {
+    ...(font !== undefined ? { font } : {}),
+  };
+  if (template !== 'card') return style;
+
+  let color: GraphicColor | 'custom' | undefined = input.color ?? baseText?.color;
+  let background: string | undefined =
+    input.background === null ? undefined : (input.background ?? baseText?.background);
+  if (input.background && input.color === undefined) {
+    color = 'custom';
+  }
+  if (input.background === null && color === 'custom' && input.color === undefined) {
+    color = undefined;
+  }
+  const textColor = input.textColor === null ? undefined : (input.textColor ?? baseText?.textColor);
+  const backgroundOpacity =
+    input.backgroundOpacity === null
+      ? undefined
+      : (input.backgroundOpacity ?? baseText?.backgroundOpacity);
+
+  return {
+    ...style,
+    ...(color !== undefined ? { color } : {}),
+    ...(background !== undefined ? { background } : {}),
+    ...(textColor !== undefined ? { textColor } : {}),
+    ...(backgroundOpacity !== undefined ? { backgroundOpacity } : {}),
+  };
+}
+
+/** 后台进程无浏览器画布，用 Arial 粗体字宽表为文字图文折行并计算 widthEm，与导出一致。 */
+function measureGraphicLinesInNode(
+  template: Exclude<GraphicTemplate, 'image'>,
+  lines: GraphicLine[],
+  frame: { width: number; height: number },
+): GraphicLine[] {
+  const maxEm = maxLineEm(template, frame);
+  const measureEm = (row: string) => measureArialBoldWidth(row, 1);
+  return lines.map((line) => {
+    const rows = wrapText(line.text, maxEm, measureEm);
+    const widthEm = Math.max(0.5, ...rows.map(measureEm));
+    return {
+      ...line,
+      rows,
+      widthEm: Math.round(widthEm * 1000) / 1000,
+    };
+  });
+}
+
+/** 对子画布依次应用整体属性补丁、图层修改/删除/重排与新增图层。 */
+function applyGraphicCanvasEdits(
   canvas: GraphicCanvas,
-  updates: ReturnType<typeof saveEditGraphicInput.parse>['layerUpdates'],
+  input: Pick<SaveEditGraphicInput, 'canvasPatch' | 'layerUpdates' | 'addLayers'>,
 ): GraphicCanvas {
-  if (!updates?.length) return canvas;
+  const nextName = input.canvasPatch?.name ?? canvas.name;
+  const nextWidth = input.canvasPatch?.width ?? canvas.width;
+  const nextHeight = input.canvasPatch?.height ?? canvas.height;
   const layers: CanvasLayer[] = canvas.layers.map((layer) => ({ ...layer }));
-  for (const update of updates) {
+
+  for (const update of input.layerUpdates ?? []) {
     assert(
       update.layerId || update.matchText,
       'INVALID_INPUT',
@@ -1004,14 +1307,19 @@ function applyGraphicLayerUpdates(
         ? `子画布中找不到图层 ${update.layerId}。`
         : `子画布中找不到文字为「${update.matchText}」的文字图层。`,
     );
+    if (update.remove) {
+      layers.splice(index, 1);
+      continue;
+    }
     const target = layers[index];
     const common = {
       ...(update.x !== undefined ? { x: update.x } : {}),
       ...(update.y !== undefined ? { y: update.y } : {}),
       ...(update.width !== undefined ? { width: update.width } : {}),
     };
+    let updatedLayer: CanvasLayer;
     if (target.kind === 'text') {
-      layers[index] = {
+      updatedLayer = {
         ...target,
         ...common,
         ...(update.text !== undefined ? { text: update.text } : {}),
@@ -1022,40 +1330,101 @@ function applyGraphicLayerUpdates(
         ...(update.align !== undefined ? { align: update.align } : {}),
       };
     } else if (target.kind === 'line') {
-      layers[index] = {
+      updatedLayer = {
         ...target,
         ...common,
         ...(update.height !== undefined ? { height: update.height } : {}),
         ...(update.fill !== undefined ? { fill: update.fill } : {}),
       };
     } else {
-      layers[index] = { ...target, ...common };
+      updatedLayer = {
+        ...target,
+        ...common,
+        ...(update.name !== undefined ? { name: update.name } : {}),
+        ...(update.fileId !== undefined ? { fileId: update.fileId } : {}),
+        ...(update.aspect !== undefined ? { aspect: update.aspect } : {}),
+      };
+    }
+    layers[index] = updatedLayer;
+    if (update.order !== undefined) {
+      const [moved] = layers.splice(index, 1);
+      const targetIndex = Math.min(update.order, layers.length);
+      layers.splice(targetIndex, 0, moved);
     }
   }
-  return { ...canvas, layers };
+
+  for (const added of input.addLayers ?? []) {
+    const { index: insertIndex, id, ...rest } = added;
+    const newLayer: CanvasLayer = {
+      ...rest,
+      id: id ?? randomUUID(),
+    };
+    if (insertIndex !== undefined) {
+      layers.splice(Math.min(insertIndex, layers.length), 0, newLayer);
+    } else {
+      layers.push(newLayer);
+    }
+  }
+
+  return {
+    name: nextName,
+    width: nextWidth,
+    height: nextHeight,
+    layers,
+  };
+}
+
+function graphicContentSummary(content: GraphicContent) {
+  const isImage = content.template === 'image';
+  return {
+    name: content.canvas?.name ?? content.image?.name ?? content.lines?.[0]?.text ?? '图文',
+    template: content.template,
+    ...(content.position !== undefined ? { position: content.position } : {}),
+    ...(content.center !== undefined ? { center: content.center } : {}),
+    ...(isImage && content.scale !== undefined ? { scale: content.scale } : {}),
+    ...(isImage && content.canvasScale !== undefined ? { canvasScale: content.canvasScale } : {}),
+    ...(isImage && content.opacity !== undefined ? { opacity: content.opacity } : {}),
+    ...(isImage && content.image
+      ? {
+          imageFileId: content.image.fileId,
+          imageWidth: content.image.width,
+          imageHeight: content.image.height,
+          ...(content.image.format ? { imageFormat: content.image.format } : {}),
+        }
+      : {}),
+    ...(isImage && content.canvas ? { canvas: content.canvas } : {}),
+    ...(!isImage
+      ? {
+          lines: content.lines.map((line) => ({
+            id: line.id,
+            text: line.text,
+            atSeconds: seconds(line.atUs),
+          })),
+        }
+      : {}),
+    ...(!isImage && content.font !== undefined ? { font: content.font } : {}),
+    ...(!isImage && content.color !== undefined ? { color: content.color } : {}),
+    ...(!isImage && content.background !== undefined ? { background: content.background } : {}),
+    ...(!isImage && content.textColor !== undefined ? { textColor: content.textColor } : {}),
+    ...(!isImage && content.backgroundOpacity !== undefined
+      ? { backgroundOpacity: content.backgroundOpacity }
+      : {}),
+  };
 }
 
 function graphicSummary(graphic: EditGraphic) {
   return {
     id: graphic.id,
-    name: graphic.canvas?.name ?? graphic.image?.name ?? graphic.lines?.[0]?.text ?? '图文',
     track: graphic.track ?? 1,
     startSeconds: seconds(graphic.startUs),
     endSeconds: seconds(graphic.endUs),
-    template: graphic.template,
-    center: graphic.center,
-    canvasScale: graphic.canvasScale,
-    imageFileId: graphic.image?.fileId,
-    ...(graphic.canvas ? { canvas: graphic.canvas } : {}),
+    ...graphicContentSummary(graphic),
   };
 }
 
 function sharedGraphicSummary(shared: SharedGraphicAsset) {
   return {
     id: shared.id,
-    name: shared.asset.canvas?.name ?? shared.asset.image?.name ?? '共享图文',
-    center: shared.asset.center,
-    canvasScale: shared.asset.canvasScale,
-    canvas: shared.asset.canvas,
+    ...graphicContentSummary(shared.asset),
   };
 }

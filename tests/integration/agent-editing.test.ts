@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { probeMedia } from '../../src/features/media/process';
 import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GenerationResult } from '../../src/shared/domain';
 import {
@@ -478,7 +479,8 @@ test(
         copyFrom: { videoId: fixture.video.id, graphicId: savedOnEp1.graphic.id },
         layerUpdates: [{ matchText: "It's upside down", text: "The door won't open" }],
       });
-      const textLayer = prepared.canvas.layers.find(
+      expect(prepared.canvas).toBeDefined();
+      const textLayer = prepared.canvas!.layers.find(
         (layer) => layer.kind === 'text' && layer.text === "The door won't open",
       );
       expect(textLayer).toBeDefined();
@@ -487,7 +489,7 @@ test(
         videoId: ep2.id,
         copyFrom: { videoId: fixture.video.id, graphicId: savedOnEp1.graphic.id },
         layerUpdates: [{ matchText: "It's upside down", text: "The door won't open" }],
-        dataUrl: fakePngDataUrl(prepared.canvas.width, prepared.canvas.height),
+        dataUrl: fakePngDataUrl(prepared.canvas!.width, prepared.canvas!.height),
       });
       expect(savedOnEp2.graphic.center).toEqual({ x: 0.5065, y: 0.2753 });
       expect(savedOnEp2.graphic.canvasScale).toBe(0.8);
@@ -572,6 +574,257 @@ test(
       expect(removed.variants).toEqual([]);
       expect(removed.activeVariantId).toBeNull();
       expect(editing.get(fixture.video.id).document.variants).toBeUndefined();
+    }),
+  60000,
+);
+
+// 1x1 合法 PNG，用于测试普通图片图文导入。
+const TINY_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=';
+
+test(
+  'saveGraphic 完整支持文字图文、普通图片图文与子画布图文的全部属性编辑',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptFirstSegment(fixture);
+      const { agent, editing } = createServices(fixture);
+
+      // 1. 文字图文（文字卡）：支持多行延迟、字体、自定义底色、文字色、背景不透明度、位置与轨道
+      const preparedText = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        template: 'card',
+        lines: [
+          { text: "It's upside down", atSeconds: 0 },
+          { text: '倒过来了', atSeconds: 0.4 },
+        ],
+        font: 'Microsoft YaHei',
+        background: '#1E293B',
+        textColor: '#F8FAFC',
+        backgroundOpacity: 0.75,
+        position: 'left',
+        track: 2,
+        startSeconds: 0,
+        endSeconds: 1,
+      });
+      expect(preparedText).toEqual({ needsRender: false });
+
+      const textCard = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        template: 'card',
+        lines: [
+          { text: "It's upside down", atSeconds: 0 },
+          { text: '倒过来了', atSeconds: 0.4 },
+        ],
+        font: 'Microsoft YaHei',
+        background: '#1E293B',
+        textColor: '#F8FAFC',
+        backgroundOpacity: 0.75,
+        position: 'left',
+        track: 2,
+        startSeconds: 0,
+        endSeconds: 1,
+      });
+      expect(textCard.graphic).toMatchObject({
+        template: 'card',
+        track: 2,
+        position: 'left',
+        font: 'Microsoft YaHei',
+        color: 'custom',
+        background: '#1E293B',
+        textColor: '#F8FAFC',
+        backgroundOpacity: 0.75,
+      });
+      const storedCard = editing
+        .get(fixture.video.id)
+        .document.graphics?.find((item) => item.id === textCard.graphic.id);
+      expect(storedCard?.lines[0].rows?.length).toBeGreaterThan(0);
+      expect(storedCard?.lines[0].widthEm).toBeGreaterThan(0);
+
+      // 原地更新文字图文：重置字体/文字色/背景不透明度、设自定义 center 再切回 position 预设并换模板
+      const withCenter = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: textCard.graphic.id,
+        color: 'purple',
+        font: null,
+        textColor: null,
+        backgroundOpacity: null,
+        center: { x: 0.3, y: 0.4 },
+      });
+      expect(withCenter.graphic).toMatchObject({
+        color: 'purple',
+        center: { x: 0.3, y: 0.4 },
+      });
+      expect('font' in withCenter.graphic).toBe(false);
+      expect('textColor' in withCenter.graphic).toBe(false);
+      expect('backgroundOpacity' in withCenter.graphic).toBe(false);
+
+      const switchedToTitle = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: textCard.graphic.id,
+        template: 'title',
+        position: 'top-right',
+      });
+      expect(switchedToTitle.graphic).toMatchObject({
+        template: 'title',
+        position: 'top-right',
+      });
+      expect('center' in switchedToTitle.graphic).toBe(false);
+
+      // 2. 普通图片图文：支持 imagePath 导入、scale、opacity、position / center
+      const logoPath = join(fixture.root, 'logo.png');
+      writeFileSync(logoPath, Buffer.from(TINY_PNG_BASE64, 'base64'));
+      const imageGraphic = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        imagePath: logoPath,
+        scale: 0.25,
+        opacity: 0.8,
+        position: 'bottom-right',
+        track: 3,
+      });
+      expect(imageGraphic.graphic).toMatchObject({
+        template: 'image',
+        track: 3,
+        scale: 0.25,
+        opacity: 0.8,
+        position: 'bottom-right',
+        imageWidth: 1,
+        imageHeight: 1,
+      });
+
+      const updatedImage = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: imageGraphic.graphic.id,
+        scale: 0.4,
+        opacity: null,
+        center: { x: 0.85, y: 0.15 },
+      });
+      expect(updatedImage.graphic).toMatchObject({
+        scale: 0.4,
+        center: { x: 0.85, y: 0.15 },
+      });
+      expect('opacity' in updatedImage.graphic).toBe(false);
+
+      // 3. 子画布图文：外层属性修改免重渲染；支持 canvasPatch / addLayers / layerUpdates 重排与删除
+      const lineId = randomUUID();
+      const titleLayerId = randomUUID();
+      const createdCanvas = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        canvas: {
+          name: 'Header',
+          width: 1080,
+          height: 240,
+          layers: [
+            { id: lineId, kind: 'line', x: 100, y: 20, width: 4, height: 200, fill: '#999999' },
+            {
+              id: titleLayerId,
+              kind: 'text',
+              x: 140,
+              y: 60,
+              width: 800,
+              text: 'Episode 1',
+              size: 48,
+              fill: '#ffffff',
+              font: 'Microsoft YaHei',
+              bold: true,
+              align: 'left',
+            },
+          ],
+        },
+        opacity: 0.9,
+        canvasScale: 0.85,
+        dataUrl: fakePngDataUrl(1080, 240),
+      });
+      expect(createdCanvas.graphic).toMatchObject({
+        opacity: 0.9,
+        canvasScale: 0.85,
+      });
+
+      // 只改外层属性（opacity、canvasScale、center: null）时不需要重新渲染子画布
+      const prepareOuterOnly = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        graphicId: createdCanvas.graphic.id,
+        opacity: 0.7,
+        canvasScale: 0.6,
+        position: 'top-left',
+      });
+      expect(prepareOuterOnly.needsRender).toBe(false);
+      const updatedOuterOnly = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: createdCanvas.graphic.id,
+        opacity: 0.7,
+        canvasScale: 0.6,
+        position: 'top-left',
+      });
+      expect(updatedOuterOnly.graphic).toMatchObject({
+        opacity: 0.7,
+        canvasScale: 0.6,
+        position: 'top-left',
+      });
+      expect('center' in updatedOuterOnly.graphic).toBe(false);
+
+      // 用 canvasPatch + layerUpdates（删除、重排）+ addLayers 修改子画布内容
+      const subtitleLayerId = randomUUID();
+      const preparedCanvasEdit = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        graphicId: createdCanvas.graphic.id,
+        canvasPatch: { name: 'Header v2', width: 1200, height: 300 },
+        layerUpdates: [
+          { layerId: lineId, remove: true },
+          { layerId: titleLayerId, text: 'Episode 1 Revised', align: 'center' },
+        ],
+        addLayers: [
+          {
+            id: subtitleLayerId,
+            index: 0,
+            kind: 'text',
+            x: 140,
+            y: 160,
+            width: 800,
+            text: 'A1 Level',
+            size: 32,
+            fill: '#f3aa44',
+          },
+        ],
+      });
+      expect(preparedCanvasEdit.needsRender).toBe(true);
+      expect(preparedCanvasEdit.canvas).toMatchObject({
+        name: 'Header v2',
+        width: 1200,
+        height: 300,
+      });
+      expect(preparedCanvasEdit.canvas?.layers.map((layer) => layer.id)).toEqual([
+        subtitleLayerId,
+        titleLayerId,
+      ]);
+
+      const savedCanvasEdit = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: createdCanvas.graphic.id,
+        canvasPatch: { name: 'Header v2', width: 1200, height: 300 },
+        layerUpdates: [
+          { layerId: lineId, remove: true },
+          { layerId: titleLayerId, text: 'Episode 1 Revised', align: 'center' },
+        ],
+        addLayers: [
+          {
+            id: subtitleLayerId,
+            index: 0,
+            kind: 'text',
+            x: 140,
+            y: 160,
+            width: 800,
+            text: 'A1 Level',
+            size: 32,
+            fill: '#f3aa44',
+          },
+        ],
+        dataUrl: fakePngDataUrl(1200, 300),
+      });
+      expect(savedCanvasEdit.graphic).toMatchObject({
+        name: 'Header v2',
+        imageWidth: 1200,
+        imageHeight: 300,
+      });
     }),
   60000,
 );

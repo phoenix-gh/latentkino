@@ -439,3 +439,39 @@ test('switching the token rejects the old one immediately', async () => {
   expect(await rawPost(port, { ...headers, Authorization: `Bearer ${TOKEN}` })).toBe(401);
   expect(await rawPost(port, { ...headers, Authorization: `Bearer ${nextToken}` })).toBe(200);
 });
+
+test('save_edit_graphic skips offscreen canvas rendering when needsRender is false', async () => {
+  const calls: { method: string; input: unknown }[] = [];
+  let renderCount = 0;
+  const videoId = '11111111-1111-4111-8111-111111111111';
+  const { server } = await startServer({
+    callStudio: async (method, input) => {
+      calls.push({ method, input });
+      if (method === 'agent.prepareEditGraphic') {
+        return { ok: true, value: { needsRender: false } };
+      }
+      return { ok: true, value: { videoId, revision: 2, graphic: { id: 'g1', template: 'card' } } };
+    },
+    loadPreview: async () => undefined,
+    renderGraphicCanvas: async () => {
+      renderCount += 1;
+      return 'data:image/png;base64,AA==';
+    },
+  });
+  const client = await connectClient(server.url);
+  const result = await client.callTool({
+    name: 'save_edit_graphic',
+    arguments: {
+      videoId,
+      template: 'card',
+      lines: [{ text: 'Hello' }],
+      background: '#1E293B',
+    },
+  });
+  expect(result.isError).toBeFalsy();
+  expect(renderCount).toBe(0);
+  expect(calls.map((call) => call.method)).toEqual([
+    'agent.prepareEditGraphic',
+    'agent.saveEditGraphic',
+  ]);
+});
