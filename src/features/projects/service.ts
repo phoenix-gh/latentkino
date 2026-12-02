@@ -6,7 +6,7 @@ import { validateImageGenerationTarget } from '../settings/image-generation';
 import { videoProgress } from '../../shared/video-progress';
 import { videoSpecWithAspectRatio } from '../../shared/video-aspect-ratio';
 import { VIDEO_RESOLUTION_VALUES } from '../../shared/video-resolution';
-import { editSignature } from '../editing/service';
+import { editRenderTargets } from '../editing/service';
 import type { EditDocument, EditOutput } from '../editing/types';
 import { assertMode } from '../../shared/generation-modes';
 import {
@@ -482,12 +482,15 @@ export class ProjectService {
     let progress = videoProgress(video, segments, compositions);
     const edit = this.db.list<EditDocument>('edit', video.id)[0];
     if (edit) {
+      // 导出记录写入的是剥离 variants/activeVariantId 后的版式渲染签名，
+      // 需与 editRenderTargets 对齐，否则创建多版式或切换当前版式后会被误判为未导出。
+      const targetSignatures = new Set(editRenderTargets(edit).map((target) => target.signature));
       const done = this.db
         .list<EditOutput>('edit_output', video.id)
         .some(
           (o) =>
             o.editId === edit.id &&
-            o.signature === editSignature(edit) &&
+            targetSignatures.has(o.signature) &&
             o.purpose === 'export' &&
             o.status === 'succeeded' &&
             o.fileId,
@@ -516,10 +519,19 @@ export class ProjectService {
       )
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
     if (edit && editExports.length) {
-      const signature = editSignature(edit);
-      const currentExports = editExports.filter(
-        (output) => output.editId === edit.id && output.signature === signature,
-      );
+      const targets = editRenderTargets(edit);
+      const activeSignature = targets.find((target) => target.isActive)?.signature;
+      const targetSignatures = new Set(targets.map((target) => target.signature));
+      const activeExports = activeSignature
+        ? editExports.filter(
+            (output) => output.editId === edit.id && output.signature === activeSignature,
+          )
+        : [];
+      const currentExports = activeExports.length
+        ? activeExports
+        : editExports.filter(
+            (output) => output.editId === edit.id && targetSignatures.has(output.signature),
+          );
       const pool = currentExports.length ? currentExports : editExports;
       const chosen =
         pool.filter((output) => output.includeSubtitles !== false).at(-1) ?? pool.at(-1);
