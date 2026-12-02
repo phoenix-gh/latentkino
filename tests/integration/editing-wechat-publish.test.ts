@@ -347,3 +347,88 @@ test('YouTube 发布信息优先选用 16:9 横版成片、专属标题简介与
       coverPath: assets.media.resolve(ytCover.id),
     });
   }));
+
+test('抖音发布信息优先选用 9:16 竖版成片、专属标题简介话题与竖版封面', async () =>
+  withContinuousFixture(async (fixture) => {
+    const { db, projects, video, assets } = fixture;
+    const editor = new EditingService(db, projects, assets.media, () => {});
+    const initial = editor.get(video.id).document;
+    const withPortrait = addVariant(initial, '9:16', 'variant-9x16');
+    const landscapeVariantId = withPortrait.variants![0].id;
+    const saved = editor.save(applyVariant(withPortrait, landscapeVariantId));
+    const landscapeSignature = editSignature(variantDocumentForRender(saved, landscapeVariantId));
+    const portraitSignature = editSignature(variantDocumentForRender(saved, 'variant-9x16'));
+    const landscapeFile = await assets.media.writeBuffer(Buffer.from('dy-16x9'), '.mp4');
+    const portraitFile = await assets.media.writeBuffer(Buffer.from('dy-9x16'), '.mp4');
+    const dyCover = await assets.media.writeBuffer(Buffer.from('dy-cover-3x4'), '.png');
+    const dyCover4x3 = await assets.media.writeBuffer(Buffer.from('dy-cover-4x3'), '.png');
+
+    const stored = db.require<typeof video>('video', video.id);
+    db.put(
+      'video',
+      video.id,
+      {
+        ...stored,
+        cover: {
+          scene: '',
+          characterNames: [],
+          headlines: [],
+          headline: { text: '', emphasis: [] },
+          layout: 'top',
+          platforms: {
+            douyin: {
+              aspectRatio: '3:4',
+              style: 'poster',
+              scene: '',
+              characterNames: [],
+              headline: { text: '客厅造星空', emphasis: [] },
+              headlines: [],
+              layout: 'top',
+              publishTitle: '下雨天客厅露营造星空',
+              publishDescription: '手电筒打在帐篷上太梦幻了 #英语启蒙 #动画短片',
+              adoptedFileId: dyCover.id,
+              adoptedFileIdsByRatio: {
+                '3:4': dyCover.id,
+                '4:3': dyCover4x3.id,
+              },
+            },
+          },
+        },
+      },
+      stored.revision,
+    );
+
+    const recordExport = (variantId: string, signature: string, fileId: string) =>
+      db.put(
+        'edit_output',
+        randomUUID(),
+        {
+          videoId: video.id,
+          editId: saved.id,
+          editRevision: saved.revision,
+          variantId,
+          signature,
+          purpose: 'export',
+          status: 'succeeded',
+          includeSubtitles: true,
+          fileId,
+        },
+        0,
+        video.id,
+      );
+
+    recordExport(landscapeVariantId, landscapeSignature, landscapeFile.id);
+    recordExport('variant-9x16', portraitSignature, portraitFile.id);
+
+    expect(editor.douyinPublishInfo(video.id)).toEqual({
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'douyin',
+      title: '下雨天客厅露营造星空',
+      description: '手电筒打在帐篷上太梦幻了 #英语启蒙 #动画短片',
+      topics: ['英语启蒙', '动画短片'],
+      videoPath: assets.media.resolve(portraitFile.id),
+      coverPath: assets.media.resolve(dyCover.id),
+      coverPath4x3: assets.media.resolve(dyCover4x3.id),
+    });
+  }));

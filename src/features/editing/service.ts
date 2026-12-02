@@ -838,6 +838,53 @@ export class EditingService {
     };
   }
 
+  douyinPublishInfo(videoId: string) {
+    const video = this.db.require<Video>('video', videoId);
+    const cover = video.cover;
+    const douyinPlan = cover?.platforms?.douyin;
+    const publishText = cover && coverPublishTexts(cover)[MAIN_PUBLISH_LANGUAGE];
+    const description = douyinPlan?.publishDescription.trim()
+      ? douyinPlan.publishDescription
+      : (publishText?.description ?? '');
+    const title = douyinPlan?.publishTitle.trim() || publishText?.title.trim() || video.title;
+    const topicSources = [
+      description,
+      publishText?.description ?? '',
+      cover?.platforms?.wechat?.publishDescription ?? '',
+      cover?.platforms?.xiaohongshu?.publishDescription ?? '',
+    ];
+    const topics: string[] = [];
+    for (const source of topicSources) {
+      for (const topic of extractHashtags(source)) {
+        if (!topics.includes(topic)) topics.push(topic);
+        if (topics.length >= 5) break;
+      }
+      if (topics.length >= 5) break;
+    }
+    const adoptedByRatio = douyinPlan?.adoptedFileIdsByRatio;
+    const coverPath = this.publishFilePath(
+      adoptedByRatio?.['3:4'] ??
+        adoptedByRatio?.['9:16'] ??
+        douyinPlan?.adoptedFileId ??
+        cover?.adoptedFileId,
+    );
+    // 抖音同时支持 4:3 横封面：优先抖音自己的 4:3，未单独制作时复用 B 站已采用的 4:3 横封面。
+    const coverPath4x3 = this.publishFilePath(
+      adoptedByRatio?.['4:3'] ?? cover?.platforms?.bilibili?.adoptedFileIdsByRatio?.['4:3'],
+    );
+    return {
+      source: 'mk-video-studio',
+      version: 1,
+      platform: 'douyin',
+      title,
+      description,
+      topics,
+      videoPath: this.resolvePublishedVideoPath(videoId, wechatTargetPriority),
+      coverPath,
+      coverPath4x3,
+    };
+  }
+
   private resolvePublishedVideoPath(
     videoId: string,
     priority: (target: EditRenderTarget) => number,

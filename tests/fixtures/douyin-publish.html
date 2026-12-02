@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>抖音视频发布测试页</title>
+    <style>
+      body {
+        font:
+          14px system-ui,
+          sans-serif;
+        margin: 16px;
+      }
+      .hidden {
+        display: none;
+      }
+      .container-drag-VAfIfu {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: 140px;
+        border: 1px dashed #ccc;
+        cursor: pointer;
+      }
+      .zone-container {
+        min-height: 60px;
+        border: 1px solid #bbb;
+        padding: 6px 8px;
+        margin: 8px 0;
+      }
+      .coverControl-CjlzqC {
+        display: flex;
+        gap: 12px;
+      }
+      .cover-Jg3T4p {
+        padding: 12px;
+        border: 1px solid #ccc;
+        cursor: pointer;
+      }
+      .dy-creator-content-modal {
+        position: fixed;
+        inset: 40px;
+        background: white;
+        border: 1px solid #ccc;
+        padding: 16px;
+      }
+      .step-dXVbPX {
+        display: inline-block;
+        padding: 6px 12px;
+        cursor: pointer;
+      }
+      .step-active-AWDV7U {
+        font-weight: 700;
+        border-bottom: 2px solid #fe2c55;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root">
+      <div id="upload-step" class="container-drag-VAfIfu">
+        <span>点击上传 或直接将视频文件拖入此区域</span>
+        <input id="video-upload" type="file" accept="video/*,.mp4" />
+      </div>
+      <video id="video-preview" width="160" height="90" muted></video>
+
+      <div id="publish-step" class="hidden">
+        <span id="upload-status">取消上传</span>
+        <input
+          id="title-input"
+          type="text"
+          maxlength="30"
+          placeholder="填写作品标题，为作品获得更多流量"
+        />
+        <div
+          id="desc-input"
+          class="zone-container"
+          contenteditable="true"
+          data-placeholder="添加作品简介"
+        ></div>
+        <div class="new-layout-sLYOT6">
+          <span class="title-content-oaqcSp">设置封面</span>
+          <div class="wrapper-NN3Jh1" style="display: flex; gap: 12px">
+            <div class="coverControl-CjlzqC">
+              <div id="card-4x3" class="cover-Jg3T4p">
+                <div class="filter-k_CjvJ"><div class="title-wA45Xd">选择封面</div></div>
+              </div>
+              <div><div class="cover-tip-YkBvmu">横封面4:3</div></div>
+            </div>
+            <div class="coverControl-CjlzqC">
+              <div id="card-3x4" class="cover-Jg3T4p">
+                <div class="filter-k_CjvJ"><div class="title-wA45Xd">选择封面</div></div>
+              </div>
+              <div><div class="cover-tip-YkBvmu">竖封面3:4</div></div>
+            </div>
+          </div>
+          <img id="cover-preview-3x4" alt="竖封面" width="90" height="120" />
+          <img id="cover-preview-4x3" alt="横封面" width="120" height="90" />
+          <span id="cover-names"></span>
+        </div>
+        <button id="publish-btn" type="button">发布</button>
+        <span id="publishes">0</span>
+      </div>
+
+      <div id="dialog-0" class="dy-creator-content-modal hidden">
+        <div class="dy-creator-content-modal-content" role="dialog" aria-modal="true">
+          <div>
+            <div id="step-3x4" class="step-dXVbPX step-active-AWDV7U">
+              <span>设置</span><span>竖</span><span>封面</span>
+            </div>
+            <div id="step-4x3" class="step-dXVbPX">
+              <span>设置</span><span>横</span><span>封面</span>
+            </div>
+          </div>
+          <!-- 模拟左侧 AI 封面「生成参考图」上传框和持续转圈 loading，确保不会串台或阻塞 -->
+          <div class="ai-ref-sidebar">
+            <div class="semi-spin">生成中</div>
+            <div class="semi-upload">
+              <input
+                id="ai-ref-upload"
+                class="semi-upload-hidden-input"
+                type="file"
+                accept="image/*"
+              />
+              <div class="semi-upload-drag-area"><span>生成参考图</span></div>
+            </div>
+          </div>
+          <div class="semi-upload">
+            <input
+              id="cover-upload"
+              class="semi-upload-hidden-input"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+            />
+            <div class="semi-upload-drag-area">
+              <span class="text-zsBQsb">上传封面</span>
+              <span class="semi-upload-drag-area-main-text">点击上传文件或拖拽文件到这里</span>
+            </div>
+          </div>
+          <div id="preview-tip" class="tip-wc5cE2">竖封面预览（3:4）</div>
+          <div>
+            <button
+              id="confirm-cover"
+              type="button"
+              class="semi-button semi-button-disabled"
+              disabled
+            >
+              完成
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const uploadStep = document.getElementById('upload-step');
+      const publishStep = document.getElementById('publish-step');
+      const videoUpload = document.getElementById('video-upload');
+      const videoPreview = document.getElementById('video-preview');
+      const card4x3 = document.getElementById('card-4x3');
+      const card3x4 = document.getElementById('card-3x4');
+      const coverModal = document.getElementById('dialog-0');
+      const step3x4 = document.getElementById('step-3x4');
+      const step4x3 = document.getElementById('step-4x3');
+      const previewTip = document.getElementById('preview-tip');
+      const coverUpload = document.getElementById('cover-upload');
+      const coverPreview3x4 = document.getElementById('cover-preview-3x4');
+      const coverPreview4x3 = document.getElementById('cover-preview-4x3');
+      const coverNames = document.getElementById('cover-names');
+      const confirmCover = document.getElementById('confirm-cover');
+      const uploadStatus = document.getElementById('upload-status');
+      const publishBtn = document.getElementById('publish-btn');
+      const publishes = document.getElementById('publishes');
+      let videoReady = false;
+      let activeStep = '3:4';
+      const pendingCovers = { '3:4': null, '4:3': null };
+
+      function setStep(step) {
+        activeStep = step;
+        step3x4.classList.toggle('step-active-AWDV7U', step === '3:4');
+        step4x3.classList.toggle('step-active-AWDV7U', step === '4:3');
+        previewTip.textContent = step === '3:4' ? '竖封面预览（3:4）' : '横封面预览（4:3）';
+      }
+
+      step3x4.addEventListener('click', () => setStep('3:4'));
+      step4x3.addEventListener('click', () => setStep('4:3'));
+
+      videoUpload.addEventListener('change', () => {
+        const file = videoUpload.files?.[0];
+        if (!file) return;
+        videoPreview.src = URL.createObjectURL(file);
+        uploadStep.classList.add('hidden');
+        publishStep.classList.remove('hidden');
+        videoReady = false;
+        uploadStatus.textContent = '取消上传';
+        setTimeout(() => {
+          videoReady = true;
+          uploadStatus.textContent = '重新上传';
+        }, 300);
+        history.pushState({}, '', '/creator-micro/content/post/video');
+      });
+
+      function openCoverModal(step) {
+        setStep(step);
+        confirmCover.disabled = true;
+        confirmCover.classList.add('semi-button-disabled');
+        coverModal.classList.remove('hidden');
+        // 模拟真实抖音封面弹窗初始化画布后才启用「完成」按钮。
+        setTimeout(() => {
+          confirmCover.disabled = false;
+          confirmCover.classList.remove('semi-button-disabled');
+        }, 120);
+      }
+
+      card4x3.addEventListener('click', () => openCoverModal('4:3'));
+
+      card3x4.addEventListener('click', () => openCoverModal('3:4'));
+
+      coverUpload.addEventListener('change', () => {
+        const file = coverUpload.files?.[0];
+        if (!file) return;
+        pendingCovers[activeStep] = { url: URL.createObjectURL(file), name: file.name };
+        confirmCover.disabled = true;
+        confirmCover.classList.add('semi-button-disabled');
+        setTimeout(() => {
+          confirmCover.disabled = false;
+          confirmCover.classList.remove('semi-button-disabled');
+        }, 80);
+      });
+
+      confirmCover.addEventListener('click', () => {
+        if (!videoReady || !pendingCovers[activeStep]) return;
+        if (pendingCovers['3:4']) coverPreview3x4.src = pendingCovers['3:4'].url;
+        if (pendingCovers['4:3']) coverPreview4x3.src = pendingCovers['4:3'].url;
+        coverNames.textContent = `${pendingCovers['3:4']?.name ?? ''}|${pendingCovers['4:3']?.name ?? ''}`;
+        coverModal.classList.add('hidden');
+      });
+
+      publishBtn.addEventListener('click', () => {
+        publishes.textContent = String(Number(publishes.textContent) + 1);
+      });
+    </script>
+  </body>
+</html>

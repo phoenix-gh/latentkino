@@ -179,6 +179,7 @@ export const API_METHODS = {
     'wechatPublishInfo',
     'bilibiliPublishInfo',
     'youtubePublishInfo',
+    'douyinPublishInfo',
     'waveform',
     'transitionSounds',
     'maskImage',

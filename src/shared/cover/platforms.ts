@@ -126,7 +126,7 @@ export const COVER_PLATFORMS: Record<CoverPlatformId, CoverPlatformSpec> = {
     id: 'douyin',
     label: '抖音',
     defaultAspectRatio: '3:4',
-    aspectRatios: ['3:4', '9:16'],
+    aspectRatios: ['3:4', '4:3'],
     defaultStyle: 'poster',
     defaultLayout: 'top',
     defaultLanguage: 'zh-Hans',
@@ -138,7 +138,7 @@ export const COVER_PLATFORMS: Record<CoverPlatformId, CoverPlatformSpec> = {
     includeHashtags: true,
     hasDurationReservedZone: false,
     promptGuide:
-      '竖版强吸睛封面（3:4 或 9:16）：9:16 时底部 22% 与右侧需避开抖音字幕与互动按钮，标题优先放在中上部清晰区；主标题 4–10 字强冲突强反转；作品标题严格不超过 30 字；作品描述精炼有钩子并带 3–5 个 #话题，不超过 1000 字。',
+      '强吸睛封面（3:4 竖封面或 4:3 横封面）：主体突出、文字大而清晰，优先放在中上部或视觉中心，避开底部与右侧互动区；主标题 4–10 字强冲突强反转；作品标题严格不超过 30 字；作品描述精炼有钩子并带 3–5 个 #话题，不超过 1000 字。',
   },
 };
 

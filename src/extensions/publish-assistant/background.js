@@ -4,11 +4,13 @@ const originPlatforms = {
   'https://channels.weixin.qq.com': 'wechat-channels',
   'https://member.bilibili.com': 'bilibili',
   'https://studio.youtube.com': 'youtube',
+  'https://creator.douyin.com': 'douyin',
 };
 
 function parsePublishInfo(text, expectedPlatform) {
   const isBilibili = expectedPlatform === 'bilibili';
   const isYoutube = expectedPlatform === 'youtube';
+  const isDouyin = expectedPlatform === 'douyin';
   let info;
   try {
     info = JSON.parse(text);
@@ -18,7 +20,9 @@ function parsePublishInfo(text, expectedPlatform) {
         ? '请先在 Studio 的「封面与发布」页切换到 YouTube 并复制 YouTube 发布 JSON。'
         : isBilibili
           ? '请先在 Studio 的「封面与发布」页切换到 B 站并复制 B 站发布 JSON。'
-          : '请先在 Studio 的「发布视频」页复制视频号发布 JSON。',
+          : isDouyin
+            ? '请先在 Studio 的「封面与发布」页切换到抖音并复制抖音发布 JSON。'
+            : '请先在 Studio 的「发布视频」页复制视频号发布 JSON。',
     );
   }
   if (
@@ -31,12 +35,26 @@ function parsePublishInfo(text, expectedPlatform) {
         ? '剪贴板里的内容不是 Studio 的 YouTube 发布 JSON（版本 1）。'
         : isBilibili
           ? '剪贴板里的内容不是 Studio 的 B 站发布 JSON（版本 1）。'
-          : '剪贴板里的内容不是 Studio 的视频号发布 JSON（版本 1）。',
+          : isDouyin
+            ? '剪贴板里的内容不是 Studio 的抖音发布 JSON（版本 1）。'
+            : '剪贴板里的内容不是 Studio 的视频号发布 JSON（版本 1）。',
     );
   }
   if (isYoutube) {
     const textFields = ['title', 'description', 'videoPath', 'coverPath'];
     if (!textFields.every((key) => typeof info[key] === 'string')) {
+      throw new Error('发布 JSON 的字段不完整，请在 Studio 重新复制。');
+    }
+    return info;
+  }
+  if (isDouyin) {
+    const textFields = ['title', 'description', 'videoPath', 'coverPath'];
+    if (
+      !textFields.every((key) => typeof info[key] === 'string') ||
+      (info.coverPath4x3 !== undefined && typeof info.coverPath4x3 !== 'string') ||
+      !Array.isArray(info.topics) ||
+      !info.topics.every((topic) => typeof topic === 'string')
+    ) {
       throw new Error('发布 JSON 的字段不完整，请在 Studio 重新复制。');
     }
     return info;
@@ -100,7 +118,10 @@ async function readMedia(path, types, label) {
 
 async function prepare(text, expectedPlatform) {
   const info = parsePublishInfo(text, expectedPlatform);
-  const coverPath4x3 = expectedPlatform === 'bilibili' ? (info.coverPath4x3 ?? '') : '';
+  const coverPath4x3 =
+    expectedPlatform === 'bilibili' || expectedPlatform === 'douyin'
+      ? (info.coverPath4x3 ?? '')
+      : '';
   if (
     (info.videoPath || info.coverPath || coverPath4x3) &&
     !(await chrome.extension.isAllowedFileSchemeAccess())
@@ -113,6 +134,16 @@ async function prepare(text, expectedPlatform) {
     readMedia(info.coverPath, coverTypes, '封面'),
     readMedia(coverPath4x3, coverTypes, '4:3 封面'),
   ]);
+  if (expectedPlatform === 'douyin') {
+    return {
+      title: info.title,
+      description: info.description,
+      topics: info.topics,
+      video,
+      cover,
+      cover4x3,
+    };
+  }
   if (expectedPlatform === 'youtube') {
     return {
       title: info.title,

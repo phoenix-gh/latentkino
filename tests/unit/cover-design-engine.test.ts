@@ -38,7 +38,7 @@ describe('多平台规范与字数校验', () => {
     expect(COVER_PLATFORMS.wechat.aspectRatios).toEqual(['3:4']);
     expect(COVER_PLATFORMS.wechat.titleLimit).toMatchObject({ min: 6, max: 16 });
     expect(COVER_PLATFORMS.xiaohongshu.titleLimit.max).toBe(20);
-    expect(COVER_PLATFORMS.douyin.aspectRatios).toEqual(['3:4', '9:16']);
+    expect(COVER_PLATFORMS.douyin.aspectRatios).toEqual(['3:4', '4:3']);
     expect(COVER_PLATFORMS.douyin.titleLimit.max).toBe(30);
   });
 

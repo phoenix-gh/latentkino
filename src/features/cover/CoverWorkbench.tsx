@@ -851,14 +851,18 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
           ? await unwrap(window.studio.editing.youtubePublishInfo({ videoId: video.id }))
           : targetPlatform === 'bilibili'
             ? await unwrap(window.studio.editing.bilibiliPublishInfo({ videoId: video.id }))
-            : await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
+            : targetPlatform === 'douyin'
+              ? await unwrap(window.studio.editing.douyinPublishInfo({ videoId: video.id }))
+              : await unwrap(window.studio.editing.wechatPublishInfo({ videoId: video.id }));
       await navigator.clipboard.writeText(JSON.stringify(info, null, 2));
       const messages = [
         targetPlatform === 'youtube'
           ? uiText('已复制 YouTube 发布 JSON。')
           : targetPlatform === 'bilibili'
             ? uiText('已复制 B 站发布 JSON。')
-            : uiText('已复制视频号发布 JSON。'),
+            : targetPlatform === 'douyin'
+              ? uiText('已复制抖音发布 JSON。')
+              : uiText('已复制视频号发布 JSON。'),
       ];
       if (!info.videoPath)
         messages.push(uiText('要带上成片路径，请先在「成片剪辑」导出当前版本。'));
@@ -963,7 +967,9 @@ export function CoverWorkbench(props: CoverWorkbenchProps) {
               ? uiText('复制 YouTube 发布 JSON')
               : platform === 'bilibili'
                 ? uiText('复制 B 站发布 JSON')
-                : uiText('复制视频号发布 JSON')}
+                : platform === 'douyin'
+                  ? uiText('复制抖音发布 JSON')
+                  : uiText('复制视频号发布 JSON')}
           </Button>
         </div>
       </div>

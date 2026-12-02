@@ -152,6 +152,7 @@ Windows 桌面视频工作站。一个项目可以制作多个视频，并在项
 - **微信视频号**：打开[微信视频号发表页](https://channels.weixin.qq.com/platform/post/create)，自动填写短标题、描述与话题，选择成片和封面；核对后手动点击「发表」。
 - **B 站**：打开[B 站创作中心投稿页](https://member.bilibili.com/platform/upload/video/frame)，自动上传成片、填写标题/简介/标签并填充 4:3 与 16:9 双规格封面；核对后手动点击「立即投稿」。
 - **YouTube**：打开 [YouTube Studio](https://studio.youtube.com)，自动打开上传窗口、上传成片与缩略图并填写标题与简介；核对受众与可见性后手动发布。
+- **抖音**：打开[抖音创作者服务平台](https://creator.douyin.com/creator-micro/content/upload)，自动上传成片、填写作品标题/简介/话题并上传封面；核对后手动点击「发布」。
 
 ## 数据与凭据
 
