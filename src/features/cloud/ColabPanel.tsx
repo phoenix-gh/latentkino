@@ -11,19 +11,31 @@ import {
 import type { CatalogModel, LibraryChange, SourceTab } from '../../shared/colab-library';
 import {
   Cable,
+  ChevronDown,
   Clock,
   Cloud,
   Cpu,
   FolderOpen,
   HardDrive,
+  LoaderCircle,
   Play,
   Plug,
+  Power,
   Settings2,
+  Square,
   Terminal,
   UserRound,
 } from 'lucide-react';
 import './colab-settings.css';
 import { Button, Modal, copyText, unwrap } from '../../renderer/ui';
+import { Button as UiButton } from '../../components/ui/button';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '../../components/ui/dropdown-menu';
 import { Input } from '../../components/ui/input';
 import { confirmAction } from '../../renderer/dialogs';
 import { NoticeToast } from '../../renderer/NoticeToast';
@@ -96,11 +108,24 @@ export function ColabPanel({
   const api = window.studio.cloud;
   const mounted = useRef(false);
   const lastRemoteRefresh = useRef(refreshRequest);
+  const lastStoppedRetryId = useRef('');
   const phase = state?.phase;
+  const bootRetry = state?.bootRetry;
+  const retryingBoot = bootRetry?.status === 'attempting' || bootRetry?.status === 'waiting';
   const configured = state && !!state.email;
   useEffect(() => {
     if (configured !== undefined) onConfiguredChange(configured);
   }, [configured, onConfiguredChange]);
+  useEffect(() => {
+    if (
+      bootRetry?.status === 'stopped' &&
+      bootRetry.error &&
+      lastStoppedRetryId.current !== bootRetry.id
+    ) {
+      lastStoppedRetryId.current = bootRetry.id;
+      setNotice(uiText('高级开机已停止：') + bootRetry.error);
+    }
+  }, [bootRetry?.id, bootRetry?.status, bootRetry?.error]);
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -108,7 +133,7 @@ export function ColabPanel({
     };
   }, []);
   useEffect(() => {
-    const interval = workLabel || state?.task || queueActive ? 1000 : 5000;
+    const interval = workLabel || state?.task || queueActive || retryingBoot ? 1000 : 5000;
     let live = true;
     async function readState(reportError: boolean) {
       try {
@@ -124,7 +149,7 @@ export function ColabPanel({
       live = false;
       clearInterval(timer);
     };
-  }, [api, workLabel, state?.task, queueActive, refreshRequest]);
+  }, [api, workLabel, state?.task, queueActive, retryingBoot, refreshRequest]);
   useEffect(() => {
     if (!state?.email) return;
     let live = true;
@@ -142,7 +167,7 @@ export function ColabPanel({
   useEffect(() => {
     const requested = lastRemoteRefresh.current !== refreshRequest;
     lastRemoteRefresh.current = refreshRequest;
-    if (!phase || phase === 'off' || queueActive) return;
+    if (!phase || phase === 'off' || queueActive || retryingBoot) return;
     let live = true;
     async function refreshInBackground() {
       try {
@@ -168,7 +193,7 @@ export function ColabPanel({
       live = false;
       clearInterval(timer);
     };
-  }, [api, phase, queueActive, refreshRequest]);
+  }, [api, phase, queueActive, retryingBoot, refreshRequest]);
   useEffect(() => setBuildError(''), [state?.runtimeId, state?.workspace?.id]);
   async function act(action: () => Promise<void>) {
     if (active.current) return;
@@ -325,15 +350,20 @@ export function ColabPanel({
   const generationBoot = state?.generationBoot;
   const retryTime = generationBoot?.status === 'waiting' ? formatRetryTime(generationBoot) : '';
   const phaseLabel =
-    generationBoot?.status === 'waiting'
-      ? uiText('等待自动开机')
-      : generationBoot?.status === 'attempting' && phase !== 'stopping'
-        ? uiText('任务正在开机')
-        : phase
-          ? uiText(phases[phase])
-          : uiText('读取状态中');
-  const generationBootHint =
-    generationBoot?.status === 'waiting'
+    bootRetry?.status === 'waiting'
+      ? uiText('等待资源 · 已试 {0} 次', bootRetry.attempts)
+      : bootRetry?.status === 'attempting' && phase !== 'stopping'
+        ? uiText('正在尝试开机')
+        : generationBoot?.status === 'waiting'
+          ? uiText('等待自动开机')
+          : generationBoot?.status === 'attempting' && phase !== 'stopping'
+            ? uiText('任务正在开机')
+            : phase
+              ? uiText(phases[phase])
+              : uiText('读取状态中');
+  const generationBootHint = retryingBoot
+    ? uiText('未分配到运行时每 3 秒自动重试，可从右侧菜单取消')
+    : generationBoot?.status === 'waiting'
       ? uiText('视频任务本次未分配到 Colab，将在 {0} 自动重新开机；取消任务可停止重试。', retryTime)
       : generationBoot
         ? uiText('视频任务正在自动开机，无需手动操作。')
@@ -347,6 +377,12 @@ export function ColabPanel({
   ]
     .filter(Boolean)
     .join(' · ');
+  const bootBlocked = busy || retryingBoot || !state?.email || !selected || phase === 'starting';
+  const bootButtonLabel = retryingBoot
+    ? bootRetry?.status === 'waiting'
+      ? uiText('等待资源 · 已试 {0} 次', bootRetry.attempts)
+      : uiText('正在尝试开机…')
+    : uiText('开机');
   const powerControl =
     (!phase || phase === 'off') && generationBoot ? (
       <Button small disabled title={generationBootHint}>
@@ -354,19 +390,92 @@ export function ColabPanel({
           ? uiText('{0} 自动重试', retryTime)
           : uiText('自动开机中…')}
       </Button>
-    ) : !phase || phase === 'off' ? (
-      <Button
-        small
-        primary
-        disabled={busy || !state?.email || !selected}
-        onClick={() =>
-          void act(async () => {
-            await unwrap(api.colabStart());
-          })
-        }
+    ) : !phase || phase === 'off' || (phase === 'starting' && retryingBoot) ? (
+      <div
+        className="cloud-power"
+        role="group"
+        aria-label={uiText('开机控制')}
+        data-working={retryingBoot || undefined}
       >
-        {uiText('开机')}
-      </Button>
+        <UiButton
+          type="button"
+          className="button cloud-power-main"
+          disabled={bootBlocked}
+          onClick={() =>
+            void act(async () => {
+              await unwrap(api.colabStart());
+            })
+          }
+          title={
+            retryingBoot
+              ? uiText('未分配到运行时每 3 秒自动重试，可从右侧菜单取消')
+              : uiText(bootButtonLabel)
+          }
+        >
+          {retryingBoot ? (
+            <LoaderCircle size={15} className="spin" aria-hidden="true" />
+          ) : (
+            <Power size={15} aria-hidden="true" />
+          )}
+          <span aria-live="polite">{bootButtonLabel}</span>
+        </UiButton>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            disabled={busy && !retryingBoot}
+            render={
+              <UiButton
+                type="button"
+                className="button cloud-power-menu"
+                aria-label={uiText('开机选项')}
+              />
+            }
+          >
+            <ChevronDown size={14} aria-hidden="true" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="cloud-power-options">
+            <DropdownMenuItem
+              disabled={bootBlocked}
+              onSelect={() =>
+                void act(async () => {
+                  await unwrap(api.colabStart());
+                })
+              }
+            >
+              <Power size={15} />
+              <span>{uiText('普通开机')}</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={bootBlocked}
+              onSelect={() =>
+                void act(async () => {
+                  await unwrap(api.colabStartRetry());
+                })
+              }
+            >
+              <div>
+                <span>{uiText('高级开机')}</span>
+                <small>{uiText('未分配到运行时，每 3 秒自动重试')}</small>
+              </div>
+            </DropdownMenuItem>
+            {retryingBoot && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={() =>
+                    void act(async () => {
+                      await unwrap(api.colabCancelRetry());
+                      setNotice(uiText('已取消后续开机尝试，已发出的命令仍以平台状态为准'));
+                    })
+                  }
+                >
+                  <Square size={14} />
+                  <span>{uiText('取消开机')}</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
     ) : (
       <Button small disabled={busy || phase !== 'running'} onClick={() => void shutdown()}>
         {uiText('关机并释放')}
@@ -376,7 +485,7 @@ export function ColabPanel({
     <>
       <NativeSelect
         aria-label={uiText('Colab 机器型号')}
-        disabled={busy || phase !== 'off'}
+        disabled={busy || retryingBoot || phase !== 'off'}
         value={selected ? JSON.stringify(selected) : ''}
         onChange={(event) => {
           const spec = JSON.parse(event.target.value);

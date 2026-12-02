@@ -1,4 +1,4 @@
-﻿import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../src/storage/database';
 import { EncryptedSecretStore } from '../../src/storage/secret-store';
 import { ColabService } from '../../src/features/cloud/colab-service';
@@ -148,6 +148,141 @@ test('响应丢失后恢复同一台机器，核对异步开机并释放', async
     );
     expect(resumed.state().spec).toEqual(spec);
   } finally {
+    db.close();
+  }
+});
+test('手动高级开机在 NO_RUNTIMES 后按 3 秒间隔重试并在异步开机完成后结束', async () => {
+  vi.useFakeTimers();
+  const db = openDatabase(':memory:');
+  try {
+    const service = new ColabService(db, new EncryptedSecretStore(db, Buffer.alloc(32)));
+    const spec = { variant: 'VARIANT_GPU', accelerator: 'G4', shape: 'SHAPE_STANDARD' };
+    let postCount = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/token'))
+          return Response.json({ access_token: 'access', expires_in: 3600 });
+        if (url.endsWith('/runtimespecs'))
+          return Response.json({ runtimeSpecs: [{ eligible: true, key: spec }] });
+        if (init?.method === 'POST') {
+          postCount++;
+          return Response.json({ name: `operations/attempt-${postCount}`, done: false });
+        }
+        if (url.includes('operations/attempt-1')) {
+          return Response.json({
+            name: 'operations/attempt-1',
+            done: true,
+            error: {
+              code: 9,
+              message: '没有分配到运行时',
+              details: [
+                { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'NO_RUNTIMES' },
+              ],
+            },
+          });
+        }
+        return Response.json({ name: 'operations/attempt-2', done: true });
+      }),
+    );
+    service.connect({
+      client_id: 'client',
+      client_secret: 'test',
+      sub: 'sub',
+      email: 'test@example.org',
+      refresh_token: 'refresh',
+    });
+    service.select(spec);
+
+    const started = service.startBootRetry();
+    expect(started.bootRetry?.status).toBe('attempting');
+    // 发起第 1 次开机（进入 starting），再经 2 秒轮询收到 NO_RUNTIMES，进入 3 秒等待。
+    await vi.advanceTimersByTimeAsync(0);
+    expect(postCount).toBe(1);
+    expect(service.state().phase).toBe('starting');
+    expect(service.state().bootRetry?.attempts).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(service.state().phase).toBe('off');
+    expect(service.state().bootRetry?.status).toBe('waiting');
+    expect(service.state().bootRetry?.nextAttemptAt).toBeTruthy();
+
+    // 3 秒后自动发起第 2 次开机，再经 2 秒轮询确认开机完成。
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(postCount).toBe(2);
+    expect(service.state().phase).toBe('starting');
+    expect(service.state().bootRetry?.attempts).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(service.state().phase).toBe('running');
+    expect(service.state().bootRetry?.status).toBe('accepted');
+    service.dispose();
+  } finally {
+    vi.useRealTimers();
+    db.close();
+  }
+});
+test('手动高级开机支持取消，且遇到配额等非容量错误时立即停止', async () => {
+  vi.useFakeTimers();
+  const db = openDatabase(':memory:');
+  try {
+    const service = new ColabService(db, new EncryptedSecretStore(db, Buffer.alloc(32)));
+    const spec = { variant: 'VARIANT_GPU', accelerator: 'G4', shape: 'SHAPE_STANDARD' };
+    let postCount = 0;
+    let reason = 'NO_RUNTIMES';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.endsWith('/token'))
+          return Response.json({ access_token: 'access', expires_in: 3600 });
+        if (url.endsWith('/runtimespecs'))
+          return Response.json({ runtimeSpecs: [{ eligible: true, key: spec }] });
+        if (init?.method === 'POST') {
+          postCount++;
+          return Response.json({
+            name: `operations/attempt-${postCount}`,
+            done: true,
+            error: {
+              code: 9,
+              message: 'allocation failed',
+              details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason }],
+            },
+          });
+        }
+        return Response.json({});
+      }),
+    );
+    service.connect({
+      client_id: 'client',
+      client_secret: 'test',
+      sub: 'sub',
+      email: 'test@example.org',
+      refresh_token: 'refresh',
+    });
+    service.select(spec);
+
+    service.startBootRetry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.state().bootRetry?.status).toBe('waiting');
+    expect(postCount).toBe(1);
+
+    // 取消后不再触发后续重试。
+    const cancelled = service.cancelBootRetry();
+    expect(cancelled.bootRetry?.status).toBe('cancelled');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(postCount).toBe(1);
+
+    // 非容量错误应直接停止重试并记录错误。
+    reason = 'QUOTA_EXCEEDED_USAGE_TIME';
+    service.startBootRetry();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.state().bootRetry?.status).toBe('stopped');
+    expect(service.state().bootRetry?.error).toContain('QUOTA_EXCEEDED_USAGE_TIME');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(postCount).toBe(2);
+    service.dispose();
+  } finally {
+    vi.useRealTimers();
     db.close();
   }
 });

@@ -436,6 +436,8 @@ export function createRouter(
       colabSelect: (input: ColabSpec) => colab.select(input),
       colabSpecs: () => colab.specs(),
       colabStart: () => colab.update('start'),
+      colabStartRetry: () => colab.startBootRetry(),
+      colabCancelRetry: () => colab.cancelBootRetry(),
       colabStop: () => colab.update('stop'),
       colabRefresh: () => colab.update('refresh'),
       updateConnection: (input: Parameters<CloudService['updateConnection']>[0]) =>

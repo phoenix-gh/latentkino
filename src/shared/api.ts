@@ -126,6 +126,8 @@ export const API_METHODS = {
     'colabSpecs',
     'colabSelect',
     'colabStart',
+    'colabStartRetry',
+    'colabCancelRetry',
     'colabStop',
     'colabRefresh',
     'runningHubSettings',

@@ -58,6 +58,18 @@ type PreparationRun = {
 /** 视频任务代为开机的进度；分配失败后机器显示关机，但任务仍会在约定时间再次开机。 */
 export type ColabGenerationBoot =
   { status: 'attempting' } | { status: 'waiting'; nextAttemptAt: string };
+/** 手动持续重试开机的状态；用于无可用运行时每 3 秒自动重新申请，直到开机成功或用户取消。 */
+export type ColabBootRetry = {
+  id: string;
+  attempts: number;
+  status: 'attempting' | 'waiting' | 'accepted' | 'cancelled' | 'stopped';
+  nextAttemptAt?: string;
+  endedAt?: string;
+  error?: string;
+};
+export function isColabBootRetryActive(retry: ColabBootRetry | undefined) {
+  return retry?.status === 'attempting' || retry?.status === 'waiting';
+}
 
 const credentials = z.object({
   client_id: z.string(),
@@ -130,6 +142,8 @@ export class ColabService {
   private draining = false;
   private priorityPreparation?: () => Promise<void>;
   private preparation?: PreparationRun;
+  private bootRetry?: ColabBootRetry;
+  private bootTimer?: ReturnType<typeof setTimeout>;
   private deferredUploads: (() => Promise<void>)[] = [];
   private pendingStartupModels?: { runtimeId: string; workspaceId: string; models: ColabModel[] };
   private disposed = false;
@@ -269,6 +283,7 @@ export class ColabService {
       localUrl: this.endpoint(),
       phase: config.machine?.phase ?? ('off' as const),
       generationBoot: this.generationBoot(config),
+      bootRetry: this.bootRetry,
     };
   }
   /** 只在任务仍有效且机器尚未运行时返回，避免已取消任务继续占用界面上的开机状态。 */
@@ -281,7 +296,11 @@ export class ColabService {
   }
   connect(input: unknown) {
     const account = credentials.parse(input);
-    if (this.busy || (this.config().machine && this.account()?.sub !== account.sub))
+    if (
+      this.busy ||
+      isColabBootRetryActive(this.bootRetry) ||
+      (this.config().machine && this.account()?.sub !== account.sub)
+    )
       throw new StudioError('COLAB_OPERATION_FAILED', '请使用创建当前机器的 Google 账号。');
     if (this.account()?.sub !== account.sub) {
       this.secrets.set('colab-drive-picker', '');
@@ -686,6 +705,8 @@ export class ColabService {
     if (!config.spec) throw new StudioError('COLAB_SPEC', '请先在 Colab 设置中选择机型。');
     if (config.machine?.phase === 'stopping' || config.machine?.pendingSnapshot)
       throw new StudioError('COLAB_BUSY', '请先完成当前运行时释放或快照操作。');
+    // 视频任务接管自动开机时停止手动重试计时器，避免两套开机轮询互相抢锁。
+    if (isColabBootRetryActive(this.bootRetry)) this.cancelBootRetry();
     const report = (message: string) => {
       run.result = { status: 'waiting_service', detail: message };
       this.logs.start.push(message);
@@ -1084,6 +1105,7 @@ export class ColabService {
   }
   dispose() {
     this.disposed = true;
+    this.clearBootTimer();
     this.ssh?.close();
   }
   private async accessToken() {
@@ -1156,12 +1178,146 @@ export class ColabService {
       .map((item) => specSchema.parse(item.key));
   }
   select(input: unknown) {
+    if (isColabBootRetryActive(this.bootRetry))
+      throw new StudioError('COLAB_OPERATION_FAILED', '请先取消持续开机重试再更改机型。');
     if (this.busy || this.config().machine)
       throw new StudioError('COLAB_OPERATION_FAILED', '请先释放当前机器再更改机型。');
     this.save({ ...this.config(), spec: specSchema.parse(input) });
     return this.state();
   }
+  private clearBootTimer() {
+    if (!this.bootTimer) return;
+    clearTimeout(this.bootTimer);
+    this.bootTimer = undefined;
+  }
+  private retryCurrent(id: string) {
+    return !this.disposed && this.bootRetry?.id === id && isColabBootRetryActive(this.bootRetry);
+  }
+  private queueBootAttempt(id: string, delay: number) {
+    this.clearBootTimer();
+    this.bootTimer = setTimeout(() => {
+      this.bootTimer = undefined;
+      void this.runBootAttempt(id).catch(() => {});
+    }, delay);
+  }
+  startBootRetry() {
+    if (this.disposed) throw new StudioError('COLAB_OPERATION_FAILED', 'Colab 服务已停止。');
+    if (isColabBootRetryActive(this.bootRetry)) return this.state();
+    const config = this.config();
+    if (!this.account()) throw new StudioError('COLAB_OPERATION_FAILED', '请先连接 Google 账号。');
+    if (!config.spec) throw new StudioError('COLAB_OPERATION_FAILED', '请先选择机型。');
+    if (config.machine?.phase === 'running') return this.state();
+    if (config.machine?.phase === 'stopping')
+      throw new StudioError('COLAB_OPERATION_FAILED', '正在释放当前机器，请稍后再试。');
+    if (this.generationBoot(config))
+      throw new StudioError('COLAB_BUSY', '视频任务正在自动开机，无需重复启动。');
+    const id = randomUUID();
+    this.bootRetry = { id, attempts: 0, status: 'attempting' };
+    this.queueBootAttempt(id, 0);
+    return this.state();
+  }
+  cancelBootRetry() {
+    this.clearBootTimer();
+    if (!isColabBootRetryActive(this.bootRetry)) return this.state();
+    this.bootRetry = {
+      ...this.bootRetry!,
+      status: 'cancelled',
+      nextAttemptAt: undefined,
+      endedAt: new Date().toISOString(),
+    };
+    return this.state();
+  }
+  private async runBootAttempt(id: string) {
+    if (!this.retryCurrent(id)) return;
+    if (this.busy) {
+      this.queueBootAttempt(id, 500);
+      return;
+    }
+    this.busy = true;
+    try {
+      if (!this.retryCurrent(id)) return;
+      const machine = this.config().machine;
+      if (machine?.phase === 'running') {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'accepted',
+          nextAttemptAt: undefined,
+          endedAt: new Date().toISOString(),
+        };
+        return;
+      }
+      if (machine?.phase === 'stopping') {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'stopped',
+          nextAttemptAt: undefined,
+          endedAt: new Date().toISOString(),
+          error: '正在释放当前机器。',
+        };
+        return;
+      }
+      if (!machine) {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'attempting',
+          attempts: this.bootRetry!.attempts + 1,
+          nextAttemptAt: undefined,
+          error: undefined,
+        };
+        await this.updateMachine('start');
+      } else {
+        await this.updateMachine('refresh');
+      }
+      if (!this.retryCurrent(id)) return;
+      const phase = this.config().machine?.phase;
+      if (phase === 'running') {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'accepted',
+          nextAttemptAt: undefined,
+          endedAt: new Date().toISOString(),
+        };
+      } else if (phase === 'starting') {
+        // Google 异步开机仍在排队分配中，每 2 秒轮询当前 operation，避免重复创建计费实例。
+        this.bootRetry = { ...this.bootRetry!, status: 'attempting', nextAttemptAt: undefined };
+        this.queueBootAttempt(id, 2_000);
+      } else {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'waiting',
+          nextAttemptAt: new Date(Date.now() + allocationRetryMs).toISOString(),
+        };
+        this.queueBootAttempt(id, allocationRetryMs);
+      }
+    } catch (error) {
+      if (!this.retryCurrent(id)) return;
+      if (error instanceof StudioError && error.code === 'COLAB_CAPACITY') {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'waiting',
+          nextAttemptAt: new Date(Date.now() + allocationRetryMs).toISOString(),
+          error: error.message,
+        };
+        this.queueBootAttempt(id, allocationRetryMs);
+      } else {
+        this.bootRetry = {
+          ...this.bootRetry!,
+          status: 'stopped',
+          nextAttemptAt: undefined,
+          endedAt: new Date().toISOString(),
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    } finally {
+      this.busy = false;
+    }
+  }
   async update(action: 'start' | 'stop' | 'refresh') {
+    if (action === 'start') {
+      if (isColabBootRetryActive(this.bootRetry))
+        throw new StudioError('COLAB_BUSY', '正在持续重试开机。');
+      this.bootRetry = undefined;
+    }
     if (this.busy) throw new StudioError('COLAB_OPERATION_FAILED', '正在同步 Colab 状态。');
     this.busy = true;
     try {
