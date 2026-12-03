@@ -3,7 +3,7 @@
  * before 是片段开头那个接缝（上一段的转场），after 是片段结尾那个接缝（本段的转场）。
  * 效果与节目监视器预览一致：闪白、黑场用 fade，推近用逐帧缩放再裁回画面大小。
  */
-import { ZOOM_SCALE, type TransitionWindow } from './transitions';
+import { isBlendTransition, ZOOM_SCALE, type TransitionWindow } from './transitions';
 
 // 有转场的接缝两侧原声各淡入淡出这么长，避免硬切时的爆音。
 const AUDIO_FADE_SECONDS = 0.03;
@@ -59,11 +59,23 @@ export function clipTransitionFilters(input: {
       `zoompan=z='${factor}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${width}x${height}:fps=${fps},setsar=1`,
     );
   }
-  if (before && before.type !== 'zoom' && before.type !== 'motion' && headSeconds)
+  if (
+    before &&
+    before.type !== 'zoom' &&
+    before.type !== 'motion' &&
+    !isBlendTransition(before.type) &&
+    headSeconds
+  )
     video.push(
       `fade=t=in:st=0:d=${headSeconds}:color=${before.type === 'flash' ? 'white' : 'black'}`,
     );
-  if (after && after.type !== 'zoom' && after.type !== 'motion' && tailSeconds)
+  if (
+    after &&
+    after.type !== 'zoom' &&
+    after.type !== 'motion' &&
+    !isBlendTransition(after.type) &&
+    tailSeconds
+  )
     video.push(
       `fade=t=out:st=${trim(lengthSeconds - tailSeconds)}:d=${tailSeconds}:color=${after.type === 'flash' ? 'white' : 'black'}`,
     );

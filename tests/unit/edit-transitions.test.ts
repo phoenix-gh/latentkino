@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { transitionEffectAt, transitionWindows } from '../../src/features/editing/transitions';
+import {
+  activeBlendTransitionAt,
+  isBlendTransition,
+  transitionEffectAt,
+  transitionWindows,
+} from '../../src/features/editing/transitions';
 import { moveClipToTrack } from '../../src/features/editing/timeline-tracks';
 import { withoutNoteClips } from '../../src/features/editing/note-clips';
 import type { EditClip, EditDocument } from '../../src/features/editing/types';
@@ -79,6 +84,24 @@ describe('transitionEffectAt', () => {
     expect(transitionEffectAt(zoom, 2_000_000)).toEqual({ opacity: 0, scale: 1.15 });
     expect(transitionEffectAt(zoom, 1_900_000).scale).toBeCloseTo(1.075);
     expect(transitionEffectAt(zoom, 2_100_000).scale).toBeCloseTo(1.075);
+  });
+
+  test('blend transitions (dissolve/slide/wipe) compute linear progress across the seam without color overlay', () => {
+    expect(isBlendTransition('dissolve')).toBe(true);
+    expect(isBlendTransition('slide')).toBe(true);
+    expect(isBlendTransition('wipe')).toBe(true);
+    expect(isBlendTransition('flash')).toBe(false);
+
+    const dissolve = transitionWindows([
+      clip('a', 2, { transitionOut: { type: 'dissolve', durationUs: 400_000 } }),
+      clip('b', 2),
+    ]);
+    expect(transitionEffectAt(dissolve, 2_000_000)).toEqual({ opacity: 0, scale: 1 });
+    expect(activeBlendTransitionAt(dissolve, 1_799_999)).toBeUndefined();
+    expect(activeBlendTransitionAt(dissolve, 1_800_000)?.progress).toBeCloseTo(0);
+    expect(activeBlendTransitionAt(dissolve, 2_000_000)?.progress).toBeCloseTo(0.5);
+    expect(activeBlendTransitionAt(dissolve, 2_100_000)?.progress).toBeCloseTo(0.75);
+    expect(activeBlendTransitionAt(dissolve, 2_200_000)).toBeUndefined();
   });
 });
 

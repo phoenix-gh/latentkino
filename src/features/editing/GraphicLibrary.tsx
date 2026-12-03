@@ -464,8 +464,18 @@ function GraphicThumbnail({ asset }: { asset: GraphicAsset }) {
     );
   if (asset.motion) {
     return (
-      <span className="edit-graphic-thumb corner">
-        <span className="edit-graphic-thumb-line">{asset.motion.name}</span>
+      <span
+        className="edit-graphic-thumb image"
+        style={{ position: 'relative', overflow: 'hidden' }}
+      >
+        <MotionGraphicStage
+          motion={asset.motion}
+          graphicId={`asset-${asset.id}`}
+          localUs={1_500_000}
+          durationUs={3_000_000}
+          fit="contain"
+          style={{ inset: 0, width: '100%', height: '100%' }}
+        />
       </span>
     );
   }

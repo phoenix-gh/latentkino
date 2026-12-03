@@ -70,7 +70,7 @@ export function clipEndUs(clip: Pick<EditClip, 'startUs' | 'inUs' | 'outUs' | 's
 export function clipSourceUs(clip: Pick<EditClip, 'inUs' | 'speed'>, offsetUs: number) {
   return clip.inUs + offsetUs * clipSpeed(clip);
 }
-export type TransitionType = 'flash' | 'dip' | 'zoom' | 'motion';
+export type TransitionType = 'flash' | 'dip' | 'zoom' | 'dissolve' | 'slide' | 'wipe' | 'motion';
 export type TransitionSound = 'whoosh' | 'ding';
 /** 不重叠转场：前一段最后半程和后一段开头半程做效果，片段位置和成片时长不变。 */
 export interface EditTransition {

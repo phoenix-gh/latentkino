@@ -14,7 +14,14 @@ import {
 } from './transitions';
 import type { EditTransition, TransitionSound, TransitionType } from './types';
 
-const BUILTIN_TYPES: Exclude<TransitionType, 'motion'>[] = ['flash', 'dip', 'zoom'];
+const BUILTIN_TYPES: Exclude<TransitionType, 'motion'>[] = [
+  'flash',
+  'dip',
+  'zoom',
+  'dissolve',
+  'slide',
+  'wipe',
+];
 const SOUNDS = Object.keys(TRANSITION_SOUNDS) as TransitionSound[];
 const TRANSITION_PRESETS = listMotionPresets('transition');
 
@@ -75,7 +82,11 @@ export function TransitionProperties({
           ? uiText('作用在成片结尾：画面淡出。')
           : uiText('作用在这个片段和下一个片段的接缝上，片段位置和成片时长不变。')}
       </p>
-      <div className="graphic-segments" role="radiogroup" aria-label={uiText('转场类型')}>
+      <div
+        className="graphic-segments transition-type-grid"
+        role="radiogroup"
+        aria-label={uiText('转场类型')}
+      >
         <button
           type="button"
           role="radio"

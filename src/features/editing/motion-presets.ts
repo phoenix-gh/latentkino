@@ -360,6 +360,300 @@ export const MOTION_PRESETS: readonly MotionPreset[] = [
     ],
   },
 
+  {
+    id: 'typewriter-quote',
+    category: 'graphic',
+    name: '打字机金句',
+    description: '逐字敲出 + 闪烁光标 + 渐变高亮底纹，适合金句、核心台词与英语表达强调',
+    defaultDurationSeconds: 3,
+    width: 920,
+    height: 220,
+    fps: DEFAULT_MOTION_FPS,
+    html: `<div id="card" class="card">
+  <div id="kicker" class="kicker"></div>
+  <div class="quote-line"><span id="typed" class="typed"></span><span id="cursor" class="cursor"></span></div>
+</div>`,
+    css: `
+.card {
+  width: 860px;
+  margin: 22px auto;
+  padding: 26px 34px;
+  border-radius: 22px;
+  background: rgba(15, 23, 42, 0.92);
+  border-left: 10px solid var(--accent);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42);
+  font-family: "Microsoft YaHei", sans-serif;
+}
+.kicker {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--accent);
+  margin-bottom: 10px;
+  letter-spacing: 0.04em;
+}
+.quote-line {
+  font-size: 46px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.25;
+  min-height: 58px;
+}
+.cursor {
+  display: inline-block;
+  width: 5px;
+  height: 44px;
+  margin-left: 6px;
+  vertical-align: -6px;
+  background: var(--accent);
+  border-radius: 3px;
+}`,
+    script: `window.renderFrame = function (state) {
+  var card = document.getElementById('card');
+  var kicker = document.getElementById('kicker');
+  var typed = document.getElementById('typed');
+  var cursor = document.getElementById('cursor');
+  var accent = state.props.accent || '#FACC15';
+  card.style.setProperty('--accent', accent);
+  kicker.textContent = state.props.kicker || '';
+  kicker.style.display = state.props.kicker ? 'block' : 'none';
+  var fullText = String(state.props.text || '');
+  var chars = Array.from(fullText);
+  var typeProgress = window.motion.interpolate(state.progress, [0.05, 0.68], [0, 1]);
+  var count = Math.round(chars.length * typeProgress);
+  typed.textContent = chars.slice(0, count).join('');
+  var blink = Math.floor(state.time * 4) % 2 === 0;
+  cursor.style.opacity = typeProgress < 1 || blink ? '1' : '0.15';
+  var enter = window.motion.interpolate(state.progress, [0, 0.12], [0, 1], { easing: window.motion.easeOutCubic });
+  var exit = window.motion.interpolate(state.progress, [0.88, 1], [1, 0]);
+  card.style.opacity = String(enter * exit);
+  card.style.transform = 'translateY(' + ((1 - enter) * 20).toFixed(2) + 'px)';
+};`,
+    propSchema: [
+      { key: 'kicker', label: '引导小标', type: 'text', defaultValue: 'KEY PHRASE' },
+      { key: 'text', label: '金句正文', type: 'text', defaultValue: '症状消失 ≠ 彻底痊愈' },
+      { key: 'accent', label: '高亮色', type: 'color', defaultValue: '#FACC15' },
+    ],
+  },
+  {
+    id: 'pointer-callout',
+    category: 'graphic',
+    name: '手绘高亮标注',
+    description: 'SVG 描边动画画出引导箭头与重点批注框，适合科普画面指认',
+    defaultDurationSeconds: 2.5,
+    width: 720,
+    height: 240,
+    fps: DEFAULT_MOTION_FPS,
+    html: `<div id="wrap" class="wrap">
+  <svg class="svg" viewBox="0 0 720 240" width="720" height="240">
+    <path id="arrow" d="M 80 185 Q 190 95 310 105" fill="none" stroke-width="8" stroke-linecap="round" />
+    <path id="head" d="M 285 88 L 315 106 L 288 126" fill="none" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  </svg>
+  <div id="pill" class="pill"></div>
+</div>`,
+    css: `
+.wrap {
+  position: relative;
+  width: 720px;
+  height: 240px;
+  font-family: "Microsoft YaHei", sans-serif;
+}
+.svg {
+  position: absolute;
+  inset: 0;
+}
+.pill {
+  position: absolute;
+  left: 332px;
+  top: 66px;
+  max-width: 360px;
+  padding: 16px 26px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 3px solid var(--accent);
+  color: #ffffff;
+  font-size: 34px;
+  font-weight: 800;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+}`,
+    script: `window.renderFrame = function (state) {
+  var wrap = document.getElementById('wrap');
+  var arrow = document.getElementById('arrow');
+  var head = document.getElementById('head');
+  var pill = document.getElementById('pill');
+  var accent = state.props.accent || '#38BDF8';
+  wrap.style.setProperty('--accent', accent);
+  arrow.setAttribute('stroke', accent);
+  head.setAttribute('stroke', accent);
+  pill.textContent = state.props.text || '注意这里！';
+  var draw = window.motion.interpolate(state.progress, [0, 0.32], [0, 1], { easing: window.motion.easeOutCubic });
+  var exit = window.motion.interpolate(state.progress, [0.85, 1], [1, 0]);
+  var len = 280;
+  arrow.style.strokeDasharray = String(len);
+  arrow.style.strokeDashoffset = String((1 - draw) * len);
+  var headLen = 90;
+  head.style.strokeDasharray = String(headLen);
+  head.style.strokeDashoffset = String((1 - window.motion.interpolate(state.progress, [0.22, 0.36], [0, 1])) * headLen);
+  var pop = window.motion.spring({ frame: Math.max(0, state.frame - 6), fps: state.fps, config: { stiffness: 170, damping: 14 } });
+  pill.style.opacity = String(Math.min(1, pop * 1.4) * exit);
+  pill.style.transform = 'scale(' + (0.8 + 0.2 * pop).toFixed(4) + ')';
+  wrap.style.opacity = String(exit);
+};`,
+    propSchema: [
+      { key: 'text', label: '标注文字', type: 'text', defaultValue: '注意这里！' },
+      { key: 'accent', label: '箭头高亮色', type: 'color', defaultValue: '#38BDF8' },
+    ],
+  },
+  {
+    id: 'vs-compare',
+    category: 'graphic',
+    name: '双向对比条',
+    description: '误区 vs 正确做法或两组数据动态展开对比卡片',
+    defaultDurationSeconds: 3.5,
+    width: 920,
+    height: 260,
+    fps: DEFAULT_MOTION_FPS,
+    html: `<div id="box" class="box">
+  <div id="left" class="col left"><div id="leftTag" class="tag"></div><div id="leftText" class="text"></div></div>
+  <div class="vs">VS</div>
+  <div id="right" class="col right"><div id="rightTag" class="tag"></div><div id="rightText" class="text"></div></div>
+</div>`,
+    css: `
+.box {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  width: 880px;
+  margin: 22px auto;
+  font-family: "Microsoft YaHei", sans-serif;
+}
+.col {
+  flex: 1;
+  padding: 22px 24px;
+  border-radius: 20px;
+  background: rgba(15, 23, 42, 0.92);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+}
+.left { border: 3px solid var(--left-color); }
+.right { border: 3px solid var(--right-color); }
+.tag {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
+  margin-bottom: 12px;
+}
+.left .tag { background: var(--left-color); }
+.right .tag { background: var(--right-color); }
+.text {
+  font-size: 32px;
+  font-weight: 800;
+  color: #ffffff;
+  line-height: 1.3;
+}
+.vs {
+  align-self: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 24px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}`,
+    script: `window.renderFrame = function (state) {
+  var box = document.getElementById('box');
+  var left = document.getElementById('left');
+  var right = document.getElementById('right');
+  box.style.setProperty('--left-color', state.props.leftColor || '#EF4444');
+  box.style.setProperty('--right-color', state.props.rightColor || '#10B981');
+  document.getElementById('leftTag').textContent = state.props.leftTag || '误区';
+  document.getElementById('leftText').textContent = state.props.leftText || '';
+  document.getElementById('rightTag').textContent = state.props.rightTag || '正确';
+  document.getElementById('rightText').textContent = state.props.rightText || '';
+  var e1 = window.motion.spring({ frame: state.frame, fps: state.fps, config: { stiffness: 150, damping: 15 } });
+  var e2 = window.motion.spring({ frame: Math.max(0, state.frame - 8), fps: state.fps, config: { stiffness: 150, damping: 15 } });
+  var exit = window.motion.interpolate(state.progress, [0.88, 1], [1, 0]);
+  left.style.transform = 'translateX(' + ((1 - e1) * -40).toFixed(2) + 'px)';
+  left.style.opacity = String(Math.min(1, e1 * 1.4));
+  right.style.transform = 'translateX(' + ((1 - e2) * 40).toFixed(2) + 'px)';
+  right.style.opacity = String(Math.min(1, e2 * 1.4));
+  box.style.opacity = String(exit);
+};`,
+    propSchema: [
+      { key: 'leftTag', label: '左侧标签', type: 'text', defaultValue: '常见误区' },
+      { key: 'leftText', label: '左侧内容', type: 'text', defaultValue: '不疼了就自行停药' },
+      { key: 'leftColor', label: '左侧颜色', type: 'color', defaultValue: '#EF4444' },
+      { key: 'rightTag', label: '右侧标签', type: 'text', defaultValue: '正确做法' },
+      { key: 'rightText', label: '右侧内容', type: 'text', defaultValue: '遵医嘱规律服药复查' },
+      { key: 'rightColor', label: '右侧颜色', type: 'color', defaultValue: '#10B981' },
+    ],
+  },
+  {
+    id: 'countdown-pill',
+    category: 'graphic',
+    name: '倒计时胶囊',
+    description: '环形进度倒计时 + 提示语胶囊，适合节奏提醒与悬念钩子',
+    defaultDurationSeconds: 3,
+    width: 520,
+    height: 130,
+    fps: DEFAULT_MOTION_FPS,
+    html: `<div id="pill" class="pill">
+  <svg width="74" height="74" viewBox="0 0 74 74">
+    <circle cx="37" cy="37" r="30" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="7" />
+    <circle id="ring" cx="37" cy="37" r="30" fill="none" stroke-width="7" stroke-linecap="round" transform="rotate(-90 37 37)" />
+    <text id="sec" x="37" y="45" text-anchor="middle" fill="#ffffff" font-size="26" font-weight="800" font-family="Microsoft YaHei, sans-serif">3</text>
+  </svg>
+  <div id="label" class="label"></div>
+</div>`,
+    css: `
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  margin: 18px 20px;
+  padding: 12px 30px 12px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 2px solid var(--accent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.42);
+  font-family: "Microsoft YaHei", sans-serif;
+}
+.label {
+  font-size: 30px;
+  font-weight: 800;
+  color: #ffffff;
+}`,
+    script: `window.renderFrame = function (state) {
+  var pill = document.getElementById('pill');
+  var ring = document.getElementById('ring');
+  var sec = document.getElementById('sec');
+  var label = document.getElementById('label');
+  var accent = state.props.accent || '#38BDF8';
+  pill.style.setProperty('--accent', accent);
+  ring.setAttribute('stroke', accent);
+  label.textContent = state.props.label || '重点马上揭晓';
+  var remaining = Math.max(0, Math.ceil(state.duration - state.time));
+  sec.textContent = String(remaining);
+  var circumference = 2 * Math.PI * 30;
+  ring.style.strokeDasharray = String(circumference);
+  ring.style.strokeDashoffset = String(circumference * state.progress);
+  var enter = window.motion.spring({ frame: state.frame, fps: state.fps, config: { stiffness: 160, damping: 15 } });
+  var exit = window.motion.interpolate(state.progress, [0.9, 1], [1, 0]);
+  pill.style.opacity = String(Math.min(1, enter * 1.4) * exit);
+  pill.style.transform = 'scale(' + (0.85 + 0.15 * enter).toFixed(4) + ')';
+};`,
+    propSchema: [
+      { key: 'label', label: '提示文字', type: 'text', defaultValue: '重点马上揭晓' },
+      { key: 'accent', label: '圆环主色', type: 'color', defaultValue: '#38BDF8' },
+    ],
+  },
+
   // ---------- 动态过场预设 ----------
   {
     id: 'slash-wipe',

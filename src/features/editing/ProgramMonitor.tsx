@@ -31,6 +31,7 @@ import {
 } from './types';
 import {
   SOUND_LEAD_US,
+  activeBlendTransitionAt,
   activeMotionTransitionAt,
   transitionEffectAt,
   transitionWindows,
@@ -210,8 +211,8 @@ export function ProgramMonitor(props: Props) {
   const elements = useRef<Partial<Record<EditTrack, (HTMLMediaElement | null)[]>>>({});
   const slots = useRef<Record<string, Slot[]>>({});
   // 回调和最新数据放在 ref 里，rAF 循环里读取，避免闭包拿到旧值。
-  const latest = useRef({ ...props, hasAnimatedGraphics });
-  latest.current = { ...props, hasAnimatedGraphics };
+  const latest = useRef({ ...props, hasAnimatedGraphics, windows });
+  latest.current = { ...props, hasAnimatedGraphics, windows };
   const urlsRef = useRef(urls);
   urlsRef.current = urls;
   const clock = useRef({ timeUs, wallMs: 0 });
@@ -318,15 +319,68 @@ export function ProgramMonitor(props: Props) {
         }
       }
       const spareIndex = currentIndex === 0 ? 1 : 0;
-      if (upcoming && trackSlots[spareIndex].clipId !== upcoming.id)
+      const blend =
+        track === 'video' && visible === 'video'
+          ? activeBlendTransitionAt(latest.current.windows, currentUs)
+          : undefined;
+      if (blend) {
+        const mainClips = positionedClips(currentClips).filter((item) => item.track === 'video');
+        const leftIdx = mainClips.findIndex((item) => item.id === blend.window.clipId);
+        const leftClip = leftIdx >= 0 ? mainClips[leftIdx] : undefined;
+        const rightClip = leftIdx >= 0 ? mainClips[leftIdx + 1] : undefined;
+        if (leftClip && rightClip) {
+          const companion =
+            current?.clip.id === leftClip.id
+              ? { clip: rightClip, sourceUs: rightClip.inUs }
+              : {
+                  clip: leftClip,
+                  sourceUs: Math.max(
+                    leftClip.inUs,
+                    leftClip.outUs - Math.round(frameSeconds * 1e6),
+                  ),
+                };
+          if (trackSlots[spareIndex].clipId !== companion.clip.id) {
+            assign(track, spareIndex, companion.clip, companion.sourceUs);
+          } else {
+            const spareEl = trackElements[spareIndex];
+            if (
+              spareEl &&
+              Math.abs(spareEl.currentTime - companion.sourceUs / 1e6) > frameSeconds
+            ) {
+              spareEl.currentTime = companion.sourceUs / 1e6;
+            }
+          }
+        }
+      } else if (upcoming && trackSlots[spareIndex].clipId !== upcoming.id) {
         assign(track, spareIndex, upcoming, upcoming.inUs);
+      }
       trackElements.forEach((element, index) => {
         if (!element) return;
         const isCurrent = index === currentIndex && !!current;
         if (isVideoElement(track)) {
-          const shown = isCurrent && track === visible;
+          const isBlendPartner = Boolean(blend && index === spareIndex && trackSlots[index].clipId);
+          const shown = (isCurrent || isBlendPartner) && track === visible;
           element.dataset.visible = String(shown);
           element.style.visibility = shown ? 'visible' : 'hidden';
+          if (track === 'video') {
+            if (blend && shown) {
+              const isLeft = trackSlots[index].clipId === blend.window.clipId;
+              const p = blend.progress;
+              element.style.zIndex = isLeft ? '2' : '3';
+              element.style.opacity = blend.type === 'dissolve' ? (isLeft ? '1' : String(p)) : '1';
+              element.style.clipPath =
+                blend.type === 'wipe' && !isLeft ? `inset(0 0 0 ${(1 - p) * 100}%)` : '';
+              element.style.transform =
+                blend.type === 'slide' ? `translateX(${isLeft ? -p * 100 : (1 - p) * 100}%)` : '';
+            } else {
+              element.style.zIndex = String((VIDEO_TRACKS.indexOf(track as never) + 1) * 2);
+              element.style.opacity = '';
+              element.style.clipPath = '';
+              if (blend === undefined && effect.scale === 1) {
+                element.style.transform = '';
+              }
+            }
+          }
         }
         if (!isCurrent || !current) {
           if (!element.paused) element.pause();

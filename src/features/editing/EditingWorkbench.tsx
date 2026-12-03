@@ -2972,6 +2972,14 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchGraphic}
               onEditCanvas={() => openGraphicCanvas('clip', selectedGraphic)}
+              onShare={() => {
+                const { startUs: _start, endUs: _end, track: _track, ...content } = selectedGraphic;
+                void shareGraphicAsset({
+                  ...content,
+                  id: crypto.randomUUID(),
+                  origin: 'manual',
+                });
+              }}
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除图文')}

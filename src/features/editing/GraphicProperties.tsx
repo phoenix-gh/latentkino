@@ -1,6 +1,6 @@
 import { uiText } from '../../renderer/i18n/text';
 import React, { useEffect, useRef, useState } from 'react';
-import { Heading, MessageSquareText, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
+import { Heading, Library, MessageSquareText, Pencil, Plus, Tag, Trash2, X } from 'lucide-react';
 import { Button } from '../../renderer/ui';
 import { SecondsField } from './PropertyFields';
 import { TimeRangeBar } from './TimeRangeBar';
@@ -57,6 +57,7 @@ export function GraphicProperties<T extends EditableGraphic>({
   busy,
   onChange,
   onEditCanvas,
+  onShare,
   onRemove,
   removeLabel,
   playheadUs,
@@ -67,6 +68,8 @@ export function GraphicProperties<T extends EditableGraphic>({
   busy: boolean;
   onChange: (next: T) => void;
   onEditCanvas: () => void;
+  /** 将当前时间轴图文存入项目共享库，供同项目其他集复用。 */
+  onShare?: () => void;
   onRemove: () => void;
   removeLabel: string;
   /** 当前播放头位置；有时开始、结束旁出现“设为播放头位置”按钮。 */
@@ -333,6 +336,13 @@ export function GraphicProperties<T extends EditableGraphic>({
           canUse={(range) => fitsLines(range.endUs - range.startUs)}
           onChange={(range) => onChange({ ...graphic, ...range })}
         />
+      )}
+
+      {onShare && (
+        <Button small disabled={busy} onClick={onShare}>
+          <Library size={14} aria-hidden="true" />
+          {uiText('存入项目共享')}
+        </Button>
       )}
 
       <button type="button" className="graphic-remove" disabled={busy} onClick={onRemove}>

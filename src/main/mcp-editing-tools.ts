@@ -246,7 +246,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '设置或移除片段转场（内置 / 类 Remotion 动态过场）',
       description:
-        '给 V1 主视频轨上指定 clipId 片段的结尾接缝设置、修改或移除转场（作用在两段视频中间接缝上，不占图文轨、不改变成片总时长）：\n- 内置转场：flash（闪白）/ dip（黑场）/ zoom（推近）；\n- 动态过场：type="motion"，可直接传内置预设 motionPresetId（slash-wipe 斜切光带 / circle-iris 圆形光圈 / split-curtain 双门合拢 / glitch-flash 故障扫描）并搭配 motionProps 调色/方向，也可自定义 motion（HTML/CSS + window.renderFrame(state)），保存时自动渲染透明 WebM 并返回 15%/50%/85% 抽帧图；\n- type 传 null 移除转场；支持配置时长（0.1–3.0 秒）与转场音效（whoosh 嗖 / ding 叮）及音量。\nSet, update, or remove a transition (built-in or Remotion-style animated motion transition / preset) on a V1 video clip seam.',
+        '给 V1 主视频轨上指定 clipId 片段的结尾接缝设置、修改或移除转场（作用在两段视频中间接缝上，不占图文轨、不改变成片总时长）：\n- 内置转场：flash（闪白）/ dip（黑场）/ zoom（推近）/ dissolve（叠化）/ slide（滑动）/ wipe（擦除）；\n- 动态过场：type="motion"，可直接传内置预设 motionPresetId（slash-wipe 斜切光带 / circle-iris 圆形光圈 / split-curtain 双门合拢 / glitch-flash 故障扫描）并搭配 motionProps 调色/方向，也可自定义 motion（HTML/CSS + window.renderFrame(state)），保存时自动渲染透明 WebM 并返回 15%/50%/85% 抽帧图；\n- type 传 null 移除转场；支持配置时长（0.1–3.0 秒）与转场音效（whoosh 嗖 / ding 叮）及音量。\nSet, update, or remove a transition (built-in or Remotion-style animated motion transition / preset) on a V1 video clip seam.',
       inputSchema: setEditTransitionInput.shape,
       annotations: EDITS_CONTENT,
     },

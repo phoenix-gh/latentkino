@@ -1028,6 +1028,37 @@ test(
         durationSeconds: 0.8,
         motion: { name: '圆形光圈', props: { ringColor: '#F59E0B' } },
       });
+
+      // 7. 画面融合转场（dissolve / slide / wipe）：设置后保持总时长不变并能成功导出
+      const currentDoc = editing.get(fixture.video.id).document;
+      const duplicatedClip = {
+        ...currentDoc.clips[0],
+        id: randomUUID(),
+        startUs: currentDoc.clips[0].outUs,
+        transitionOut: undefined,
+      };
+      editing.save({ ...currentDoc, clips: [currentDoc.clips[0], duplicatedClip] });
+      const withDissolve = await agent.setTransition({
+        videoId: fixture.video.id,
+        clipId: firstClip.id,
+        type: 'dissolve',
+        durationSeconds: 0.4,
+      });
+      expect(withDissolve.transition).toMatchObject({ type: 'dissolve', durationSeconds: 0.4 });
+      const blendRender = agent.renderVideo({ videoId: fixture.video.id, purpose: 'export' });
+      let blendStatus = blendRender.output.status;
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const current = openTimeline(agent, fixture.video.id);
+        const output = current.outputs.find((item) => item.id === blendRender.output.id);
+        if (output && output.status !== 'running') {
+          blendStatus = output.status;
+          expect(output.status).toBe('succeeded');
+          expect(output.durationSeconds).toBeCloseTo(2, 1);
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(blendStatus).toBe('succeeded');
     }),
   60000,
 );

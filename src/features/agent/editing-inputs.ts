@@ -533,10 +533,10 @@ export const setEditTransitionInput = editVideoInput.extend({
     .uuid()
     .describe('V1 主视频轨上的片段 ID（来自 get_edit_timeline.tracks 中 video 轨片段 id）'),
   type: z
-    .enum(['flash', 'dip', 'zoom', 'motion'])
+    .enum(['flash', 'dip', 'zoom', 'dissolve', 'slide', 'wipe', 'motion'])
     .nullable()
     .describe(
-      '转场类型：flash（闪白）/ dip（黑场）/ zoom（推近）/ motion（类 Remotion 动态过场，挂在两段视频接缝上全屏覆盖，不占图文轨）；传 null 移除转场',
+      '转场类型：flash（闪白）/ dip（黑场）/ zoom（推近）/ dissolve（叠化）/ slide（滑动）/ wipe（擦除）/ motion（类 Remotion 动态过场，挂在两段视频接缝上全屏覆盖，不占图文轨）；传 null 移除转场',
     ),
   durationSeconds: z
     .number()

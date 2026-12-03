@@ -19,8 +19,16 @@ export const TRANSITION_DEFAULTS: Record<
   flash: { label: '闪白', short: '白', durationUs: 300_000 },
   dip: { label: '黑场', short: '黑', durationUs: 500_000 },
   zoom: { label: '推近', short: '推', durationUs: 300_000 },
+  dissolve: { label: '叠化', short: '叠', durationUs: 500_000 },
+  slide: { label: '滑动', short: '滑', durationUs: 400_000 },
+  wipe: { label: '擦除', short: '擦', durationUs: 400_000 },
   motion: { label: '动效', short: '动', durationUs: 800_000 },
 };
+
+/** 画面融合类转场：导出走 FFmpeg xfade（两端补帧保总时长不变），预览双槽位同步过渡。 */
+export function isBlendTransition(type: TransitionType): type is 'dissolve' | 'slide' | 'wipe' {
+  return type === 'dissolve' || type === 'slide' || type === 'wipe';
+}
 
 export const TRANSITION_SOUNDS: Record<TransitionSound, { label: string }> = {
   whoosh: { label: '嗖' },
@@ -85,13 +93,13 @@ function strengthAt(window: TransitionWindow, timeUs: number) {
   return 1 - (timeUs - window.atUs) / window.afterUs;
 }
 
-/** 某时刻的画面效果：闪白、黑场是一层颜色的透明度，推近是画面缩放；动效转场由透明视频叠加。 */
+/** 某时刻的画面效果：闪白、黑场是一层颜色的透明度，推近是画面缩放；动效与画面融合转场另行处理。 */
 export function transitionEffectAt(
   windows: TransitionWindow[],
   timeUs: number,
 ): { color?: 'white' | 'black'; opacity: number; scale: number } {
   for (const window of windows) {
-    if (window.type === 'motion') continue;
+    if (window.type === 'motion' || isBlendTransition(window.type)) continue;
     const strength = strengthAt(window, timeUs);
     if (strength <= 0) continue;
     const rounded = Math.round(strength * 1000) / 1000;
@@ -99,6 +107,25 @@ export function transitionEffectAt(
     return { color: window.type === 'flash' ? 'white' : 'black', opacity: rounded, scale: 1 };
   }
   return { opacity: 0, scale: 1 };
+}
+
+/** 返回当前时刻正在进行的画面融合转场（叠化 / 滑动 / 擦除）及进度（0–1）。 */
+export function activeBlendTransitionAt(windows: TransitionWindow[], timeUs: number) {
+  for (const window of windows) {
+    if (!isBlendTransition(window.type)) continue;
+    const totalUs = window.beforeUs + window.afterUs;
+    if (totalUs <= 0 || window.afterUs <= 0) continue;
+    const startUs = window.atUs - window.beforeUs;
+    const endUs = window.atUs + window.afterUs;
+    if (timeUs >= startUs && timeUs < endUs) {
+      return {
+        window,
+        type: window.type,
+        progress: Math.min(1, Math.max(0, (timeUs - startUs) / totalUs)),
+      };
+    }
+  }
+  return undefined;
 }
 
 /** 返回当前时刻正在播放的动态过场窗口及其局部偏移时刻（微秒）。 */

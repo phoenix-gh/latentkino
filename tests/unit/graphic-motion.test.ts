@@ -69,7 +69,7 @@ test('MOTION_RUNTIME_SCRIPT exposes deterministic interpolate and spring helpers
 });
 
 test('built-in motion presets are valid and transition presets adapt to landscape/portrait frames', () => {
-  expect(listMotionPresets('graphic')).toHaveLength(4);
+  expect(listMotionPresets('graphic')).toHaveLength(8);
   expect(listMotionPresets('transition')).toHaveLength(4);
   for (const preset of MOTION_PRESETS) {
     const motion = createMotionFromPreset(preset.id);

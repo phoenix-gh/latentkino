@@ -25,6 +25,7 @@ import {
   MAX_TRANSITION_US,
   MIN_TRANSITION_US,
   SOUND_LEAD_US,
+  isBlendTransition,
   transitionWindows,
 } from './transitions';
 import { clipTransitionFilters } from './transition-render';
@@ -244,7 +245,7 @@ const clipSchema = z.object({
   note: z.object(noteLabelShape).optional(),
   transitionOut: z
     .object({
-      type: z.enum(['flash', 'dip', 'zoom', 'motion']),
+      type: z.enum(['flash', 'dip', 'zoom', 'dissolve', 'slide', 'wipe', 'motion']),
       durationUs: micros,
       sound: z.enum(['whoosh', 'ding']).optional(),
       soundVolume: z.number().min(0).max(1).optional(),
@@ -2360,18 +2361,61 @@ export class EditingService {
             : `anullsrc=r=48000:cl=stereo,atrim=duration=${length},asetpts=PTS-STARTPTS[a${i}]`,
         );
       });
-      const segments = videos.map((_, i) => `[v${i}][a${i}]`);
+      const videoLengths = videos.map((c) => Math.round((clipLengthUs(c) / 1e6) * fps) / fps);
+      const hasBlendTransition = videos.some((c, i) => {
+        if (i >= videos.length - 1) return false;
+        const win = windows.find((window) => window.clipId === c.id);
+        return Boolean(win && isBlendTransition(win.type) && win.beforeUs > 0 && win.afterUs > 0);
+      });
+      const mainVideoOut = overlays.length ? 'base' : 'video';
       if (padLength > 0) {
         filters.push(
           `color=c=black:s=${width}x${height}:r=${fps}:d=${padLength},setsar=1,format=yuv420p[vpad]`,
           `anullsrc=r=48000:cl=stereo,atrim=duration=${padLength},aformat=sample_fmts=fltp:channel_layouts=stereo[apad]`,
         );
-        segments.push('[vpad][apad]');
       }
-      filters.push(
-        segments.join('') +
-          `concat=n=${segments.length}:v=1:a=1[${overlays.length ? 'base' : 'video'}][original]`,
-      );
+      if (!hasBlendTransition) {
+        const segments = videos.map((_, i) => `[v${i}][a${i}]`);
+        if (padLength > 0) segments.push('[vpad][apad]');
+        filters.push(
+          segments.join('') + `concat=n=${segments.length}:v=1:a=1[${mainVideoOut}][original]`,
+        );
+      } else {
+        // 音频按原段拼接，保持总时长与字幕/配乐完全对齐。
+        const audioSegments = videos.map((_, i) => `[a${i}]`);
+        if (padLength > 0) audioSegments.push('[apad]');
+        filters.push(audioSegments.join('') + `concat=n=${audioSegments.length}:v=0:a=1[original]`);
+        // 视频段遇到叠化/滑动/擦除时，两端各克隆补齐半程再做 xfade，总时长精确不变。
+        const xfadeMap = { dissolve: 'fade', slide: 'slideleft', wipe: 'wipeleft' } as const;
+        let currentLabel = 'v0';
+        let cumulativeSeconds = videoLengths[0] ?? 0;
+        for (let i = 1; i < videos.length; i++) {
+          const nextLabel = i === videos.length - 1 && padLength <= 0 ? mainVideoOut : `vc${i}`;
+          const seam = windows.find((window) => window.clipId === videos[i - 1].id);
+          if (seam && isBlendTransition(seam.type) && seam.beforeUs > 0 && seam.afterUs > 0) {
+            const beforeSec = Number((seam.beforeUs / 1e6).toFixed(3));
+            const afterSec = Number((seam.afterUs / 1e6).toFixed(3));
+            const totalTransitionSec = Number((beforeSec + afterSec).toFixed(3));
+            const offsetSec = Number(Math.max(0, cumulativeSeconds - beforeSec).toFixed(3));
+            const leftPad = `xfl${i}`;
+            const rightPad = `xfr${i}`;
+            filters.push(
+              `[${currentLabel}]tpad=stop_mode=clone:stop_duration=${afterSec},format=yuv420p[${leftPad}]`,
+              `[v${i}]tpad=start_mode=clone:start_duration=${beforeSec},format=yuv420p[${rightPad}]`,
+              `[${leftPad}][${rightPad}]xfade=transition=${xfadeMap[seam.type]}:duration=${totalTransitionSec}:offset=${offsetSec},format=yuv420p[${nextLabel}]`,
+            );
+          } else {
+            filters.push(`[${currentLabel}][v${i}]concat=n=2:v=1:a=0,format=yuv420p[${nextLabel}]`);
+          }
+          currentLabel = nextLabel;
+          cumulativeSeconds += videoLengths[i];
+        }
+        if (padLength > 0) {
+          filters.push(`[${currentLabel}][vpad]concat=n=2:v=1:a=0,format=yuv420p[${mainVideoOut}]`);
+        } else if (videos.length === 1) {
+          filters.push(`[${currentLabel}]copy[${mainVideoOut}]`);
+        }
+      }
       // 上层画面只在自己的时段内盖住下层；超出成片结尾的部分由 -t 截掉。
       // 上层原声只在音量大于 0 且素材有音轨时参与混音，写法与音轨片段一致。
       const mixInputs: string[] = [];
