@@ -40,6 +40,12 @@ import {
   type GraphicCanvas,
 } from '../editing/graphic-canvas';
 import {
+  graphicMotionSchema,
+  motionRenderHash,
+  resolvedMotionProps,
+  type GraphicMotion,
+} from '../editing/graphic-motion';
+import {
   DEFAULT_IMAGE_SCALE,
   MIN_GRAPHIC_US,
   defaultPosition,
@@ -54,6 +60,7 @@ import {
   type SharedGraphicAsset,
 } from '../editing/graphics';
 import { wrapText } from '../editing/graphics-measure';
+import { DEFAULT_SOUND_VOLUME, TRANSITION_DEFAULTS } from '../editing/transitions';
 import {
   AUDIO_TRACKS,
   VIDEO_TRACKS,
@@ -75,6 +82,7 @@ import {
   removeEditGraphicInput,
   renderVideoInput,
   saveEditGraphicInput,
+  setEditTransitionInput,
   updateEditSettingsInput,
 } from './editing-inputs';
 
@@ -543,41 +551,46 @@ export class AgentEditingService {
   }
 
   /**
-   * 预处理图文保存请求：校验输入、解析目标图文形态（文字图文、普通图片图文或子画布图文）。
-   * 仅当子画布内容需要重新渲染为透明 PNG 时返回 needsRender=true 与待渲染的 GraphicCanvas。
+   * 预处理图文保存请求：校验输入、解析目标图文形态（文字图文、普通图片图文、子画布图文或动态图文）。
+   * 仅当子画布或动态图文需要重新渲染时返回 needsRender=true 与对应渲染输入。
    */
   prepareGraphic(raw: unknown) {
     const input = saveEditGraphicInput.parse(raw);
     const state = this.requireTimeline(input.videoId);
     const resolved = this.resolveGraphicDraft(state, input);
     if (resolved.kind === 'canvas') {
-      return { needsRender: resolved.needsRender, canvas: resolved.canvas };
+      return {
+        needsRender: resolved.needsRender,
+        renderKind: 'canvas' as const,
+        canvas: resolved.canvas,
+      };
+    }
+    if (resolved.kind === 'motion') {
+      return {
+        needsRender: resolved.needsRender,
+        renderKind: 'motion' as const,
+        motion: resolved.motion,
+        durationSeconds: (resolved.endUs - resolved.startUs) / 1e6,
+      };
     }
     return { needsRender: false as const };
   }
 
   /**
    * 在剪辑时间轴上新增或更新图文，完整支持文字图文（card / corner / title）、
-   * 普通图片图文与子画布图文的全部属性编辑。新建时默认从 0 秒铺满整集时长。
+   * 普通图片图文、子画布图文与类 Remotion 动态图文的全部属性编辑。
    */
   async saveGraphic(raw: unknown) {
     const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const dataUrl = record.dataUrl;
+    const motionVideoPath = record.motionVideoPath;
+    const posterDataUrl = record.posterDataUrl;
     const input = saveEditGraphicInput.parse(raw);
     const state = this.requireTimeline(input.videoId);
     const resolved = this.resolveGraphicDraft(state, input);
     const document = state.document;
-    const totalUs = programDuration(document.clips);
     const existing = resolved.existing;
-    const startUs =
-      input.startSeconds !== undefined
-        ? Math.round(input.startSeconds * 1_000_000)
-        : (existing?.startUs ?? 0);
-    const defaultEndUs = existing?.endUs ?? (totalUs > startUs ? totalUs : startUs + 5_000_000);
-    const endUs =
-      input.endSeconds !== undefined ? Math.round(input.endSeconds * 1_000_000) : defaultEndUs;
-    assert(endUs > startUs, 'INVALID_GRAPHIC', '图文结束时间必须大于开始时间。');
-    assert(endUs - startUs >= MIN_GRAPHIC_US, 'INVALID_GRAPHIC', '图文的显示时长不能短于 0.5 秒。');
+    const { startUs, endUs } = resolved;
     const track = input.track ?? resolved.baseTrack;
     const placement = resolveGraphicPlacement(
       input,
@@ -587,7 +600,56 @@ export class AgentEditingService {
     );
 
     let graphic: EditGraphic;
-    if (resolved.kind === 'canvas') {
+    if (resolved.kind === 'motion') {
+      let image: GraphicImage;
+      let videoFileId: string;
+      if (resolved.needsRender) {
+        assert(
+          typeof motionVideoPath === 'string' &&
+            motionVideoPath.length > 0 &&
+            typeof posterDataUrl === 'string' &&
+            posterDataUrl.length > 0,
+          'INVALID_MEDIA',
+          '缺少动态图文渲染结果。',
+        );
+        const savedMotion = await this.editing.saveGraphicMotion({
+          videoId: input.videoId,
+          motion: resolved.motion,
+          videoPath: motionVideoPath,
+          posterDataUrl,
+        });
+        image = savedMotion.image;
+        videoFileId = savedMotion.videoFileId;
+      } else {
+        assert(
+          resolved.base?.image && resolved.base?.motion?.videoFileId,
+          'INVALID_MEDIA',
+          '现有动态图文缺少预渲染资产。',
+        );
+        image = resolved.base.image;
+        videoFileId = resolved.base.motion.videoFileId;
+      }
+      const opacity =
+        input.opacity === null ? undefined : (input.opacity ?? resolved.base?.opacity);
+      graphic = {
+        id: existing?.id ?? randomUUID(),
+        startUs,
+        endUs,
+        track,
+        template: 'image',
+        ...(placement.position !== undefined ? { position: placement.position } : {}),
+        ...(placement.center !== undefined ? { center: placement.center } : {}),
+        canvasScale: input.canvasScale ?? resolved.base?.canvasScale ?? 0.8,
+        ...(opacity !== undefined ? { opacity } : {}),
+        motion: {
+          ...resolved.motion,
+          videoFileId,
+          renderHash: resolved.renderHash,
+        },
+        image,
+        lines: [],
+      };
+    } else if (resolved.kind === 'canvas') {
       let image: GraphicImage;
       if (resolved.needsRender) {
         assert(
@@ -710,6 +772,192 @@ export class AgentEditingService {
     };
   }
 
+  /** 预处理片段转场请求：仅当 type=motion 且动态过场内容/时长变化时返回 needsRender=true。 */
+  prepareTransition(raw: unknown) {
+    const input = setEditTransitionInput.parse(raw);
+    const state = this.requireTimeline(input.videoId);
+    const resolved = this.resolveTransitionDraft(state.document, input);
+    if (resolved.kind === 'motion') {
+      return {
+        needsRender: resolved.needsRender,
+        motion: resolved.motion,
+        durationSeconds: resolved.durationUs / 1e6,
+      };
+    }
+    return { needsRender: false as const };
+  }
+
+  /** 给 V1 主视频轨上的片段设置、修改或移除转场（含内置转场与类 Remotion 动态过场）。 */
+  async setTransition(raw: unknown) {
+    const record = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+    const motionVideoPath = record.motionVideoPath;
+    const posterDataUrl = record.posterDataUrl;
+    const input = setEditTransitionInput.parse(raw);
+    const state = this.requireTimeline(input.videoId);
+    const document = state.document;
+    const resolved = this.resolveTransitionDraft(document, input);
+
+    let nextTransitionOut: EditClip['transitionOut'];
+    if (resolved.kind === 'remove') {
+      nextTransitionOut = undefined;
+    } else if (resolved.kind === 'builtin') {
+      nextTransitionOut = {
+        type: resolved.type,
+        durationUs: resolved.durationUs,
+        ...(resolved.sound ? { sound: resolved.sound, soundVolume: resolved.soundVolume } : {}),
+      };
+    } else {
+      let videoFileId: string;
+      let posterFileId: string | undefined;
+      if (resolved.needsRender) {
+        assert(
+          typeof motionVideoPath === 'string' &&
+            motionVideoPath.length > 0 &&
+            typeof posterDataUrl === 'string' &&
+            posterDataUrl.length > 0,
+          'INVALID_MEDIA',
+          '缺少动态过场渲染结果。',
+        );
+        const savedMotion = await this.editing.saveGraphicMotion({
+          videoId: input.videoId,
+          motion: resolved.motion,
+          videoPath: motionVideoPath,
+          posterDataUrl,
+        });
+        videoFileId = savedMotion.videoFileId;
+        posterFileId = savedMotion.image.fileId;
+      } else {
+        assert(
+          resolved.previous?.motion?.videoFileId,
+          'INVALID_MEDIA',
+          '现有动态过场缺少预渲染视频。',
+        );
+        videoFileId = resolved.previous.motion.videoFileId;
+        posterFileId = resolved.previous.posterFileId;
+      }
+      nextTransitionOut = {
+        type: 'motion',
+        durationUs: resolved.durationUs,
+        ...(resolved.sound ? { sound: resolved.sound, soundVolume: resolved.soundVolume } : {}),
+        motion: {
+          ...resolved.motion,
+          videoFileId,
+          renderHash: resolved.renderHash,
+        },
+        ...(posterFileId ? { posterFileId } : {}),
+      };
+    }
+
+    const nextClips = document.clips.map((clip) => {
+      if (clip.id !== resolved.targetClip.id) return clip;
+      const { transitionOut: _previous, ...rest } = clip;
+      return nextTransitionOut ? { ...rest, transitionOut: nextTransitionOut } : rest;
+    });
+    const saved = this.editing.save({ ...document, clips: nextClips });
+    const savedClip =
+      saved.clips.find((clip) => clip.id === resolved.targetClip.id) ?? resolved.targetClip;
+    return {
+      videoId: input.videoId,
+      revision: saved.revision,
+      clipId: savedClip.id,
+      transition: savedClip.transitionOut
+        ? {
+            type: savedClip.transitionOut.type,
+            durationSeconds: seconds(savedClip.transitionOut.durationUs),
+            ...(savedClip.transitionOut.sound
+              ? {
+                  sound: savedClip.transitionOut.sound,
+                  soundVolume: savedClip.transitionOut.soundVolume ?? DEFAULT_SOUND_VOLUME,
+                }
+              : {}),
+            ...(savedClip.transitionOut.motion
+              ? {
+                  motion: {
+                    name: savedClip.transitionOut.motion.name,
+                    width: savedClip.transitionOut.motion.width,
+                    height: savedClip.transitionOut.motion.height,
+                    fps: savedClip.transitionOut.motion.fps,
+                    props: resolvedMotionProps(savedClip.transitionOut.motion),
+                    ...(savedClip.transitionOut.motion.videoFileId
+                      ? { videoFileId: savedClip.transitionOut.motion.videoFileId }
+                      : {}),
+                  },
+                }
+              : {}),
+          }
+        : null,
+    };
+  }
+
+  private resolveTransitionDraft(
+    document: EditDocument,
+    input: ReturnType<typeof setEditTransitionInput.parse>,
+  ) {
+    const targetClip = document.clips.find((clip) => clip.id === input.clipId);
+    assert(targetClip, 'NOT_FOUND', '时间轴上找不到指定片段。');
+    assert(targetClip.track === 'video', 'INVALID_TRACK', '只有 V1 主视频轨的片段支持设置转场。');
+    const previous = targetClip.transitionOut;
+    if (input.type === null) {
+      return { kind: 'remove' as const, targetClip };
+    }
+    const durationUs =
+      input.durationSeconds !== undefined
+        ? Math.round(input.durationSeconds * 1_000_000)
+        : previous?.type === input.type
+          ? previous.durationUs
+          : TRANSITION_DEFAULTS[input.type].durationUs;
+    const sound = input.sound === null ? undefined : (input.sound ?? previous?.sound);
+    const soundVolume = sound
+      ? (input.soundVolume ?? previous?.soundVolume ?? DEFAULT_SOUND_VOLUME)
+      : undefined;
+
+    if (input.type !== 'motion') {
+      assert(
+        !input.motion && !input.motionPatch && !input.motionProps,
+        'INVALID_INPUT',
+        '只有 type=motion 的动态过场支持 motion、motionPatch 或 motionProps。',
+      );
+      return {
+        kind: 'builtin' as const,
+        targetClip,
+        type: input.type,
+        durationUs,
+        sound,
+        soundVolume,
+      };
+    }
+
+    const sourceMotion = input.motion ?? previous?.motion;
+    assert(sourceMotion, 'MISSING_INPUT', '设置动态过场（type=motion）时请提供 motion 定义。');
+    const hasMotionEdits = Boolean(input.motionPatch || input.motionProps);
+    const mergedMotion = graphicMotionSchema.parse({
+      ...sourceMotion,
+      ...(input.motionPatch ?? {}),
+      ...(input.motionProps
+        ? { props: { ...(sourceMotion.props ?? {}), ...input.motionProps } }
+        : {}),
+      videoFileId: undefined,
+      renderHash: undefined,
+    });
+    const renderHash = motionRenderHash(mergedMotion, durationUs);
+    const canReuseRendered =
+      Boolean(previous?.type === 'motion' && previous.motion?.videoFileId) &&
+      previous?.motion?.renderHash === renderHash &&
+      !input.motion &&
+      !hasMotionEdits;
+    return {
+      kind: 'motion' as const,
+      targetClip,
+      previous,
+      durationUs,
+      sound,
+      soundVolume,
+      motion: mergedMotion,
+      renderHash,
+      needsRender: !canReuseRendered,
+    };
+  }
+
   private resolveGraphicDraft(
     state: EditingState,
     input: SaveEditGraphicInput,
@@ -723,12 +971,15 @@ export class AgentEditingService {
       Number(Boolean(input.copyFrom)) +
       Number(Boolean(input.sharedGraphicId)) +
       Number(Boolean(input.canvas)) +
+      Number(Boolean(input.motion)) +
       Number(Boolean(input.imagePath));
     assert(
       sourceCount <= 1,
       'INVALID_INPUT',
-      'copyFrom、sharedGraphicId、canvas 与 imagePath 不能同时传入。',
+      'copyFrom、sharedGraphicId、canvas、motion 与 imagePath 不能同时传入。',
     );
+
+    const { startUs, endUs } = resolveGraphicTimeRange(document, existing, input);
 
     let base: GraphicContent | undefined;
     let baseTrack = existing?.track ?? 1;
@@ -763,6 +1014,7 @@ export class AgentEditingService {
     }
 
     const hasCanvasEdits = Boolean(input.canvasPatch || input.layerUpdates || input.addLayers);
+    const hasMotionEdits = Boolean(input.motionPatch || input.motionProps);
     const hasTextEdits =
       input.lines !== undefined ||
       input.font !== undefined ||
@@ -771,6 +1023,58 @@ export class AgentEditingService {
       input.textColor !== undefined ||
       input.backgroundOpacity !== undefined;
     const wantsTextTemplate = Boolean(input.template && input.template !== 'image');
+
+    const isMotionTarget =
+      Boolean(input.motion) ||
+      (!input.canvas &&
+        !input.imagePath &&
+        !input.lines &&
+        !wantsTextTemplate &&
+        Boolean(base?.motion));
+    if (isMotionTarget) {
+      assert(!wantsTextTemplate, 'INVALID_INPUT', '动态图文的 template 必须为 image。');
+      assert(
+        !hasCanvasEdits,
+        'INVALID_INPUT',
+        '动态图文不支持 canvasPatch、layerUpdates 或 addLayers，请使用 motion、motionPatch 或 motionProps。',
+      );
+      assert(
+        !hasTextEdits,
+        'INVALID_INPUT',
+        '动态图文不支持 lines、font、color 等文字图文属性，请通过 motionProps 或 motionPatch 编辑。',
+      );
+      const sourceMotion = input.motion ?? base?.motion;
+      assert(sourceMotion, 'MISSING_INPUT', '缺少动态图文定义。');
+      const mergedMotion = graphicMotionSchema.parse({
+        ...sourceMotion,
+        ...(input.motionPatch ?? {}),
+        ...(input.motionProps
+          ? { props: { ...(sourceMotion.props ?? {}), ...input.motionProps } }
+          : {}),
+        videoFileId: undefined,
+        renderHash: undefined,
+      });
+      const renderHash = motionRenderHash(mergedMotion, endUs - startUs);
+      const canReuseRendered =
+        Boolean(base?.motion?.videoFileId && base?.image) &&
+        base?.motion?.renderHash === renderHash &&
+        !input.motion &&
+        !hasMotionEdits;
+      return {
+        kind: 'motion',
+        template: 'image',
+        existing,
+        base,
+        baseTrack,
+        startUs,
+        endUs,
+        motion: mergedMotion,
+        renderHash,
+        needsRender: !canReuseRendered,
+      };
+    }
+
+    assert(!hasMotionEdits, 'INVALID_INPUT', '只有动态图文支持 motionPatch 或 motionProps。');
 
     const isCanvasTarget =
       Boolean(input.canvas) ||
@@ -794,6 +1098,8 @@ export class AgentEditingService {
         existing,
         base,
         baseTrack,
+        startUs,
+        endUs,
         canvas: parsedCanvas,
         needsRender,
       };
@@ -807,7 +1113,11 @@ export class AgentEditingService {
 
     const isImageTarget =
       Boolean(input.imagePath) ||
-      (!input.lines && !wantsTextTemplate && base?.template === 'image' && !base.canvas);
+      (!input.lines &&
+        !wantsTextTemplate &&
+        base?.template === 'image' &&
+        !base.canvas &&
+        !base.motion);
     if (isImageTarget) {
       assert(
         !wantsTextTemplate,
@@ -826,6 +1136,8 @@ export class AgentEditingService {
         existing,
         base,
         baseTrack,
+        startUs,
+        endUs,
         image: base?.image,
       };
     }
@@ -851,7 +1163,7 @@ export class AgentEditingService {
     assert(
       rawLines && rawLines.some((line) => line.text.trim()),
       'MISSING_INPUT',
-      '新建图文请提供 lines（文字图文）、imagePath（图片图文）、canvas（子画布图文）、copyFrom 或 sharedGraphicId；文字图文至少需要一行非空文字。',
+      '新建图文请提供 lines（文字图文）、imagePath（图片图文）、canvas（子画布图文）、motion（动态图文）、copyFrom 或 sharedGraphicId；文字图文至少需要一行非空文字。',
     );
     return {
       kind: 'text',
@@ -859,6 +1171,8 @@ export class AgentEditingService {
       existing,
       base,
       baseTrack,
+      startUs,
+      endUs,
       lines: rawLines,
     };
   }
@@ -1151,11 +1465,25 @@ type SaveEditGraphicInput = ReturnType<typeof saveEditGraphicInput.parse>;
 
 type ResolvedGraphicDraft =
   | {
+      kind: 'motion';
+      template: 'image';
+      existing?: EditGraphic;
+      base?: GraphicContent;
+      baseTrack: number;
+      startUs: number;
+      endUs: number;
+      motion: GraphicMotion;
+      renderHash: string;
+      needsRender: boolean;
+    }
+  | {
       kind: 'canvas';
       template: 'image';
       existing?: EditGraphic;
       base?: GraphicContent;
       baseTrack: number;
+      startUs: number;
+      endUs: number;
       canvas: GraphicCanvas;
       needsRender: boolean;
     }
@@ -1165,6 +1493,8 @@ type ResolvedGraphicDraft =
       existing?: EditGraphic;
       base?: GraphicContent;
       baseTrack: number;
+      startUs: number;
+      endUs: number;
       image?: GraphicImage;
     }
   | {
@@ -1173,8 +1503,29 @@ type ResolvedGraphicDraft =
       existing?: EditGraphic;
       base?: GraphicContent;
       baseTrack: number;
+      startUs: number;
+      endUs: number;
       lines: GraphicLine[];
     };
+
+/** 解析图文起止时间；新建默认从 0 秒铺满整集时长。 */
+function resolveGraphicTimeRange(
+  document: EditDocument,
+  existing: EditGraphic | undefined,
+  input: SaveEditGraphicInput,
+) {
+  const totalUs = programDuration(document.clips);
+  const startUs =
+    input.startSeconds !== undefined
+      ? Math.round(input.startSeconds * 1_000_000)
+      : (existing?.startUs ?? 0);
+  const defaultEndUs = existing?.endUs ?? (totalUs > startUs ? totalUs : startUs + 5_000_000);
+  const endUs =
+    input.endSeconds !== undefined ? Math.round(input.endSeconds * 1_000_000) : defaultEndUs;
+  assert(endUs > startUs, 'INVALID_GRAPHIC', '图文结束时间必须大于开始时间。');
+  assert(endUs - startUs >= MIN_GRAPHIC_US, 'INVALID_GRAPHIC', '图文的显示时长不能短于 0.5 秒。');
+  return { startUs, endUs };
+}
 
 /**
  * 解析图文在画面中的摆放方式（position 预设与自定义 center）。
@@ -1186,7 +1537,8 @@ function resolveGraphicPlacement(
   kind: ResolvedGraphicDraft['kind'],
   template: GraphicTemplate,
 ) {
-  const defaultPos: GraphicPosition = kind === 'canvas' ? 'top-left' : defaultPosition(template);
+  const defaultPos: GraphicPosition =
+    kind === 'motion' ? 'center' : kind === 'canvas' ? 'top-left' : defaultPosition(template);
   if (input.center === null) {
     return {
       position: input.position ?? base?.position ?? defaultPos,
@@ -1377,7 +1729,12 @@ function applyGraphicCanvasEdits(
 function graphicContentSummary(content: GraphicContent) {
   const isImage = content.template === 'image';
   return {
-    name: content.canvas?.name ?? content.image?.name ?? content.lines?.[0]?.text ?? '图文',
+    name:
+      content.motion?.name ??
+      content.canvas?.name ??
+      content.image?.name ??
+      content.lines?.[0]?.text ??
+      '图文',
     template: content.template,
     ...(content.position !== undefined ? { position: content.position } : {}),
     ...(content.center !== undefined ? { center: content.center } : {}),
@@ -1393,6 +1750,20 @@ function graphicContentSummary(content: GraphicContent) {
         }
       : {}),
     ...(isImage && content.canvas ? { canvas: content.canvas } : {}),
+    ...(isImage && content.motion
+      ? {
+          motion: {
+            name: content.motion.name,
+            width: content.motion.width,
+            height: content.motion.height,
+            fps: content.motion.fps,
+            ...(content.motion.propSchema?.length ? { propSchema: content.motion.propSchema } : {}),
+            props: resolvedMotionProps(content.motion),
+            ...(content.motion.assets ? { assets: content.motion.assets } : {}),
+            ...(content.motion.videoFileId ? { videoFileId: content.motion.videoFileId } : {}),
+          },
+        }
+      : {}),
     ...(!isImage
       ? {
           lines: content.lines.map((line) => ({

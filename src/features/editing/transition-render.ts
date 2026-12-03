@@ -59,11 +59,11 @@ export function clipTransitionFilters(input: {
       `zoompan=z='${factor}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${width}x${height}:fps=${fps},setsar=1`,
     );
   }
-  if (before && before.type !== 'zoom' && headSeconds)
+  if (before && before.type !== 'zoom' && before.type !== 'motion' && headSeconds)
     video.push(
       `fade=t=in:st=0:d=${headSeconds}:color=${before.type === 'flash' ? 'white' : 'black'}`,
     );
-  if (after && after.type !== 'zoom' && tailSeconds)
+  if (after && after.type !== 'zoom' && after.type !== 'motion' && tailSeconds)
     video.push(
       `fade=t=out:st=${trim(lengthSeconds - tailSeconds)}:d=${tailSeconds}:color=${after.type === 'flash' ? 'white' : 'black'}`,
     );

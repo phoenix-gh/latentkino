@@ -2,6 +2,8 @@ import type { Routes } from '../runner/router';
 import type { Result } from './domain';
 import type { DesktopApi } from './desktop-dialogs';
 import type { AgentConnectionApi } from './agent-connection';
+import type { GraphicImage } from '../features/editing/graphics';
+import type { GraphicMotion } from '../features/editing/graphic-motion';
 type Facade<T> = {
   [K in keyof T]: T[K] extends (...args: infer A) => infer R
     ? (...args: A) => Promise<Result<Awaited<R>>>
@@ -11,6 +13,12 @@ export type StudioApi = Facade<Routes> & {
   subscribe(listener: (event: any) => void): () => void;
   desktop: DesktopApi;
   agentConnection: AgentConnectionApi;
+  renderGraphicMotion(input: {
+    videoId: string;
+    motion: GraphicMotion;
+    durationSeconds: number;
+    sessionId?: string;
+  }): Promise<Result<{ image: GraphicImage; videoFileId: string; renderHash: string }>>;
 };
 export const API_METHODS = {
   agent: [
@@ -69,6 +77,8 @@ export const API_METHODS = {
     'prepareEditGraphic',
     'saveEditGraphic',
     'removeEditGraphic',
+    'prepareEditTransition',
+    'setEditTransition',
     'getPublishPackage',
     'designPlatformCover',
     'generateCoverImage',
@@ -202,6 +212,7 @@ export const API_METHODS = {
     'copySharedImage',
     'graphicImagePlayback',
     'saveGraphicCanvas',
+    'saveGraphicMotion',
     'updateGraphicDraft',
     'removeSharedGraphicAsset',
     'importGraphicImage',

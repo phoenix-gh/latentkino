@@ -303,6 +303,8 @@ export function createRouter(
       prepareEditGraphic: (input: unknown) => agentEditing.prepareGraphic(input),
       saveEditGraphic: (input: unknown) => agentEditing.saveGraphic(input),
       removeEditGraphic: (input: unknown) => agentEditing.removeGraphic(input),
+      prepareEditTransition: (input: unknown) => agentEditing.prepareTransition(input),
+      setEditTransition: (input: unknown) => agentEditing.setTransition(input),
       getPublishPackage: (input: unknown) => agentPublish.getPackage(input),
       designPlatformCover: (input: unknown) => agentPublish.designCover(input),
       generateCoverImage: (input: unknown) => agentPublish.generateCoverImage(input),
@@ -623,6 +625,10 @@ export function createRouter(
       saveGraphicCanvas: (input: Parameters<EditingService['saveGraphicCanvas']>[0]) =>
         media.withExclusiveAccess(() =>
           editing.saveGraphicCanvas({ ...input, videoId: id(input.videoId) }),
+        ),
+      saveGraphicMotion: (input: Parameters<EditingService['saveGraphicMotion']>[0]) =>
+        media.withExclusiveAccess(() =>
+          editing.saveGraphicMotion({ ...input, videoId: id(input.videoId) }),
         ),
       importGraphicImage: (input: Parameters<EditingService['importGraphicImage']>[0]) =>
         editing.importGraphicImage({ ...input, videoId: id(input.videoId) }),

@@ -10,6 +10,7 @@ import {
   type TransitionSound,
   type TransitionType,
 } from './types';
+import type { GraphicMotion } from './graphic-motion';
 
 export const TRANSITION_DEFAULTS: Record<
   TransitionType,
@@ -18,6 +19,7 @@ export const TRANSITION_DEFAULTS: Record<
   flash: { label: '闪白', short: '白', durationUs: 300_000 },
   dip: { label: '黑场', short: '黑', durationUs: 500_000 },
   zoom: { label: '推近', short: '推', durationUs: 300_000 },
+  motion: { label: '动效', short: '动', durationUs: 800_000 },
 };
 
 export const TRANSITION_SOUNDS: Record<TransitionSound, { label: string }> = {
@@ -26,7 +28,7 @@ export const TRANSITION_SOUNDS: Record<TransitionSound, { label: string }> = {
 };
 
 export const MIN_TRANSITION_US = 100_000;
-export const MAX_TRANSITION_US = 1_000_000;
+export const MAX_TRANSITION_US = 3_000_000;
 // 推近转场在接缝处放大到的倍数。
 export const ZOOM_SCALE = 1.15;
 // 音效在接缝前多久开始，让声音的高潮落在切换的瞬间。
@@ -43,6 +45,8 @@ export interface TransitionWindow {
   afterUs: number;
   sound?: TransitionSound;
   soundVolume: number;
+  motion?: GraphicMotion;
+  posterFileId?: string;
 }
 
 /** V1 上每个转场的窗口，按时间顺序。每侧半程不超过该侧片段长度的一半，两侧转场不会叠在一起。 */
@@ -64,6 +68,8 @@ export function transitionWindows(clips: EditClip[]): TransitionWindow[] {
       soundVolume: transition.soundVolume ?? DEFAULT_SOUND_VOLUME,
     };
     if (transition.sound) window.sound = transition.sound;
+    if (transition.motion) window.motion = transition.motion;
+    if (transition.posterFileId) window.posterFileId = transition.posterFileId;
     windows.push(window);
   }
   return windows;
@@ -79,12 +85,13 @@ function strengthAt(window: TransitionWindow, timeUs: number) {
   return 1 - (timeUs - window.atUs) / window.afterUs;
 }
 
-/** 某时刻的画面效果：闪白、黑场是一层颜色的透明度，推近是画面缩放。 */
+/** 某时刻的画面效果：闪白、黑场是一层颜色的透明度，推近是画面缩放；动效转场由透明视频叠加。 */
 export function transitionEffectAt(
   windows: TransitionWindow[],
   timeUs: number,
 ): { color?: 'white' | 'black'; opacity: number; scale: number } {
   for (const window of windows) {
+    if (window.type === 'motion') continue;
     const strength = strengthAt(window, timeUs);
     if (strength <= 0) continue;
     const rounded = Math.round(strength * 1000) / 1000;
@@ -92,4 +99,22 @@ export function transitionEffectAt(
     return { color: window.type === 'flash' ? 'white' : 'black', opacity: rounded, scale: 1 };
   }
   return { opacity: 0, scale: 1 };
+}
+
+/** 返回当前时刻正在播放的动态过场窗口及其局部偏移时刻（微秒）。 */
+export function activeMotionTransitionAt(windows: TransitionWindow[], timeUs: number) {
+  for (const window of windows) {
+    if (window.type !== 'motion' || !window.motion?.videoFileId) continue;
+    const startUs = window.atUs - window.beforeUs;
+    const endUs = window.atUs + window.afterUs;
+    if (timeUs >= startUs && timeUs < endUs) {
+      return {
+        window,
+        startUs,
+        endUs,
+        localUs: Math.max(0, timeUs - startUs),
+      };
+    }
+  }
+  return undefined;
 }

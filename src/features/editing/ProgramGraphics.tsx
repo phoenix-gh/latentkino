@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { mediaUrl } from '../../renderer/ui';
+import { MotionGraphicStage } from './MotionGraphicStage';
 import { TimelineImage } from './TimelineImage';
 import {
   GRAPHIC_FADE_IN_MS,
@@ -23,6 +24,8 @@ export function ProgramGraphics({
   width,
   height,
   durationUs,
+  playing = false,
+  playbackRate = 1,
 }: {
   /** 当前时刻正在显示的图文，已按图文轨从下到上排好。 */
   graphics: EditGraphic[];
@@ -30,6 +33,8 @@ export function ProgramGraphics({
   width: number;
   height: number;
   durationUs?: number;
+  playing?: boolean;
+  playbackRate?: number;
 }) {
   const toWidth = (pixels: number) => `${(pixels / width) * 100}cqw`;
   const frame = { width, height };
@@ -48,6 +53,20 @@ export function ProgramGraphics({
           height: `${(layout.height / height) * 100}%`,
           opacity: layout.opacity,
         };
+        if (graphic.motion?.videoFileId) {
+          return (
+            <MotionGraphicStage
+              key={graphic.id + graphic.motion.videoFileId}
+              videoFileId={graphic.motion.videoFileId}
+              posterFileId={graphic.image?.fileId}
+              graphicId={graphic.id}
+              localUs={localUs}
+              playing={playing}
+              playbackRate={playbackRate}
+              style={style}
+            />
+          );
+        }
         if (!graphic.canvas && graphic.image!.format !== 'still')
           return (
             <TimelineImage

@@ -43,7 +43,8 @@
 4. **剪辑规格、多版式、轨道显隐、字幕样式与图文。** `get_edit_timeline` 同时返回原视频规格 `spec`、输出画布 `canvas`、多版式列表 `variants`（及当前 `activeVariantId`、`hiddenTracks`）、原声/译文字幕样式，以及当前时间轴上的图文列表 `graphics` 与项目共享图文 `sharedGraphics`。
    - **多版式剪辑**：调用 `manage_edit_variants`（`add` / `switch` / `remove`）可在共享同一条时间轴的前提下同时维护 `16:9` 与 `9:16` 等多个版式，每个版式独立保存自己的画布、字幕样式、图文位置与隐藏轨道。
    - **画布、样式与轨道显隐**：调整输出画幅、字幕外观或在当前版式中隐藏特定视觉轨道（`hiddenTracks`，如 `["video2", "subtitle"]`）调用 `update_edit_settings`。
-   - **图文叠加**：调用 `save_edit_graphic` 可新增或编辑时间轴上的文字图文（`card` / `corner` / `title`，含文字行、逐行延迟、字体、底色、文字色、背景不透明度）、普通图片图文（`imagePath`、大小 `scale`、不透明度 `opacity`）以及子画布图文（`canvas`、`canvasPatch`、`layerUpdates` 修改/删除/重排图层、`addLayers` 新增图层、`canvasScale`、`opacity`），并支持轨道、起止时间、位置预设 `position`、自定义中心 `center` 以及跨集 `copyFrom` 或共享库 `sharedGraphicId` 复制；移除图文调用 `remove_edit_graphic`。
+   - **图文叠加与动态图文（类 Remotion）**：调用 `save_edit_graphic` 可新增或编辑时间轴上的文字图文（`card` / `corner` / `title`）、普通图片图文（`imagePath`、`scale`、`opacity`）、子画布图文（`canvas`、`canvasPatch`、`layerUpdates`、`addLayers`）以及代码驱动的**动态图文**（`motion`：受控 HTML/CSS + 确定性 `window.renderFrame(state)`，内置 `window.motion.interpolate` / `spring` / `clamp` / `easeOutCubic` 等，并支持 `propSchema`/`props` 让用户在界面直接调参，保存时返回 15%/50%/85% 抽帧图便于自检）；移除图文调用 `remove_edit_graphic`。
+   - **片段转场与动态过场**：调用 `set_edit_transition` 给 V1 两段视频中间的接缝设置内置转场（`flash` 闪白 / `dip` 黑场 / `zoom` 推近）或**类 Remotion 动态过场**（`type: "motion"` + `motion` 脚本，挂在接缝上全屏覆盖、不占图文轨、可配转场音效）。
 5. **预览与成片。** `render_video` 以 `preview` 或 `export` 合成（可选 `variantId` 指定要导出的版式），默认在有字幕时烧录，字幕折行和圆角背景由应用排版，与界面导出一致。用 `get_edit_timeline` 轮询 `outputs` 的进度，完成后 `path` 是本机文件；`matchesCurrentEdit` 为 false 表示剪辑之后又改过。处理中可用 `cancel_render` 取消。
 6. **字幕文件。** 需要单独的 SRT 时调用 `export_subtitles`，返回本机路径，不修改剪辑工程。
 

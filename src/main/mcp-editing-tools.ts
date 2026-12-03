@@ -4,6 +4,7 @@
  * 带 fileId 的结果在这里解析成本机绝对路径，方便外部 agent 直接交给用户或后续发布环节。
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   cancelRenderInput,
   editVideoInput,
@@ -14,6 +15,7 @@ import {
   removeEditGraphicInput,
   renderVideoInput,
   saveEditGraphicInput,
+  setEditTransitionInput,
   updateEditSettingsInput,
 } from '../features/agent/editing-inputs';
 import {
@@ -159,9 +161,9 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
   server.registerTool(
     'save_edit_graphic',
     {
-      title: '新增或修改剪辑图文（文字卡 / 角标 / 标题 / 图片 / 子画布）',
+      title: '新增或修改剪辑图文（文字卡 / 角标 / 标题 / 图片 / 子画布 / 动态图文）',
       description:
-        '在剪辑时间轴上新增或更新任意类型的图文叠加，支持全部属性编辑：\n1) 文字图文（template=card / corner / title）：支持文字行 lines（含每行出现延迟 atSeconds）、字体 font、文字卡底色 color（yellow/white/purple/custom）、自定义底色 background、自定义文字色 textColor、背景不透明度 backgroundOpacity。\n2) 普通图片图文（template=image）：支持本机图片 imagePath、宽度比例 scale、不透明度 opacity。\n3) 子画布图文（canvas）：支持完整子画布 canvas，或基于已有/复制子画布用 canvasPatch 改名称和尺寸、layerUpdates 改/删/重排图层、addLayers 新增图层，以及 canvasScale 和 opacity；子画布内容变化时自动用系统字体重渲染透明 PNG。\n4) 通用属性：支持 copyFrom（从同项目另一集复制）、sharedGraphicId（从共享图文库复制）、graphicId（原地更新）、轨道 track（1–3）、时间 startSeconds / endSeconds（新建默认铺满整集）、位置预设 position 与自定义中心 center（传 null 恢复预设）。先用 get_edit_timeline 查看 graphics 与 sharedGraphics。\nAdd or update any timeline graphic overlay (text card/corner/title, image, or multi-layer canvas) with full property editing.',
+        '在剪辑时间轴上新增或更新任意类型的图文叠加，支持全部属性编辑：\n1) 文字图文（template=card / corner / title）：支持文字行 lines（含每行出现延迟 atSeconds）、字体 font、文字卡底色 color（yellow/white/purple/custom）、自定义底色 background、自定义文字色 textColor、背景不透明度 backgroundOpacity。\n2) 普通图片图文（template=image）：支持本机图片 imagePath、宽度比例 scale、不透明度 opacity。\n3) 子画布图文（canvas）：支持完整子画布 canvas，或用 canvasPatch / layerUpdates / addLayers 局部编辑。\n4) 类 Remotion 动态图文（motion）：支持受控 HTML/CSS + 确定性 JS 函数 window.renderFrame(state)（内置 window.motion.interpolate / spring / clamp / easeOutCubic 等），以及可调参数 propSchema / props（界面属性面板可直观编辑）。应用会自动在沙箱中逐帧渲染透明 WebM 并返回 15%/50%/85% 抽帧图供自检；可用 motionProps 局部改参数、motionPatch 局部改代码。传入 asTransitionAfterClipId 可一键以该 V1 片段结尾接缝为中心居中对齐并全屏铺满，实现任意创意 MG 遮罩转场。\n5) 通用属性：copyFrom / sharedGraphicId / graphicId / track（1–3）/ startSeconds / endSeconds / position / center（null 恢复预设）。先用 get_edit_timeline 查看 graphics 与 sharedGraphics。\nAdd or update any timeline graphic overlay (text, image, multi-layer canvas, or Remotion-style animated motion graphic / MG transition).',
       inputSchema: saveEditGraphicInput.shape,
       annotations: EDITS_CONTENT,
     },
@@ -170,6 +172,48 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
       if (!prepared.ok) return errorResult(prepared.error.code, prepared.error.message);
       if (!prepared.value?.needsRender) {
         return callAsJson(dependencies, 'agent.saveEditGraphic', input);
+      }
+      if (prepared.value.renderKind === 'motion') {
+        if (!dependencies.renderGraphicMotion) {
+          return errorResult('UNSUPPORTED', '当前环境不支持渲染动态图文。');
+        }
+        let rendered;
+        try {
+          rendered = await dependencies.renderGraphicMotion({
+            motion: prepared.value.motion,
+            durationSeconds: prepared.value.durationSeconds,
+          });
+        } catch (error) {
+          return errorResult(
+            'MOTION_RENDER_FAILED',
+            error instanceof Error ? error.message : '动态图文渲染失败。',
+          );
+        }
+        try {
+          const response = await dependencies.callStudio('agent.saveEditGraphic', {
+            ...input,
+            motionVideoPath: rendered.videoPath,
+            posterDataUrl: rendered.posterDataUrl,
+          });
+          if (!response.ok) return errorResult(response.error.code, response.error.message);
+          const content: CallToolResult['content'] = [
+            { type: 'text', text: JSON.stringify(response.value, null, 2) },
+          ];
+          if (input.includePreviewFrames !== false) {
+            const pngPrefix = 'data:image/png;base64,';
+            for (const frame of rendered.previewFrames) {
+              if (!frame.dataUrl.startsWith(pngPrefix)) continue;
+              content.push({
+                type: 'image',
+                data: frame.dataUrl.slice(pngPrefix.length),
+                mimeType: 'image/png',
+              });
+            }
+          }
+          return { content };
+        } finally {
+          await rendered.cleanup();
+        }
       }
       if (!dependencies.renderGraphicCanvas) {
         return errorResult('UNSUPPORTED', '当前环境不支持渲染图文子画布。');
@@ -196,5 +240,62 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
       annotations: { ...EDITS_CONTENT, destructiveHint: true },
     },
     (input) => callAsJson(dependencies, 'agent.removeEditGraphic', input),
+  );
+  server.registerTool(
+    'set_edit_transition',
+    {
+      title: '设置或移除片段转场（内置 / 类 Remotion 动态过场）',
+      description:
+        '给 V1 主视频轨上指定 clipId 片段的结尾接缝设置、修改或移除转场（作用在两段视频中间接缝上，不占图文轨、不改变成片总时长）：\n- 内置转场：flash（闪白）/ dip（黑场）/ zoom（推近）；\n- 动态过场：type="motion" 并传入 motion（HTML/CSS + 确定性 window.renderFrame(state)，支持斜切色块、圆形展开、故障风等任意 MG 过场），保存时自动在沙箱渲染透明 WebM 并返回 15%/50%/85% 抽帧图；可用 motionProps / motionPatch 局部调整；\n- type 传 null 移除转场；支持配置时长（0.1–3.0 秒）与转场音效（whoosh 嗖 / ding 叮）及音量。\nSet, update, or remove a transition (built-in or Remotion-style animated motion transition) on a V1 video clip seam.',
+      inputSchema: setEditTransitionInput.shape,
+      annotations: EDITS_CONTENT,
+    },
+    async (input) => {
+      const prepared = await dependencies.callStudio('agent.prepareEditTransition', input);
+      if (!prepared.ok) return errorResult(prepared.error.code, prepared.error.message);
+      if (!prepared.value?.needsRender) {
+        return callAsJson(dependencies, 'agent.setEditTransition', input);
+      }
+      if (!dependencies.renderGraphicMotion) {
+        return errorResult('UNSUPPORTED', '当前环境不支持渲染动态过场。');
+      }
+      let rendered;
+      try {
+        rendered = await dependencies.renderGraphicMotion({
+          motion: prepared.value.motion,
+          durationSeconds: prepared.value.durationSeconds,
+        });
+      } catch (error) {
+        return errorResult(
+          'MOTION_RENDER_FAILED',
+          error instanceof Error ? error.message : '动态过场渲染失败。',
+        );
+      }
+      try {
+        const response = await dependencies.callStudio('agent.setEditTransition', {
+          ...input,
+          motionVideoPath: rendered.videoPath,
+          posterDataUrl: rendered.posterDataUrl,
+        });
+        if (!response.ok) return errorResult(response.error.code, response.error.message);
+        const content: CallToolResult['content'] = [
+          { type: 'text', text: JSON.stringify(response.value, null, 2) },
+        ];
+        if (input.includePreviewFrames !== false) {
+          const pngPrefix = 'data:image/png;base64,';
+          for (const frame of rendered.previewFrames) {
+            if (!frame.dataUrl.startsWith(pngPrefix)) continue;
+            content.push({
+              type: 'image',
+              data: frame.dataUrl.slice(pngPrefix.length),
+              mimeType: 'image/png',
+            });
+          }
+        }
+        return { content };
+      } finally {
+        await rendered.cleanup();
+      }
+    },
   );
 }

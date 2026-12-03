@@ -23,6 +23,7 @@ import {
   ListPlus,
   Maximize2,
   Minimize2,
+  Music,
   Plus,
   LoaderCircle,
   Pause,
@@ -32,7 +33,9 @@ import {
   SkipBack,
   SkipForward,
   Trash2,
+  Type,
   Undo2,
+  Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
@@ -48,6 +51,7 @@ import {
   quantizedClips,
   VIDEO_TRACKS,
   AUDIO_TRACKS,
+  videoTrackNumber,
   type AudioTrack,
   type EditClip,
   type EditDocument,
@@ -94,11 +98,13 @@ import { ActionMenu, type MenuAction } from '../../components/action-menu/Action
 import { MIN_SUBTITLE_US, manualSubtitleRange, subtitleAt, type EditSubtitle } from './subtitles';
 import { GenerateSubtitlesDialog } from './GenerateSubtitlesDialog';
 import { SubtitleProperties } from './SubtitleProperties';
+import type { GraphicMotion } from './graphic-motion';
 import { GraphicProperties } from './GraphicProperties';
 import { GraphicCanvasEditor } from './GraphicCanvasEditor';
 import type { GraphicCanvas } from './graphic-canvas';
 import { GRAPHIC_DRAG_TYPE, GraphicLibrary } from './GraphicLibrary';
 import {
+  GRAPHIC_TEMPLATES,
   MAX_GRAPHIC_TRACKS,
   MIN_GRAPHIC_US,
   graphicFromAsset,
@@ -1161,6 +1167,40 @@ export function EditingWorkbench({
     stopPlayback(playhead());
     selectItem(graphic.id);
     setCanvasEditor({ kind, id: graphic.id, canvas: graphic.canvas });
+  }
+  async function renderMotionGraphic(
+    kind: 'asset' | 'clip',
+    graphic: GraphicAsset | EditGraphic,
+    nextMotion: GraphicMotion,
+  ) {
+    const durationSeconds =
+      kind === 'clip'
+        ? Math.max(0.5, ((graphic as EditGraphic).endUs - (graphic as EditGraphic).startUs) / 1e6)
+        : GRAPHIC_TEMPLATES.image.durationUs / 1e6;
+    try {
+      const rendered = await unwrap(
+        window.studio.renderGraphicMotion({
+          videoId: w.video.id,
+          motion: nextMotion,
+          durationSeconds,
+          sessionId: graphicSessionId,
+        }),
+      );
+      const updated = {
+        ...graphic,
+        image: rendered.image,
+        motion: {
+          ...nextMotion,
+          videoFileId: rendered.videoFileId,
+          renderHash: rendered.renderHash,
+        },
+      };
+      if (kind === 'clip') patchGraphic(updated as EditGraphic);
+      else patchAsset(updated as GraphicAsset);
+      setNotice(uiText('动态图文参数已更新。'));
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+    }
   }
   function applyGraphicCanvas(canvas: GraphicCanvas, image: GraphicImage) {
     const current = documentRef.current;
@@ -2769,6 +2809,9 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchAsset}
               onEditCanvas={() => openGraphicCanvas('asset', selectedAsset)}
+              onRenderMotion={(nextMotion) =>
+                renderMotionGraphic('asset', selectedAsset, nextMotion)
+              }
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除素材')}
@@ -2780,6 +2823,9 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchGraphic}
               onEditCanvas={() => openGraphicCanvas('clip', selectedGraphic)}
+              onRenderMotion={(nextMotion) =>
+                renderMotionGraphic('clip', selectedGraphic, nextMotion)
+              }
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除图文')}
@@ -3005,8 +3051,21 @@ export function EditingWorkbench({
               >
                 {isVideoTrack(track) &&
                   renderTrackVisibilityButton(track, uiText(trackLabels[track]))}
-                <span className={`edit-track-chip ${isVideoTrack(track) ? 'video' : 'audio'}`}>
-                  {uiText(trackLabels[track])}
+                <span
+                  className={`edit-track-chip ${isVideoTrack(track) ? 'video' : 'audio'}`}
+                  title={uiText(trackLabels[track])}
+                  aria-label={uiText(trackLabels[track])}
+                >
+                  {isVideoTrack(track) ? (
+                    <>
+                      <Film size={12} aria-hidden="true" />
+                      <span>{videoTrackNumber(track)}</span>
+                    </>
+                  ) : track === 'music' ? (
+                    <Music size={12} aria-hidden="true" />
+                  ) : (
+                    <Volume2 size={12} aria-hidden="true" />
+                  )}
                 </span>
                 {index === 0 && isOverlayTrack(track) && (
                   <button
@@ -3047,7 +3106,10 @@ export function EditingWorkbench({
                   data-hidden={isTrackHidden(rowId)}
                 >
                   {renderTrackVisibilityButton(rowId, label)}
-                  <span className="edit-track-chip graphic">{label}</span>
+                  <span className="edit-track-chip graphic" title={label} aria-label={label}>
+                    <Type size={12} aria-hidden="true" />
+                    {graphicTrackCount > 1 && <span>{track}</span>}
+                  </span>
                   {index === 0 && track > 1 && (
                     <button
                       className="edit-track-remove"
@@ -3070,7 +3132,17 @@ export function EditingWorkbench({
                 data-hidden={isTrackHidden(row.id)}
               >
                 {renderTrackVisibilityButton(row.id, uiText(row.label))}
-                <span className="edit-track-chip subtitle">{uiText(row.label)}</span>
+                <span
+                  className="edit-track-chip subtitle"
+                  title={uiText(row.label)}
+                  aria-label={uiText(row.label)}
+                >
+                  {row.id === SUBTITLE_ROW ? (
+                    <Captions size={12} aria-hidden="true" />
+                  ) : (
+                    <Languages size={12} aria-hidden="true" />
+                  )}
+                </span>
               </div>
             ))}
           </div>

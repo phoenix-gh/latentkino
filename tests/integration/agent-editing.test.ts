@@ -828,3 +828,175 @@ test(
     }),
   60000,
 );
+
+test(
+  '动态图文支持创建、缓存复用、motionProps 更新、MG 遮罩转场对齐、透明 WebM 导出与片段转场设置',
+  async () =>
+    withContinuousFixture(async (fixture) => {
+      await adoptFirstSegment(fixture);
+      const { agent, editing } = createServices(fixture);
+      const timeline = openTimeline(agent, fixture.video.id);
+      const firstClip = timeline.tracks.find((track) => track.track === 'video')!.clips[0];
+
+      // 用 FFmpeg 生成一个真实的 0.8s 透明 VP9 WebM，验证保存与成片叠加。
+      const motionWebmPath = join(fixture.root, 'motion-alpha.webm');
+      await runMediaTool(resolveToolPath('ffmpeg'), [
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'color=c=0xFFAA00@0.6:s=320x180:d=0.8:r=15,format=yuva420p',
+        '-c:v',
+        'libvpx-vp9',
+        '-pix_fmt',
+        'yuva420p',
+        '-auto-alt-ref',
+        '0',
+        motionWebmPath,
+      ]);
+
+      const motionSpec = {
+        name: '弹入要点卡',
+        width: 320,
+        height: 180,
+        fps: 15,
+        script: 'window.renderFrame = () => {};',
+        propSchema: [{ key: 'title', label: '标题', type: 'text' as const, defaultValue: 'EP1' }],
+        props: { title: 'EP1' },
+      };
+
+      // 1. 新建动态图文
+      const preparedMotion = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        motion: motionSpec,
+        startSeconds: 0,
+        endSeconds: 0.8,
+      });
+      expect(preparedMotion).toMatchObject({
+        needsRender: true,
+        renderKind: 'motion',
+        durationSeconds: 0.8,
+      });
+
+      const savedMotion = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        motion: motionSpec,
+        startSeconds: 0,
+        endSeconds: 0.8,
+        motionVideoPath: motionWebmPath,
+        posterDataUrl: fakePngDataUrl(320, 180),
+      });
+      expect(savedMotion.graphic).toMatchObject({
+        name: '弹入要点卡',
+        template: 'image',
+        position: 'center',
+        canvasScale: 0.8,
+        motion: {
+          name: '弹入要点卡',
+          width: 320,
+          height: 180,
+          fps: 15,
+          props: { title: 'EP1' },
+        },
+      });
+      expect(savedMotion.graphic.motion?.videoFileId).toBeTruthy();
+
+      // 2. 仅修改不透明度时命中 renderHash 缓存，无需重渲染
+      const prepareOuterOnly = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        graphicId: savedMotion.graphic.id,
+        opacity: 0.85,
+      });
+      expect(prepareOuterOnly).toMatchObject({ needsRender: false, renderKind: 'motion' });
+      const updatedOuter = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: savedMotion.graphic.id,
+        opacity: 0.85,
+      });
+      expect(updatedOuter.graphic.opacity).toBe(0.85);
+      expect(updatedOuter.graphic.motion?.videoFileId).toBe(
+        savedMotion.graphic.motion?.videoFileId,
+      );
+
+      // 3. 局部修改 motionProps 会触发重新渲染并合并参数
+      const preparePropEdit = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        graphicId: savedMotion.graphic.id,
+        motionProps: { title: 'EP2' },
+      });
+      expect(preparePropEdit).toMatchObject({ needsRender: true, renderKind: 'motion' });
+      const updatedProp = await agent.saveGraphic({
+        videoId: fixture.video.id,
+        graphicId: savedMotion.graphic.id,
+        motionProps: { title: 'EP2' },
+        motionVideoPath: motionWebmPath,
+        posterDataUrl: fakePngDataUrl(320, 180),
+      });
+      expect(updatedProp.graphic.motion?.props).toEqual({ title: 'EP2' });
+
+      // 4. 在 V1 片段接缝上设置动态过场（type=motion，不占图文轨）
+      const preparedTransition = agent.prepareTransition({
+        videoId: fixture.video.id,
+        clipId: firstClip.id,
+        type: 'motion',
+        durationSeconds: 0.8,
+        sound: 'whoosh',
+        soundVolume: 0.7,
+        motion: { ...motionSpec, name: '斜切过场' },
+      });
+      expect(preparedTransition).toMatchObject({ needsRender: true, durationSeconds: 0.8 });
+
+      const withMotionTransition = await agent.setTransition({
+        videoId: fixture.video.id,
+        clipId: firstClip.id,
+        type: 'motion',
+        durationSeconds: 0.8,
+        sound: 'whoosh',
+        soundVolume: 0.7,
+        motion: { ...motionSpec, name: '斜切过场' },
+        motionVideoPath: motionWebmPath,
+        posterDataUrl: fakePngDataUrl(320, 180),
+      });
+      expect(withMotionTransition.transition).toMatchObject({
+        type: 'motion',
+        durationSeconds: 0.8,
+        sound: 'whoosh',
+        soundVolume: 0.7,
+        motion: { name: '斜切过场' },
+      });
+
+      // 只改音效音量时命中动态过场缓存，无需重渲染
+      const prepareSoundOnly = agent.prepareTransition({
+        videoId: fixture.video.id,
+        clipId: firstClip.id,
+        type: 'motion',
+        soundVolume: 0.5,
+      });
+      expect(prepareSoundOnly).toMatchObject({ needsRender: false });
+
+      // 5. 带动态图文与动态过场的成片导出成功
+      const rendered = agent.renderVideo({ videoId: fixture.video.id, purpose: 'export' });
+      let finalStatus = rendered.output.status;
+      for (let attempt = 0; attempt < 80; attempt++) {
+        const current = openTimeline(agent, fixture.video.id);
+        const output = current.outputs.find((item) => item.id === rendered.output.id);
+        if (output && output.status !== 'running') {
+          finalStatus = output.status;
+          expect(output.status).toBe('succeeded');
+          expect(output.fileId).toBeTruthy();
+          break;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      expect(finalStatus).toBe('succeeded');
+
+      const clearedTransition = await agent.setTransition({
+        videoId: fixture.video.id,
+        clipId: firstClip.id,
+        type: null,
+      });
+      expect(clearedTransition.transition).toBeNull();
+      expect(editing.get(fixture.video.id).document.clips[0].transitionOut).toBeUndefined();
+    }),
+  60000,
+);

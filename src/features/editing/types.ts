@@ -9,6 +9,7 @@ import {
   type GraphicPosition,
 } from './graphics';
 import type { ClipMask } from './clip-mask';
+import type { GraphicMotion } from './graphic-motion';
 import { outputFrame, type OutputCanvas } from './output-canvas';
 // 视频轨：video 是 V1 主线（自动首尾相接，决定成片时长），video2、video3 是上层轨道（自由摆放，盖住下层画面）。
 export type EditTrack = 'video' | 'video2' | 'video3' | 'music' | 'sfx';
@@ -69,7 +70,7 @@ export function clipEndUs(clip: Pick<EditClip, 'startUs' | 'inUs' | 'outUs' | 's
 export function clipSourceUs(clip: Pick<EditClip, 'inUs' | 'speed'>, offsetUs: number) {
   return clip.inUs + offsetUs * clipSpeed(clip);
 }
-export type TransitionType = 'flash' | 'dip' | 'zoom';
+export type TransitionType = 'flash' | 'dip' | 'zoom' | 'motion';
 export type TransitionSound = 'whoosh' | 'ding';
 /** 不重叠转场：前一段最后半程和后一段开头半程做效果，片段位置和成片时长不变。 */
 export interface EditTransition {
@@ -78,6 +79,10 @@ export interface EditTransition {
   sound?: TransitionSound;
   // 音效音量 0–1，缺省 0.6。
   soundVolume?: number;
+  /** 仅 type === 'motion' 时存在：类 Remotion 动态过场（透明 WebM 全屏跨接缝覆盖）。 */
+  motion?: GraphicMotion;
+  /** 动态过场的代表帧缩略图文件 ID（用于首帧防空白与属性展示）。 */
+  posterFileId?: string;
 }
 /** 占位块上显示的说明。 */
 export interface EditNoteLabel {

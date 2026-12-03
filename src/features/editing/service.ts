@@ -16,6 +16,7 @@ import {
 import { assetHistoryVersions } from '../../shared/asset-editing';
 import { isAudioMediaAsset } from '../../shared/asset-content';
 import { graphicCanvasSchema, type GraphicCanvas } from './graphic-canvas';
+import { graphicMotionSchema, type GraphicMotion } from './graphic-motion';
 import type { ProjectService } from '../projects/service';
 import type { BoardShot } from '../storyboard/types';
 import { storyText } from '../b-roll/markers';
@@ -243,10 +244,12 @@ const clipSchema = z.object({
   note: z.object(noteLabelShape).optional(),
   transitionOut: z
     .object({
-      type: z.enum(['flash', 'dip', 'zoom']),
+      type: z.enum(['flash', 'dip', 'zoom', 'motion']),
       durationUs: micros,
       sound: z.enum(['whoosh', 'ding']).optional(),
       soundVolume: z.number().min(0).max(1).optional(),
+      motion: graphicMotionSchema.optional(),
+      posterFileId: z.string().min(1).optional(),
     })
     .optional(),
   mask: z
@@ -356,6 +359,7 @@ const variantSchema = z
 const MAX_GRAPHIC_IMAGE_NAME_LENGTH = 200;
 const graphicContentShape = {
   canvas: graphicCanvasSchema.optional(),
+  motion: graphicMotionSchema.optional(),
   template: z.enum(['card', 'corner', 'title', 'image']),
   color: z.enum(['yellow', 'white', 'purple', 'custom']).optional(),
   background: z
@@ -975,15 +979,27 @@ export class EditingService {
       ids.add(c.id);
       // 遮罩只作用于画面，音轨片段不能带。
       assert(!c.mask || isVideoTrack(c.track), 'INVALID_MASK', '只有视频片段可以加遮罩。');
-      // 转场只在 V1，时长在允许范围内。
-      if (c.transitionOut)
+      // 转场只在 V1，时长在允许范围内；动效转场必须携带合法的动态图文定义。
+      if (c.transitionOut) {
         assert(
           c.track === 'video' &&
             c.transitionOut.durationUs >= MIN_TRANSITION_US &&
             c.transitionOut.durationUs <= MAX_TRANSITION_US,
           'INVALID_TRANSITION',
-          '转场只能加在 V1 片段上，时长 0.1–1 秒。',
+          '转场只能加在 V1 片段上，时长 0.1–3 秒。',
         );
+        if (c.transitionOut.type === 'motion') {
+          assert(
+            c.transitionOut.motion?.videoFileId,
+            'INVALID_TRANSITION',
+            '动态过场缺少预渲染视频。',
+          );
+          this.validateMotionSources(c.transitionOut.motion, video.projectId);
+          if (c.transitionOut.posterFileId) {
+            this.validateGraphicImage(c.transitionOut.posterFileId, video.projectId);
+          }
+        }
+      }
       // 剪辑占位块：只能在 V1，没有素材，时长在允许范围内。
       if (c.note) {
         assert(
@@ -1158,11 +1174,15 @@ export class EditingService {
     };
     const nextDocument = syncActiveVariant(baseNextDocument);
     const saved = this.db.put('edit', old.id, nextDocument, old.revision).data;
-    const retained = new Set(graphicMediaIds([...graphics, ...graphicLibrary]));
+    const retained = new Set([
+      ...graphicMediaIds([...graphics, ...graphicLibrary]),
+      ...transitionMediaIds(normalized),
+    ]);
     this.releaseGraphicFiles(
-      graphicMediaIds([...(old.graphics ?? []), ...(old.graphicLibrary ?? [])]).filter(
-        (id) => !retained.has(id),
-      ),
+      [
+        ...graphicMediaIds([...(old.graphics ?? []), ...(old.graphicLibrary ?? [])]),
+        ...transitionMediaIds(old.clips),
+      ].filter((id) => !retained.has(id)),
     );
     this.notify({ type: 'editing.updated', payload: { videoId: old.videoId } });
     return saved;
@@ -1359,9 +1379,14 @@ export class EditingService {
   // 文字图文至少有一行文字；图片图文必须引用一个存在的图片文件。
   private assertGraphicContent(content: GraphicContent, projectId: string) {
     assert(
-      content.canvas || content.scale === undefined || content.scale >= 0.05,
+      content.canvas || content.motion || content.scale === undefined || content.scale >= 0.05,
       'INVALID_GRAPHIC',
       '图文大小无效。',
+    );
+    assert(
+      !(content.canvas && content.motion),
+      'INVALID_GRAPHIC',
+      '图文不能同时包含子画布和动态图文。',
     );
     if (content.canvas) {
       assert(
@@ -1372,6 +1397,16 @@ export class EditingService {
         '子画布与图文图片尺寸不符。',
       );
       this.validateCanvasSources(content.canvas, projectId);
+    }
+    if (content.motion) {
+      assert(
+        content.template === 'image' &&
+          content.image?.width === content.motion.width &&
+          content.image.height === content.motion.height,
+        'INVALID_GRAPHIC',
+        '动态图文与代表帧图片尺寸不符。',
+      );
+      this.validateMotionSources(content.motion, projectId);
     }
     if (content.template === 'image') {
       assert(content.image, 'INVALID_GRAPHIC', '图片图文缺少图片。');
@@ -1559,6 +1594,72 @@ export class EditingService {
     );
     for (const fileId of sourceIds) this.validateGraphicImage(fileId, projectId);
     return [...sourceIds];
+  }
+  private validateMotionVideo(fileId: string, projectId: string) {
+    const file = this.db.require<MediaFile>('file', fileId);
+    assert(
+      file.mime.startsWith('video/') &&
+        (!file.owner?.projectId || file.owner.projectId === projectId),
+      'INVALID_MEDIA',
+      '请选择当前项目可用的动态图文视频。',
+    );
+    this.media.resolve(fileId);
+  }
+  private validateMotionSources(motion: GraphicMotion, projectId: string) {
+    const sourceIds = new Set(Object.values(motion.assets ?? {}));
+    for (const fileId of sourceIds) this.validateGraphicImage(fileId, projectId);
+    if (motion.videoFileId) this.validateMotionVideo(motion.videoFileId, projectId);
+    return [...sourceIds];
+  }
+  /** 保存动态图文的透明 WebM 视频与代表帧 PNG 缩略图。 */
+  async saveGraphicMotion(input: {
+    videoId: string;
+    motion: GraphicMotion;
+    videoPath: string;
+    posterDataUrl: string;
+    sessionId?: string;
+  }) {
+    const video = this.db.require<Video>('video', input.videoId);
+    assert(!video.deletedAt, 'NOT_FOUND');
+    const motion = graphicMotionSchema.parse(input.motion);
+    const sourceIds = this.validateMotionSources(
+      { ...motion, videoFileId: undefined },
+      video.projectId,
+    );
+    const prefix = 'data:image/png;base64,';
+    assert(
+      typeof input.posterDataUrl === 'string' &&
+        input.posterDataUrl.startsWith(prefix) &&
+        input.posterDataUrl.length < 32 * 1024 * 1024,
+      'INVALID_MEDIA',
+    );
+    const png = Buffer.from(input.posterDataUrl.slice(prefix.length), 'base64');
+    assert(
+      png.length >= 33 &&
+        png.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')) &&
+        png.toString('ascii', 12, 16) === 'IHDR' &&
+        png.readUInt32BE(16) === motion.width &&
+        png.readUInt32BE(20) === motion.height,
+      'INVALID_MEDIA',
+      '动态图文代表帧尺寸不符。',
+    );
+    assert(input.videoPath, 'INVALID_PATH', '缺少动态图文视频文件。');
+    const owner = this.media.owner({ videoId: video.id });
+    const posterFile = await this.media.writeBuffer(png, '.png', owner);
+    const videoFile = await this.media.importFile(input.videoPath, owner);
+    this.graphicDrafts.stage(video.id, input.sessionId, posterFile.id, [
+      ...sourceIds,
+      videoFile.id,
+    ]);
+    return {
+      image: {
+        fileId: posterFile.id,
+        name: motion.name,
+        width: motion.width,
+        height: motion.height,
+      },
+      videoFileId: videoFile.id,
+    };
   }
   /** 保存子画布的透明快照。成片使用这个版本，源图层随图文保留供下次编辑。 */
   async saveGraphicCanvas(input: {
@@ -2123,7 +2224,7 @@ export class EditingService {
         purpose: input.purpose,
         includeSubtitles,
         status: 'running' as const,
-        graphicFileIds: graphicMediaIds(doc.graphics ?? []),
+        graphicFileIds: [...graphicMediaIds(doc.graphics ?? []), ...transitionMediaIds(doc.clips)],
       },
       0,
       doc.videoId,
@@ -2343,20 +2444,27 @@ export class EditingService {
         const end = Math.min(graphic.endUs / 1e6, duration);
         const clipDuration = end - start;
         const image = graphic.image!;
-        const format =
-          image.format ?? (await this.graphicImagePlayback(image.fileId))?.format ?? 'still';
-        let imagePath = this.media.resolve(image.fileId);
-        if (format === 'gif') args.push('-stream_loop', '-1', '-ignore_loop', '1');
-        else if (format === 'apng') {
-          if (!apngInputs.has(image.fileId)) {
-            const temporary = join(this.media.root, randomUUID() + '.apng');
-            temporaryImages.push(temporary);
-            apngInputs.set(image.fileId, await loopingApngInput(imagePath, temporary));
-          }
-          imagePath = apngInputs.get(image.fileId)!;
-          args.push('-ignore_loop', '0');
-        } else args.push('-loop', '1', '-framerate', String(fps));
-        args.push('-t', String(clipDuration), '-i', imagePath);
+        const motionVideoId = graphic.motion?.videoFileId;
+        if (motionVideoId) {
+          // 动态图文以带 Alpha 通道的 VP9 WebM 保存，需显式指定 libvpx-vp9 解码器保留透明通道。
+          const motionVideoPath = this.media.resolve(motionVideoId);
+          args.push('-c:v', 'libvpx-vp9', '-t', String(clipDuration), '-i', motionVideoPath);
+        } else {
+          const format =
+            image.format ?? (await this.graphicImagePlayback(image.fileId))?.format ?? 'still';
+          let imagePath = this.media.resolve(image.fileId);
+          if (format === 'gif') args.push('-stream_loop', '-1', '-ignore_loop', '1');
+          else if (format === 'apng') {
+            if (!apngInputs.has(image.fileId)) {
+              const temporary = join(this.media.root, randomUUID() + '.apng');
+              temporaryImages.push(temporary);
+              apngInputs.set(image.fileId, await loopingApngInput(imagePath, temporary));
+            }
+            imagePath = apngInputs.get(image.fileId)!;
+            args.push('-ignore_loop', '0');
+          } else args.push('-loop', '1', '-framerate', String(fps));
+          args.push('-t', String(clipDuration), '-i', imagePath);
+        }
         const output = `[img${index}]`;
         // 图片与自定义子画布图文按时间线直接显示和隐藏，不默认加淡入淡出过渡。
         filters.push(
@@ -2364,6 +2472,29 @@ export class EditingService {
             `colorchannelmixer=aa=${layout.opacity}[image${index}]`,
           `${videoLabel}[image${index}]overlay=${layout.left}:${layout.top}:` +
             `enable='between(t,${start},${end})':eof_action=pass${output}`,
+        );
+        videoLabel = output;
+      }
+      // 片段接缝上的动态过场（type=motion）：按接缝窗口全屏叠加透明 VP9 WebM，不改变成片总时长。
+      const motionTransitions = windows.filter(
+        (window) =>
+          window.type === 'motion' &&
+          window.motion?.videoFileId &&
+          window.beforeUs + window.afterUs > 0 &&
+          (window.atUs - window.beforeUs) / 1e6 < duration,
+      );
+      for (const [index, window] of motionTransitions.entries()) {
+        const input =
+          media.length + soundWindows.length + maskedClips.length + images.length + index;
+        const start = Math.max(0, (window.atUs - window.beforeUs) / 1e6);
+        const end = Math.min((window.atUs + window.afterUs) / 1e6, duration);
+        const clipDuration = end - start;
+        const motionVideoPath = this.media.resolve(window.motion!.videoFileId!);
+        args.push('-c:v', 'libvpx-vp9', '-t', String(clipDuration), '-i', motionVideoPath);
+        const output = `[mtr${index}]`;
+        filters.push(
+          `[${input}:v]settb=AVTB,setpts=PTS-STARTPTS+${start}/TB,fps=${fps}:round=up,format=rgba,scale=${frame.width}:${frame.height}[mtrans${index}]`,
+          `${videoLabel}[mtrans${index}]overlay=0:0:enable='between(t,${start},${end})':eof_action=pass${output}`,
         );
         videoLabel = output;
       }
@@ -2457,4 +2588,19 @@ export class EditingService {
       for (const temporary of temporaryImages) await unlink(temporary).catch(() => {});
     }
   }
+}
+
+/** 收集片段转场上引用的动态过场媒体文件（透明 WebM、代表帧与脚本引用图片）。 */
+function transitionMediaIds(clips: readonly EditClip[]): string[] {
+  const ids = new Set<string>();
+  for (const clip of clips) {
+    const transition = clip.transitionOut;
+    if (!transition) continue;
+    if (transition.posterFileId) ids.add(transition.posterFileId);
+    if (transition.motion?.videoFileId) ids.add(transition.motion.videoFileId);
+    for (const fileId of Object.values(transition.motion?.assets ?? {})) {
+      ids.add(fileId);
+    }
+  }
+  return [...ids];
 }

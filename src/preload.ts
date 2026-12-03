@@ -18,6 +18,8 @@ api.agentConnection = {
   get: () => ipcRenderer.invoke('studio:agent-connection', 'get'),
   resetToken: () => ipcRenderer.invoke('studio:agent-connection', 'resetToken'),
 };
+api.renderGraphicMotion = (input: unknown) =>
+  ipcRenderer.invoke('studio:render-graphic-motion', input);
 api.desktop = {
   systemLanguages:
     process.argv

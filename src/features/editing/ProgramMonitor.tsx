@@ -15,6 +15,7 @@ import {
 import type { EditSubtitle, TranslationTrack } from './subtitles';
 import type { SubtitlePosition, SubtitleStyle } from './subtitle-style';
 import { ProgramSubtitles } from './ProgramSubtitles';
+import { MotionGraphicStage } from './MotionGraphicStage';
 import { ProgramGraphics } from './ProgramGraphics';
 import type { EditGraphic } from './graphics';
 import {
@@ -28,7 +29,12 @@ import {
   clipEndUs,
   clipSpeed,
 } from './types';
-import { SOUND_LEAD_US, transitionEffectAt, transitionWindows } from './transitions';
+import {
+  SOUND_LEAD_US,
+  activeMotionTransitionAt,
+  transitionEffectAt,
+  transitionWindows,
+} from './transitions';
 import { MaskOutline } from './MaskOutline';
 import { GraphicOutline } from './GraphicOutline';
 import { graphicsAt, type GraphicCenter } from './graphics';
@@ -520,8 +526,32 @@ export function ProgramMonitor(props: Props) {
             durationUs={durationUs}
             width={width}
             height={height}
+            playing={props.playing}
+            playbackRate={props.playbackRate}
           />
         )}
+        {(() => {
+          const activeMotion = activeMotionTransitionAt(windows, graphicTimeUs);
+          if (!activeMotion?.window.motion?.videoFileId) return null;
+          return (
+            <MotionGraphicStage
+              key={`transition-${activeMotion.window.clipId}-${activeMotion.window.motion.videoFileId}`}
+              videoFileId={activeMotion.window.motion.videoFileId}
+              posterFileId={activeMotion.window.posterFileId}
+              graphicId={`transition-${activeMotion.window.clipId}`}
+              localUs={activeMotion.localUs}
+              playing={props.playing}
+              playbackRate={props.playbackRate}
+              style={{
+                left: 0,
+                top: 0,
+                width: '100%',
+                height: '100%',
+                objectFit: 'fill',
+              }}
+            />
+          );
+        })()}
         {draggableGraphic && props.onGraphicMove && (
           <GraphicOutline
             graphic={draggableGraphic}

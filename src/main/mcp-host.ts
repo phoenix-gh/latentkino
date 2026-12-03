@@ -17,6 +17,12 @@ import {
 } from './mcp-server';
 import { createPreviewLoader } from './mcp-previews';
 import { createGraphicCanvasRenderer } from './mcp-canvas-renderer';
+import { createGraphicMotionRenderer } from './mcp-motion-renderer';
+import {
+  graphicMotionSchema,
+  motionRenderHash,
+  type GraphicMotion,
+} from '../features/editing/graphic-motion';
 
 type StudioRequest = (method: string, input?: unknown) => Promise<Result<any>>;
 
@@ -58,6 +64,8 @@ export function createMcpHost(options: {
     return { state, reason, url: connection.url, token: connection.token };
   }
 
+  const renderGraphicMotion = createGraphicMotionRenderer(options.request);
+
   async function start() {
     reason = disabledReason();
     if (reason) {
@@ -73,6 +81,7 @@ export function createMcpHost(options: {
           callStudio: options.request,
           loadPreview: createPreviewLoader(options.request),
           renderGraphicCanvas: createGraphicCanvasRenderer(options.request),
+          renderGraphicMotion,
         },
       });
       state = 'running';
@@ -108,6 +117,60 @@ export function createMcpHost(options: {
       };
     }
   });
+
+  ipcMain.handle(
+    'studio:render-graphic-motion',
+    async (
+      event,
+      payload: {
+        videoId: string;
+        motion: GraphicMotion;
+        durationSeconds: number;
+        sessionId?: string;
+      },
+    ) => {
+      if (!options.isTrustedSender(event)) {
+        return { ok: false, error: { code: 'INVALID_COMMAND', message: '不支持的操作。' } };
+      }
+      try {
+        const parsedMotion = graphicMotionSchema.parse(payload.motion);
+        const durationSeconds = Number(payload.durationSeconds);
+        const rendered = await renderGraphicMotion({ motion: parsedMotion, durationSeconds });
+        try {
+          const saved = await options.request('editing.saveGraphicMotion', {
+            videoId: payload.videoId,
+            motion: parsedMotion,
+            videoPath: rendered.videoPath,
+            posterDataUrl: rendered.posterDataUrl,
+            sessionId: payload.sessionId,
+          });
+          if (!saved.ok) return saved;
+          const renderHash = motionRenderHash(
+            parsedMotion,
+            Math.round(durationSeconds * 1_000_000),
+          );
+          return {
+            ok: true,
+            value: {
+              image: saved.value.image,
+              videoFileId: saved.value.videoFileId,
+              renderHash,
+            },
+          };
+        } finally {
+          await rendered.cleanup();
+        }
+      } catch (error) {
+        return {
+          ok: false,
+          error: {
+            code: 'MOTION_RENDER_FAILED',
+            message: error instanceof Error ? error.message : String(error),
+          },
+        };
+      }
+    },
+  );
 
   return {
     start,

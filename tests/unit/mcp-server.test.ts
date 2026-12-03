@@ -143,6 +143,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
     'save_storyboard_shot',
     'save_template',
     'save_video_script',
+    'set_edit_transition',
     'share_asset',
     'submit_segment_video',
     'toolbox_apply_draft',
@@ -172,6 +173,7 @@ test('lists toolbox tools and forwards calls to the studio router', async () => 
   expect(readOnly).not.toContain('update_edit_settings');
   expect(readOnly).not.toContain('save_edit_graphic');
   expect(readOnly).not.toContain('remove_edit_graphic');
+  expect(readOnly).not.toContain('set_edit_transition');
   expect(readOnly).not.toContain('manage_edit_audio');
   expect(readOnly).not.toContain('generate_subtitles');
   expect(readOnly).not.toContain('design_platform_cover');
@@ -474,4 +476,72 @@ test('save_edit_graphic skips offscreen canvas rendering when needsRender is fal
     'agent.prepareEditGraphic',
     'agent.saveEditGraphic',
   ]);
+});
+
+test('save_edit_graphic renders motion graphics, attaches preview frames, and cleans up temp files', async () => {
+  const calls: { method: string; input: any }[] = [];
+  let cleanedUp = false;
+  const videoId = '11111111-1111-4111-8111-111111111111';
+  const { server } = await startServer({
+    callStudio: async (method, input) => {
+      calls.push({ method, input });
+      if (method === 'agent.prepareEditGraphic') {
+        return {
+          ok: true,
+          value: {
+            needsRender: true,
+            renderKind: 'motion',
+            motion: {
+              name: 'Wipe',
+              width: 640,
+              height: 360,
+              fps: 30,
+              script: 'window.renderFrame = () => {};',
+            },
+            durationSeconds: 0.8,
+          },
+        };
+      }
+      return {
+        ok: true,
+        value: { videoId, revision: 3, graphic: { id: 'm1', template: 'image' } },
+      };
+    },
+    loadPreview: async () => undefined,
+    renderGraphicMotion: async () => ({
+      videoPath: 'C:/tmp/fake.webm',
+      posterDataUrl: 'data:image/png;base64,AA==',
+      previewFrames: [
+        { label: '15%', timeSeconds: 0.12, dataUrl: 'data:image/png;base64,MQ==' },
+        { label: '50%', timeSeconds: 0.4, dataUrl: 'data:image/png;base64,Mg==' },
+      ],
+      cleanup: async () => {
+        cleanedUp = true;
+      },
+    }),
+  });
+  const client = await connectClient(server.url);
+  const result = await client.callTool({
+    name: 'save_edit_graphic',
+    arguments: {
+      videoId,
+      motion: {
+        name: 'Wipe',
+        width: 640,
+        height: 360,
+        script: 'window.renderFrame = () => {};',
+      },
+    },
+  });
+  expect(result.isError).toBeFalsy();
+  expect(cleanedUp).toBe(true);
+  expect(calls[1]).toMatchObject({
+    method: 'agent.saveEditGraphic',
+    input: {
+      motionVideoPath: 'C:/tmp/fake.webm',
+      posterDataUrl: 'data:image/png;base64,AA==',
+    },
+  });
+  const content = result.content as { type: string; mimeType?: string }[];
+  expect(content.filter((item) => item.type === 'image')).toHaveLength(2);
 });

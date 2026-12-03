@@ -13,6 +13,7 @@
 
 import type { Entity } from '../../shared/domain';
 import type { GraphicCanvas } from './graphic-canvas';
+import type { GraphicMotion } from './graphic-motion';
 
 export type GraphicTemplate = 'card' | 'corner' | 'title' | 'image';
 export type GraphicColor = 'yellow' | 'white' | 'purple';
@@ -42,13 +43,17 @@ export interface GraphicImage {
   name?: string;
 }
 
-/** 草稿、撤销栈和导出任务都需要保留快照；子画布还要保留可重新编辑的图片图层。 */
+/** 草稿、撤销栈和导出任务都需要保留快照；子画布和动态图文还要保留可重新编辑的媒体引用。 */
 export function graphicMediaIds(graphics: readonly GraphicContent[]): string[] {
   const ids = new Set<string>();
   for (const graphic of graphics) {
     if (graphic.image) ids.add(graphic.image.fileId);
     for (const layer of graphic.canvas?.layers ?? []) {
       if (layer.kind === 'image') ids.add(layer.fileId);
+    }
+    if (graphic.motion?.videoFileId) ids.add(graphic.motion.videoFileId);
+    for (const fileId of Object.values(graphic.motion?.assets ?? {})) {
+      ids.add(fileId);
     }
   }
   return [...ids];
@@ -85,6 +90,8 @@ export interface GraphicContent {
   image?: GraphicImage;
   /** 可编辑的子画布。image 是同次应用时生成的透明快照，时间轴预览与导出共用。 */
   canvas?: GraphicCanvas;
+  /** 类 Remotion 的代码驱动动态图文；image 为代表帧缩略图，motion.videoFileId 为透明 WebM。 */
+  motion?: GraphicMotion;
 }
 
 export interface GraphicCenter {
@@ -117,6 +124,7 @@ export interface SharedGraphicAsset extends Entity {
 export const MAX_GRAPHIC_TRACKS = 3;
 
 export function graphicLabel(content: GraphicContent) {
+  if (content.motion) return '动态图文';
   return content.canvas ? '自定义图文' : GRAPHIC_TEMPLATES[content.template].label;
 }
 
@@ -424,15 +432,21 @@ export function canvasFitScale(
   return Math.min(1, (frame.height * canvas.width) / (frame.width * canvas.height));
 }
 
+/** 子画布或动态图文的逻辑尺寸；普通图片返回 undefined。 */
+function graphicStageSize(graphic: GraphicContent) {
+  return graphic.canvas ?? graphic.motion;
+}
+
 export function graphicRelativeScale(
   graphic: GraphicContent,
   frame: { width: number; height: number },
 ) {
-  if (!graphic.canvas) return graphic.scale ?? DEFAULT_IMAGE_SCALE;
+  const stage = graphicStageSize(graphic);
+  if (!stage) return graphic.scale ?? DEFAULT_IMAGE_SCALE;
   const legacyScale =
     graphic.scale === undefined
       ? DEFAULT_IMAGE_SCALE
-      : graphic.scale / canvasFitScale(graphic.canvas, frame);
+      : graphic.scale / canvasFitScale(stage, frame);
   return Math.min(1, Math.max(0.05, graphic.canvasScale ?? legacyScale));
 }
 
@@ -441,7 +455,7 @@ export function withRelativeCanvasScale<T extends GraphicContent>(
   graphic: T,
   frame: { width: number; height: number },
 ): T {
-  if (!graphic.canvas || graphic.scale === undefined) return graphic;
+  if (!graphicStageSize(graphic) || graphic.scale === undefined) return graphic;
   const { scale, ...content } = graphic;
   return { ...content, canvasScale: graphicRelativeScale(graphic, frame) } as T;
 }
@@ -449,21 +463,20 @@ export function withRelativeCanvasScale<T extends GraphicContent>(
 /** 图片图文在画面上的位置和大小（像素，偶数，便于视频编码）。 */
 export function imageLayout(graphic: GraphicContent, frame: { width: number; height: number }) {
   const image = graphic.image;
-  const fit = graphic.canvas ? canvasFitScale(graphic.canvas, frame) : 1;
+  const stage = graphicStageSize(graphic);
+  const fit = stage ? canvasFitScale(stage, frame) : 1;
   const scale = Math.min(1, Math.max(0.05, graphicRelativeScale(graphic, frame))) * fit;
   const scaledWidth = frame.width * scale;
   const width = even(scaledWidth);
-  const height = even(
-    image ? ((graphic.canvas ? scaledWidth : width) * image.height) / image.width : width,
-  );
+  const height = even(image ? ((stage ? scaledWidth : width) * image.height) / image.width : width);
   const position = placeBlock(
     graphic.position ?? defaultPosition('image'),
     frame,
     { width, height },
     graphic.center,
   );
-  // 子画布按完整入画计算缩放，预设位置的留白最多占用剩余空间。
-  if (graphic.canvas && width <= frame.width && height <= frame.height) {
+  // 子画布或动态图文按完整入画计算缩放，预设位置的留白最多占用剩余空间。
+  if (stage && width <= frame.width && height <= frame.height) {
     position.left = Math.min(Math.max(0, position.left), frame.width - width);
     position.top = Math.min(Math.max(0, position.top), frame.height - height);
   }

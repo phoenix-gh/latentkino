@@ -11,7 +11,7 @@ import {
 } from './transitions';
 import type { EditTransition, TransitionSound, TransitionType } from './types';
 
-const TYPES = Object.keys(TRANSITION_DEFAULTS) as TransitionType[];
+const BUILTIN_TYPES: Exclude<TransitionType, 'motion'>[] = ['flash', 'dip', 'zoom'];
 const SOUNDS = Object.keys(TRANSITION_SOUNDS) as TransitionSound[];
 
 /**
@@ -32,11 +32,12 @@ export function TransitionProperties({
   soundUrls: Partial<Record<TransitionSound, string>>;
   onChange: (next: EditTransition | undefined) => void;
 }) {
-  function changeType(type: TransitionType | undefined) {
+  function changeType(type: Exclude<TransitionType, 'motion'> | undefined) {
     if (!type) return onChange(undefined);
     if (transition?.type === type) return;
-    // 换类型时用这个类型的默认时长，音效保留。
-    onChange({ ...transition, type, durationUs: TRANSITION_DEFAULTS[type].durationUs });
+    // 换回内置转场时清理动态过场字段，保留音效设置。
+    const { motion: _motion, posterFileId: _poster, ...rest } = transition ?? {};
+    onChange({ ...rest, type, durationUs: TRANSITION_DEFAULTS[type].durationUs });
   }
 
   function changeSound(sound: TransitionSound | undefined) {
@@ -74,7 +75,7 @@ export function TransitionProperties({
         >
           {uiText('无')}
         </button>
-        {TYPES.map((type) => (
+        {BUILTIN_TYPES.map((type) => (
           <button
             key={type}
             type="button"
@@ -86,7 +87,23 @@ export function TransitionProperties({
             {uiText(TRANSITION_DEFAULTS[type].label)}
           </button>
         ))}
+        {transition?.type === 'motion' && (
+          <button
+            type="button"
+            role="radio"
+            aria-checked
+            title={transition.motion?.name ?? uiText(TRANSITION_DEFAULTS.motion.label)}
+            disabled={busy}
+          >
+            {uiText(TRANSITION_DEFAULTS.motion.label)}
+          </button>
+        )}
       </div>
+      {transition?.type === 'motion' && transition.motion?.name && (
+        <p className="transition-hint">
+          {uiText('当前动效')}：{transition.motion.name}
+        </p>
+      )}
       {transition && (
         <>
           <SecondsField

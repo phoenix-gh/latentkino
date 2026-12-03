@@ -859,7 +859,7 @@
     background: #000;
     outline: 1px solid rgb(255 255 255 / 0.12);
   }
-  .edit-program-stage video {
+  .edit-program-stage video:not(.edit-program-image) {
     inset: 0;
     background: #000;
   }
@@ -904,11 +904,12 @@
       opacity: 0;
     }
   }
-  /* 图片图文（logo 等）：在文字图文下面，按设定的不透明度淡入。 */
+  /* 图片与动态图文（logo、子画布、透明 WebM 动效等）：保持透明背景，不继承主视频的黑底。 */
   .edit-program-image {
     position: absolute;
     z-index: 10;
     object-fit: contain;
+    background: transparent;
     pointer-events: none;
   }
   @keyframes edit-graphic-pop {
@@ -2106,12 +2107,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    gap: 3px;
     min-width: 34px;
     height: 22px;
     padding: 0 6px;
     border-radius: 5px;
     font-size: 11px;
     font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
     color: #fff;
   }
   .edit-track-chip.video {

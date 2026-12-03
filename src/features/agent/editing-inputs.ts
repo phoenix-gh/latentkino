@@ -2,7 +2,17 @@ import { z } from 'zod';
 import { CANVAS_RATIOS, MAX_CANVAS_SCALE, MIN_CANVAS_SCALE } from '../editing/output-canvas';
 import { MIN_SUBTITLE_BACKGROUND_OPACITY, MIN_SUBTITLE_WIDTH } from '../editing/subtitle-style';
 import { graphicCanvasSchema, MAX_CANVAS_SIDE, MAX_LAYER_SIZE } from '../editing/graphic-canvas';
+import {
+  DEFAULT_MOTION_FPS,
+  graphicMotionSchema,
+  MAX_MOTION_FPS,
+  MIN_MOTION_FPS,
+  motionAssetsRecordSchema,
+  motionPropFieldSchema,
+  motionPropsRecordSchema,
+} from '../editing/graphic-motion';
 import { GRAPHIC_FONTS, MAX_GRAPHIC_TRACKS, type GraphicFont } from '../editing/graphics';
+import { MAX_TRANSITION_US, MIN_TRANSITION_US } from '../editing/transitions';
 import { VARIANT_RATIOS } from '../editing/variants';
 
 /** MCP 和后台路由共用的剪辑输入约定；剪辑工程的修订号由服务读取最新值，调用方不必传。 */
@@ -319,6 +329,50 @@ const graphicLayerAddSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** 新建或整份替换动态图文（类 Remotion：HTML/CSS + 确定性 window.renderFrame(state) 脚本）。 */
+const graphicMotionInputSchema = graphicMotionSchema
+  .omit({ videoFileId: true, renderHash: true })
+  .describe(
+    '动态图文定义（HTML/CSS + 定义 window.renderFrame(state) 的 JS 脚本，内置 window.motion.interpolate / spring / clamp / easeOutCubic 等）；与 copyFrom/sharedGraphicId/canvas/imagePath 互斥',
+  );
+
+/** 对已有或复制的动态图文局部修改代码、画布尺寸、帧率或资源映射。 */
+const graphicMotionPatchSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional().describe('动态图文名称'),
+  width: z
+    .number()
+    .int()
+    .min(32)
+    .max(MAX_CANVAS_SIDE)
+    .optional()
+    .describe(`逻辑画布宽度（32–${MAX_CANVAS_SIDE}）`),
+  height: z
+    .number()
+    .int()
+    .min(32)
+    .max(MAX_CANVAS_SIDE)
+    .optional()
+    .describe(`逻辑画布高度（32–${MAX_CANVAS_SIDE}）`),
+  fps: z
+    .number()
+    .int()
+    .min(MIN_MOTION_FPS)
+    .max(MAX_MOTION_FPS)
+    .optional()
+    .describe(`渲染帧率（${MIN_MOTION_FPS}–${MAX_MOTION_FPS}，默认 ${DEFAULT_MOTION_FPS}）`),
+  html: z.string().max(40_000).optional().describe('HTML / SVG 结构'),
+  css: z.string().max(40_000).optional().describe('内联 CSS 样式'),
+  script: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60_000)
+    .optional()
+    .describe('定义 window.renderFrame(state) 的脚本'),
+  propSchema: z.array(motionPropFieldSchema).max(30).optional().describe('属性面板参数表单定义'),
+  assets: motionAssetsRecordSchema.optional().describe('引用的项目内图片文件 ID 映射'),
+});
+
 export const saveEditGraphicInput = editVideoInput.extend({
   graphicId: z.uuid().optional().describe('已有图文 ID；传入时原地更新，省略时新增一条图文'),
   copyFrom: z
@@ -415,6 +469,20 @@ export const saveEditGraphicInput = editVideoInput.extend({
     .min(1)
     .optional()
     .describe('在复制或已有子画布基础上新增文字、分隔线或图片图层'),
+  motion: graphicMotionInputSchema.optional(),
+  motionPatch: graphicMotionPatchSchema
+    .optional()
+    .describe('在复制或已有动态图文基础上局部修改名称、尺寸、帧率、HTML/CSS/脚本或资源映射'),
+  motionProps: motionPropsRecordSchema
+    .optional()
+    .describe('在复制或已有动态图文基础上局部修改可调参数 props（无需重传脚本）'),
+  includePreviewFrames: z
+    .boolean()
+    .default(true)
+    .optional()
+    .describe(
+      '仅动态图文重新渲染时生效：是否在返回结果中附带 15% / 50% / 85% 时刻预览图供视觉自检（默认 true）',
+    ),
   track: z
     .number()
     .int()
@@ -442,6 +510,44 @@ export const saveEditGraphicInput = editVideoInput.extend({
 
 export const removeEditGraphicInput = editVideoInput.extend({
   graphicId: z.uuid().describe('要移除的图文 ID（来自 get_edit_timeline 的 graphics[].id）'),
+});
+
+export const setEditTransitionInput = editVideoInput.extend({
+  clipId: z
+    .uuid()
+    .describe('V1 主视频轨上的片段 ID（来自 get_edit_timeline.tracks 中 video 轨片段 id）'),
+  type: z
+    .enum(['flash', 'dip', 'zoom', 'motion'])
+    .nullable()
+    .describe(
+      '转场类型：flash（闪白）/ dip（黑场）/ zoom（推近）/ motion（类 Remotion 动态过场，挂在两段视频接缝上全屏覆盖，不占图文轨）；传 null 移除转场',
+    ),
+  durationSeconds: z
+    .number()
+    .min(MIN_TRANSITION_US / 1e6)
+    .max(MAX_TRANSITION_US / 1e6)
+    .optional()
+    .describe('转场时长（秒，0.1–3.0），省略时使用该转场类型的默认时长（motion 默认 0.8 秒）'),
+  sound: z
+    .enum(['whoosh', 'ding'])
+    .nullable()
+    .optional()
+    .describe('转场音效：whoosh（嗖）/ ding（叮）；传 null 取消音效'),
+  soundVolume: z.number().min(0).max(1).optional().describe('转场音效音量（0–1），默认 0.6'),
+  motion: graphicMotionInputSchema
+    .optional()
+    .describe('仅 type=motion 时使用：动态过场定义（HTML/CSS + window.renderFrame(state)）'),
+  motionPatch: graphicMotionPatchSchema
+    .optional()
+    .describe('仅 type=motion 时使用：在已有动态过场基础上局部修改代码/尺寸/帧率'),
+  motionProps: motionPropsRecordSchema
+    .optional()
+    .describe('仅 type=motion 时使用：在已有动态过场基础上局部修改可调参数 props'),
+  includePreviewFrames: z
+    .boolean()
+    .default(true)
+    .optional()
+    .describe('仅 type=motion 重新渲染时生效：是否附带 15% / 50% / 85% 时刻预览图（默认 true）'),
 });
 
 export const manageEditAudioInput = editVideoInput.extend({

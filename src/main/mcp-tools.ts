@@ -10,6 +10,8 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { Result } from '../shared/domain';
 import type { GraphicCanvas } from '../features/editing/graphic-canvas';
+import type { GraphicMotion } from '../features/editing/graphic-motion';
+import type { RenderedMotionResult } from './mcp-motion-renderer';
 
 export type StudioToolDependencies = {
   /** 调用后台任务进程的路由，返回统一的 Result。 */
@@ -18,6 +20,11 @@ export type StudioToolDependencies = {
   loadPreview(fileId: string): Promise<{ data: string; mimeType: string } | undefined>;
   /** 将图文子画布渲染成透明 PNG dataUrl（由 Electron 主进程离屏画布提供）。 */
   renderGraphicCanvas?(canvas: GraphicCanvas): Promise<string>;
+  /** 将动态图文渲染成透明 WebM 与关键时刻预览帧（由 Electron 主进程离屏沙箱提供）。 */
+  renderGraphicMotion?(input: {
+    motion: GraphicMotion;
+    durationSeconds: number;
+  }): Promise<RenderedMotionResult>;
 };
 
 /** 一次历史查询最多附带的预览图数量，避免单次回复过大。 */
