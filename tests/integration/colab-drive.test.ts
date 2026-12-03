@@ -801,3 +801,119 @@ test('手动开机先启动 ComfyUI 再逐个排队下载模型，任务到来�
     db.close();
   }
 });
+
+test('环境恢复启动进行中允许直接关机并释放实例', async () => {
+  const db = openDatabase(':memory:');
+  const digest = '6'.repeat(32);
+  const spec = { variant: 'VARIANT_GPU', accelerator: 'T4', shape: 'SHAPE_STANDARD' };
+  let releasePrepareStart!: () => void;
+  const prepareStartGate = new Promise<void>((resolve) => {
+    releasePrepareStart = resolve;
+  });
+  let prepareStartEntered!: () => void;
+  const enteredPrepareStart = new Promise<void>((resolve) => {
+    prepareStartEntered = resolve;
+  });
+  let deleted = false;
+  const ssh = {
+    onProgress: undefined as undefined | ((line: string) => void),
+    alive: true,
+    close: vi.fn(() => {
+      ssh.alive = false;
+      releasePrepareStart();
+    }),
+    tunnel: vi.fn(async () => 'http://127.0.0.1:31234'),
+    stageSnapshot: vi.fn(async () => {}),
+    run: vi.fn(async (action: string) => {
+      if (action === 'prepareStart') {
+        prepareStartEntered();
+        await prepareStartGate;
+        throw new Error('SSH 已断开');
+      }
+      return {};
+    }),
+  };
+  vi.spyOn(sshModule, 'connectColabSsh').mockResolvedValue(ssh as unknown as sshModule.ColabSsh);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/token')) {
+        return Response.json({ access_token: 'access', expires_in: 3600 });
+      }
+      if (url.includes('/runtimespecs')) {
+        return Response.json({ runtimeSpecs: [{ key: spec, eligible: true }] });
+      }
+      if (url.includes('requestId=')) {
+        return Response.json({ name: 'operations/boot', done: true });
+      }
+      if (init.method === 'DELETE') {
+        deleted = true;
+        return Response.json({});
+      }
+      if (url.includes('/runtimes/')) {
+        return Response.json({
+          connectionInfo: { url: 'https://runtime.example', token: 'runtime' },
+        });
+      }
+      if (url.includes('/files/project?')) {
+        return Response.json({
+          id: 'project',
+          name: '视频项目',
+          mimeType: 'application/vnd.google-apps.folder',
+          trashed: false,
+          capabilities: { canAddChildren: true },
+        });
+      }
+      if (url.includes('/drive/v3/files?q=')) {
+        const query = new URL(url).searchParams.get('q')!;
+        const folder = query.match(/name = '([^']+)'/);
+        if (folder) return Response.json({ files: [{ id: folder[1] }] });
+        if (query.startsWith("'ComfyUI_Snapshot'")) {
+          return Response.json({
+            files: [
+              {
+                id: 'snap1',
+                name: 'ComfyUI_bundle.tar.zst',
+                mimeType: 'application/octet-stream',
+                size: '16',
+                md5Checksum: digest,
+                modifiedTime: '2026-01-01T00:00:00Z',
+              },
+            ],
+          });
+        }
+        return Response.json({ files: [] });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+  try {
+    const secrets = new EncryptedSecretStore(db, Buffer.alloc(32));
+    const service = new ColabService(db, secrets);
+    service.connect({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'colab',
+      email: 'test@example.org',
+      sub: 'user',
+      driveGranted: true,
+    });
+    await service.pick({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'picker',
+      email: 'test@example.org',
+      fileIds: ['project'],
+    });
+    service.select(spec);
+    await service.update('start');
+    await enteredPrepareStart;
+    expect(service.state().task).toBe('恢复环境并启动');
+    const stopped = await service.update('stop');
+    expect(stopped.phase).toBe('off');
+    expect(deleted).toBe(true);
+    expect(ssh.close).toHaveBeenCalled();
+  } finally {
+    db.close();
+  }
+});

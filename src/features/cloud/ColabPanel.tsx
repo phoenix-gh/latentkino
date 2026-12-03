@@ -477,7 +477,7 @@ export function ColabPanel({
         </DropdownMenu>
       </div>
     ) : (
-      <Button small disabled={busy || phase !== 'running'} onClick={() => void shutdown()}>
+      <Button small disabled={manualBusy || phase !== 'running'} onClick={() => void shutdown()}>
         {uiText('关机并释放')}
       </Button>
     );

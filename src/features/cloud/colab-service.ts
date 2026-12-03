@@ -143,6 +143,7 @@ export class ColabService {
   private activeLibraryJob?: LibraryJob;
   private draining = false;
   private startingWorkflow = false;
+  private stoppingMachine = false;
   private priorityPreparation?: () => Promise<void>;
   private preparation?: PreparationRun;
   private bootRetry?: ColabBootRetry;
@@ -587,7 +588,7 @@ export class ColabService {
     } finally {
       this.activeLibraryJob = undefined;
       this.draining = false;
-      this.busy = false;
+      if (!this.stoppingMachine) this.busy = false;
     }
   }
   private async runPluginJob(job: PluginJob) {
@@ -1338,8 +1339,8 @@ export class ColabService {
       if (this.ssh) this.ssh.onProgress = undefined;
       this.currentTask = undefined;
       if (action === 'start') this.startingWorkflow = false;
-      this.busy = false;
-      if (action === 'start' && this.pendingStartupModels) {
+      if (!this.stoppingMachine) this.busy = false;
+      if (action === 'start' && !this.stoppingMachine && this.pendingStartupModels) {
         this.resumeStartupDownloads();
       }
     }
@@ -1648,14 +1649,32 @@ export class ColabService {
         throw new StudioError('COLAB_BUSY', '正在持续重试开机。');
       this.bootRetry = undefined;
     }
-    if (this.busy) throw new StudioError('COLAB_OPERATION_FAILED', '正在同步 Colab 状态。');
+    const canPreemptForStop =
+      action === 'stop' && !this.stoppingMachine && (this.startingWorkflow || this.draining);
+    if (this.busy && !canPreemptForStop)
+      throw new StudioError('COLAB_OPERATION_FAILED', '正在同步 Colab 状态。');
+    const preempted = this.busy && canPreemptForStop;
     this.busy = true;
+    if (action === 'stop') {
+      this.stoppingMachine = true;
+      // 关机时取消尚未开始的开机模型预下载与延迟回存，允许直接中止环境恢复并释放实例。
+      this.pendingStartupModels = undefined;
+      this.activeStartupPrefetch = undefined;
+      this.deferredUploads = [];
+      for (const entry of this.libraryQueue.splice(0)) {
+        entry.job.status = 'cancelled';
+        entry.finish({ applied: false, cancelled: true });
+      }
+    }
     let completed = false;
     try {
       await this.updateMachine(action, true, action !== 'stop');
       completed = true;
     } finally {
-      this.busy = false;
+      if (action === 'stop') this.stoppingMachine = false;
+      if (!preempted || (!this.startingWorkflow && !this.draining)) {
+        this.busy = false;
+      }
       if (completed) this.triggerAutoStartComfyIfNeeded();
     }
     return this.state();
@@ -1713,7 +1732,8 @@ export class ColabService {
           return this.state();
         }
       }
-      if (machine.protectOutputs) {
+      // 环境尚在恢复中（ComfyUI 未就绪）时没有待保护的生成队列，可直接断开 SSH 并释放实例。
+      if (machine.protectOutputs && !this.startingWorkflow && this.endpoint()) {
         const ssh = await this.connection(machine);
         if (!(await ssh.run('idle')).idle)
           throw new StudioError('COLAB_BUSY', '有生成任务正在执行或排队，暂不能释放。');
