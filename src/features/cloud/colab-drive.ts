@@ -1,4 +1,4 @@
-﻿/** Drive API 只管理该用户授权给 Studio 的文件。上传会话由桌面端创建，运行时直接向 Drive 传数据。 */
+/** Drive API 只管理该用户授权给 Studio 的文件。上传会话由桌面端创建，运行时直接向 Drive 传数据。 */
 import { z } from 'zod';
 import { StudioError } from '../../shared/domain';
 import { DRIVE_FILE_SCOPE } from '../../shared/colab-permissions';
@@ -25,7 +25,13 @@ export const pickerCredentials = z.object({
 });
 export type PickerCredentials = z.infer<typeof pickerCredentials>;
 
-export async function driveOnlyToken(account: PickerCredentials) {
+export type DriveTokenGrant = {
+  accessToken: string;
+  expiresAt: number;
+  refreshToken?: string;
+};
+
+export async function driveOnlyToken(account: PickerCredentials): Promise<DriveTokenGrant> {
   const response = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     body: new URLSearchParams({
@@ -36,24 +42,54 @@ export async function driveOnlyToken(account: PickerCredentials) {
     }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok)
-    throw new StudioError('DRIVE_AUTH', 'Drive 文件授权已失效，请重新选择工作目录。');
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const errorCode = typeof body?.error === 'string' ? body.error : '';
+    if (
+      response.status === 401 ||
+      errorCode === 'invalid_grant' ||
+      errorCode === 'unauthorized_client'
+    )
+      throw new StudioError('DRIVE_AUTH', 'Drive 文件授权已失效，请重新选择工作目录。');
+    throw new StudioError(
+      'DRIVE_HTTP',
+      '刷新 Drive 令牌失败（' + response.status + '），请稍后重试。',
+    );
+  }
   const grant = z
-    .object({ access_token: z.string(), scope: z.string().optional() })
+    .object({
+      access_token: z.string(),
+      expires_in: z.number().optional(),
+      refresh_token: z.string().optional(),
+      scope: z.string().optional(),
+    })
     .parse(await response.json());
   // 这份专用授权来自只请求 drive.file 的文件选择器。拒绝向运行时发送额外账号权限。
   if (grant.scope && grant.scope.trim() !== DRIVE_FILE_SCOPE)
     throw new StudioError('DRIVE_SCOPE', 'Drive 文件选择授权范围异常，请重新选择工作目录。');
-  return grant.access_token;
+  const ttlSeconds = Math.max(60, (grant.expires_in ?? 3600) - 60);
+  return {
+    accessToken: grant.access_token,
+    expiresAt: Date.now() + ttlSeconds * 1000,
+    refreshToken: grant.refresh_token,
+  };
 }
 export class ColabDrive {
-  constructor(private token: () => Promise<string>) {}
+  constructor(private token: (forceRefresh?: boolean) => Promise<string>) {}
+  private async fetchWithRetry(url: string, init: RequestInit = {}) {
+    const send = async (forceRefresh: boolean) =>
+      fetch(url, {
+        ...init,
+        headers: { ...init.headers, Authorization: 'Bearer ' + (await this.token(forceRefresh)) },
+        signal: init.signal ?? AbortSignal.timeout(20000),
+      });
+    const first = await send(false);
+    // 访问令牌可能因本机休眠或提前失效返回 401，强制刷新一次令牌后再重试。
+    if (first.status === 401) return send(true);
+    return first;
+  }
   private async request(url: string, init: RequestInit = {}) {
-    const response = await fetch(url, {
-      ...init,
-      headers: { ...init.headers, Authorization: 'Bearer ' + (await this.token()) },
-      signal: init.signal ?? AbortSignal.timeout(20000),
-    });
+    const response = await this.fetchWithRetry(url, init);
     if (!response.ok)
       throw new StudioError(
         'DRIVE_HTTP',
@@ -144,6 +180,12 @@ export class ColabDrive {
     const snapshots = await this.folder('ComfyUI_Snapshot', id);
     return { id, name: root.name, snapshots };
   }
+  /** 首次授权后在网盘根目录自动查找或创建默认工作目录，避免再走一次文件选择器授权。 */
+  async defaultWorkspace(name = 'MVS-ComfyUI'): Promise<DriveWorkspace> {
+    const id = await this.folder(name, 'root');
+    const snapshots = await this.folder('ComfyUI_Snapshot', id);
+    return { id, name, snapshots };
+  }
   private async children(parent: string) {
     const entry = z.object({
       id: driveId,
@@ -214,14 +256,10 @@ export class ColabDrive {
     return url.href;
   }
   async existing(id: string) {
-    const response = await fetch(
+    const response = await this.fetchWithRetry(
       'https://www.googleapis.com/drive/v3/files/' +
         driveId.parse(id) +
         '?fields=id,name,size,md5Checksum,trashed',
-      {
-        headers: { Authorization: 'Bearer ' + (await this.token()) },
-        signal: AbortSignal.timeout(20000),
-      },
     );
     if (response.status === 404) return undefined;
     if (!response.ok)

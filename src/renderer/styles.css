@@ -1196,16 +1196,19 @@
   gap: 16px;
 }
 .cloud-card {
-  /* 同一行共用标题、信息、底栏的高度，长名称及换行的操作都能自然撑开。 */
+  /* 同一行共用标题、信息、底栏的高度，长名称及换行的操作都能自然撑开；列宽固定为 minmax(0, 1fr) 防止长状态文案撑破卡片。 */
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-row: span 3;
   grid-template-rows: subgrid;
   min-width: 0;
   padding: 18px;
+  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .cloud-card > .section-heading {
   align-items: flex-start;
+  min-width: 0;
   margin: 0;
 }
 .cloud-card > .section-heading > div {
@@ -1223,6 +1226,7 @@
   display: grid;
   align-content: start;
   gap: 8px;
+  min-width: 0;
   margin: 0;
 }
 .cloud-facts > div {
@@ -1336,6 +1340,8 @@
   align-items: center;
   align-content: flex-start;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
   padding-top: 12px;
   border-top: 1px solid var(--border);
 }

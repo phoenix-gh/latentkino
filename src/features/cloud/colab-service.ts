@@ -85,6 +85,8 @@ type Machine = {
   phase: 'starting' | 'running' | 'stopping';
   operation?: string;
   protectOutputs?: boolean;
+  /** 手动点击开机或高级开机创建的实例，进入运行态后自动恢复快照并启动 ComfyUI。 */
+  autoStartComfy?: boolean;
   tunnelPort?: number;
   pendingSnapshot?: {
     id: string;
@@ -140,15 +142,22 @@ export class ColabService {
   }[] = [];
   private activeLibraryJob?: LibraryJob;
   private draining = false;
+  private startingWorkflow = false;
   private priorityPreparation?: () => Promise<void>;
   private preparation?: PreparationRun;
   private bootRetry?: ColabBootRetry;
   private bootTimer?: ReturnType<typeof setTimeout>;
+  private pendingAutoStartComfyId?: string;
   private deferredUploads: (() => Promise<void>)[] = [];
   private pendingStartupModels?: { runtimeId: string; workspaceId: string; models: ColabModel[] };
+  private activeStartupPrefetch?: { runtimeId: string; key: string };
+  /** 记录当前运行时已就绪的模型键；同一运行时后续任务不再重复检测与下载。 */
+  private readyModelsRuntimeId?: string;
+  private readyModelKeys = new Set<string>();
   private disposed = false;
   private token?: { value: string; expires: number };
-  private readonly drive = new ColabDrive(() => this.accessToken());
+  private driveToken?: { value: string; expires: number; refreshToken: string };
+  private readonly drive = new ColabDrive((forceRefresh) => this.accessToken(forceRefresh));
   private ssh?: ColabSsh;
   private sshMachineId?: string;
   private localUrl?: string;
@@ -212,12 +221,42 @@ export class ColabService {
   private config(): Config {
     return this.db.get<Config>('preference', 'colab-machine')?.data ?? {};
   }
+  private appendStartLog(message: string) {
+    this.logs.start.push(
+      new Date().toLocaleTimeString('zh-CN', { hour12: false }) + '  ' + message,
+    );
+    if (this.logs.start.length > 300) this.logs.start.shift();
+  }
+  private resetReadyModels(runtimeId?: string) {
+    if (this.readyModelsRuntimeId === runtimeId) return;
+    this.readyModelsRuntimeId = runtimeId;
+    this.readyModelKeys.clear();
+  }
+  private markModelsReady(runtimeId: string, models: Pick<ColabModel, 'category' | 'name'>[]) {
+    this.resetReadyModels(runtimeId);
+    for (const model of models) {
+      this.readyModelKeys.add(dependencyKey(model));
+    }
+  }
+  private isModelReady(
+    runtimeId: string | undefined,
+    model: Pick<ColabModel, 'category' | 'name'>,
+  ) {
+    return (
+      !!runtimeId &&
+      this.readyModelsRuntimeId === runtimeId &&
+      this.readyModelKeys.has(dependencyKey(model))
+    );
+  }
   private save(config: Config) {
     this.db.put('preference', 'colab-machine', config);
     if (!config.machine) {
+      this.resetReadyModels(undefined);
       for (const [key, job] of this.libraryJobs) {
         if (job.kind === 'downloadModel') this.libraryJobs.delete(key);
       }
+    } else if (this.readyModelsRuntimeId && this.readyModelsRuntimeId !== config.machine.id) {
+      this.resetReadyModels(config.machine.id);
     }
   }
   private configuredTunnelPort() {
@@ -311,6 +350,24 @@ export class ColabService {
     this.secrets.set('colab-account', JSON.stringify(account));
     this.syncExecutionService();
     this.token = undefined;
+    this.driveToken = undefined;
+    return this.state();
+  }
+  /** 连接 Google 账号并在已授权 Drive 且尚未绑定目录时，自动查找或创建默认工作目录。 */
+  async connectAndPrepareWorkspace(input: unknown) {
+    const state = this.connect(input);
+    if (!this.account()?.driveGranted || this.config().workspace || this.busy) return state;
+    this.busy = true;
+    try {
+      const workspace = await this.drive.defaultWorkspace();
+      const inventory = await this.drive.inventory(workspace);
+      this.save({ ...this.config(), workspace, ...inventory });
+      this.syncExecutionService(true);
+    } catch {
+      // 自动创建默认目录失败（例如项目尚未启用 Drive API）不影响账号登录本身，仍可手动选择目录。
+    } finally {
+      this.busy = false;
+    }
     return this.state();
   }
   async pick(input: unknown) {
@@ -341,6 +398,7 @@ export class ColabService {
       }
       if (config.workspace?.id !== id) this.libraryJobs.clear();
       this.secrets.set('colab-drive-picker', JSON.stringify(selection));
+      this.driveToken = undefined;
       this.save({ ...config, workspace, ...inventory });
       this.syncExecutionService(true);
       return this.state();
@@ -376,7 +434,12 @@ export class ColabService {
   }
   resumeStartupDownloads() {
     const pending = this.pendingStartupModels;
-    if (!pending || (this.busy && !this.draining)) return;
+    if (
+      !pending ||
+      (this.busy && !this.draining) ||
+      this.activeStartupPrefetch?.runtimeId === pending.runtimeId
+    )
+      return;
     this.pendingStartupModels = undefined;
     const config = this.config();
     if (config.machine?.id !== pending.runtimeId || config.workspace?.id !== pending.workspaceId)
@@ -384,7 +447,11 @@ export class ColabService {
     const saved = this.library(config).models;
     for (const item of pending.models) {
       const key = dependencyKey(item);
-      if (this.libraryJobs.has(key) || !saved.some((current) => dependencyKey(current) === key))
+      if (
+        this.isModelReady(config.machine.id, item) ||
+        this.libraryJobs.has(key) ||
+        !saved.some((current) => dependencyKey(current) === key)
+      )
         continue;
       void this.changeLibrary({
         kind: 'downloadModel',
@@ -483,16 +550,20 @@ export class ColabService {
           continue;
         }
         if (!this.libraryQueue.length) {
-          // 回存大模型可能持续很久，设置任务名让卡片显示回存进度。
+          // 回存大模型可能持续很久，设置任务名让卡片显示回存进度并写入执行日志。
           this.currentTask = '回存模型到 Drive';
-          if (this.ssh) this.ssh.progress = undefined;
+          if (this.ssh) {
+            this.ssh.progress = undefined;
+            this.ssh.onProgress = (line) => this.appendStartLog(line);
+          }
           await this.deferredUploads.shift()!()
             .catch((error) => {
-              this.logs.start.push(
+              this.appendStartLog(
                 '回存 Drive 失败 · ' + (error instanceof Error ? error.message : '请重试模型下载'),
               );
             })
             .finally(() => {
+              if (this.ssh) this.ssh.onProgress = undefined;
               this.currentTask = undefined;
             });
           continue;
@@ -586,16 +657,6 @@ export class ColabService {
       if (record && this.ssh) this.ssh.onProgress = undefined;
     }
   }
-  private async prepareLibrary(
-    config: Config,
-    ssh: ColabSsh,
-    driveToken: string | undefined,
-    record: (line: string) => void,
-  ) {
-    const library = this.library(config);
-    await this.preparePlugins(library, ssh);
-    await this.prepareModels(config.workspace!.id, library.models, ssh, driveToken, record);
-  }
   /** 调度器轮询状态；大文件传输留在后台，同一运行时只接管一个任务的准备过程。 */
   prepareGeneration(request: GenerationRequest): ColabPreparation {
     const config = this.config();
@@ -622,7 +683,12 @@ export class ColabService {
         return previous.result;
     }
     const waiting = { status: 'waiting_service', detail: '等待当前 Colab 操作完成' } as const;
-    if ((previous && !previous.finished) || (this.busy && !this.draining)) return waiting;
+    const canRunImmediately =
+      config.machine?.phase === 'running' &&
+      !!config.machine.id &&
+      (!!this.endpoint() || (this.startingWorkflow && !!this.ssh?.alive));
+    if ((previous && !previous.finished) || (this.busy && !this.draining && !canRunImmediately))
+      return waiting;
     const catalog = this.downloadCatalog(config);
     const models = new Map<string, ColabModel>();
     const missing: string[] = [];
@@ -644,6 +710,19 @@ export class ColabService {
           missing.join('、') +
           '（在工作流或 ComfyUI 的模型源中补录地址后自动继续）',
       };
+    const runtimeId = config.machine?.id;
+    const unreadyModels = [...models.values()].filter(
+      (model) => !this.isModelReady(runtimeId, model),
+    );
+    // 当前运行时已具备该工作流所需的全部模型且隧道可用，直接放行，无需再检测和下载。
+    if (
+      config.machine?.phase === 'running' &&
+      runtimeId &&
+      this.endpoint() &&
+      unreadyModels.length === 0
+    ) {
+      return { status: 'ready', runtimeId };
+    }
     const run: PreparationRun = {
       jobId: request.jobId,
       result: waiting,
@@ -651,13 +730,14 @@ export class ColabService {
       active: request.active,
     };
     this.preparation = run;
-    this.priorityPreparation = async () => {
+    const executePreparation = async () => {
       try {
         if (request.active() && !this.disposed)
           await this.startForGeneration(
-            [...models.values()],
+            unreadyModels,
             run,
             () => !this.disposed && request.active(),
+            canRunImmediately,
           );
       } catch (error) {
         if (error instanceof StudioError && error.code === 'COLAB_CAPACITY') {
@@ -689,17 +769,26 @@ export class ColabService {
                 );
       } finally {
         run.finished = true;
-        this.currentTask = undefined;
-        if (this.ssh) this.ssh.onProgress = undefined;
+        if (!canRunImmediately) {
+          this.currentTask = undefined;
+          if (this.ssh) this.ssh.onProgress = undefined;
+        }
       }
     };
-    if (!this.draining) void this.drainLibraryQueue();
+    if (canRunImmediately) {
+      // ComfyUI 已运行且隧道可用时，立刻并发拉取该工作流缺失的模型，不必等待后台开机清单里正在下载的单个模型结束。
+      void executePreparation();
+    } else {
+      this.priorityPreparation = executePreparation;
+      if (!this.draining) void this.drainLibraryQueue();
+    }
     return run.result;
   }
   private async startForGeneration(
     models: ColabModel[],
     run: PreparationRun,
     active: () => boolean,
+    concurrent = false,
   ) {
     let config = this.config();
     if (!config.spec) throw new StudioError('COLAB_SPEC', '请先在 Colab 设置中选择机型。');
@@ -709,10 +798,9 @@ export class ColabService {
     if (isColabBootRetryActive(this.bootRetry)) this.cancelBootRetry();
     const report = (message: string) => {
       run.result = { status: 'waiting_service', detail: message };
-      this.logs.start.push(message);
-      if (this.logs.start.length > 300) this.logs.start.shift();
+      this.appendStartLog(message);
     };
-    this.currentTask = '准备生成环境';
+    if (!concurrent) this.currentTask = '准备生成环境';
     if (config.machine?.phase === 'running' && !this.endpoint()) {
       await this.updateMachine('refresh', false);
       config = this.config();
@@ -730,21 +818,21 @@ export class ColabService {
       if (Date.now() >= deadline)
         throw new StudioError('COLAB_TIMEOUT', '等待 Colab 开机超时，请检查运行时状态。');
       const phase = this.config().machine?.phase;
-      await this.updateMachine(phase ? 'refresh' : 'start', false);
+      await this.updateMachine(phase ? 'refresh' : 'start', false, false);
       if (this.config().machine?.phase !== 'running')
         await new Promise((resolve) => setTimeout(resolve, 2000));
     }
     if (!active()) return;
     config = this.config();
     const machine = config.machine!;
+    if (this.pendingAutoStartComfyId === machine.id) this.pendingAutoStartComfyId = undefined;
     const ssh = await this.connection(machine);
-    ssh.progress = undefined;
-    ssh.onProgress = report;
-    const warm = !!(await ssh.run('runtimeReady')).ready;
-    const picker = this.secrets.get('colab-drive-picker');
-    const driveToken = picker
-      ? await driveOnlyToken(pickerCredentials.parse(JSON.parse(picker)))
-      : undefined;
+    if (!concurrent) {
+      ssh.progress = undefined;
+      ssh.onProgress = report;
+    }
+    const warm = concurrent ? true : !!(await ssh.run('runtimeReady')).ready;
+    const driveToken = await this.driveAccessToken(report);
     let snapshot: DriveFile | undefined;
     if (!warm) {
       snapshot = (await this.drive.inventory(config.workspace!)).snapshot;
@@ -756,18 +844,32 @@ export class ColabService {
     this.save({
       ...config,
       snapshot: snapshot ?? config.snapshot,
-      machine: { ...machine, protectOutputs: true },
+      machine: { ...machine, protectOutputs: true, autoStartComfy: undefined },
     });
-    report(models.length ? '准备模型 0/' + models.length : '准备 ComfyUI 环境');
-    await this.prepareRequiredModels(
-      config.workspace!.id,
-      models,
-      ssh,
-      driveToken,
-      report,
-      snapshot,
-    );
+    const pendingModels = models.filter((model) => !this.isModelReady(machine.id, model));
+    if (pendingModels.length || snapshot) {
+      report(pendingModels.length ? '准备模型 0/' + pendingModels.length : '准备 ComfyUI 环境');
+      await this.prepareRequiredModels(
+        machine.id,
+        config.workspace!.id,
+        pendingModels,
+        ssh,
+        driveToken,
+        report,
+        snapshot,
+        concurrent ? report : undefined,
+      );
+    }
     if (!active()) return;
+    if (concurrent && !this.endpoint()) {
+      report('任务模型已就绪，等待 ComfyUI 启动完成');
+      const waitDeadline = Date.now() + 15 * 60 * 1000;
+      while (this.startingWorkflow && !this.endpoint() && Date.now() < waitDeadline) {
+        if (!active()) return;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      if (!active()) return;
+    }
     if (!warm) {
       await this.preparePlugins(this.library(config), ssh);
       await ssh.run('start', { device: config.spec!.variant === 'VARIANT_CPU' ? 'cpu' : 'cuda' });
@@ -777,16 +879,23 @@ export class ColabService {
         models: this.library(config).models,
       };
     }
-    if (!this.endpoint()) await this.openTunnel(this.config().machine!, ssh);
+    if (!this.endpoint()) {
+      const latestMachine = this.config().machine;
+      if (!latestMachine || latestMachine.phase !== 'running')
+        throw new StudioError('COLAB_OFF', 'Colab 运行时已停止，请重试。');
+      await this.openTunnel(latestMachine, ssh);
+    }
     run.result = { status: 'ready', runtimeId: machine.id };
   }
   private async prepareRequiredModels(
+    runtimeId: string,
     workspaceId: string,
     models: ColabModel[],
     ssh: ColabSsh,
     token: string | undefined,
     record: (line: string) => void,
     snapshot?: DriveFile,
+    onProgress?: (line: string) => void,
   ) {
     // 接管同名的手动排队请求。该下载原来的按钮和调用者都收到这一次传输的结果。
     const keys = new Set(models.map(dependencyKey));
@@ -813,7 +922,8 @@ export class ColabService {
       return job;
     });
     try {
-      await this.prepareModels(workspaceId, models, ssh, token, record, { snapshot });
+      await this.prepareModels(workspaceId, models, ssh, token, record, { snapshot }, onProgress);
+      if (models.length) this.markModelsReady(runtimeId, models);
       for (const job of jobs) job.status = 'done';
       for (const entry of claimed) entry.finish({ applied: true });
     } catch (error) {
@@ -834,19 +944,95 @@ export class ColabService {
     if (!model) throw new StudioError('COLAB_LIBRARY', '模型已移出列表，请刷新后重试。');
     this.currentTask = '下载模型';
     if (this.ssh) this.ssh.progress = undefined;
+    let activeSsh: ColabSsh | undefined;
     try {
       const ssh = await this.connection(config.machine);
-      const picker = this.secrets.get('colab-drive-picker');
-      const driveToken = picker
-        ? await driveOnlyToken(pickerCredentials.parse(JSON.parse(picker)))
-        : undefined;
-      await this.prepareModels(config.workspace.id, [model], ssh, driveToken, (line) => {
+      activeSsh = ssh;
+      const record = (line: string) => {
         ssh.progress = line;
-      });
+        this.appendStartLog(line);
+      };
+      ssh.onProgress = (line) => this.appendStartLog(line);
+      this.appendStartLog(`开始下载模型 · ${model.category}/${model.name}`);
+      const driveToken = await this.driveAccessToken(record);
+      await this.prepareModels(config.workspace.id, [model], ssh, driveToken, record);
+      this.markModelsReady(config.machine.id, [model]);
+      this.appendStartLog(`模型已就绪 · ${model.name}`);
       return { applied: true };
+    } catch (error) {
+      this.appendStartLog(
+        `模型下载失败 · ${model.name} · ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw error;
     } finally {
+      if (activeSsh) activeSsh.onProgress = undefined;
       this.currentTask = undefined;
     }
+  }
+  private startParallelStartupModel(
+    runtimeId: string,
+    workspaceId: string,
+    model: ColabModel,
+    ssh: ColabSsh,
+    driveToken: string | undefined,
+  ) {
+    const key = dependencyKey(model);
+    const job: ModelDownloadJob = {
+      kind: 'downloadModel',
+      name: model.name,
+      category: model.category,
+      id: randomUUID(),
+      status: 'running',
+    };
+    this.libraryJobs.set(key, job);
+    this.activeStartupPrefetch = { runtimeId, key };
+    const logLine = (line: string) => this.appendStartLog(line);
+    this.appendStartLog(`开始下载模型 · ${model.category}/${model.name}`);
+    void this.prepareModels(workspaceId, [model], ssh, driveToken, logLine, undefined, logLine)
+      .then(() => {
+        job.status = 'done';
+        this.markModelsReady(runtimeId, [model]);
+        this.appendStartLog(`模型已就绪 · ${model.name}`);
+      })
+      .catch((error) => {
+        job.status = 'failed';
+        job.error = error instanceof Error ? error.message : '模型下载失败。';
+        this.appendStartLog(`模型下载失败 · ${model.name} · ${job.error}`);
+      })
+      .finally(() => {
+        if (
+          this.activeStartupPrefetch?.runtimeId === runtimeId &&
+          this.activeStartupPrefetch.key === key
+        ) {
+          this.activeStartupPrefetch = undefined;
+        }
+        // ComfyUI 仍在解压或启动期间，若没有高优先级生成任务正在准备，当前模型下完立刻续下下一个，避免网络空等。
+        const hasActiveTaskPreparation = !!this.preparation && !this.preparation.finished;
+        if (
+          !this.disposed &&
+          !hasActiveTaskPreparation &&
+          this.busy &&
+          !this.draining &&
+          this.pendingStartupModels?.runtimeId === runtimeId
+        ) {
+          const currentConfig = this.config();
+          if (
+            currentConfig.machine?.id === runtimeId &&
+            currentConfig.machine.phase === 'running' &&
+            currentConfig.workspace?.id === workspaceId
+          ) {
+            const nextModel = this.pendingStartupModels.models.find(
+              (item) =>
+                !this.isModelReady(runtimeId, item) && !this.libraryJobs.has(dependencyKey(item)),
+            );
+            if (nextModel) {
+              this.startParallelStartupModel(runtimeId, workspaceId, nextModel, ssh, driveToken);
+              return;
+            }
+          }
+        }
+        this.resumeStartupDownloads();
+      });
   }
   private async prepareModels(
     workspaceId: string,
@@ -855,6 +1041,7 @@ export class ColabService {
     driveToken: string | undefined,
     record: (line: string) => void,
     task?: { snapshot?: DriveFile },
+    onProgress?: (line: string) => void,
   ) {
     if (!models.length && !task?.snapshot) return;
     const items = [];
@@ -865,15 +1052,31 @@ export class ColabService {
     }
     const results = z
       .array(
-        z.object({ size: z.number().int().positive(), md5: z.string().regex(/^[a-f0-9]{32}$/) }),
+        z.object({
+          size: z.number().int().positive(),
+          md5: z
+            .string()
+            .regex(/^[a-f0-9]{32}$/)
+            .optional(),
+        }),
       )
       .length(items.length)
       .parse(
-        await ssh.run(task?.snapshot ? 'prepareGeneration' : 'models', {
-          items: items.map(({ model, location }) => ({ model, file: location.file })),
-          driveToken,
-          ...(task?.snapshot ? { snapshot: task.snapshot } : {}),
-        }),
+        await (onProgress
+          ? ssh.run(
+              task?.snapshot ? 'prepareGeneration' : 'models',
+              {
+                items: items.map(({ model, location }) => ({ model, file: location.file })),
+                driveToken,
+                ...(task?.snapshot ? { snapshot: task.snapshot } : {}),
+              },
+              onProgress,
+            )
+          : ssh.run(task?.snapshot ? 'prepareGeneration' : 'models', {
+              items: items.map(({ model, location }) => ({ model, file: location.file })),
+              driveToken,
+              ...(task?.snapshot ? { snapshot: task.snapshot } : {}),
+            })),
       );
     for (const [index, { model, location }] of items.entries()) {
       const staged = results[index];
@@ -885,12 +1088,15 @@ export class ColabService {
               await this.drive.modelLocation(workspaceId, model.category, model.name)
             ).file;
             if (existing) {
-              if (existing.md5Checksum === staged.md5 && existing.size === String(staged.size))
+              if (
+                existing.size === String(staged.size) &&
+                (!staged.md5 || existing.md5Checksum === staged.md5)
+              )
                 return;
               throw new StudioError('DRIVE_CONFLICT', '缓存目录已存在其他版本：' + model.name);
             }
           }
-          if (task) this.logs.start.push('缓存模型到 Drive · ' + model.name);
+          if (task) this.appendStartLog('缓存模型到 Drive · ' + model.name);
           else record('缓存模型到 Drive · ' + model.name);
           const id = await this.drive.generateId();
           const uploadUrl = await this.drive.uploadUrl(
@@ -899,9 +1105,21 @@ export class ColabService {
             staged.size,
             location.parent,
           );
-          await ssh.run('uploadModel', { model, uploadUrl, ...staged });
+          const uploaded = z
+            .object({
+              md5: z
+                .string()
+                .regex(/^[a-f0-9]{32}$/)
+                .optional(),
+            })
+            .optional()
+            .parse(await ssh.run('uploadModel', { model, uploadUrl, ...staged }));
+          const expectedMd5 = uploaded?.md5 ?? staged.md5;
           const saved = await this.drive.file(id);
-          if (saved.md5Checksum !== staged.md5 || saved.size !== String(staged.size))
+          if (
+            (expectedMd5 && saved.md5Checksum !== expectedMd5) ||
+            saved.size !== String(staged.size)
+          )
             throw new StudioError('DRIVE_VERIFY', '模型缓存校验失败：' + model.name);
         };
         if (task) this.deferredUploads.push(upload);
@@ -989,6 +1207,7 @@ export class ColabService {
     if (!this.account()?.driveGranted)
       throw new StudioError('DRIVE_AUTH', '请重新授权并勾选 Drive 文件访问权限。');
     this.busy = true;
+    if (action === 'start') this.startingWorkflow = true;
     const lines: string[] | undefined = action === 'tunnel' ? undefined : (this.logs[action] = []);
     const record = (message: string) => {
       if (!lines) return;
@@ -1033,10 +1252,8 @@ export class ColabService {
         if (action === 'start' || (action === 'upgrade' && !machine.pendingSnapshot)) {
           if (!config.snapshot)
             throw new StudioError('DRIVE_FILE', '工作目录中没有快照，请先构建环境快照。');
-          const picker = this.secrets.get('colab-drive-picker');
-          if (picker)
-            driveToken = await driveOnlyToken(pickerCredentials.parse(JSON.parse(picker)));
-          else if (!(await ssh.run('environment')).ready)
+          driveToken = await this.driveAccessToken(record);
+          if (!driveToken && !(await ssh.run('environment')).ready)
             await ssh.stageSnapshot(await this.drive.download(config.snapshot.id));
         }
         if (action === 'start') {
@@ -1045,11 +1262,31 @@ export class ColabService {
           record(device === 'cpu' ? '使用 CPU 模式启动' : '使用显卡模式启动');
           machine.protectOutputs = true;
           this.save({ ...config, machine });
+          const library = this.library(config);
+          const unreadyStartupModels = library.models.filter(
+            (item) =>
+              !this.isModelReady(machine.id, item) && !this.libraryJobs.has(dependencyKey(item)),
+          );
+          if (unreadyStartupModels.length) {
+            record(
+              `同步恢复 ComfyUI 与后台模型下载（共 ${unreadyStartupModels.length} 个开机模型，将依次排队下载）`,
+            );
+            this.pendingStartupModels = {
+              runtimeId: machine.id,
+              workspaceId: config.workspace!.id,
+              models: library.models,
+            };
+            this.startParallelStartupModel(
+              machine.id,
+              config.workspace!.id,
+              unreadyStartupModels[0],
+              ssh,
+              driveToken,
+            );
+          }
           await ssh.run('prepareStart', { snapshot: config.snapshot, driveToken });
-          await this.prepareLibrary(config, ssh, driveToken, record);
-          await ssh.run('start', {
-            device,
-          });
+          await this.preparePlugins(library, ssh);
+          await ssh.run('start', { device });
           record('连接本地隧道');
           await this.openTunnel(machine, ssh);
         } else {
@@ -1100,7 +1337,11 @@ export class ColabService {
     } finally {
       if (this.ssh) this.ssh.onProgress = undefined;
       this.currentTask = undefined;
+      if (action === 'start') this.startingWorkflow = false;
       this.busy = false;
+      if (action === 'start' && this.pendingStartupModels) {
+        this.resumeStartupDownloads();
+      }
     }
   }
   dispose() {
@@ -1108,8 +1349,52 @@ export class ColabService {
     this.clearBootTimer();
     this.ssh?.close();
   }
-  private async accessToken() {
-    if (this.token && this.token.expires > Date.now()) return this.token.value;
+  private async driveAccessToken(record?: (line: string) => void) {
+    const picker = this.secrets.get('colab-drive-picker');
+    if (picker) {
+      const parsed = pickerCredentials.parse(JSON.parse(picker));
+      if (
+        this.driveToken &&
+        this.driveToken.refreshToken === parsed.refresh_token &&
+        this.driveToken.expires > Date.now()
+      )
+        return this.driveToken.value;
+      try {
+        const grant = await driveOnlyToken(parsed);
+        const nextRefreshToken = grant.refreshToken ?? parsed.refresh_token;
+        if (grant.refreshToken && grant.refreshToken !== parsed.refresh_token) {
+          this.secrets.set(
+            'colab-drive-picker',
+            JSON.stringify({ ...parsed, refresh_token: grant.refreshToken }),
+          );
+        }
+        this.driveToken = {
+          value: grant.accessToken,
+          expires: grant.expiresAt,
+          refreshToken: nextRefreshToken,
+        };
+        return grant.accessToken;
+      } catch (error) {
+        // 旧版文件选择器专用刷新令牌过期时清理缓存，自动改用主账号短期访问令牌直连 Drive，不再要求二次授权。
+        if (
+          error instanceof StudioError &&
+          (error.code === 'DRIVE_AUTH' || error.code === 'DRIVE_SCOPE')
+        ) {
+          this.driveToken = undefined;
+          this.secrets.set('colab-drive-picker', '');
+          record?.('旧版 Drive 选择器令牌已失效，已自动切换为主账号令牌直连 Drive');
+        } else {
+          throw error;
+        }
+      }
+    }
+    // 一次性授权模式下直接使用主账号的短期 access_token（已含 drive.file）让用户自己的 Colab 容器高速直连 Drive。
+    if (this.account()?.driveGranted) return this.accessToken();
+    return undefined;
+  }
+  private async accessToken(forceRefresh = false) {
+    if (!forceRefresh && this.token && this.token.expires > Date.now()) return this.token.value;
+    if (forceRefresh) this.token = undefined;
     const account = this.account();
     if (!account) throw new StudioError('COLAB_OPERATION_FAILED', '请先连接 Google 账号。');
     const response = await fetch('https://oauth2.googleapis.com/token', {
@@ -1122,18 +1407,41 @@ export class ColabService {
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok)
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      const errorCode = typeof body?.error === 'string' ? body.error : '';
+      if (
+        response.status === 401 ||
+        errorCode === 'invalid_grant' ||
+        errorCode === 'unauthorized_client'
+      )
+        throw new StudioError(
+          'COLAB_OPERATION_FAILED',
+          'Google 授权已失效，请重新连接 Google 账号（若 OAuth 应用处于测试模式，刷新令牌会在 7 天后过期）。',
+        );
       throw new StudioError(
         'COLAB_OPERATION_FAILED',
-        'Google 令牌刷新失败，请检查网络或重新授权。',
+        'Google 令牌刷新失败（' + response.status + '），请检查网络后重试。',
       );
+    }
     const result = z
-      .object({ access_token: z.string(), expires_in: z.number(), scope: z.string().optional() })
+      .object({
+        access_token: z.string(),
+        expires_in: z.number(),
+        refresh_token: z.string().optional(),
+        scope: z.string().optional(),
+      })
       .parse(await response.json());
     checkColabGrant(result.scope);
+    if (result.refresh_token && result.refresh_token !== account.refresh_token) {
+      this.secrets.set(
+        'colab-account',
+        JSON.stringify({ ...account, refresh_token: result.refresh_token }),
+      );
+    }
     this.token = {
       value: result.access_token,
-      expires: Date.now() + (result.expires_in - 60) * 1000,
+      expires: Date.now() + Math.max(60, result.expires_in - 60) * 1000,
     };
     return result.access_token;
   }
@@ -1264,9 +1572,9 @@ export class ColabService {
           nextAttemptAt: undefined,
           error: undefined,
         };
-        await this.updateMachine('start');
+        await this.updateMachine('start', true, true);
       } else {
-        await this.updateMachine('refresh');
+        await this.updateMachine('refresh', true, true);
       }
       if (!this.retryCurrent(id)) return;
       const phase = this.config().machine?.phase;
@@ -1310,7 +1618,29 @@ export class ColabService {
       }
     } finally {
       this.busy = false;
+      this.triggerAutoStartComfyIfNeeded();
     }
+  }
+  private triggerAutoStartComfyIfNeeded() {
+    const runtimeId = this.pendingAutoStartComfyId;
+    if (!runtimeId || this.disposed || this.busy) return;
+    this.pendingAutoStartComfyId = undefined;
+    const config = this.config();
+    if (
+      config.machine?.id !== runtimeId ||
+      config.machine.phase !== 'running' ||
+      config.machine.pendingSnapshot ||
+      !config.workspace ||
+      !config.snapshot ||
+      !config.spec ||
+      !this.account()?.driveGranted ||
+      (this.preparation && !this.preparation.finished)
+    ) {
+      return;
+    }
+    void this.workflow('start').catch(() => {
+      // 自动启动 ComfyUI 失败会写入 start 执行日志，用户可在环境脚本页查看或手动重试。
+    });
   }
   async update(action: 'start' | 'stop' | 'refresh') {
     if (action === 'start') {
@@ -1320,13 +1650,21 @@ export class ColabService {
     }
     if (this.busy) throw new StudioError('COLAB_OPERATION_FAILED', '正在同步 Colab 状态。');
     this.busy = true;
+    let completed = false;
     try {
-      return await this.updateMachine(action);
+      await this.updateMachine(action, true, action !== 'stop');
+      completed = true;
     } finally {
       this.busy = false;
+      if (completed) this.triggerAutoStartComfyIfNeeded();
     }
+    return this.state();
   }
-  private async updateMachine(action: 'start' | 'stop' | 'refresh', reopenTunnel = true) {
+  private async updateMachine(
+    action: 'start' | 'stop' | 'refresh',
+    reopenTunnel = true,
+    allowAutoStartComfy = true,
+  ) {
     const config = this.config();
     let machine = config.machine;
     if (action === 'start' && !machine) {
@@ -1345,6 +1683,7 @@ export class ColabService {
         id: 'mk-video-studio-' + (model || 'runtime') + '-' + randomUUID().slice(0, 8),
         requestId: randomUUID(),
         phase: 'starting',
+        autoStartComfy: allowAutoStartComfy || undefined,
       };
       this.save({ ...config, machine });
     }
@@ -1403,7 +1742,12 @@ export class ColabService {
           // 操作记录过期后先核对这台机器，避免把仍在计费的实例遗忘。
           try {
             await this.request(path);
-            this.save({ ...config, machine: { ...machine, phase: 'running' } });
+            const shouldAutoStart = allowAutoStartComfy && !!machine.autoStartComfy;
+            this.save({
+              ...config,
+              machine: { ...machine, phase: 'running', autoStartComfy: undefined },
+            });
+            if (shouldAutoStart) this.pendingAutoStartComfyId = machine.id;
             recordCloudSessionStart(this.db, {
               provider: 'colab',
               targetKey: 'colab',
@@ -1448,14 +1792,17 @@ export class ColabService {
           reason ? `${operation.error.message}（${reason}）` : operation.error.message,
         );
       }
+      const shouldAutoStart = operation.done && allowAutoStartComfy && !!machine.autoStartComfy;
       this.save({
         ...config,
         machine: {
           ...machine,
           operation: operation.name,
           phase: operation.done ? 'running' : 'starting',
+          autoStartComfy: operation.done ? undefined : machine.autoStartComfy,
         },
       });
+      if (shouldAutoStart) this.pendingAutoStartComfyId = machine.id;
       if (operation.done) {
         recordCloudSessionStart(this.db, {
           provider: 'colab',

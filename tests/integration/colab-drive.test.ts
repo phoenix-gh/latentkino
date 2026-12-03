@@ -1,4 +1,4 @@
-﻿import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { openDatabase } from '../../src/storage/database';
 import { EncryptedSecretStore } from '../../src/storage/secret-store';
 import { ColabService } from '../../src/features/cloud/colab-service';
@@ -332,16 +332,12 @@ test.each([
     });
     expect(ssh.run).toHaveBeenCalledWith('uploadModel', expect.objectContaining({ model }));
     await resumed.changeLibrary({ kind: 'plugin', repo, installed: false });
+    const callsBeforeStart = ssh.run.mock.calls.length;
     expect((await resumed.workflow('start')).localUrl).toContain('127.0.0.1');
     expect(ssh.run).toHaveBeenCalledWith('start', expect.objectContaining({ device }));
-    expect(ssh.run).toHaveBeenCalledWith(
-      'models',
-      expect.objectContaining({
-        items: [
-          { model, file: expect.objectContaining({ id: 'id2' }) },
-          { model: secondModel, file: undefined },
-        ],
-      }),
+    // 前序已下载就绪的模型在当前运行时不再重复检测和下载。
+    expect(ssh.run.mock.calls.slice(callsBeforeStart).some(([action]) => action === 'models')).toBe(
+      false,
     );
     expect(ssh.run.mock.calls.filter(([action]) => action === 'uploadModel')).toHaveLength(1);
     const previousCalls = ssh.run.mock.calls.length;
@@ -370,6 +366,437 @@ test.each([
     expect(sequence).toBe(3);
     expect(ssh.run.mock.calls.some(([action]) => action === 'outputs')).toBe(false);
     expect(resumed.state().snapshot?.id).toBe('id3');
+  } finally {
+    db.close();
+  }
+});
+
+test('Drive 选择器刷新令牌失效时自动回退主账号中转，401 自动刷新令牌重试', async () => {
+  const db = openDatabase(':memory:');
+  const digest = '3'.repeat(32);
+  const spec = { variant: 'VARIANT_CPU', accelerator: 'NONE', shape: 'SHAPE_STANDARD' };
+  let accountTokenCount = 0;
+  let forceFirstDrive401 = true;
+  const ssh = {
+    onProgress: undefined as undefined | ((line: string) => void),
+    alive: true,
+    close: vi.fn(),
+    tunnel: vi.fn(async () => 'http://127.0.0.1:31234'),
+    stageSnapshot: vi.fn(async () => {}),
+    run: vi.fn(async (action: string) => {
+      if (action === 'environment') return { ready: false };
+      return {};
+    }),
+  };
+  vi.spyOn(sshModule, 'connectColabSsh').mockResolvedValue(ssh as unknown as sshModule.ColabSsh);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/token')) {
+        const params = new URLSearchParams(String(init.body));
+        if (params.get('refresh_token') === 'expired-picker') {
+          return Response.json({ error: 'invalid_grant' }, { status: 400 });
+        }
+        accountTokenCount += 1;
+        return Response.json({
+          access_token: 'account-token-' + accountTokenCount,
+          expires_in: 3600,
+          refresh_token: accountTokenCount === 1 ? 'rotated-account-refresh' : undefined,
+        });
+      }
+      if (url.includes('/runtimespecs')) {
+        return Response.json({ runtimeSpecs: [{ key: spec, eligible: true }] });
+      }
+      if (url.includes('requestId=')) {
+        return Response.json({ name: 'operations/test', done: true });
+      }
+      if (url.includes('/runtimes/')) {
+        return Response.json({
+          connectionInfo: { url: 'https://runtime.example', token: 'runtime' },
+        });
+      }
+      if (url.includes('/files/project?')) {
+        return Response.json({
+          id: 'project',
+          name: '视频项目',
+          mimeType: 'application/vnd.google-apps.folder',
+          trashed: false,
+          capabilities: { canAddChildren: true },
+        });
+      }
+      if (url.includes('/drive/v3/files?q=')) {
+        if (forceFirstDrive401) {
+          forceFirstDrive401 = false;
+          return new Response(null, { status: 401 });
+        }
+        const query = new URL(url).searchParams.get('q')!;
+        const folder = query.match(/name = '([^']+)'/);
+        if (folder) return Response.json({ files: [{ id: folder[1] }] });
+        return Response.json({
+          files: [
+            {
+              id: 'snap1',
+              name: 'ComfyUI_bundle.tar.zst',
+              mimeType: 'application/octet-stream',
+              size: '16',
+              md5Checksum: digest,
+              modifiedTime: '2026-01-01T00:00:00Z',
+            },
+          ],
+        });
+      }
+      if (url.includes('/files/snap1?alt=media')) {
+        return new Response('snapshot-bytes');
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+  try {
+    const secrets = new EncryptedSecretStore(db, Buffer.alloc(32));
+    const service = new ColabService(db, secrets);
+    service.connect({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'colab',
+      email: 'test@example.org',
+      sub: 'user',
+      driveGranted: true,
+    });
+    await service.pick({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'expired-picker',
+      email: 'test@example.org',
+      fileIds: ['project'],
+    });
+    // 确认首次 401 触发了令牌强制刷新，且轮换后的 refresh_token 已持久化。
+    expect(accountTokenCount).toBeGreaterThanOrEqual(2);
+    expect(JSON.parse(secrets.get('colab-account')!).refresh_token).toBe('rotated-account-refresh');
+    service.select(spec);
+    await service.update('start');
+    // 选择器 refresh_token 返回 invalid_grant 时不中断自动启动，清理失效选择器凭据并自动切换主账号令牌直连 Drive。
+    await vi.waitFor(() => {
+      expect(service.state().localUrl).toBe('http://127.0.0.1:31234');
+      expect(service.state().task).toBeUndefined();
+    });
+    expect(ssh.stageSnapshot).not.toHaveBeenCalled();
+    expect(ssh.run).toHaveBeenCalledWith(
+      'prepareStart',
+      expect.objectContaining({ driveToken: expect.stringMatching(/^account-token-/) }),
+    );
+    expect(secrets.get('colab-drive-picker')).toBe('');
+    expect(service.state().logs.start.join('\n')).toContain('已自动切换为主账号令牌直连 Drive');
+  } finally {
+    db.close();
+  }
+});
+
+test('手动点击开机在已有快照时自动启动 ComfyUI 并连接本地隧道', async () => {
+  const db = openDatabase(':memory:');
+  const digest = '4'.repeat(32);
+  const spec = { variant: 'VARIANT_GPU', accelerator: 'T4', shape: 'SHAPE_STANDARD' };
+  const ssh = {
+    onProgress: undefined as undefined | ((line: string) => void),
+    alive: true,
+    close: vi.fn(),
+    tunnel: vi.fn(async () => 'http://127.0.0.1:31234'),
+    stageSnapshot: vi.fn(async () => {}),
+    run: vi.fn(async (action: string) => {
+      if (action === 'environment') return { ready: true };
+      return {};
+    }),
+  };
+  vi.spyOn(sshModule, 'connectColabSsh').mockResolvedValue(ssh as unknown as sshModule.ColabSsh);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.endsWith('/token')) {
+        return Response.json({ access_token: 'access', expires_in: 3600 });
+      }
+      if (url.includes('/runtimespecs')) {
+        return Response.json({ runtimeSpecs: [{ key: spec, eligible: true }] });
+      }
+      if (url.includes('requestId=')) {
+        return Response.json({ name: 'operations/manual-boot', done: false });
+      }
+      if (url.includes('operations/manual-boot')) {
+        return Response.json({ name: 'operations/manual-boot', done: true });
+      }
+      if (url.includes('/runtimes/')) {
+        return Response.json({
+          connectionInfo: { url: 'https://runtime.example', token: 'runtime' },
+        });
+      }
+      if (url.includes('/files/project?')) {
+        return Response.json({
+          id: 'project',
+          name: '视频项目',
+          mimeType: 'application/vnd.google-apps.folder',
+          trashed: false,
+          capabilities: { canAddChildren: true },
+        });
+      }
+      if (url.includes('/drive/v3/files?q=')) {
+        const query = new URL(url).searchParams.get('q')!;
+        const folder = query.match(/name = '([^']+)'/);
+        if (folder) return Response.json({ files: [{ id: folder[1] }] });
+        return Response.json({
+          files: [
+            {
+              id: 'snap1',
+              name: 'ComfyUI_bundle.tar.zst',
+              mimeType: 'application/octet-stream',
+              size: '16',
+              md5Checksum: digest,
+              modifiedTime: '2026-01-01T00:00:00Z',
+            },
+          ],
+        });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+  try {
+    const secrets = new EncryptedSecretStore(db, Buffer.alloc(32));
+    const service = new ColabService(db, secrets);
+    service.connect({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'colab',
+      email: 'test@example.org',
+      sub: 'user',
+      driveGranted: true,
+    });
+    await service.pick({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'picker',
+      email: 'test@example.org',
+      fileIds: ['project'],
+    });
+    service.select(spec);
+    expect((await service.update('start')).phase).toBe('starting');
+    // 异步开机完成后应自动触发 ComfyUI 启动与隧道连接。
+    await service.update('refresh');
+    await vi.waitFor(() => {
+      expect(service.state().localUrl).toBe('http://127.0.0.1:31234');
+      expect(service.state().task).toBeUndefined();
+    });
+    expect(ssh.run).toHaveBeenCalledWith('prepareStart', expect.anything());
+    expect(ssh.run).toHaveBeenCalledWith('start', { device: 'cuda' });
+  } finally {
+    db.close();
+  }
+});
+
+test('首次连接 Google 账号时自动在根目录创建并绑定默认 Drive 工作目录', async () => {
+  const db = openDatabase(':memory:');
+  const createdFolders: Array<{ name: string; parents: string[] }> = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/token')) {
+        return Response.json({ access_token: 'access', expires_in: 3600 });
+      }
+      if (url.includes('/drive/v3/files?q=')) {
+        return Response.json({ files: [] });
+      }
+      if (url.includes('/drive/v3/files?fields=id') && init.method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        createdFolders.push({ name: body.name, parents: body.parents });
+        return Response.json({ id: 'folder-' + createdFolders.length });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+  try {
+    const secrets = new EncryptedSecretStore(db, Buffer.alloc(32));
+    const service = new ColabService(db, secrets);
+    const state = await service.connectAndPrepareWorkspace({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'colab',
+      email: 'test@example.org',
+      sub: 'user',
+      driveGranted: true,
+    });
+    expect(state.workspace).toEqual({ id: 'folder-1', name: 'MVS-ComfyUI' });
+    expect(createdFolders).toEqual([
+      { name: 'MVS-ComfyUI', parents: ['root'] },
+      { name: 'ComfyUI_Snapshot', parents: ['folder-1'] },
+    ]);
+  } finally {
+    db.close();
+  }
+});
+
+test('手动开机先启动 ComfyUI 再逐个排队下载模型，任务到来优先并发补齐并记住就绪工作流', async () => {
+  const db = openDatabase(':memory:');
+  const digest = '5'.repeat(32);
+  const spec = { variant: 'VARIANT_GPU', accelerator: 'T4', shape: 'SHAPE_STANDARD' };
+  const modelA = {
+    category: 'vae' as const,
+    name: 'startup-a.safetensors',
+    url: 'https://example.org/a.safetensors',
+    cache: false,
+  };
+  const modelB = {
+    category: 'vae' as const,
+    name: 'workflow-b.safetensors',
+    url: 'https://example.org/b.safetensors',
+    cache: false,
+  };
+  const modelC = {
+    category: 'vae' as const,
+    name: 'workflow-c.safetensors',
+    url: 'https://example.org/c.safetensors',
+    cache: false,
+  };
+  let releaseFirstStartupModel!: () => void;
+  const firstModelGate = new Promise<void>((resolve) => {
+    releaseFirstStartupModel = resolve;
+  });
+  let firstStartupModelStarted!: () => void;
+  const firstModelEntered = new Promise<void>((resolve) => {
+    firstStartupModelStarted = resolve;
+  });
+  const modelBatches: string[][] = [];
+  const ssh = {
+    onProgress: undefined as undefined | ((line: string) => void),
+    alive: true,
+    close: vi.fn(),
+    tunnel: vi.fn(async () => 'http://127.0.0.1:31234'),
+    stageSnapshot: vi.fn(async () => {}),
+    run: vi.fn(async (action: string, params: Record<string, any> = {}) => {
+      if (action === 'environment' || action === 'runtimeReady') return { ready: true };
+      if (action === 'models') {
+        const names = params.items.map((entry: { model: { name: string } }) => entry.model.name);
+        modelBatches.push(names);
+        if (names.length === 1 && names[0] === modelA.name) {
+          firstStartupModelStarted();
+          await firstModelGate;
+        }
+        return params.items.map(() => ({ size: 16, md5: digest }));
+      }
+      return {};
+    }),
+  };
+  vi.spyOn(sshModule, 'connectColabSsh').mockResolvedValue(ssh as unknown as sshModule.ColabSsh);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.endsWith('/token')) {
+        return Response.json({ access_token: 'access', expires_in: 3600 });
+      }
+      if (url.includes('/runtimespecs')) {
+        return Response.json({ runtimeSpecs: [{ key: spec, eligible: true }] });
+      }
+      if (url.includes('requestId=')) {
+        return Response.json({ name: 'operations/boot', done: true });
+      }
+      if (url.includes('/runtimes/')) {
+        return Response.json({
+          connectionInfo: { url: 'https://runtime.example', token: 'runtime' },
+        });
+      }
+      if (url.includes('/files/project?')) {
+        return Response.json({
+          id: 'project',
+          name: '视频项目',
+          mimeType: 'application/vnd.google-apps.folder',
+          trashed: false,
+          capabilities: { canAddChildren: true },
+        });
+      }
+      if (url.includes('/drive/v3/files?q=')) {
+        const query = new URL(url).searchParams.get('q')!;
+        const folder = query.match(/name = '([^']+)'/);
+        if (folder) return Response.json({ files: [{ id: folder[1] }] });
+        if (query.startsWith("'ComfyUI_Snapshot'")) {
+          return Response.json({
+            files: [
+              {
+                id: 'snap1',
+                name: 'ComfyUI_bundle.tar.zst',
+                mimeType: 'application/octet-stream',
+                size: '16',
+                md5Checksum: digest,
+                modifiedTime: '2026-01-01T00:00:00Z',
+              },
+            ],
+          });
+        }
+        return Response.json({ files: [] });
+      }
+      return new Response(null, { status: 404 });
+    }),
+  );
+  try {
+    const secrets = new EncryptedSecretStore(db, Buffer.alloc(32));
+    const service = new ColabService(db, secrets);
+    service.connect({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'colab',
+      email: 'test@example.org',
+      sub: 'user',
+      driveGranted: true,
+    });
+    await service.pick({
+      client_id: 'app',
+      client_secret: 'fake',
+      refresh_token: 'picker',
+      email: 'test@example.org',
+      fileIds: ['project'],
+    });
+    await service.changeLibrary({ kind: 'model', model: modelA });
+    await service.changeLibrary({ kind: 'model', model: modelB });
+    await service.changeLibrary({ kind: 'model', model: modelC });
+    service.select(spec);
+
+    // 手动开机后自动先启动 ComfyUI 与隧道，再后台逐个排队下载开机模型。
+    await service.update('start');
+    await firstModelEntered;
+    expect(service.state().localUrl).toBe('http://127.0.0.1:31234');
+    expect(modelBatches).toEqual([[modelA.name]]);
+
+    // 任务进来需要 modelB + modelC，抢占到最高优先级并在一次调用中并发下载。
+    const firstPrep = service.prepareGeneration({
+      jobId: 'job-1',
+      dependencies: [
+        { category: 'vae', name: modelB.name },
+        { category: 'vae', name: modelC.name },
+      ],
+      active: () => true,
+    });
+    expect(firstPrep.status).toBe('waiting_service');
+    releaseFirstStartupModel();
+
+    await vi.waitFor(() => {
+      const result = service.prepareGeneration({
+        jobId: 'job-1',
+        dependencies: [
+          { category: 'vae', name: modelB.name },
+          { category: 'vae', name: modelC.name },
+        ],
+        active: () => true,
+      });
+      expect(result.status).toBe('ready');
+    });
+    expect(modelBatches).toEqual([[modelA.name], [modelB.name, modelC.name]]);
+
+    // 同工作流的第二个任务直接命中就绪缓存，不再发起任何 SSH 检测或下载。
+    const callsBeforeSecondJob = ssh.run.mock.calls.length;
+    const secondPrep = service.prepareGeneration({
+      jobId: 'job-2',
+      dependencies: [
+        { category: 'vae', name: modelB.name },
+        { category: 'vae', name: modelC.name },
+      ],
+      active: () => true,
+    });
+    expect(secondPrep).toEqual({ status: 'ready', runtimeId: service.state().runtimeId });
+    expect(ssh.run.mock.calls.length).toBe(callsBeforeSecondJob);
   } finally {
     db.close();
   }

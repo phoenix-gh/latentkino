@@ -139,18 +139,21 @@ class ProgressReader:
         return block
 
 def download_bytes(url, headers, partial, expected):
-    """快照按服务器实际支持的 Range 分段写入，速度统计使用网络字节。"""
+    """快照与模型按服务器实际支持的 Range 分段写入，网络抖动或分块中断时自动断点续传重试。"""
     headers = {**headers, "Accept-Encoding": "identity"}
     started = time.monotonic()
     last_report = started
     received = 0
     length = 0
     guard = threading.Lock()
+    retryable_statuses = {429, 500, 502, 503, 504}
 
     def copy_stream(response, target):
         nonlocal received, last_report
         count = 0
         for block in response.iter_content(4 * 1024 * 1024):
+            if not block:
+                continue
             target.write(block)
             count += len(block)
             with guard:
@@ -163,28 +166,76 @@ def download_bytes(url, headers, partial, expected):
 
     def transfer_range(interval):
         first, last = interval
-        with requests.get(url, headers={**headers, "Range": f"bytes={first}-{last}"}, stream=True, timeout=(15, 120)) as response:
-            if response.status_code != 206 or response.headers.get("Content-Range") != f"bytes {first}-{last}/{length}":
-                raise ValueError("服务端没有返回指定分片。")
-            with partial.open("r+b") as target:
-                target.seek(first)
-                if copy_stream(response, target) != last-first+1:
+        cursor = first
+        max_attempts = 6
+        for attempt in range(1, max_attempts + 1):
+            try:
+                with requests.get(
+                    url,
+                    headers={**headers, "Range": f"bytes={cursor}-{last}"},
+                    stream=True,
+                    timeout=(15, 120),
+                ) as response:
+                    if response.status_code in retryable_statuses:
+                        raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
+                    if (
+                        response.status_code != 206
+                        or response.headers.get("Content-Range") != f"bytes {cursor}-{last}/{length}"
+                    ):
+                        raise ValueError("服务端没有返回指定分片。")
+                    with partial.open("r+b") as target:
+                        target.seek(cursor)
+                        try:
+                            written = copy_stream(response, target)
+                        except requests.RequestException:
+                            # 记录已落盘的精确字节位置，下次重试从断点继续，避免丢弃已下载数据。
+                            cursor = target.tell()
+                            raise
+                        cursor += written
+                if cursor > last + 1:
                     raise ValueError("下载分片长度不匹配。")
+                if cursor <= last:
+                    raise requests.exceptions.ChunkedEncodingError("分片数据未完整接收。")
+                return
+            except requests.RequestException:
+                if attempt >= max_attempts:
+                    raise
+                delay = min(30, 2 ** attempt)
+                progress(
+                    f"下载 {partial.name} 分片中断，{delay} 秒后第 {attempt}/{max_attempts - 1} 次续传"
+                )
+                time.sleep(delay)
 
-    with requests.get(url, headers=headers, stream=True, timeout=(15, 120)) as response:
-        response.raise_for_status()
-        length = int(expected or response.headers.get("Content-Length") or 0)
-        if length < 32 * 1024**2 or response.headers.get("Accept-Ranges", "").lower() != "bytes":
-            with partial.open("wb") as target:
-                actual = copy_stream(response, target)
-            if not actual or (length and actual != length):
-                raise ValueError("文件大小不匹配。")
-            return
-    part_size = max(16 * 1024**2, (length+15)//16)
+    probe_attempts = 5
+    for attempt in range(1, probe_attempts + 1):
+        try:
+            with requests.get(url, headers=headers, stream=True, timeout=(15, 120)) as response:
+                if response.status_code in retryable_statuses:
+                    raise requests.HTTPError(f"HTTP {response.status_code}", response=response)
+                response.raise_for_status()
+                length = int(expected or response.headers.get("Content-Length") or 0)
+                if length < 32 * 1024**2 or response.headers.get("Accept-Ranges", "").lower() != "bytes":
+                    with guard:
+                        received = 0
+                    with partial.open("wb") as target:
+                        actual = copy_stream(response, target)
+                    if not actual or (length and actual != length):
+                        raise requests.exceptions.ChunkedEncodingError("文件大小不匹配。")
+                    return
+                break
+        except requests.RequestException:
+            if attempt >= probe_attempts:
+                raise
+            delay = min(20, 2 ** attempt)
+            progress(f"下载 {partial.name} 连接中断，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试")
+            time.sleep(delay)
+
+    part_size = max(16 * 1024**2, (length + 15) // 16)
     with partial.open("wb") as target:
         target.truncate(length)
-    ranges = [(first,min(length-1,first+part_size-1)) for first in range(0,length,part_size)]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(ranges)) as pool:
+    ranges = [(first, min(length - 1, first + part_size - 1)) for first in range(0, length, part_size)]
+    # 限制单文件并发连接数，避免多模型同时下载时连接过多触发 CDN 限流断连。
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(ranges))) as pool:
         list(pool.map(transfer_range, ranges))
 
 
@@ -359,7 +410,8 @@ def plugin(params):
             shutil.rmtree(target)
         stamp.unlink(missing_ok=True)
         return {}
-    if not target.exists():
+    freshly_cloned = not target.exists()
+    if freshly_cloned:
         progress("安装插件 " + target.name)
         with tempfile.TemporaryDirectory(dir=root) as stage:
             checkout = Path(stage) / "repo"
@@ -369,7 +421,10 @@ def plugin(params):
     requirements = target / "requirements.txt"
     if requirements.is_file():
         digest = checksum(requirements)
-        if not stamp.exists() or stamp.read_text() != digest:
+        if not freshly_cloned and not stamp.exists():
+            # 快照中已自带该插件目录及对应虚拟环境依赖，补写标记跳过重复 pip install。
+            stamp.write_text(digest)
+        elif not stamp.exists() or stamp.read_text() != digest:
             run(str(PYTHON), "-m", "pip", "install", "-r", str(requirements), cwd=target)
             stamp.write_text(digest)
     return {}
@@ -415,45 +470,117 @@ def publish_pending_models(selected=None):
                 try:
                     os.link(staged, target)
                 except FileExistsError:
-                    if not staged.samefile(target) and checksum(staged) != checksum(target):
+                    if staged.exists() and not staged.samefile(target) and checksum(staged) != checksum(target):
                         raise ValueError("部署目录和暂存目录存在不同的同名模型，请检查：" + staged.name)
-                staged.unlink()
+                except FileNotFoundError:
+                    continue
+                staged.unlink(missing_ok=True)
+
+def read_model_receipt(receipt):
+    """兼容新版 JSON 回执（含 size/mtime_ns）与旧版纯文本 source+md5 回执。"""
+    if not receipt.is_file():
+        return None
+    raw = receipt.read_text().strip()
+    try:
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            return data
+    except ValueError:
+        pass
+    return {"legacy": raw}
+
+def write_model_receipt(receipt, source, stat, md5=None):
+    receipt.write_text(json.dumps({
+        "source": source,
+        "size": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+        "md5": md5,
+    }))
+
+def verify_drive_model_async(path, receipt, expected_md5):
+    """下载完成后在独立后台进程异步校验 MD5，不阻塞当前下载与 ComfyUI 启动；若校验失败则清理回执。"""
+    script = (
+        "import hashlib, pathlib, sys; "
+        "p, r, expected = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]; "
+        "h = hashlib.md5();\n"
+        "with p.open('rb') as f:\n"
+        "    for chunk in iter(lambda: f.read(4*1024*1024), b''): h.update(chunk)\n"
+        "if h.hexdigest() != expected:\n"
+        "    r.unlink(missing_ok=True)\n"
+    )
+    subprocess.Popen(
+        [sys.executable, "-c", script, str(path), str(receipt), expected_md5],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
 
 def stage_model(item, drive_token, origin_slots):
     model = item["model"]
-    path = model_path(model)
     file = item.get("file")
     deployed_path = COMFY / "models" / model["category"] / model["name"]
-    receipt = LOCAL / ("model-" + hashlib.sha256(str(deployed_path).encode()).hexdigest())
+    model_hash = hashlib.sha256(str(deployed_path).encode()).hexdigest()
+    receipt = LOCAL / ("model-" + model_hash)
     source = hashlib.sha256(model["url"].encode()).hexdigest()
-    if path.is_file():
-        digest = checksum(path, "校验本地模型 " + path.name)
-        if (file and digest == file["md5Checksum"]) or (not file and receipt.is_file() and receipt.read_text() == source + digest):
-            progress("复用本地模型 " + path.name)
-            return {"size":path.stat().st_size, "md5":digest}
-        if not receipt.exists():
-            raise ValueError("本地存在同名模型，请检查后再下载：" + path.name)
-    with tempfile.TemporaryDirectory(prefix=".download-", dir=path.parent) as stage:
-        partial = Path(stage) / path.name
-        cached = False
-        if file and drive_token:
-            progress("从 Drive 下载 " + path.name)
-            try:
-                download_bytes("https://www.googleapis.com/drive/v3/files/" + file["id"] + "?alt=media",
-                               {"Authorization":"Bearer " + drive_token}, partial, file["size"])
-                digest = checksum(partial, "校验 " + path.name)
-                cached = digest == file["md5Checksum"]
-            except (requests.RequestException, ValueError):
-                pass
-        if not cached:
-            # Drive 回退也计入原地址通道的并发上限。
-            with origin_slots:
-                progress("从原地址下载 " + path.name)
-                download_bytes(model["url"], {}, partial, None)
-            digest = checksum(partial, "校验 " + path.name)
-        partial.replace(path)
-        receipt.write_text(source + digest)
-    return {"size":path.stat().st_size, "md5":digest}
+    # 按单个模型加互斥锁，允许不同模型与 ComfyUI 快照恢复并行，同时防止同一模型被重复下载。
+    with (LOCAL / ("model-lock-" + model_hash)).open("a") as model_lock:
+        fcntl.flock(model_lock, fcntl.LOCK_EX)
+        path = model_path(model)
+        if path.is_file():
+            stat = path.stat()
+            saved = read_model_receipt(receipt)
+            if saved and "legacy" not in saved:
+                size_matches = saved.get("size") == stat.st_size and saved.get("mtime_ns") == stat.st_mtime_ns
+                if size_matches and (
+                    (file and saved.get("md5") == file["md5Checksum"] and stat.st_size == int(file["size"]))
+                    or (not file and saved.get("source") == source)
+                ):
+                    progress("复用本地模型 " + path.name)
+                    result = {"size": stat.st_size}
+                    if saved.get("md5"):
+                        result["md5"] = saved["md5"]
+                    return result
+            elif saved and "legacy" in saved:
+                digest = checksum(path, "校验本地模型 " + path.name)
+                if (file and digest == file["md5Checksum"]) or (not file and saved["legacy"] == source + digest):
+                    write_model_receipt(receipt, source, stat, digest)
+                    progress("复用本地模型 " + path.name)
+                    return {"size": stat.st_size, "md5": digest}
+            if not saved:
+                raise ValueError("本地存在同名模型，请检查后再下载：" + path.name)
+        with tempfile.TemporaryDirectory(prefix=".download-", dir=path.parent) as stage:
+            partial = Path(stage) / path.name
+            cached = False
+            digest = None
+            if file and drive_token:
+                progress("从 Drive 下载 " + path.name)
+                try:
+                    download_bytes("https://www.googleapis.com/drive/v3/files/" + file["id"] + "?alt=media",
+                                   {"Authorization": "Bearer " + drive_token}, partial, file["size"])
+                    if partial.stat().st_size == int(file["size"]):
+                        cached = True
+                        digest = file["md5Checksum"]
+                except (requests.RequestException, ValueError):
+                    pass
+            if not cached:
+                # Drive 回退也计入原地址通道的并发上限。
+                with origin_slots:
+                    progress("从原地址下载 " + path.name)
+                    download_bytes(model["url"], {}, partial, None)
+            partial.replace(path)
+            stat = path.stat()
+            write_model_receipt(receipt, source, stat, digest)
+            # 若下载期间 ComfyUI 快照已完成解压，立即把暂存模型发布到 ComfyUI/models 目录。
+            if path.is_relative_to(LOCAL / "pending-models") and (COMFY / "main.py").is_file():
+                publish_pending_models({(model["category"], model["name"])})
+                path = deployed_path
+            if cached and digest:
+                verify_drive_model_async(path, receipt, digest)
+        result = {"size": stat.st_size}
+        if digest:
+            result["md5"] = digest
+        return result
 
 def stage_models(params):
     items = params["items"]
@@ -461,7 +588,8 @@ def stage_models(params):
     drive_token = params.get("driveToken")
     origin_limit = 3
     origin_slots = threading.BoundedSemaphore(origin_limit)
-    progress(f"准备 {len(items)} 个模型 · Drive 最多并发 4 个，原地址最多并发 3 个")
+    if len(items) > 1:
+        progress(f"并发准备 {len(items)} 个模型 · Drive 最多并发 4 个，原地址最多并发 3 个")
     # 两个来源分别排队，Drive 队列很长时也能立即开始原地址下载。
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as drive_pool, concurrent.futures.ThreadPoolExecutor(max_workers=origin_limit) as origin_pool:
         jobs = []
@@ -489,29 +617,10 @@ def comfy_ready():
         return False
 
 def prepare_start(params, publish=True):
-    # 缺少解包工具时，restore 会先更新 apt 索引并安装 zstd。
-    needs_index = bool(shutil.which("zstd"))
+    # 开机直接复用快照中的 ComfyUI 与虚拟环境，不再每次 apt-get update / git pull / pip install；更新统一走「升级快照」。
     restore(params)
     if publish:
         publish_pending_models()
-    if comfy_ready():
-        return
-    requirements = COMFY / "requirements.txt"
-    stamp = LOCAL / "startup-requirements"
-    if not stamp.exists():
-        stamp.write_text(checksum(requirements))
-    # 两个子进程分别写日志，避免各自的日志读取线程重复转发对方的输出。
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        index = pool.submit(run, "apt-get", "update", log_name="apt-update.log") if needs_index else None
-        source = pool.submit(run, "git", "pull", "--ff-only", cwd=COMFY, log_name="comfy-pull.log")
-        source.result()
-        if index is not None:
-            index.result()
-    digest = checksum(requirements)
-    if stamp.read_text() != digest:
-        run(str(PYTHON), "-m", "pip", "install", "-r", str(requirements))
-        run(str(PYTHON), "-m", "pip", "check")
-        stamp.write_text(digest)
 
 def start(params):
     if not comfy_ready():
@@ -550,12 +659,13 @@ def main():
     params = json.load(sys.stdin)
     LOCAL.mkdir(exist_ok=True)
     action = params["action"]
-    # SSH 中断时远端命令可能仍在执行，避免重试或释放与上一次任务交叠。
-    lock = (LOCAL / "workflow.lock").open("a")
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        raise ValueError("远端任务仍在执行，请稍后重试。")
+    # 模型下载由单模型互斥锁协调，允许与 ComfyUI 快照恢复、启动并行执行；其余环境变更共用全局锁。
+    if action != "models":
+        lock = (LOCAL / "workflow.lock").open("a")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("远端任务仍在执行，请稍后重试。")
     if action == "environment":
         return {"ready":PYTHON.exists() and (COMFY / "main.py").is_file()}
     if action == "runtimeReady":
@@ -585,9 +695,13 @@ def main():
         return stage_models(params)
     if action == "uploadModel":
         path = model_path(params["model"])
-        if path.stat().st_size != params["size"] or checksum(path, "回存前校验 " + path.name) != params["md5"]:
+        if path.stat().st_size != params["size"]:
             raise ValueError("模型文件在等待回存期间发生变化：" + params["model"]["name"])
-        return upload(params, path)
+        digest = checksum(path, "回存前校验 " + path.name)
+        if params.get("md5") and digest != params["md5"]:
+            raise ValueError("模型文件在等待回存期间发生变化：" + params["model"]["name"])
+        uploaded = upload({**params, "md5": digest}, path)
+        return {"id": uploaded["id"], "md5": digest}
     if action == "start":
         return start(params)
     if action == "upload":

@@ -591,8 +591,8 @@ export function ColabPanel({
                       <p>
                         {state?.workspace?.name ??
                           (state?.email
-                            ? uiText('选择用于保存快照、插件和模型清单的目录')
-                            : uiText('连接 Google 账号后可选择目录'))}
+                            ? uiText('用于保存快照、插件和模型清单的工作目录')
+                            : uiText('连接 Google 账号后自动创建并绑定默认目录'))}
                       </p>
                       {state?.workspace && (
                         <p>
@@ -602,18 +602,16 @@ export function ColabPanel({
                         </p>
                       )}
                     </div>
-                    <Button
-                      small
-                      primary={!!state?.email && !state.workspace}
-                      disabled={busy || !state?.email}
-                      onClick={() => connect(!!state?.driveGranted)}
-                    >
-                      {!state?.driveGranted
-                        ? uiText('授权 Drive')
-                        : state.workspace
-                          ? uiText('更换工作目录')
-                          : uiText('选择工作目录')}
-                    </Button>
+                    {!state?.workspace && (
+                      <Button
+                        small
+                        primary={!!state?.email}
+                        disabled={busy || !state?.email}
+                        onClick={() => connect(!!state?.driveGranted)}
+                      >
+                        {!state?.driveGranted ? uiText('授权 Drive') : uiText('选择工作目录')}
+                      </Button>
+                    )}
                   </section>
                   <section>
                     <Cpu />

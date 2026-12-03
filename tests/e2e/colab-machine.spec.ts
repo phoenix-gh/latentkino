@@ -456,7 +456,7 @@ test('选择 Colab 机型、开机和确认释放', async () =>
       await expect(environment.getByText(/视频项目/)).toBeVisible();
       await expect(environment.getByRole('button', { name: '更换工作目录' })).toBeHidden();
       await environment.getByRole('button', { name: '连接配置', exact: true }).click();
-      await expect(environment.getByRole('button', { name: '更换工作目录' })).toBeVisible();
+      await expect(environment.getByRole('button', { name: '更换工作目录' })).toHaveCount(0);
       await expect(environment.getByText(/已初始化 · ComfyUI_bundle.tar.zst/)).toBeVisible();
       await environment.getByRole('button', { name: '关闭Colab 设置' }).click();
       await card.getByRole('button', { name: '关机并释放' }).click();

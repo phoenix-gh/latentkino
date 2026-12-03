@@ -1,6 +1,12 @@
 import { uiText } from './i18n/text';
 import { registerUnsavedChanges } from './dialogs';
-import { readEditingSession, restoredStage, writeEditingSession } from './editing-session';
+import {
+  readEditingPreference,
+  readEditingSession,
+  restoredStage,
+  writeEditingPreference,
+  writeEditingSession,
+} from './editing-session';
 import { ComfyPage } from '../features/comfy/ComfyPage';
 import { H3ToolPage } from '../features/h3-tool/H3ToolPage';
 import { ImageToolPage } from '../features/h3-tool/ImageToolPage';
@@ -47,6 +53,8 @@ import {
   AudioLines,
   Music,
   Star,
+  ArrowDownWideNarrow,
+  ArrowUpNarrowWide,
 } from 'lucide-react';
 import type { Project, Video, Workspace, Settings, Stage } from '../shared/domain';
 import { STAGES, STAGE_LABELS } from '../shared/domain';
@@ -55,6 +63,8 @@ import { VideoWorkbench } from './workbench/VideoWorkbench';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { ProjectSettings } from '../features/projects/ProjectSettings';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
+const VIDEO_SORT_ORDER_KEY = 'sidebar-video-sort-order-v1';
+
 export default function App() {
   useInterfaceLanguage();
   const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
@@ -100,6 +110,9 @@ export default function App() {
   }, [modal, projects, projectId]);
   const [sessionReady, setSessionReady] = useState(false);
   const [hasUnsaved, setHasUnsaved] = useState(false);
+  const [videoSortOrder, setVideoSortOrder] = useState<'asc' | 'desc'>(() =>
+    readEditingPreference(VIDEO_SORT_ORDER_KEY) === 'asc' ? 'asc' : 'desc',
+  );
   useEffect(() => {
     return registerUnsavedChanges(() => hasUnsaved);
   }, [hasUnsaved]);
@@ -238,13 +251,27 @@ export default function App() {
   function navigate(next: () => void) {
     guard.current ? guard.current(next) : next();
   }
+  const indexedVideos = videos.map((video, index) => ({
+    video,
+    orderNumber: index + 1,
+  }));
+  const displayedVideos = videoSortOrder === 'desc' ? [...indexedVideos].reverse() : indexedVideos;
+
+  function toggleVideoSortOrder() {
+    setVideoSortOrder((current) => {
+      const nextOrder = current === 'desc' ? 'asc' : 'desc';
+      writeEditingPreference(VIDEO_SORT_ORDER_KEY, nextOrder);
+      return nextOrder;
+    });
+  }
+
   /** 切换到上一集或下一集；在列表内按键时保留列表焦点，全局快捷键只滚动定位。 */
   function switchAdjacentVideo(delta: -1 | 1, focusListButton: boolean) {
-    if (busy || videos.length < 2) return;
-    const currentIndex = videos.findIndex((item) => item.id === workspace?.video.id);
+    if (busy || displayedVideos.length < 2) return;
+    const currentIndex = displayedVideos.findIndex((item) => item.video.id === workspace?.video.id);
     const nextIndex = (currentIndex === -1 ? 0 : currentIndex) + delta;
-    if (nextIndex < 0 || nextIndex >= videos.length) return;
-    const target = videos[nextIndex];
+    if (nextIndex < 0 || nextIndex >= displayedVideos.length) return;
+    const target = displayedVideos[nextIndex].video;
     navigate(() => {
       const nextButton =
         videoListRef.current?.querySelectorAll<HTMLButtonElement>('button')[nextIndex];
@@ -255,7 +282,13 @@ export default function App() {
   }
   /** 焦点在项目视频列表内时，用上下方向键切换上一集或下一集。 */
   function handleVideoListKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
-    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || videos.length < 2)
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey ||
+      displayedVideos.length < 2
+    )
       return;
     const delta = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
     if (!delta) return;
@@ -277,7 +310,7 @@ export default function App() {
     };
     window.addEventListener('keydown', handleGlobalVideoSwitch, true);
     return () => window.removeEventListener('keydown', handleGlobalVideoSwitch, true);
-  }, [navigationScope, page, workspace, modal, busy, videos]);
+  }, [navigationScope, page, workspace, modal, busy, videos, videoSortOrder]);
   function switchNavigationScope(scope: 'project' | 'tools') {
     navigate(() => {
       setNavigationScope(scope);
@@ -453,14 +486,39 @@ export default function App() {
               </nav>
               <div className="nav-label video-nav-label">
                 {uiText('项目视频')}
-                <button
-                  className="icon-button"
-                  aria-label={uiText('新建视频')}
-                  disabled={!project}
-                  onClick={() => add('video')}
-                >
-                  <Plus size={16} />
-                </button>
+                <div className="video-nav-actions">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={
+                      videoSortOrder === 'desc'
+                        ? uiText('当前倒序，点击切换为顺序')
+                        : uiText('当前顺序，点击切换为倒序')
+                    }
+                    title={
+                      videoSortOrder === 'desc'
+                        ? uiText('当前倒序，点击切换为顺序')
+                        : uiText('当前顺序，点击切换为倒序')
+                    }
+                    disabled={!project || videos.length < 2}
+                    onClick={toggleVideoSortOrder}
+                  >
+                    {videoSortOrder === 'desc' ? (
+                      <ArrowDownWideNarrow size={15} />
+                    ) : (
+                      <ArrowUpNarrowWide size={15} />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={uiText('新建视频')}
+                    disabled={!project}
+                    onClick={() => add('video')}
+                  >
+                    <Plus size={16} />
+                  </button>
+                </div>
               </div>
               <div
                 ref={videoListRef}
@@ -468,17 +526,17 @@ export default function App() {
                 onKeyDown={handleVideoListKeyDown}
                 title={uiText('在制作步骤页面可用 Ctrl + ↑/↓ 切换上一集或下一集')}
               >
-                {videos.map((v, i) => (
+                {displayedVideos.map(({ video, orderNumber }) => (
                   <button
-                    key={v.id}
-                    className={workspace?.video.id === v.id ? 'active' : ''}
+                    key={video.id}
+                    className={workspace?.video.id === video.id ? 'active' : ''}
                     // 切换视频时不改变当前制作步骤，保持在当前页面。
-                    onClick={() => navigate(() => void run(() => openVideo(v.id)))}
-                    aria-label={v.title}
+                    onClick={() => navigate(() => void run(() => openVideo(video.id)))}
+                    aria-label={video.title}
                   >
                     <Film size={18} />
-                    <span className="video-index">{String(i + 1).padStart(2, '0')}</span>
-                    <span>{v.title}</span>
+                    <span className="video-index">{String(orderNumber).padStart(2, '0')}</span>
+                    <span>{video.title}</span>
                   </button>
                 ))}
                 {!videos.length && <p className="nav-empty">{uiText('还没有视频')}</p>}

@@ -417,7 +417,7 @@ export function createRouter(
     },
     cloud: {
       colabState: () => colab.state(),
-      colabConnect: (input?: unknown) => colab.connect(input),
+      colabConnect: (input?: unknown) => colab.connectAndPrepareWorkspace(input),
       colabPickDrive: (input?: unknown) => colab.pick(input),
       colabCancelPlugin: (input: { id: string }) =>
         colab.cancelPlugin(z.string().uuid().parse(input.id)),

@@ -255,6 +255,11 @@
   .video-nav-label {
     margin-top: 20px;
   }
+  .video-nav-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
   /* 占满「项目」与「制作步骤」之间的全部剩余高度，视频增多时只滚动列表本身。 */
   .video-nav {
     flex: 1 1 0;

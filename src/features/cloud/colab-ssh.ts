@@ -1,4 +1,4 @@
-﻿/** Colab 的 SSH 字节流通过带运行时凭据的 WebSocket 传输；服务端地址来自 Google 的运行时查询。 */
+/** Colab 的 SSH 字节流通过带运行时凭据的 WebSocket 传输；服务端地址来自 Google 的运行时查询。 */
 import { Client, utils, type ClientChannel } from 'ssh2';
 import WebSocket, { createWebSocketStream } from 'ws';
 import { createServer, type Server } from 'node:net';
@@ -25,9 +25,14 @@ export async function connectColabSsh(info: { url: string; token: string }) {
     handshakeTimeout: 20000,
   });
   const client = new Client();
+  // 握手失败或清理连接时 ssh2/ws 可能连续触发多次 error 事件；保留兜底监听防止 runner 未捕获异常退出。
+  const swallowError = () => {};
+  client.on('error', swallowError);
+  websocket.on('error', swallowError);
   try {
     await once(websocket, 'open');
     const stream = createWebSocketStream(websocket);
+    stream.on('error', swallowError);
     const ready = once(client, 'ready');
     client.connect({
       username: 'root',
@@ -86,7 +91,11 @@ export class ColabSsh {
     ]);
     if (closed[0] !== 0) throw new StudioError('DRIVE_FILE', '运行时接收快照失败。');
   }
-  async run(action: string, params: Record<string, unknown> = {}): Promise<any> {
+  async run(
+    action: string,
+    params: Record<string, unknown> = {},
+    onProgress?: (message: string) => void,
+  ): Promise<any> {
     // 命令只包含固定脚本。用户输入和短期传输凭据走标准输入，不进入命令行和历史记录。
     const command =
       'python3 -c "import base64;exec(base64.b64decode(\'' +
@@ -112,7 +121,7 @@ export class ColabSsh {
             const data = JSON.parse(line);
             if (typeof data.progress === 'string') {
               this.progress = data.progress.slice(0, 2000);
-              this.onProgress?.(this.progress!);
+              (onProgress ?? this.onProgress)?.(this.progress!);
             }
           } catch {
             /* 仅展示远端脚本生成的结构化进度。 */
