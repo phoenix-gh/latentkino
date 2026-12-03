@@ -1,0 +1,103 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: studio-media:; font-src data:;"
+    />
+    <style id="mk-base-style">
+      * {
+        box-sizing: border-box;
+      }
+      :root,
+      html,
+      body {
+        color-scheme: dark;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent !important;
+      }
+    </style>
+    <style id="mk-user-style"></style>
+    <script>
+      (function () {
+        var initialized = false;
+        var pendingInit = null;
+        var pendingState = null;
+
+        function runFrame(state) {
+          if (!state || typeof window.renderFrame !== 'function') return;
+          try {
+            window.renderFrame(state);
+          } catch (_) {}
+        }
+
+        function injectScript(source) {
+          if (!source) return;
+          var script = document.createElement('script');
+          script.textContent = source;
+          document.head.appendChild(script);
+        }
+
+        function mountStage(payload) {
+          if (initialized) return;
+          if (!document.body) {
+            pendingInit = payload;
+            return;
+          }
+          initialized = true;
+          var width = Number(payload.width) || 0;
+          var height = Number(payload.height) || 0;
+          if (width > 0 && height > 0) {
+            document.documentElement.style.width = width + 'px';
+            document.documentElement.style.height = height + 'px';
+            document.body.style.width = width + 'px';
+            document.body.style.height = height + 'px';
+          }
+          var userStyle = document.getElementById('mk-user-style');
+          if (userStyle) userStyle.textContent = payload.css || '';
+          document.body.innerHTML = payload.html || '';
+          injectScript(payload.runtimeScript);
+          injectScript(payload.script);
+          runFrame(pendingState || payload.state);
+          pendingState = null;
+        }
+
+        window.addEventListener('message', function (event) {
+          if (event.source !== window.parent) return;
+          var data = event.data;
+          if (!data || typeof data !== 'object') return;
+          if (data.type === 'mk-motion-init') {
+            mountStage(data);
+            return;
+          }
+          if (data.type === 'mk-motion-frame') {
+            if (!initialized) {
+              pendingState = data.state;
+              return;
+            }
+            runFrame(data.state);
+          }
+        });
+
+        function onReady() {
+          if (pendingInit && !initialized) {
+            var payload = pendingInit;
+            pendingInit = null;
+            mountStage(payload);
+          }
+          window.parent.postMessage({ type: 'mk-motion-ready' }, '*');
+        }
+
+        if (document.readyState === 'loading') {
+          document.addEventListener('DOMContentLoaded', onReady, { once: true });
+        } else {
+          onReady();
+        }
+      })();
+    </script>
+  </head>
+  <body></body>
+</html>

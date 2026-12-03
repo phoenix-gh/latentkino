@@ -11,6 +11,7 @@ import {
   motionPropFieldSchema,
   motionPropsRecordSchema,
 } from '../editing/graphic-motion';
+import { listMotionPresets } from '../editing/motion-presets';
 import { GRAPHIC_FONTS, MAX_GRAPHIC_TRACKS, type GraphicFont } from '../editing/graphics';
 import { MAX_TRANSITION_US, MIN_TRANSITION_US } from '../editing/transitions';
 import { VARIANT_RATIOS } from '../editing/variants';
@@ -329,6 +330,15 @@ const graphicLayerAddSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+const GRAPHIC_MOTION_PRESET_IDS = listMotionPresets('graphic').map((preset) => preset.id) as [
+  string,
+  ...string[],
+];
+const TRANSITION_MOTION_PRESET_IDS = listMotionPresets('transition').map((preset) => preset.id) as [
+  string,
+  ...string[],
+];
+
 /** 新建或整份替换动态图文（类 Remotion：HTML/CSS + 确定性 window.renderFrame(state) 脚本）。 */
 const graphicMotionInputSchema = graphicMotionSchema
   .omit({ videoFileId: true, renderHash: true })
@@ -470,6 +480,12 @@ export const saveEditGraphicInput = editVideoInput.extend({
     .optional()
     .describe('在复制或已有子画布基础上新增文字、分隔线或图片图层'),
   motion: graphicMotionInputSchema.optional(),
+  motionPresetId: z
+    .enum(GRAPHIC_MOTION_PRESET_IDS)
+    .optional()
+    .describe(
+      `使用内置动态图文预设（${GRAPHIC_MOTION_PRESET_IDS.join(' / ')}），可配合 motionProps 覆写文案/颜色/数字，免手写脚本；与 copyFrom/sharedGraphicId/canvas/motion/imagePath 互斥`,
+    ),
   motionPatch: graphicMotionPatchSchema
     .optional()
     .describe('在复制或已有动态图文基础上局部修改名称、尺寸、帧率、HTML/CSS/脚本或资源映射'),
@@ -536,7 +552,13 @@ export const setEditTransitionInput = editVideoInput.extend({
   soundVolume: z.number().min(0).max(1).optional().describe('转场音效音量（0–1），默认 0.6'),
   motion: graphicMotionInputSchema
     .optional()
-    .describe('仅 type=motion 时使用：动态过场定义（HTML/CSS + window.renderFrame(state)）'),
+    .describe('仅 type=motion 时使用：自定义动态过场定义（HTML/CSS + window.renderFrame(state)）'),
+  motionPresetId: z
+    .enum(TRANSITION_MOTION_PRESET_IDS)
+    .optional()
+    .describe(
+      `仅 type=motion 时使用：使用内置动态过场预设（${TRANSITION_MOTION_PRESET_IDS.join(' / ')}），可配合 motionProps 调色/方向，免手写脚本；与 motion 互斥`,
+    ),
   motionPatch: graphicMotionPatchSchema
     .optional()
     .describe('仅 type=motion 时使用：在已有动态过场基础上局部修改代码/尺寸/帧率'),

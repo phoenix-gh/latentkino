@@ -989,11 +989,7 @@ export class EditingService {
           '转场只能加在 V1 片段上，时长 0.1–3 秒。',
         );
         if (c.transitionOut.type === 'motion') {
-          assert(
-            c.transitionOut.motion?.videoFileId,
-            'INVALID_TRANSITION',
-            '动态过场缺少预渲染视频。',
-          );
+          assert(c.transitionOut.motion, 'INVALID_TRANSITION', '动态过场缺少动态图文定义。');
           this.validateMotionSources(c.transitionOut.motion, video.projectId);
           if (c.transitionOut.posterFileId) {
             this.validateGraphicImage(c.transitionOut.posterFileId, video.projectId);
@@ -1401,16 +1397,20 @@ export class EditingService {
     if (content.motion) {
       assert(
         content.template === 'image' &&
-          content.image?.width === content.motion.width &&
-          content.image.height === content.motion.height,
+          (!content.image ||
+            (content.image.width === content.motion.width &&
+              content.image.height === content.motion.height)),
         'INVALID_GRAPHIC',
         '动态图文与代表帧图片尺寸不符。',
       );
       this.validateMotionSources(content.motion, projectId);
     }
     if (content.template === 'image') {
-      assert(content.image, 'INVALID_GRAPHIC', '图片图文缺少图片。');
-      this.validateGraphicImage(content.image.fileId, projectId);
+      if (content.image) {
+        this.validateGraphicImage(content.image.fileId, projectId);
+      } else {
+        assert(content.motion, 'INVALID_GRAPHIC', '图片图文缺少图片。');
+      }
     } else
       assert(
         content.lines.some((line) => line.text.trim()),

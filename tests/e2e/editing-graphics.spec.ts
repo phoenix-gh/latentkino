@@ -464,3 +464,100 @@ test('图文显示时间条：改时长调整结束时间，开始可对齐到�
       await app.close();
     }
   }));
+
+test('动态模板预设：左侧 4 张模板与监视器实时渲染文案及主题色，改参数立即更新', async () =>
+  withContinuousFixture(async (f) => {
+    test.setTimeout(120000);
+    await adoptVideo(f);
+    const app = await launchDesktop(f.root);
+    try {
+      const page = await app.firstWindow();
+      const consoleErrors: string[] = [];
+      page.on('console', (message) => {
+        if (message.type() === 'error') consoleErrors.push(message.text());
+      });
+      await page.getByRole('button', { name: '成片剪辑', exact: true }).click();
+      await page.getByRole('tab', { name: /^图文/ }).click();
+
+      // 左侧 4 个内置动态模板缩略图都应通过沙箱脚本正确渲染文案与样式。
+      const expectedPresets = [
+        {
+          id: 'preset-callout-card',
+          selector: '#title',
+          text: '关键结论一句话总结',
+          accentSelector: '#badge',
+          accentProp: 'background-color',
+          accentValue: 'rgb(56, 189, 248)',
+        },
+        {
+          id: 'preset-stat-highlight',
+          selector: '#num',
+          text: '5',
+          accentSelector: '#num',
+          accentProp: 'color',
+          accentValue: 'rgb(239, 68, 68)',
+        },
+        {
+          id: 'preset-chapter-banner',
+          selector: '#title',
+          text: '第一步：识别常见误区',
+          accentSelector: '#num',
+          accentProp: 'color',
+          accentValue: 'rgb(245, 158, 11)',
+        },
+        {
+          id: 'preset-lower-third',
+          selector: '#name',
+          text: '未来医生 Dr. Nova',
+          accentSelector: '#accent',
+          accentProp: 'background-color',
+          accentValue: 'rgb(16, 185, 129)',
+        },
+      ];
+      for (const preset of expectedPresets) {
+        const frame = page.frameLocator(
+          `.edit-graphic-preset [data-graphic="${preset.id}"] iframe`,
+        );
+        await expect(frame.locator(preset.selector)).toHaveText(preset.text);
+        await expect(frame.locator(preset.accentSelector)).toHaveCSS(
+          preset.accentProp,
+          preset.accentValue,
+        );
+      }
+
+      // 点击弹入要点卡添加到播放头（00:00.00），监视器与右侧迷你位置预览应立即可见并显示完整文案。
+      await page.getByRole('button', { name: '添加动态模板：弹入要点卡' }).click();
+      const monitorFrame = page.frameLocator('.edit-program-stage .edit-program-image iframe');
+      await expect(monitorFrame.locator('#badge')).toHaveText('核心提醒');
+      await expect(monitorFrame.locator('#title')).toHaveText('关键结论一句话总结');
+      await expect
+        .poll(async () =>
+          Number(
+            await monitorFrame
+              .locator('#card')
+              .evaluate((element) => getComputedStyle(element).opacity),
+          ),
+        )
+        .toBeGreaterThan(0.5);
+
+      const miniPreviewFrame = page.frameLocator(
+        '.graphic-stage-canvas .edit-program-image iframe',
+      );
+      await expect(miniPreviewFrame.locator('#title')).toHaveText('关键结论一句话总结');
+
+      // 修改右侧主标题参数，监视器与迷你预览 0ms 实时同步更新。
+      const titleInput = page
+        .locator('.edit-property-field', { hasText: '主标题' })
+        .locator('input');
+      await titleInput.fill('支架术后坚持规律服药');
+      await expect(monitorFrame.locator('#title')).toHaveText('支架术后坚持规律服药');
+      await expect(miniPreviewFrame.locator('#title')).toHaveText('支架术后坚持规律服药');
+
+      const cspErrors = consoleErrors.filter((text) =>
+        /Content Security Policy|Refused to/i.test(text),
+      );
+      expect(cspErrors).toEqual([]);
+    } finally {
+      await app.close();
+    }
+  }));

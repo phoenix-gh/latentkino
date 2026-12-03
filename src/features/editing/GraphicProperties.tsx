@@ -57,7 +57,6 @@ export function GraphicProperties<T extends EditableGraphic>({
   busy,
   onChange,
   onEditCanvas,
-  onRenderMotion,
   onRemove,
   removeLabel,
   playheadUs,
@@ -68,8 +67,6 @@ export function GraphicProperties<T extends EditableGraphic>({
   busy: boolean;
   onChange: (next: T) => void;
   onEditCanvas: () => void;
-  /** 动态图文参数变更后调用，由工作台触发主进程重新渲染并写回。 */
-  onRenderMotion?: (nextMotion: GraphicMotion) => Promise<void>;
   onRemove: () => void;
   removeLabel: string;
   /** 当前播放头位置；有时开始、结束旁出现“设为播放头位置”按钮。 */
@@ -180,12 +177,13 @@ export function GraphicProperties<T extends EditableGraphic>({
         </div>
       )}
 
-      {graphic.motion &&
-        graphic.motion.propSchema &&
-        graphic.motion.propSchema.length > 0 &&
-        onRenderMotion && (
-          <MotionPropsSection motion={graphic.motion} busy={busy} onApply={onRenderMotion} />
-        )}
+      {graphic.motion && graphic.motion.propSchema && graphic.motion.propSchema.length > 0 && (
+        <MotionPropsSection
+          motion={graphic.motion}
+          busy={busy}
+          onChange={(nextMotion) => onChange({ ...graphic, motion: nextMotion })}
+        />
+      )}
 
       {!image && (
         <GraphicFontField
@@ -537,54 +535,38 @@ function GraphicFontField({
 }
 
 /**
- * 动态图文的参数表单：按 propSchema 自动渲染文本/颜色/数值/开关/下拉控件，
- * 修改后点击「应用参数」触发离屏重渲染并保存。
+ * 动态图文/动态过场的实时参数表单（类 Remotion Studio）：
+ * 修改参数直接写回 motion.props，监视器里的沙箱 HTML 立刻 0ms 实时更新，
+ * 导出成片时才按需渲染透明 WebM。
  */
-function MotionPropsSection({
+export function MotionPropsSection({
   motion,
   busy,
-  onApply,
+  onChange,
 }: {
   motion: GraphicMotion;
   busy: boolean;
-  onApply: (nextMotion: GraphicMotion) => Promise<void>;
+  onChange: (nextMotion: GraphicMotion) => void;
 }) {
-  const [draft, setDraft] = useState<Record<string, MotionPropValue>>(() =>
-    resolvedMotionProps(motion),
-  );
-  const [rendering, setRendering] = useState(false);
-
-  useEffect(() => {
-    setDraft(resolvedMotionProps(motion));
-  }, [motion]);
-
   const fields = motion.propSchema ?? [];
   const resolved = resolvedMotionProps(motion);
-  const dirty = fields.some((field) => draft[field.key] !== resolved[field.key]);
 
   function updateField(key: string, value: MotionPropValue) {
-    setDraft((current) => ({ ...current, [key]: value }));
-  }
-
-  async function applyProps() {
-    if (rendering || !dirty) return;
-    setRendering(true);
-    try {
-      await onApply({ ...motion, props: { ...motion.props, ...draft } });
-    } finally {
-      setRendering(false);
-    }
+    onChange({
+      ...motion,
+      props: { ...resolved, [key]: value },
+    });
   }
 
   function renderField(field: MotionPropField) {
-    const value = draft[field.key] ?? field.defaultValue;
+    const value = resolved[field.key] ?? field.defaultValue;
     if (field.type === 'text') {
       return (
         <label key={field.key} className="edit-property-field">
           <span>{field.label}</span>
           <input
             type="text"
-            disabled={busy || rendering}
+            disabled={busy}
             value={String(value)}
             onChange={(event) => updateField(field.key, event.target.value)}
           />
@@ -599,7 +581,7 @@ function MotionPropsSection({
             className="graphic-swatch-custom picked"
             label={field.label}
             value={String(value)}
-            disabled={busy || rendering}
+            disabled={busy}
             style={{ background: String(value) }}
             onPick={(color) => updateField(field.key, color)}
           />
@@ -615,7 +597,7 @@ function MotionPropsSection({
             min={field.min}
             max={field.max}
             step={field.step ?? 1}
-            disabled={busy || rendering}
+            disabled={busy}
             value={Number(value)}
             onChange={(event) => {
               const numeric = Number(event.target.value);
@@ -630,7 +612,7 @@ function MotionPropsSection({
         <label key={field.key} className="graphic-background-row">
           <input
             type="checkbox"
-            disabled={busy || rendering}
+            disabled={busy}
             checked={Boolean(value)}
             onChange={(event) => updateField(field.key, event.target.checked)}
           />
@@ -643,7 +625,7 @@ function MotionPropsSection({
         <span>{field.label}</span>
         <NativeSelect
           aria-label={field.label}
-          disabled={busy || rendering}
+          disabled={busy}
           value={String(value)}
           onChange={(event) => updateField(field.key, event.target.value)}
         >
@@ -657,17 +639,5 @@ function MotionPropsSection({
     );
   }
 
-  return (
-    <div className="graphic-background">
-      {fields.map(renderField)}
-      <Button
-        small
-        primary
-        disabled={busy || rendering || !dirty}
-        onClick={() => void applyProps()}
-      >
-        {rendering ? uiText('渲染中…') : uiText('应用参数')}
-      </Button>
-    </div>
-  );
+  return <div className="graphic-background">{fields.map(renderField)}</div>;
 }

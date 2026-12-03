@@ -46,6 +46,11 @@ import {
   type GraphicMotion,
 } from '../editing/graphic-motion';
 import {
+  createMotionFromPreset,
+  getMotionPreset,
+  listMotionPresets,
+} from '../editing/motion-presets';
+import {
   DEFAULT_IMAGE_SCALE,
   MIN_GRAPHIC_US,
   defaultPosition,
@@ -913,9 +918,9 @@ export class AgentEditingService {
 
     if (input.type !== 'motion') {
       assert(
-        !input.motion && !input.motionPatch && !input.motionProps,
+        !input.motion && !input.motionPresetId && !input.motionPatch && !input.motionProps,
         'INVALID_INPUT',
-        '只有 type=motion 的动态过场支持 motion、motionPatch 或 motionProps。',
+        '只有 type=motion 的动态过场支持 motion、motionPresetId、motionPatch 或 motionProps。',
       );
       return {
         kind: 'builtin' as const,
@@ -927,8 +932,27 @@ export class AgentEditingService {
       };
     }
 
-    const sourceMotion = input.motion ?? previous?.motion;
-    assert(sourceMotion, 'MISSING_INPUT', '设置动态过场（type=motion）时请提供 motion 定义。');
+    assert(
+      !(input.motion && input.motionPresetId),
+      'INVALID_INPUT',
+      'motion 与 motionPresetId 不能同时传入。',
+    );
+    const preset = input.motionPresetId ? getMotionPreset(input.motionPresetId) : undefined;
+    const presetMotion = input.motionPresetId
+      ? createMotionFromPreset(input.motionPresetId, { frame: outputFrame(document) })
+      : undefined;
+    const effectiveDurationUs =
+      input.durationSeconds !== undefined
+        ? durationUs
+        : preset
+          ? Math.round(preset.defaultDurationSeconds * 1_000_000)
+          : durationUs;
+    const sourceMotion = input.motion ?? presetMotion ?? previous?.motion;
+    assert(
+      sourceMotion,
+      'MISSING_INPUT',
+      '设置动态过场（type=motion）时请提供 motion 定义或 motionPresetId。',
+    );
     const hasMotionEdits = Boolean(input.motionPatch || input.motionProps);
     const mergedMotion = graphicMotionSchema.parse({
       ...sourceMotion,
@@ -939,17 +963,18 @@ export class AgentEditingService {
       videoFileId: undefined,
       renderHash: undefined,
     });
-    const renderHash = motionRenderHash(mergedMotion, durationUs);
+    const renderHash = motionRenderHash(mergedMotion, effectiveDurationUs);
     const canReuseRendered =
       Boolean(previous?.type === 'motion' && previous.motion?.videoFileId) &&
       previous?.motion?.renderHash === renderHash &&
       !input.motion &&
+      !input.motionPresetId &&
       !hasMotionEdits;
     return {
       kind: 'motion' as const,
       targetClip,
       previous,
-      durationUs,
+      durationUs: effectiveDurationUs,
       sound,
       soundVolume,
       motion: mergedMotion,
@@ -972,11 +997,12 @@ export class AgentEditingService {
       Number(Boolean(input.sharedGraphicId)) +
       Number(Boolean(input.canvas)) +
       Number(Boolean(input.motion)) +
+      Number(Boolean(input.motionPresetId)) +
       Number(Boolean(input.imagePath));
     assert(
       sourceCount <= 1,
       'INVALID_INPUT',
-      'copyFrom、sharedGraphicId、canvas、motion 与 imagePath 不能同时传入。',
+      'copyFrom、sharedGraphicId、canvas、motion、motionPresetId 与 imagePath 不能同时传入。',
     );
 
     const { startUs, endUs } = resolveGraphicTimeRange(document, existing, input);
@@ -1026,6 +1052,7 @@ export class AgentEditingService {
 
     const isMotionTarget =
       Boolean(input.motion) ||
+      Boolean(input.motionPresetId) ||
       (!input.canvas &&
         !input.imagePath &&
         !input.lines &&
@@ -1036,14 +1063,17 @@ export class AgentEditingService {
       assert(
         !hasCanvasEdits,
         'INVALID_INPUT',
-        '动态图文不支持 canvasPatch、layerUpdates 或 addLayers，请使用 motion、motionPatch 或 motionProps。',
+        '动态图文不支持 canvasPatch、layerUpdates 或 addLayers，请使用 motion、motionPresetId、motionPatch 或 motionProps。',
       );
       assert(
         !hasTextEdits,
         'INVALID_INPUT',
         '动态图文不支持 lines、font、color 等文字图文属性，请通过 motionProps 或 motionPatch 编辑。',
       );
-      const sourceMotion = input.motion ?? base?.motion;
+      const presetMotion = input.motionPresetId
+        ? createMotionFromPreset(input.motionPresetId, { frame: outputFrame(document) })
+        : undefined;
+      const sourceMotion = input.motion ?? presetMotion ?? base?.motion;
       assert(sourceMotion, 'MISSING_INPUT', '缺少动态图文定义。');
       const mergedMotion = graphicMotionSchema.parse({
         ...sourceMotion,
@@ -1059,6 +1089,7 @@ export class AgentEditingService {
         Boolean(base?.motion?.videoFileId && base?.image) &&
         base?.motion?.renderHash === renderHash &&
         !input.motion &&
+        !input.motionPresetId &&
         !hasMotionEdits;
       return {
         kind: 'motion',
@@ -1315,6 +1346,14 @@ export class AgentEditingService {
       graphicCount: document.graphics?.length ?? 0,
       graphics: (document.graphics ?? []).map(graphicSummary),
       sharedGraphics: state.sharedGraphicAssets.map(sharedGraphicSummary),
+      motionPresets: listMotionPresets().map((preset) => ({
+        id: preset.id,
+        category: preset.category,
+        name: preset.name,
+        description: preset.description,
+        defaultDurationSeconds: preset.defaultDurationSeconds,
+        propKeys: preset.propSchema.map((field) => field.key),
+      })),
       sharedAudioAssets: state.sharedAudioAssets.map((item) => ({
         assetId: item.assetId,
         versionId: item.versionId,

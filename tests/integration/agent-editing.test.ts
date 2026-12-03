@@ -997,6 +997,37 @@ test(
       });
       expect(clearedTransition.transition).toBeNull();
       expect(editing.get(fixture.video.id).document.clips[0].transitionOut).toBeUndefined();
+
+      // 6. 使用内置 motionPresetId 直接创建动态图文与动态过场（无需手写脚本）
+      const timelineWithPresets = openTimeline(agent, fixture.video.id);
+      expect(timelineWithPresets.motionPresets.map((item) => item.id)).toContain('callout-card');
+      expect(timelineWithPresets.motionPresets.map((item) => item.id)).toContain('slash-wipe');
+
+      const presetGraphic = agent.prepareGraphic({
+        videoId: fixture.video.id,
+        motionPresetId: 'stat-highlight',
+        motionProps: { label: '风险倍数', value: 5 },
+        startSeconds: 0,
+        endSeconds: 0.8,
+      });
+      expect(presetGraphic).toMatchObject({
+        needsRender: true,
+        renderKind: 'motion',
+        motion: { name: '高亮数据卡', props: { label: '风险倍数', value: 5 } },
+      });
+
+      const presetTransition = agent.prepareTransition({
+        videoId: fixture.video.id,
+        clipId: firstClip.id,
+        type: 'motion',
+        motionPresetId: 'circle-iris',
+        motionProps: { ringColor: '#F59E0B' },
+      });
+      expect(presetTransition).toMatchObject({
+        needsRender: true,
+        durationSeconds: 0.8,
+        motion: { name: '圆形光圈', props: { ringColor: '#F59E0B' } },
+      });
     }),
   60000,
 );

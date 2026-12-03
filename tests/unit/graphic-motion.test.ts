@@ -5,6 +5,11 @@ import {
   motionRenderHash,
   resolvedMotionProps,
 } from '../../src/features/editing/graphic-motion';
+import {
+  createMotionFromPreset,
+  listMotionPresets,
+  MOTION_PRESETS,
+} from '../../src/features/editing/motion-presets';
 
 test('graphicMotionSchema validates motion definition and resolves default props', () => {
   const parsed = graphicMotionSchema.parse({
@@ -61,4 +66,25 @@ test('MOTION_RUNTIME_SCRIPT exposes deterministic interpolate and spring helpers
   expect(easeOutCubic(1)).toBe(1);
   expect(spring({ frame: 0, fps: 30 })).toBe(0);
   expect(spring({ frame: 30, fps: 30 })).toBeGreaterThan(0.95);
+});
+
+test('built-in motion presets are valid and transition presets adapt to landscape/portrait frames', () => {
+  expect(listMotionPresets('graphic')).toHaveLength(4);
+  expect(listMotionPresets('transition')).toHaveLength(4);
+  for (const preset of MOTION_PRESETS) {
+    const motion = createMotionFromPreset(preset.id);
+    expect(motion).toBeDefined();
+    expect(motion!.script).toContain('window.renderFrame');
+  }
+  const landscape = createMotionFromPreset('slash-wipe', {
+    frame: { width: 1920, height: 1080 },
+    props: { edgeColor: '#EF4444' },
+  });
+  expect(landscape).toMatchObject({ width: 1280, height: 720 });
+  expect(landscape?.props?.edgeColor).toBe('#EF4444');
+
+  const portrait = createMotionFromPreset('circle-iris', {
+    frame: { width: 1080, height: 1920 },
+  });
+  expect(portrait).toMatchObject({ width: 720, height: 1280 });
 });

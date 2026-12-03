@@ -46,14 +46,24 @@ export function GraphicPositionPreview({
   const [dragCenter, setDragCenter] = useState<GraphicCenter>();
   const center = dragCenter ?? graphic.center;
   const current = center ? undefined : (graphic.position ?? defaultPosition(graphic.template));
-  // 预览里不看时间：从 0 开始、一直显示，所有文字行都已出现。
+  // 预览里不看时间：文字图文全部文字行都已出现；动态图文固定取 50% 代表帧，避免停在首帧过淡或未展开。
+  const motionDurationUs =
+    graphic.motion &&
+    'startUs' in graphic &&
+    'endUs' in graphic &&
+    typeof graphic.startUs === 'number' &&
+    typeof graphic.endUs === 'number' &&
+    graphic.endUs > graphic.startUs
+      ? graphic.endUs - graphic.startUs
+      : 3_000_000;
   const preview: EditGraphic = {
     ...graphic,
     center,
     startUs: 0,
-    endUs: Number.MAX_SAFE_INTEGER,
+    endUs: graphic.motion ? motionDurationUs : Number.MAX_SAFE_INTEGER,
     lines: graphic.lines.map((line) => ({ ...line, atUs: 0 })),
   };
+  const previewTimeUs = graphic.motion ? Math.round(motionDurationUs * 0.5) : 0;
   return (
     <div
       className="graphic-stage"
@@ -68,7 +78,7 @@ export function GraphicPositionPreview({
       <div className="graphic-stage-canvas">
         <ProgramGraphics
           graphics={[preview]}
-          timeUs={0}
+          timeUs={previewTimeUs}
           width={frame.width}
           height={frame.height}
         />

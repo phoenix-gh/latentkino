@@ -140,10 +140,14 @@ export function ProgramMonitor(props: Props) {
   const [playingGraphicFrame, setPlayingGraphicFrame] = useState<number>();
   const hasAnimatedGraphics = useMemo(
     () =>
-      props.graphics?.some(
-        (graphic) => graphic.image && !graphic.canvas && graphic.image.format !== 'still',
+      Boolean(
+        props.graphics?.some(
+          (graphic) =>
+            Boolean(graphic.motion) ||
+            (graphic.image && !graphic.canvas && graphic.image.format !== 'still'),
+        ) || windows.some((window) => window.type === 'motion' && Boolean(window.motion)),
       ),
-    [props.graphics],
+    [props.graphics, windows],
   );
   const graphicFrame =
     playing && hasAnimatedGraphics && playingGraphicFrame !== undefined
@@ -532,22 +536,19 @@ export function ProgramMonitor(props: Props) {
         )}
         {(() => {
           const activeMotion = activeMotionTransitionAt(windows, graphicTimeUs);
-          if (!activeMotion?.window.motion?.videoFileId) return null;
+          if (!activeMotion?.window.motion) return null;
           return (
             <MotionGraphicStage
-              key={`transition-${activeMotion.window.clipId}-${activeMotion.window.motion.videoFileId}`}
-              videoFileId={activeMotion.window.motion.videoFileId}
-              posterFileId={activeMotion.window.posterFileId}
+              key={`transition-${activeMotion.window.clipId}`}
+              motion={activeMotion.window.motion}
               graphicId={`transition-${activeMotion.window.clipId}`}
               localUs={activeMotion.localUs}
-              playing={props.playing}
-              playbackRate={props.playbackRate}
+              durationUs={Math.max(1, activeMotion.endUs - activeMotion.startUs)}
               style={{
                 left: 0,
                 top: 0,
                 width: '100%',
                 height: '100%',
-                objectFit: 'fill',
               }}
             />
           );

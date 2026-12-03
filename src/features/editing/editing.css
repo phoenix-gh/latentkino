@@ -1180,7 +1180,8 @@
     font-style: normal;
     color: var(--muted-foreground);
   }
-  .edit-graphic-asset {
+  .edit-graphic-asset,
+  .edit-graphic-preset {
     position: relative;
   }
   .edit-graphic-asset.shared .edit-graphic-asset-preview {

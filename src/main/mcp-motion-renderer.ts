@@ -89,10 +89,10 @@ window.__mkRenderFrame = async function (state) {
     throw new Error('动态图文脚本必须定义 window.renderFrame(state) 函数。');
   }
   await window.renderFrame(state);
+  // 强制触发一次同步布局回流 + 单次 rAF，既确保样式绘制完成，又省去多余等待。
+  void document.body.offsetHeight;
   await new Promise(function (resolve) {
-    requestAnimationFrame(function () {
-      requestAnimationFrame(resolve);
-    });
+    requestAnimationFrame(resolve);
   });
 };
 </script>
@@ -193,15 +193,18 @@ export function createGraphicMotionRenderer(callStudio: StudioRequest) {
     });
 
     const ffmpegPath = resolveToolPath('ffmpeg');
+    // 直接接收 Electron NativeImage.toBitmap() 输出的原始 BGRA 像素流，省去每帧 PNG 压缩/解压。
     const ffmpeg = spawn(
       ffmpegPath,
       [
         '-y',
         '-f',
-        'image2pipe',
-        '-vcodec',
-        'png',
-        '-framerate',
+        'rawvideo',
+        '-pix_fmt',
+        'bgra',
+        '-s',
+        `${motion.width}x${motion.height}`,
+        '-r',
         String(fps),
         '-i',
         'pipe:0',
@@ -218,6 +221,10 @@ export function createGraphicMotionRenderer(callStudio: StudioRequest) {
         '-deadline',
         'realtime',
         '-cpu-used',
+        '8',
+        '-row-mt',
+        '1',
+        '-threads',
         '4',
         videoPath,
       ],
@@ -279,11 +286,18 @@ export function createGraphicMotionRenderer(callStudio: StudioRequest) {
           width: motion.width,
           height: motion.height,
         });
-        const png = captured.toPNG();
-        await writeStreamChunk(ffmpeg.stdin, png);
+        const capturedSize = captured.getSize();
+        const normalized =
+          capturedSize.width === motion.width && capturedSize.height === motion.height
+            ? captured
+            : captured.resize({ width: motion.width, height: motion.height, quality: 'good' });
+        const bitmap = normalized.toBitmap();
+        await writeStreamChunk(ffmpeg.stdin, bitmap);
 
         const label = sampleIndices.get(frame);
         if (label || frame === posterIndex) {
+          // 仅在 3 个关键预览帧才编码 PNG，大幅减少 CPU 压缩开销。
+          const png = normalized.toPNG();
           const dataUrl = `data:image/png;base64,${png.toString('base64')}`;
           if (frame === posterIndex) posterDataUrl = dataUrl;
           if (label) {

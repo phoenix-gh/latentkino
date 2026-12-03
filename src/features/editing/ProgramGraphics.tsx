@@ -38,7 +38,9 @@ export function ProgramGraphics({
 }) {
   const toWidth = (pixels: number) => `${(pixels / width) * 100}cqw`;
   const frame = { width, height };
-  const images = graphics.filter((graphic) => graphic.template === 'image' && graphic.image);
+  const images = graphics.filter(
+    (graphic) => graphic.template === 'image' && (graphic.image || graphic.motion),
+  );
   const texts = graphics.filter((graphic) => graphic.template !== 'image');
   return (
     <>
@@ -53,16 +55,14 @@ export function ProgramGraphics({
           height: `${(layout.height / height) * 100}%`,
           opacity: layout.opacity,
         };
-        if (graphic.motion?.videoFileId) {
+        if (graphic.motion) {
           return (
             <MotionGraphicStage
-              key={graphic.id + graphic.motion.videoFileId}
-              videoFileId={graphic.motion.videoFileId}
-              posterFileId={graphic.image?.fileId}
+              key={graphic.id}
+              motion={graphic.motion}
               graphicId={graphic.id}
               localUs={localUs}
-              playing={playing}
-              playbackRate={playbackRate}
+              durationUs={Math.max(1, graphic.endUs - graphic.startUs)}
               style={style}
             />
           );

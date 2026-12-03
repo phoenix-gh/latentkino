@@ -98,11 +98,12 @@ import { ActionMenu, type MenuAction } from '../../components/action-menu/Action
 import { MIN_SUBTITLE_US, manualSubtitleRange, subtitleAt, type EditSubtitle } from './subtitles';
 import { GenerateSubtitlesDialog } from './GenerateSubtitlesDialog';
 import { SubtitleProperties } from './SubtitleProperties';
-import type { GraphicMotion } from './graphic-motion';
+import { motionRenderHash, type GraphicMotion } from './graphic-motion';
+import { createMotionFromPreset, getMotionPreset } from './motion-presets';
 import { GraphicProperties } from './GraphicProperties';
 import { GraphicCanvasEditor } from './GraphicCanvasEditor';
 import type { GraphicCanvas } from './graphic-canvas';
-import { GRAPHIC_DRAG_TYPE, GraphicLibrary } from './GraphicLibrary';
+import { GRAPHIC_DRAG_TYPE, GraphicLibrary, MOTION_PRESET_DRAG_TYPE } from './GraphicLibrary';
 import {
   GRAPHIC_TEMPLATES,
   MAX_GRAPHIC_TRACKS,
@@ -831,17 +832,108 @@ export function EditingWorkbench({
     if (result) setNotice(uiText('字幕已导出。'));
   }
 
+  /** 导出/合成预览前按需渲染缺失或参数已变更的动态图文与动态过场（命中 renderHash 缓存直接跳过）。 */
+  async function ensureMotionAssetsRendered(saved: EditDocument): Promise<EditDocument> {
+    let changed = false;
+    const nextGraphics: EditGraphic[] = [];
+    for (const graphic of saved.graphics ?? []) {
+      if (!graphic.motion) {
+        nextGraphics.push(graphic);
+        continue;
+      }
+      const durationUs = Math.max(MIN_GRAPHIC_US, graphic.endUs - graphic.startUs);
+      const expectedHash = motionRenderHash(graphic.motion, durationUs);
+      if (
+        graphic.motion.videoFileId &&
+        graphic.motion.renderHash === expectedHash &&
+        graphic.image
+      ) {
+        nextGraphics.push(graphic);
+        continue;
+      }
+      const rendered = await unwrap(
+        window.studio.renderGraphicMotion({
+          videoId: w.video.id,
+          motion: graphic.motion,
+          durationSeconds: durationUs / 1e6,
+          sessionId: graphicSessionId,
+        }),
+      );
+      changed = true;
+      nextGraphics.push({
+        ...graphic,
+        image: rendered.image,
+        motion: {
+          ...graphic.motion,
+          videoFileId: rendered.videoFileId,
+          renderHash: rendered.renderHash,
+        },
+      });
+    }
+
+    const nextClips: EditClip[] = [];
+    for (const clip of saved.clips) {
+      const transition = clip.transitionOut;
+      if (transition?.type !== 'motion' || !transition.motion) {
+        nextClips.push(clip);
+        continue;
+      }
+      const durationUs = Math.max(100_000, transition.durationUs);
+      const expectedHash = motionRenderHash(transition.motion, durationUs);
+      if (transition.motion.videoFileId && transition.motion.renderHash === expectedHash) {
+        nextClips.push(clip);
+        continue;
+      }
+      const rendered = await unwrap(
+        window.studio.renderGraphicMotion({
+          videoId: w.video.id,
+          motion: transition.motion,
+          durationSeconds: durationUs / 1e6,
+          sessionId: graphicSessionId,
+        }),
+      );
+      changed = true;
+      nextClips.push({
+        ...clip,
+        transitionOut: {
+          ...transition,
+          motion: {
+            ...transition.motion,
+            videoFileId: rendered.videoFileId,
+            renderHash: rendered.renderHash,
+          },
+          posterFileId: rendered.image.fileId,
+        },
+      });
+    }
+
+    if (!changed) return saved;
+    const updated = await unwrap(
+      window.studio.editing.save({
+        ...saved,
+        clips: nextClips,
+        ...(saved.graphics ? { graphics: nextGraphics } : {}),
+      }),
+    );
+    if (mounted.current) {
+      setDoc(updated);
+      documentRef.current = updated;
+    }
+    return updated;
+  }
+
   async function startRenderForDocument(
     saved: EditDocument,
     purpose: 'preview' | 'export',
     includeSubtitles: boolean,
     variantId?: string,
   ) {
-    const renderDoc = variantDocumentForRender(saved, variantId);
+    const readyDoc = await ensureMotionAssetsRendered(saved);
+    const renderDoc = variantDocumentForRender(readyDoc, variantId);
     const output = await unwrap(
       window.studio.editing.render({
         videoId: w.video.id,
-        expectedRevision: saved.revision,
+        expectedRevision: readyDoc.revision,
         purpose,
         includeSubtitles,
         ...(variantId ? { variantId } : {}),
@@ -1168,39 +1260,83 @@ export function EditingWorkbench({
     selectItem(graphic.id);
     setCanvasEditor({ kind, id: graphic.id, canvas: graphic.canvas });
   }
-  async function renderMotionGraphic(
-    kind: 'asset' | 'clip',
-    graphic: GraphicAsset | EditGraphic,
-    nextMotion: GraphicMotion,
-  ) {
-    const durationSeconds =
-      kind === 'clip'
-        ? Math.max(0.5, ((graphic as EditGraphic).endUs - (graphic as EditGraphic).startUs) / 1e6)
-        : GRAPHIC_TEMPLATES.image.durationUs / 1e6;
-    try {
-      const rendered = await unwrap(
-        window.studio.renderGraphicMotion({
-          videoId: w.video.id,
-          motion: nextMotion,
-          durationSeconds,
-          sessionId: graphicSessionId,
-        }),
-      );
-      const updated = {
-        ...graphic,
-        image: rendered.image,
-        motion: {
-          ...nextMotion,
-          videoFileId: rendered.videoFileId,
-          renderHash: rendered.renderHash,
-        },
-      };
-      if (kind === 'clip') patchGraphic(updated as EditGraphic);
-      else patchAsset(updated as GraphicAsset);
-      setNotice(uiText('动态图文参数已更新。'));
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : String(error));
+  function insertMotionPreset(presetId: string, override?: { startUs: number; track: number }) {
+    const preset = getMotionPreset(presetId);
+    const motion = createMotionFromPreset(presetId, { frame });
+    if (!doc || !preset || !motion || busy) return;
+    // 直接放到当前播放头（或拖放落点）的时间轴上并选中，不绕道左侧素材箱。
+    const startUs = override
+      ? Math.max(0, override.startUs)
+      : Math.max(0, Math.round(playhead() * 1e6));
+    const defaultDurationUs = Math.round(preset.defaultDurationSeconds * 1e6);
+    const totalUs = programDuration(doc.clips);
+    const clampedEndUs =
+      totalUs > startUs + MIN_GRAPHIC_US
+        ? Math.min(startUs + defaultDurationUs, totalUs)
+        : startUs + defaultDurationUs;
+    const endUs = Math.max(startUs + MIN_GRAPHIC_US, clampedEndUs);
+
+    let targetTrack = override?.track ?? 1;
+    let nextTrackCount = Math.max(graphicTrackCount, targetTrack);
+    if (!override) {
+      let foundFree = false;
+      for (let track = 1; track <= graphicTrackCount; track++) {
+        const overlaps = graphics.some(
+          (item) => (item.track ?? 1) === track && item.startUs < endUs && item.endUs > startUs,
+        );
+        if (!overlaps) {
+          targetTrack = track;
+          foundFree = true;
+          break;
+        }
+      }
+      if (!foundFree && graphicTrackCount < MAX_GRAPHIC_TRACKS) {
+        nextTrackCount = graphicTrackCount + 1;
+        targetTrack = nextTrackCount;
+      }
     }
+
+    const graphic: EditGraphic = {
+      id: crypto.randomUUID(),
+      startUs,
+      endUs,
+      track: targetTrack,
+      template: 'image',
+      lines: [],
+      position: 'center',
+      canvasScale: 0.8,
+      motion,
+    };
+    edit({
+      ...doc,
+      graphics: [...graphics, graphic],
+      ...(nextTrackCount !== graphicTrackCount ? { graphicTrackCount: nextTrackCount } : {}),
+    });
+    selectItem(graphic.id);
+    setMonitorMode('program');
+    setNotice(uiText('已添加到时间轴：{0}', uiText(preset.name)));
+  }
+  function updateMotionTransition(
+    clip: EditClip,
+    nextMotion: GraphicMotion,
+    durationUsOverride?: number,
+  ) {
+    const existing = clip.transitionOut;
+    const durationUs =
+      durationUsOverride ?? existing?.durationUs ?? TRANSITION_DEFAULTS.motion.durationUs;
+    changeTransition(clip.id, {
+      ...(existing?.sound ? { sound: existing.sound, soundVolume: existing.soundVolume } : {}),
+      type: 'motion',
+      durationUs,
+      motion: nextMotion,
+      ...(existing?.posterFileId ? { posterFileId: existing.posterFileId } : {}),
+    });
+  }
+  function applyMotionTransitionPreset(clip: EditClip, presetId: string) {
+    const preset = getMotionPreset(presetId);
+    const motion = createMotionFromPreset(presetId, { frame });
+    if (!preset || !motion) return;
+    updateMotionTransition(clip, motion, Math.round(preset.defaultDurationSeconds * 1e6));
   }
   function applyGraphicCanvas(canvas: GraphicCanvas, image: GraphicImage) {
     const current = documentRef.current;
@@ -1773,7 +1909,10 @@ export function EditingWorkbench({
     return { track, startUs, indicatorLeft };
   }
   function handleTimelineDragOver(event: React.DragEvent) {
-    if (event.dataTransfer.types.includes(GRAPHIC_DRAG_TYPE)) {
+    if (
+      event.dataTransfer.types.includes(GRAPHIC_DRAG_TYPE) ||
+      event.dataTransfer.types.includes(MOTION_PRESET_DRAG_TYPE)
+    ) {
       if (busy) return;
       const target = resolveGraphicDrop(event);
       setDropIndicator(target ? { left: target.indicatorLeft, track: 'graphic' } : undefined);
@@ -1819,6 +1958,14 @@ export function EditingWorkbench({
   // 拖入的素材按默认区间（采用选段或整条）添加；需要截取时在素材监视器里操作。
   function handleTimelineDrop(event: React.DragEvent) {
     setDropIndicator(undefined);
+    if (event.dataTransfer.types.includes(MOTION_PRESET_DRAG_TYPE)) {
+      if (busy || !doc) return;
+      event.preventDefault();
+      const presetId = event.dataTransfer.getData(MOTION_PRESET_DRAG_TYPE);
+      const target = resolveGraphicDrop(event);
+      if (presetId && target) insertMotionPreset(presetId, target);
+      return;
+    }
     if (event.dataTransfer.types.includes(GRAPHIC_DRAG_TYPE)) {
       if (busy || !doc) return;
       event.preventDefault();
@@ -2630,6 +2777,7 @@ export function EditingWorkbench({
                   stopPlayback(playhead());
                   setCanvasEditor({ kind: 'new' });
                 }}
+                onInsertMotionPreset={(presetId) => insertMotionPreset(presetId)}
                 onImportImage={() => void importImageAsset()}
                 onEditCanvas={(asset) => openGraphicCanvas('asset', asset)}
                 onSelect={(asset) => selectItem(asset.id)}
@@ -2801,6 +2949,10 @@ export function EditingWorkbench({
               busy={busy}
               soundUrls={transitionSoundUrls}
               onChange={(next) => changeTransition(transitionClip.id, next)}
+              onApplyMotionPreset={(presetId) =>
+                applyMotionTransitionPreset(transitionClip, presetId)
+              }
+              onChangeMotion={(nextMotion) => updateMotionTransition(transitionClip, nextMotion)}
             />
           ) : selectedAsset ? (
             <GraphicProperties
@@ -2809,9 +2961,6 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchAsset}
               onEditCanvas={() => openGraphicCanvas('asset', selectedAsset)}
-              onRenderMotion={(nextMotion) =>
-                renderMotionGraphic('asset', selectedAsset, nextMotion)
-              }
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除素材')}
@@ -2823,9 +2972,6 @@ export function EditingWorkbench({
               busy={busy}
               onChange={patchGraphic}
               onEditCanvas={() => openGraphicCanvas('clip', selectedGraphic)}
-              onRenderMotion={(nextMotion) =>
-                renderMotionGraphic('clip', selectedGraphic, nextMotion)
-              }
               onRemove={remove}
               frame={frame}
               removeLabel={uiText('删除图文')}

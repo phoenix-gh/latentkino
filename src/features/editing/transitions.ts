@@ -104,7 +104,7 @@ export function transitionEffectAt(
 /** 返回当前时刻正在播放的动态过场窗口及其局部偏移时刻（微秒）。 */
 export function activeMotionTransitionAt(windows: TransitionWindow[], timeUs: number) {
   for (const window of windows) {
-    if (window.type !== 'motion' || !window.motion?.videoFileId) continue;
+    if (window.type !== 'motion' || !window.motion) continue;
     const startUs = window.atUs - window.beforeUs;
     const endUs = window.atUs + window.afterUs;
     if (timeUs >= startUs && timeUs < endUs) {

@@ -1,7 +1,10 @@
 import { uiText } from '../../renderer/i18n/text';
 import { Play } from 'lucide-react';
+import { NativeSelect } from '../../components/ui/native-select';
 import { SecondsField } from './PropertyFields';
-import { SliderField } from './GraphicProperties';
+import { MotionPropsSection, SliderField } from './GraphicProperties';
+import type { GraphicMotion } from './graphic-motion';
+import { listMotionPresets } from './motion-presets';
 import {
   DEFAULT_SOUND_VOLUME,
   MAX_TRANSITION_US,
@@ -13,6 +16,7 @@ import type { EditTransition, TransitionSound, TransitionType } from './types';
 
 const BUILTIN_TYPES: Exclude<TransitionType, 'motion'>[] = ['flash', 'dip', 'zoom'];
 const SOUNDS = Object.keys(TRANSITION_SOUNDS) as TransitionSound[];
+const TRANSITION_PRESETS = listMotionPresets('transition');
 
 /**
  * 属性面板里的转场：类型（无即删除）、时长、音效与音量。
@@ -24,6 +28,8 @@ export function TransitionProperties({
   busy,
   soundUrls,
   onChange,
+  onApplyMotionPreset,
+  onChangeMotion,
 }: {
   transition?: EditTransition;
   /** 是 V1 最后一个片段：转场作用在成片结尾。 */
@@ -31,6 +37,10 @@ export function TransitionProperties({
   busy: boolean;
   soundUrls: Partial<Record<TransitionSound, string>>;
   onChange: (next: EditTransition | undefined) => void;
+  /** 选择或切换内置动态过场预设（0ms 即时生效）。 */
+  onApplyMotionPreset?: (presetId: string) => void;
+  /** 动态过场参数修改（0ms 即时生效）。 */
+  onChangeMotion?: (nextMotion: GraphicMotion) => void;
 }) {
   function changeType(type: Exclude<TransitionType, 'motion'> | undefined) {
     if (!type) return onChange(undefined);
@@ -87,23 +97,53 @@ export function TransitionProperties({
             {uiText(TRANSITION_DEFAULTS[type].label)}
           </button>
         ))}
-        {transition?.type === 'motion' && (
+        {(transition?.type === 'motion' || onApplyMotionPreset) && (
           <button
             type="button"
             role="radio"
-            aria-checked
-            title={transition.motion?.name ?? uiText(TRANSITION_DEFAULTS.motion.label)}
+            aria-checked={transition?.type === 'motion'}
+            title={transition?.motion?.name ?? uiText(TRANSITION_DEFAULTS.motion.label)}
             disabled={busy}
+            onClick={() => {
+              if (transition?.type !== 'motion' && TRANSITION_PRESETS[0] && onApplyMotionPreset) {
+                onApplyMotionPreset(TRANSITION_PRESETS[0].id);
+              }
+            }}
           >
             {uiText(TRANSITION_DEFAULTS.motion.label)}
           </button>
         )}
       </div>
-      {transition?.type === 'motion' && transition.motion?.name && (
-        <p className="transition-hint">
-          {uiText('当前动效')}：{transition.motion.name}
-        </p>
+      {transition?.type === 'motion' && onApplyMotionPreset && (
+        <label className="edit-property-field">
+          <span>{uiText('动效预设')}</span>
+          <NativeSelect
+            aria-label={uiText('动效预设')}
+            disabled={busy}
+            value={
+              TRANSITION_PRESETS.find((preset) => preset.name === transition.motion?.name)?.id ?? ''
+            }
+            onChange={(event) => {
+              if (event.target.value) onApplyMotionPreset(event.target.value);
+            }}
+          >
+            {!TRANSITION_PRESETS.some((preset) => preset.name === transition.motion?.name) && (
+              <option value="">{transition.motion?.name ?? uiText('自定义动效')}</option>
+            )}
+            {TRANSITION_PRESETS.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {uiText(preset.name)}
+              </option>
+            ))}
+          </NativeSelect>
+        </label>
       )}
+      {transition?.type === 'motion' &&
+        transition.motion?.propSchema &&
+        transition.motion.propSchema.length > 0 &&
+        onChangeMotion && (
+          <MotionPropsSection motion={transition.motion} busy={busy} onChange={onChangeMotion} />
+        )}
       {transition && (
         <>
           <SecondsField

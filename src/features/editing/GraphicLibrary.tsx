@@ -31,9 +31,19 @@ import {
   type GraphicTemplate,
   type SharedGraphicAsset,
 } from './graphics';
+import { createMotionFromPreset, listMotionPresets } from './motion-presets';
+import { MotionGraphicStage } from './MotionGraphicStage';
 
 /** 拖动图文素材时 dataTransfer 里的类型，值为素材 id。 */
 export const GRAPHIC_DRAG_TYPE = 'application/x-mk-graphic-asset';
+/** 拖动内置动态模板到时间轴时 dataTransfer 里的类型，值为预设 id。 */
+export const MOTION_PRESET_DRAG_TYPE = 'application/x-mk-motion-preset';
+/** 预构建内置动态图文模板缩略图定义，避免每次重渲染重新解析与重置沙箱引用。 */
+const GRAPHIC_MOTION_PRESETS = listMotionPresets('graphic').map((preset) => ({
+  preset,
+  motion: createMotionFromPreset(preset.id)!,
+  durationUs: Math.round(preset.defaultDurationSeconds * 1e6),
+}));
 
 /**
  * 剪辑素材栏的「图文」页：从剧本提取的图文、手动新建的文字图文和导入的图片。
@@ -48,6 +58,7 @@ export function GraphicLibrary({
   onExtract,
   onCreate,
   onCreateCanvas,
+  onInsertMotionPreset,
   onEditCanvas,
   onImportImage,
   onSelect,
@@ -65,6 +76,7 @@ export function GraphicLibrary({
   onExtract: () => void;
   onCreate: (template: Exclude<GraphicTemplate, 'image'>) => void;
   onCreateCanvas: () => void;
+  onInsertMotionPreset?: (presetId: string) => void;
   onEditCanvas: (asset: GraphicAsset) => void;
   onImportImage: () => void;
   onSelect: (asset: GraphicAsset) => void;
@@ -351,12 +363,51 @@ export function GraphicLibrary({
         </Dialog>
       </div>
       <div className="edit-source-list">
-        {!assets.length && (
-          <p className="muted">
-            {uiText(
-              '在剧本里写【图文：文字卡｜第一行｜第二行】后点“从剧本提取”，或新建文字、导入图片。',
-            )}
-          </p>
+        {onInsertMotionPreset && (
+          <>
+            <span className="edit-source-list-title">
+              {uiText('动态模板（{0}）', GRAPHIC_MOTION_PRESETS.length)}
+            </span>
+            <div className="edit-graphic-grid">
+              {GRAPHIC_MOTION_PRESETS.map(({ preset, motion: previewMotion, durationUs }) => (
+                <div className="edit-graphic-preset" key={preset.id}>
+                  <button
+                    className="edit-graphic-asset-preview"
+                    draggable={!busy}
+                    disabled={busy}
+                    title={uiText(
+                      '{0}（点击添加到播放头，或拖到图文轨）',
+                      uiText(preset.description),
+                    )}
+                    aria-label={uiText('添加动态模板：{0}', uiText(preset.name))}
+                    onClick={() => onInsertMotionPreset(preset.id)}
+                    onDragStart={(event) => {
+                      event.dataTransfer.setData(MOTION_PRESET_DRAG_TYPE, preset.id);
+                      event.dataTransfer.effectAllowed = 'copy';
+                    }}
+                  >
+                    <span
+                      className="edit-graphic-thumb image"
+                      style={{ position: 'relative', overflow: 'hidden' }}
+                    >
+                      <MotionGraphicStage
+                        motion={previewMotion}
+                        graphicId={`preset-${preset.id}`}
+                        localUs={Math.round(durationUs * 0.5)}
+                        durationUs={durationUs}
+                        fit="contain"
+                        style={{ inset: 0, width: '100%', height: '100%' }}
+                      />
+                    </span>
+                    <span className="edit-graphic-asset-name">
+                      <strong>{uiText('动态模板')}</strong>
+                      {uiText(preset.name)}
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          </>
         )}
         {!!fromScript.length && (
           <>
@@ -411,6 +462,13 @@ function GraphicThumbnail({ asset }: { asset: GraphicAsset }) {
         <img src={mediaUrl(asset.image.fileId)} alt="" />
       </span>
     );
+  if (asset.motion) {
+    return (
+      <span className="edit-graphic-thumb corner">
+        <span className="edit-graphic-thumb-line">{asset.motion.name}</span>
+      </span>
+    );
+  }
   const colors = cardColors(asset);
   return (
     <span className={`edit-graphic-thumb ${asset.template}`}>

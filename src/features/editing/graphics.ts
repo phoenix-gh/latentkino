@@ -468,7 +468,12 @@ export function imageLayout(graphic: GraphicContent, frame: { width: number; hei
   const scale = Math.min(1, Math.max(0.05, graphicRelativeScale(graphic, frame))) * fit;
   const scaledWidth = frame.width * scale;
   const width = even(scaledWidth);
-  const height = even(image ? ((stage ? scaledWidth : width) * image.height) / image.width : width);
+  const aspectSource = image ?? stage;
+  const height = even(
+    aspectSource
+      ? ((stage ? scaledWidth : width) * aspectSource.height) / aspectSource.width
+      : width,
+  );
   const position = placeBlock(
     graphic.position ?? defaultPosition('image'),
     frame,

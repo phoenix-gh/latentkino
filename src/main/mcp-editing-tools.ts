@@ -163,7 +163,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '新增或修改剪辑图文（文字卡 / 角标 / 标题 / 图片 / 子画布 / 动态图文）',
       description:
-        '在剪辑时间轴上新增或更新任意类型的图文叠加，支持全部属性编辑：\n1) 文字图文（template=card / corner / title）：支持文字行 lines（含每行出现延迟 atSeconds）、字体 font、文字卡底色 color（yellow/white/purple/custom）、自定义底色 background、自定义文字色 textColor、背景不透明度 backgroundOpacity。\n2) 普通图片图文（template=image）：支持本机图片 imagePath、宽度比例 scale、不透明度 opacity。\n3) 子画布图文（canvas）：支持完整子画布 canvas，或用 canvasPatch / layerUpdates / addLayers 局部编辑。\n4) 类 Remotion 动态图文（motion）：支持受控 HTML/CSS + 确定性 JS 函数 window.renderFrame(state)（内置 window.motion.interpolate / spring / clamp / easeOutCubic 等），以及可调参数 propSchema / props（界面属性面板可直观编辑）。应用会自动在沙箱中逐帧渲染透明 WebM 并返回 15%/50%/85% 抽帧图供自检；可用 motionProps 局部改参数、motionPatch 局部改代码。传入 asTransitionAfterClipId 可一键以该 V1 片段结尾接缝为中心居中对齐并全屏铺满，实现任意创意 MG 遮罩转场。\n5) 通用属性：copyFrom / sharedGraphicId / graphicId / track（1–3）/ startSeconds / endSeconds / position / center（null 恢复预设）。先用 get_edit_timeline 查看 graphics 与 sharedGraphics。\nAdd or update any timeline graphic overlay (text, image, multi-layer canvas, or Remotion-style animated motion graphic / MG transition).',
+        '在剪辑时间轴上新增或更新任意类型的图文叠加，支持全部属性编辑：\n1) 文字图文（template=card / corner / title）：支持文字行 lines（含每行出现延迟 atSeconds）、字体 font、文字卡底色 color（yellow/white/purple/custom）、自定义底色 background、自定义文字色 textColor、背景不透明度 backgroundOpacity。\n2) 普通图片图文（template=image）：支持本机图片 imagePath、宽度比例 scale、不透明度 opacity。\n3) 子画布图文（canvas）：支持完整子画布 canvas，或用 canvasPatch / layerUpdates / addLayers 局部编辑。\n4) 类 Remotion 动态图文（motion 或 motionPresetId）：可直接传内置预设 motionPresetId（callout-card 弹入要点卡 / stat-highlight 高亮数据卡 / chapter-banner 章节标题条 / lower-third 人物名牌条）并搭配 motionProps 填参数，也可自由编写 HTML/CSS + 确定性 JS 函数 window.renderFrame(state)（内置 window.motion.interpolate / spring / clamp / easeOutCubic 等）；渲染后自动返回 15%/50%/85% 抽帧图供自检。\n5) 通用属性：copyFrom / sharedGraphicId / graphicId / track（1–3）/ startSeconds / endSeconds / position / center（null 恢复预设）。先用 get_edit_timeline 查看 graphics、sharedGraphics 与 motionPresets。\nAdd or update any timeline graphic overlay (text, image, multi-layer canvas, or Remotion-style animated motion graphic / preset).',
       inputSchema: saveEditGraphicInput.shape,
       annotations: EDITS_CONTENT,
     },
@@ -246,7 +246,7 @@ export function registerEditingTools(server: McpServer, dependencies: StudioTool
     {
       title: '设置或移除片段转场（内置 / 类 Remotion 动态过场）',
       description:
-        '给 V1 主视频轨上指定 clipId 片段的结尾接缝设置、修改或移除转场（作用在两段视频中间接缝上，不占图文轨、不改变成片总时长）：\n- 内置转场：flash（闪白）/ dip（黑场）/ zoom（推近）；\n- 动态过场：type="motion" 并传入 motion（HTML/CSS + 确定性 window.renderFrame(state)，支持斜切色块、圆形展开、故障风等任意 MG 过场），保存时自动在沙箱渲染透明 WebM 并返回 15%/50%/85% 抽帧图；可用 motionProps / motionPatch 局部调整；\n- type 传 null 移除转场；支持配置时长（0.1–3.0 秒）与转场音效（whoosh 嗖 / ding 叮）及音量。\nSet, update, or remove a transition (built-in or Remotion-style animated motion transition) on a V1 video clip seam.',
+        '给 V1 主视频轨上指定 clipId 片段的结尾接缝设置、修改或移除转场（作用在两段视频中间接缝上，不占图文轨、不改变成片总时长）：\n- 内置转场：flash（闪白）/ dip（黑场）/ zoom（推近）；\n- 动态过场：type="motion"，可直接传内置预设 motionPresetId（slash-wipe 斜切光带 / circle-iris 圆形光圈 / split-curtain 双门合拢 / glitch-flash 故障扫描）并搭配 motionProps 调色/方向，也可自定义 motion（HTML/CSS + window.renderFrame(state)），保存时自动渲染透明 WebM 并返回 15%/50%/85% 抽帧图；\n- type 传 null 移除转场；支持配置时长（0.1–3.0 秒）与转场音效（whoosh 嗖 / ding 叮）及音量。\nSet, update, or remove a transition (built-in or Remotion-style animated motion transition / preset) on a V1 video clip seam.',
       inputSchema: setEditTransitionInput.shape,
       annotations: EDITS_CONTENT,
     },
