@@ -20,6 +20,7 @@ import { StoryboardWorkbench } from '../features/storyboard/StoryboardWorkbench'
 import { EditingWorkbench } from '../features/editing/EditingWorkbench';
 import { CoverWorkbench } from '../features/cover/CoverWorkbench';
 import { ProjectVideos } from './ProjectVideos';
+import { BrandMark } from './BrandMark';
 import { Input } from '../components/ui/input';
 import { NativeSelect } from '../components/ui/native-select';
 import { LanguageToggle } from './i18n/LanguageToggle';
@@ -350,15 +351,7 @@ export default function App() {
     <div className="application">
       <header className="app-header">
         <button className="brand" onClick={() => navigate(() => setPage('projects'))}>
-          <svg viewBox="0 0 32 32" aria-hidden="true">
-            <path
-              d="M3 26V7l10 8 6-5 10-6v22h-6V15l-10 8-4-4v7"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="4"
-              strokeLinejoin="round"
-            />
-          </svg>
+          <BrandMark />
           <span>MK Video Studio</span>
         </button>
         <span className="header-divider" />

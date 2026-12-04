@@ -2,10 +2,16 @@ import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
 import React, { useState } from 'react';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
-import { Play, Plus, TriangleAlert } from 'lucide-react';
+import { Download, Play, Plus, TriangleAlert, Upload } from 'lucide-react';
 import type { Project, Settings, Workflow, Workspace } from '../../shared/domain';
 import { Button, Empty, unwrap, type ViewProps } from '../../renderer/ui';
 import { WorkflowEditor } from '../workflows/WorkflowEditor';
+import {
+  buildWorkflowExportFileName,
+  parsePortableWorkflow,
+  serializePortableWorkflow,
+  type PortableWorkflowDraft,
+} from '../workflows/portable-workflow';
 import { InspectionDetails } from '../workflows/WorkflowWarning';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { WorkflowTrialDialog } from './WorkflowTrialDialog';
@@ -26,8 +32,57 @@ export function WorkflowSettings({
   ...view
 }: WorkflowSettingsProps) {
   const [editingWorkflow, setEditingWorkflow] = useState<Workflow | null | undefined>();
+  const [importedWorkflowDraft, setImportedWorkflowDraft] = useState<PortableWorkflowDraft>();
   const [trialWorkflow, setTrialWorkflow] = useState<Workflow>();
   const visibleWorkflows = settings.workflows.slice().reverse();
+
+  function exportWorkflow(workflow: Workflow) {
+    return view.run(async () => {
+      const selected = await unwrap(
+        window.studio.desktop.chooseFiles({
+          title: uiText('导出工作流'),
+          kind: 'save',
+          extensions: ['json'],
+          defaultName: buildWorkflowExportFileName(workflow.name),
+        }),
+      );
+      if (!selected) return;
+      const content = serializePortableWorkflow(workflow);
+      await unwrap(
+        window.studio.desktop.writeJson({
+          path: selected.paths[0],
+          content,
+          overwrite: selected.overwrite,
+        }),
+      );
+      onNotice(uiText('已导出工作流“{0}”。', workflow.name));
+    });
+  }
+
+  function importWorkflowPackage() {
+    return view.run(async () => {
+      const selected = await unwrap(
+        window.studio.desktop.chooseFiles({
+          title: uiText('导入工作流 JSON'),
+          kind: 'open',
+          extensions: ['json'],
+        }),
+      );
+      if (!selected) return;
+      const text = await unwrap(window.studio.desktop.readJson({ path: selected.paths[0] }));
+      const portable = parsePortableWorkflow(text);
+      if (!portable) {
+        throw new Error(
+          uiText('该文件不是 MK 工作流导出包；如果是原始 ComfyUI JSON，请点击「新增工作流」导入。'),
+        );
+      }
+      setImportedWorkflowDraft(portable);
+      setEditingWorkflow(null);
+      onNotice(
+        uiText('已载入工作流“{0}”，核对后点击保存即可完成导入。', portable.name || '未命名'),
+      );
+    });
+  }
 
   async function removeWorkflow(workflow: Workflow) {
     const confirmed = await confirmAction(
@@ -60,10 +115,22 @@ export function WorkflowSettings({
         title={uiText('工作流')}
         description={uiText('配置生成工作流与参数映射。')}
       >
-        <Button primary onClick={() => setEditingWorkflow(null)}>
-          <Plus size={17} />
-          {uiText('新增工作流')}
-        </Button>
+        <div className="row">
+          <Button disabled={view.busy} onClick={importWorkflowPackage}>
+            <Upload size={16} />
+            {uiText('导入工作流')}
+          </Button>
+          <Button
+            primary
+            onClick={() => {
+              setImportedWorkflowDraft(undefined);
+              setEditingWorkflow(null);
+            }}
+          >
+            <Plus size={17} />
+            {uiText('新增工作流')}
+          </Button>
+        </div>
       </SettingsSectionHeading>
       <div className="section-heading">
         <h3>{uiText('已配置工作流')}</h3>
@@ -73,9 +140,21 @@ export function WorkflowSettings({
           title={uiText('导入生成工作流')}
           description={uiText('统一配置图片、视频与语音工作流及参数映射。')}
         >
-          <Button primary onClick={() => setEditingWorkflow(null)}>
-            {uiText('新增工作流')}
-          </Button>
+          <div className="row">
+            <Button disabled={view.busy} onClick={importWorkflowPackage}>
+              <Upload size={16} />
+              {uiText('导入工作流')}
+            </Button>
+            <Button
+              primary
+              onClick={() => {
+                setImportedWorkflowDraft(undefined);
+                setEditingWorkflow(null);
+              }}
+            >
+              {uiText('新增工作流')}
+            </Button>
+          </div>
         </Empty>
       ) : (
         <div className="settings-list">
@@ -86,7 +165,11 @@ export function WorkflowSettings({
               settings={settings}
               busy={view.busy}
               canTrial={!!project}
-              onEdit={() => setEditingWorkflow(workflow)}
+              onEdit={() => {
+                setImportedWorkflowDraft(undefined);
+                setEditingWorkflow(workflow);
+              }}
+              onExport={() => exportWorkflow(workflow)}
               onRemove={() => removeWorkflow(workflow)}
               onCheck={() => checkWorkflow(workflow)}
               onTrial={() => setTrialWorkflow(workflow)}
@@ -97,8 +180,12 @@ export function WorkflowSettings({
       {editingWorkflow !== undefined && (
         <WorkflowEditor
           workflow={editingWorkflow ?? undefined}
+          importedDraft={importedWorkflowDraft}
           settings={settings}
-          onClose={() => setEditingWorkflow(undefined)}
+          onClose={() => {
+            setEditingWorkflow(undefined);
+            setImportedWorkflowDraft(undefined);
+          }}
           {...view}
         />
       )}
@@ -123,6 +210,7 @@ function WorkflowSettingsCard({
   busy,
   canTrial,
   onEdit,
+  onExport,
   onRemove,
   onCheck,
   onTrial,
@@ -132,6 +220,7 @@ function WorkflowSettingsCard({
   busy: boolean;
   canTrial: boolean;
   onEdit: () => void;
+  onExport: () => Promise<void>;
   onRemove: () => void | Promise<void>;
   onCheck: () => Promise<void>;
   onTrial: () => void;
@@ -166,6 +255,10 @@ function WorkflowSettingsCard({
         <div className="row">
           <Button small disabled={busy} onClick={onEdit}>
             {uiText('编辑')}
+          </Button>
+          <Button small disabled={busy} onClick={onExport}>
+            <Download size={14} />
+            {uiText('导出')}
           </Button>
           <Button small disabled={busy} onClick={onRemove}>
             {uiText('删除')}

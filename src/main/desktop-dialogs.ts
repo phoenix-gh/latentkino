@@ -216,6 +216,10 @@ export function createDesktopDialogs(
         case 'readJson':
           value = await files.readJson(input);
           break;
+        case 'writeJson':
+          await files.writeJson(input);
+          value = true;
+          break;
         case 'copyImageAt':
           // 界面接管了右键菜单的控件（分镜参考素材卡片）用它保留“复制图片”。
           if (!Number.isFinite(input?.x) || !Number.isFinite(input?.y))

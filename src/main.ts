@@ -35,6 +35,16 @@ function systemLanguages() {
 let interfaceLanguage: InterfaceLanguage;
 const nativeText = (source: string) => formatInterfaceText(interfaceLanguage, source);
 
+/** 解析运行时应用图标路径；Windows 使用多分辨率 .ico，其它平台使用透明底 .png。 */
+function resolveAppIconPath() {
+  const iconsDirectory = app.isPackaged
+    ? join(process.resourcesPath, 'icons')
+    : join(app.getAppPath(), 'resources', 'icons');
+  const iconFileName = process.platform === 'win32' ? 'icon.ico' : 'icon.png';
+  const candidatePath = join(iconsDirectory, iconFileName);
+  return existsSync(candidatePath) ? candidatePath : undefined;
+}
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'studio-media',
@@ -108,6 +118,7 @@ async function showFailure(title: string, message: string) {
       width: 760,
       height: 440,
       title: 'MK Video Studio',
+      icon: resolveAppIconPath(),
       backgroundColor: '#0d151d',
       webPreferences: {
         additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],
@@ -290,12 +301,17 @@ const startup = app
         return new Response('Not found', { status: 404 });
       }
     });
+    const appIconPath = resolveAppIconPath();
+    if (process.platform === 'darwin' && !app.isPackaged && appIconPath) {
+      app.dock?.setIcon(appIconPath);
+    }
     window = new BrowserWindow({
       width: 1680,
       height: 1010,
       minWidth: 1100,
       minHeight: 740,
       title: 'MK Video Studio',
+      icon: appIconPath,
       backgroundColor: '#0d151d',
       show: false,
       webPreferences: {

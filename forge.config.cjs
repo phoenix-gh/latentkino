@@ -4,7 +4,10 @@ module.exports = {
     asar: { unpack: '**/node_modules/onnxruntime-node/**' },
     executableName: 'mk-video-studio',
     name: 'MK Video Studio',
+    // 省略扩展名以便 Electron Packager 按目标平台自动匹配 .ico（Windows）与 .icns（macOS）。
+    icon: 'resources/icons/icon',
     extraResource: [
+      'resources/icons',
       'resources/media-tools',
       'resources/speech',
       ...(require('node:fs').existsSync('resources/colab-oauth.json')
@@ -13,6 +16,7 @@ module.exports = {
     ],
     ignore: [
       /^\/(out|docs|tests|test-results|\.superpowers|scripts|\.cache|src)(\/|$)/,
+      /^\/resources\/icons(\/|$)/,
       /^\/resources\/media-tools(\/|$)/,
       /^\/resources\/speech(\/|$)/,
       /^\/resources\/colab-oauth\.json$/,
@@ -21,7 +25,12 @@ module.exports = {
   makers: [
     {
       name: '@electron-forge/maker-squirrel',
-      config: { name: 'mk_video_studio', setupExe: 'MK-Video-Studio-Setup.exe', noMsi: true },
+      config: {
+        name: 'mk_video_studio',
+        setupExe: 'MK-Video-Studio-Setup.exe',
+        setupIcon: 'resources/icons/icon.ico',
+        noMsi: true,
+      },
     },
   ],
   plugins: [

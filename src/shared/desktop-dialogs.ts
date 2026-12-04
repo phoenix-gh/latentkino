@@ -32,6 +32,7 @@ export interface DesktopApi {
   respond(id: string, value: boolean | null): Promise<void>;
   chooseFiles(options: FileDialogOptions): Promise<Result<FileSelection | null>>;
   readJson(input: { path: string }): Promise<Result<string>>;
+  writeJson(input: { path: string; content: string; overwrite: boolean }): Promise<Result<boolean>>;
   /** 复制窗口中指定位置的图片，和系统右键菜单的“复制图片”一样；坐标是窗口内的 CSS 像素。 */
   copyImageAt(input: { x: number; y: number }): Promise<Result<boolean>>;
   reload(): Promise<void>;

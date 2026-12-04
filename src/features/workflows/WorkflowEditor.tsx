@@ -36,6 +36,7 @@ import {
   dependencyEdits,
   detectModelDependencies,
 } from './model-dependencies';
+import { parsePortableWorkflow, type PortableWorkflowDraft } from './portable-workflow';
 import './editor/workflow-editor.css';
 
 type WorkflowDraft = Omit<Workflow, 'id' | 'revision' | 'createdAt' | 'updatedAt'> &
@@ -94,37 +95,46 @@ function withoutListTargets(template: ApiWorkflow, mappings: Mapping[], lists: L
 
 export function WorkflowEditor({
   workflow,
+  importedDraft,
   settings,
   onClose,
   ...view
 }: ViewProps & {
   workflow?: Workflow;
+  importedDraft?: PortableWorkflowDraft;
   settings: Settings;
   onClose: () => void;
 }) {
+  const initialSource = workflow ?? importedDraft;
   const [draft, setDraft] = useState<WorkflowDraft>(() =>
-    workflow ? { ...workflow, listBindings: workflow.listBindings ?? [] } : newWorkflowDraft(),
+    initialSource
+      ? { ...initialSource, listBindings: initialSource.listBindings ?? [] }
+      : newWorkflowDraft(),
   );
-  const [json, setJson] = useState(workflow ? JSON.stringify(workflow.template, null, 2) : '');
-  const [sourceCanvas, setSourceCanvas] = useState(workflow?.sourceCanvas);
+  const [json, setJson] = useState(
+    initialSource ? JSON.stringify(initialSource.template, null, 2) : '',
+  );
+  const [sourceCanvas, setSourceCanvas] = useState(initialSource?.sourceCanvas);
   const [conversionProblems, setConversionProblems] = useState<string[]>([]);
-  const [showJson, setShowJson] = useState(!workflow);
+  const [showJson, setShowJson] = useState(!initialSource);
   const [importRevision, setImportRevision] = useState(0);
   const [durationOptionsText, setDurationOptionsText] = useState(
-    workflow?.durationOptions.join(', ') ?? '',
+    initialSource?.durationOptions.join(', ') ?? '',
   );
   const [section, setSection] = useState('general');
   const [activeBinding, setActiveBinding] = useState<string | null>(null);
   const [analysisModel, setAnalysisModel] = useState(() => defaultAnalysisModel(settings));
   const [analysis, setAnalysis] = useState<BindingAnalysis | null>(null);
 
-  const [runningHubId, setRunningHubId] = useState(workflow?.runningHubWorkflowId ?? '');
+  const [runningHubId, setRunningHubId] = useState(initialSource?.runningHubWorkflowId ?? '');
 
   const template = useMemo(() => parseApiWorkflow(json) ?? {}, [json]);
   const [modelEdits, setModelEdits] = useState(() =>
     dependencyEdits(
-      workflow ? detectModelDependencies(workflow.template, workflow.outputNodes) : [],
-      workflow?.modelDependencies,
+      initialSource
+        ? detectModelDependencies(initialSource.template, initialSource.outputNodes)
+        : [],
+      initialSource?.modelDependencies,
     ),
   );
   const detectedModels = useMemo(
@@ -219,6 +229,31 @@ export function WorkflowEditor({
       );
       if (!selected) return;
       const text = await unwrap(window.studio.desktop.readJson({ path: selected.paths[0] }));
+      if (!companion) {
+        const portable = parsePortableWorkflow(text);
+        if (portable) {
+          setDraft((current) => ({
+            ...portable,
+            id: current.id,
+            revision: current.revision,
+            serviceId: current.serviceId,
+          }));
+          setJson(JSON.stringify(portable.template, null, 2));
+          setSourceCanvas(portable.sourceCanvas);
+          setDurationOptionsText(portable.durationOptions.join(', '));
+          setRunningHubId(portable.runningHubWorkflowId ?? '');
+          setModelEdits(
+            dependencyEdits(
+              detectModelDependencies(portable.template, portable.outputNodes),
+              portable.modelDependencies,
+            ),
+          );
+          setConversionProblems([]);
+          setShowJson(false);
+          setImportRevision((revision) => revision + 1);
+          return;
+        }
+      }
       const file = readWorkflowFile(text);
       if (
         companion &&

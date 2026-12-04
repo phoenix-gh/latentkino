@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { copyFile, readFile, realpath, stat } from 'node:fs/promises';
+import { copyFile, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, extname, isAbsolute, normalize } from 'node:path';
 
 /** 文件选择由系统对话框负责，此处只保留实际读取和导出的业务约束。 */
@@ -41,5 +41,29 @@ export class DesktopFiles {
     if (!info.isFile() || info.size > 10 * 1024 * 1024)
       throw new Error('JSON 文件不能超过 10 MB。');
     return readFile(path, 'utf8');
+  }
+
+  /** 将导出的配置文本写入用户通过系统保存对话框选定的 JSON 文件。 */
+  async writeJson(input: { path: string; content: string; overwrite: boolean }): Promise<void> {
+    const targetPath = this.absolutePath(input.path);
+    if (extname(targetPath).toLowerCase() !== '.json')
+      throw new Error('保存路径必须是 JSON 文件。');
+    if (
+      typeof input.content !== 'string' ||
+      Buffer.byteLength(input.content, 'utf8') > 10 * 1024 * 1024
+    ) {
+      throw new Error('导出的 JSON 内容不能超过 10 MB。');
+    }
+    const parentInfo = await stat(dirname(targetPath));
+    if (!parentInfo.isDirectory()) throw new Error('保存目录不存在。');
+    const targetInfo = await stat(targetPath).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (targetInfo && !targetInfo.isFile()) throw new Error('保存路径必须是文件。');
+    await writeFile(targetPath, input.content, {
+      encoding: 'utf8',
+      flag: input.overwrite ? 'w' : 'wx',
+    });
   }
 }
