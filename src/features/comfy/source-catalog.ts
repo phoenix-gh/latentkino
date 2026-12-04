@@ -4,6 +4,7 @@ import {
   pluginRepoSchema,
   modelPresets,
   type CatalogModel,
+  type CloudPluginEntry,
   type ColabLibrary,
   type SourceChange,
 } from '../../shared/colab-library';
@@ -12,6 +13,7 @@ import type { StudioDb } from '../../storage/database';
 
 const catalogId = 'model-catalog';
 const pluginCatalogId = 'plugin-catalog';
+const pluginManifestId = 'cloud-plugin-manifest';
 
 type LegacyLibraries = { workspace?: { id: string }; libraries?: Record<string, ColabLibrary> };
 function legacyLibraries(db: StudioDb) {
@@ -116,5 +118,62 @@ export function registerModel(
     db.put('preference', catalogId, {
       models: [...models.filter((model) => dependencyKey(model) !== key), source],
     });
+  });
+}
+
+function pluginFolderName(repo: string) {
+  return repo.split('/').pop()!.toLowerCase();
+}
+
+/** 跨云 GPU 平台（Colab、仙宫云等）共用的期望插件清单；首次读取时迁移旧版 Colab 目录内的选择。 */
+export function cloudPlugins(db: StudioDb): CloudPluginEntry[] {
+  const saved = db.get<{ plugins: CloudPluginEntry[] }>('preference', pluginManifestId);
+  if (saved) return saved.data.plugins;
+
+  const legacy = legacyLibraries(db);
+  const libraries = legacy?.libraries ?? {};
+  const preferred = legacy?.workspace && libraries[legacy.workspace.id];
+  const merged = new Map<string, CloudPluginEntry>();
+  for (const library of [...Object.values(libraries), ...(preferred ? [preferred] : [])]) {
+    for (const plugin of library.plugins ?? []) {
+      const parsed = pluginRepoSchema.safeParse(plugin.repo);
+      if (!parsed.success) continue;
+      merged.set(parsed.data.toLowerCase(), { repo: parsed.data, installed: !!plugin.installed });
+    }
+  }
+  const plugins = [...merged.values()];
+  db.put('preference', pluginManifestId, { plugins });
+  return plugins;
+}
+
+/** 更新共享插件清单；新增安装项时检查同名目录冲突并自动补入插件源列表。 */
+export function setCloudPlugin(db: StudioDb, repo: string, installed: boolean): CloudPluginEntry[] {
+  const normalized = pluginRepoSchema.parse(repo);
+  const folder = pluginFolderName(normalized);
+  return db.transaction(() => {
+    const current = cloudPlugins(db);
+    if (
+      installed &&
+      current.some(
+        (item) =>
+          item.installed &&
+          item.repo.toLowerCase() !== normalized.toLowerCase() &&
+          pluginFolderName(item.repo) === folder,
+      )
+    ) {
+      throw new StudioError('COLAB_PLUGIN', '已有插件使用相同目录名。');
+    }
+    if (
+      installed &&
+      !pluginSources(db).some((source) => source.toLowerCase() === normalized.toLowerCase())
+    ) {
+      changeSource(db, { kind: 'savePluginSource', repo: normalized });
+    }
+    const next = [
+      ...current.filter((item) => item.repo.toLowerCase() !== normalized.toLowerCase()),
+      { repo: normalized, installed },
+    ];
+    db.put('preference', pluginManifestId, { plugins: next });
+    return next;
   });
 }

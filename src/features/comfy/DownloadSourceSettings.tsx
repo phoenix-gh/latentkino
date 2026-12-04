@@ -101,8 +101,8 @@ export function DownloadSourceSettings({
         title={uiText(label)}
         description={
           tab === 'models'
-            ? uiText('工作流依赖核对和 Colab 下载共用这些模型地址。')
-            : uiText('管理可在 Colab 安装的 ComfyUI 插件仓库。')
+            ? uiText('工作流依赖核对、Colab 与仙宫云自动下载共用这些模型地址。')
+            : uiText('管理可在 Colab 与仙宫云安装的 ComfyUI 插件仓库。')
         }
       >
         <Button primary onClick={() => setEditing('new')}>

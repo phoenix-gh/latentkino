@@ -7,9 +7,16 @@ import {
   type Job,
   type HeaderConfig,
 } from '../../shared/domain';
+import type { XiangongLibraryChange } from '../../shared/colab-library';
 import { SettingsService, MASK, type SecretStore } from '../settings/service';
 import { ComfyClient } from '../jobs/comfy-client';
+import type { ModelDependency } from '../workflows/model-dependencies';
 import { XiangongClient } from './xiangong-client';
+import {
+  XiangongComfyManager,
+  type XiangongGenerationRequest,
+  type XiangongSshConnector,
+} from './xiangong-comfy-manager';
 import {
   cloudKey,
   isBootRetryActive,
@@ -34,13 +41,22 @@ export class CloudService {
   private bootTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private disposed = false;
   private bootEpochs = new Map<string, number>();
+  private comfy: XiangongComfyManager;
   constructor(
     private db: StudioDb,
     private settings: SettingsService,
     private secrets: SecretStore,
     private notify: (event: unknown) => void,
     private clientFactory: (token: string) => XiangongClient = (token) => new XiangongClient(token),
+    sshConnector?: XiangongSshConnector,
   ) {
+    this.comfy = new XiangongComfyManager(
+      db,
+      settings,
+      notify,
+      (binding) => this.client(binding.accountId).getSshConfig(binding.instanceId),
+      sshConnector,
+    );
     for (const saved of db.list<CloudRuntime>('cloud_runtime'))
       if (saved.cancellingTasks) {
         const ids = new Set(
@@ -173,6 +189,7 @@ export class CloudService {
       runtimes: this.db.list<CloudRuntime>('cloud_runtime'),
       health: this.db.list<CloudHealth>('cloud_health'),
       services: this.settings.list().services.filter((s) => s.cloud),
+      comfyStates: this.comfy.listStates(),
       sessions: listCloudSessions(this.db, { provider: 'xiangong', limit: 50 }),
       jobs: this.db
         .list<Job>('job')
@@ -231,6 +248,7 @@ export class CloudService {
     name: string;
     baseUrl: string;
     headers: HeaderConfig[];
+    comfyDir?: string;
   }) {
     const binding = this.binding(input.serviceId);
     return this.locked(binding, async () => {
@@ -244,7 +262,7 @@ export class CloudService {
         '请先完成或取消实例操作，再修改连接。',
       );
       assert(
-        !this.busy(binding),
+        !this.busy(binding) && !this.comfy.isBusy(binding),
         'CLOUD_BUSY',
         '此实例仍有未完成任务，请先完成或取消任务，再修改连接。',
       );
@@ -254,10 +272,23 @@ export class CloudService {
         'REVISION_CONFLICT',
         '连接配置已更新，请重新打开后修改。',
       );
+      const trimmedComfyDir = input.comfyDir?.trim() || undefined;
+      const nextCloud = current.cloud
+        ? { ...current.cloud, comfyDir: trimmedComfyDir }
+        : current.cloud;
       const saved = this.settings.saveComfyService(
-        { ...current, name: input.name, baseUrl: input.baseUrl, headers: input.headers },
+        {
+          ...current,
+          name: input.name,
+          baseUrl: input.baseUrl,
+          headers: input.headers,
+          cloud: nextCloud,
+        },
         true,
       );
+      if (trimmedComfyDir !== current.cloud?.comfyDir && nextCloud) {
+        this.comfy.onConfigChanged(nextCloud);
+      }
       this.db.put('cloud_health', `cloud-health:${saved.id}`, {
         serviceId: saved.id,
         ready: false,
@@ -302,6 +333,7 @@ export class CloudService {
           priceUnit: 'CNY',
         });
       } else if (['shutdown', 'destroyed', 'freeze'].includes(instance.status)) {
+        this.comfy.onInstanceStopped(binding);
         recordCloudSessionEnd(this.db, cloudKey(binding), {
           unitPricePerHour: instance.pricePerHour,
           priceUnit: 'CNY',
@@ -383,6 +415,7 @@ export class CloudService {
           priceUnit: 'CNY',
         });
       } else {
+        this.comfy.onInstanceStopped(binding, true);
         recordCloudSessionEnd(this.db, cloudKey(binding), {
           unitPricePerHour: current.instance?.pricePerHour,
           priceUnit: 'CNY',
@@ -580,6 +613,7 @@ export class CloudService {
     this.disposed = true;
     for (const timer of this.bootTimers.values()) clearTimeout(timer);
     this.bootTimers.clear();
+    this.comfy.dispose();
   }
   async acknowledge(serviceId: string) {
     const binding = this.binding(serviceId);
@@ -668,6 +702,13 @@ export class CloudService {
       'CLOUD_BUSY',
       '此实例仍有未结束或状态待确认的任务，请使用任务完成后关机。',
     );
+    assert(
+      !this.comfy.isBusy(binding),
+      'CLOUD_BUSY',
+      automatic
+        ? '实例正在执行模型下载或插件管理，暂不自动关机。'
+        : '此实例正在执行模型下载或插件管理，请等待完成后再关机。',
+    );
     const state = await this.refreshInstance(binding);
     assert(!state.operation, 'CLOUD_COMMAND_PENDING', '实例操作仍在处理中，请刷新状态。');
     if (state.instance?.status === 'shutdown') {
@@ -730,6 +771,7 @@ export class CloudService {
     try {
       resume = await this.pauseTasks(this.services(binding).map((s) => s.id));
       return await this.locked(binding, async () => {
+        this.comfy.onInstanceStopped(binding, true);
         const state = await this.refreshInstance(binding);
         assert(!state.operation, 'CLOUD_COMMAND_PENDING');
         if (state.instance?.status === 'running')
@@ -849,20 +891,38 @@ export class CloudService {
   }
   async afterTick() {
     for (const saved of this.db.list<CloudRuntime>('cloud_runtime')) {
-      if (saved.cancellingTasks || (!saved.shutdownRequested && !saved.operation)) continue;
-      const binding: CloudBinding = {
+      const baseBinding: CloudBinding = {
         provider: 'xiangong',
         accountId: saved.accountId,
         instanceId: saved.instanceId,
         autoShutdown: false,
       };
+      const binding = this.services(baseBinding)[0]?.cloud ?? baseBinding;
+      const pendingRestart = this.comfy.hasPendingRestart(binding);
+      if (
+        saved.cancellingTasks ||
+        (!saved.shutdownRequested && !saved.operation && !pendingRestart)
+      )
+        continue;
       await this.locked(binding, async () => {
         try {
           let state = this.state(binding);
           if (state.operation && Date.now() - Date.parse(state.checkedAt ?? '1970-01-01') > 5000)
             state = await this.refreshInstance(binding);
-          if (state.shutdownRequested && !state.operation && !this.busy(binding))
+          if (
+            state.shutdownRequested &&
+            !state.operation &&
+            !this.busy(binding) &&
+            !this.comfy.isBusy(binding)
+          ) {
             await this.stopIfIdle(binding, true, true);
+          } else if (
+            this.comfy.hasPendingRestart(binding) &&
+            !state.operation &&
+            state.instance?.status === 'running'
+          ) {
+            await this.comfy.tryPendingRestart(binding);
+          }
         } catch (e) {
           this.update(binding, {
             error: e instanceof StudioError ? e.message : '无法确认实例状态，暂不关机。',
@@ -871,17 +931,45 @@ export class CloudService {
       });
     }
   }
+  comfyState(serviceId: string) {
+    return this.comfy.state(serviceId);
+  }
+  inspectComfy(serviceId: string) {
+    return this.comfy.inspect(serviceId);
+  }
+  changeComfyLibrary(serviceId: string, input: XiangongLibraryChange) {
+    return this.comfy.changeLibrary(serviceId, input);
+  }
+  cancelComfyPlugin(serviceId: string, id: string) {
+    return this.comfy.cancelPlugin(serviceId, id);
+  }
+  restartComfy(serviceId: string) {
+    return this.comfy.restartComfy(serviceId);
+  }
+  prepareGeneration(request: XiangongGenerationRequest) {
+    return this.comfy.prepareGeneration(request);
+  }
+  prefetchModels(serviceId: string, jobId: string, dependencies: ModelDependency[]) {
+    this.comfy.prefetchModels(serviceId, jobId, dependencies);
+  }
   exitNotice() {
-    const pending = this.db
-      .list<CloudRuntime>('cloud_runtime')
-      .filter(
-        (s) =>
-          s.cancellingTasks ||
-          isBootRetryActive(s) ||
-          s.shutdownRequested ||
-          s.operation?.uncertain ||
-          (s.operation && s.operation.kind !== 'boot'),
+    const pending = this.db.list<CloudRuntime>('cloud_runtime').filter((s) => {
+      const binding: CloudBinding = {
+        provider: 'xiangong',
+        accountId: s.accountId,
+        instanceId: s.instanceId,
+        autoShutdown: false,
+      };
+      return (
+        s.cancellingTasks ||
+        isBootRetryActive(s) ||
+        s.shutdownRequested ||
+        s.operation?.uncertain ||
+        (s.operation && s.operation.kind !== 'boot') ||
+        this.comfy.isBusy(binding) ||
+        this.comfy.hasPendingRestart(binding)
       );
+    });
     return { pending: pending.length };
   }
 }

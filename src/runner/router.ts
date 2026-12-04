@@ -463,6 +463,15 @@ export function createRouter(
         cloud.setAutoShutdown(input.serviceId, input.enabled),
       acknowledge: (input: { serviceId: string }) => cloud.acknowledge(input.serviceId),
       exitNotice: () => cloud.exitNotice(),
+      xiangongState: (input: { serviceId: string }) => cloud.comfyState(input.serviceId),
+      xiangongInspect: (input: { serviceId: string }) => cloud.inspectComfy(input.serviceId),
+      xiangongLibrary: (input: {
+        serviceId: string;
+        change: Parameters<CloudService['changeComfyLibrary']>[1];
+      }) => cloud.changeComfyLibrary(input.serviceId, input.change),
+      xiangongCancelPlugin: (input: { serviceId: string; id: string }) =>
+        cloud.cancelComfyPlugin(input.serviceId, z.string().uuid().parse(input.id)),
+      xiangongRestartComfy: (input: { serviceId: string }) => cloud.restartComfy(input.serviceId),
       runningHubSettings: () => runningHub.get() ?? null,
       saveRunningHub: (input: Parameters<RunningHubService['save']>[0]) => runningHub.save(input),
       runningHubStatus: () => runningHub.status(),

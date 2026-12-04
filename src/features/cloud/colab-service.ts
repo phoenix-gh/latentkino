@@ -28,6 +28,8 @@ import {
   registeredModels,
   registerModel,
   pluginSources,
+  cloudPlugins,
+  setCloudPlugin,
   changeSource,
 } from '../comfy/source-catalog';
 import { matchDependency, type ModelDependency } from '../workflows/model-dependencies';
@@ -175,6 +177,7 @@ export class ColabService {
   ) {
     registeredModels(db);
     pluginSources(db);
+    cloudPlugins(db);
     this.syncExecutionService();
   }
   endpoint() {
@@ -408,13 +411,14 @@ export class ColabService {
     }
   }
   private library(config: Config): ColabLibrary {
+    const plugins = cloudPlugins(this.db);
     const selected = config.workspace && config.libraries?.[config.workspace.id];
-    if (!selected) return { plugins: [], models: [] };
+    if (!selected) return { plugins, models: [] };
     const catalog = new Map(
       this.downloadCatalog(config).map(({ model }) => [dependencyKey(model), model]),
     );
     return {
-      plugins: selected.plugins,
+      plugins,
       models: selected.models.flatMap((item) => catalog.get(dependencyKey(item)) ?? []),
     };
   }
@@ -621,6 +625,7 @@ export class ColabService {
       if (change.kind === 'plugin') {
         const name = change.repo.split('/').pop()!.toLowerCase();
         if (
+          change.installed &&
           library.plugins.some(
             (item) =>
               item.installed &&
@@ -637,10 +642,7 @@ export class ColabService {
             applied = true;
           }
         }
-        library.plugins = library.plugins.filter(
-          (item) => item.repo.toLowerCase() !== change.repo.toLowerCase(),
-        );
-        library.plugins.push({ repo: change.repo, installed: change.installed });
+        library.plugins = setCloudPlugin(this.db, change.repo, change.installed);
       } else {
         const item = change.kind === 'model' ? change.model : change;
         library.models = library.models.filter(

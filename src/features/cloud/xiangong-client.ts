@@ -1,5 +1,40 @@
 import { assert, StudioError } from '../../shared/domain';
-import type { CloudInstance } from './types';
+import type { CloudInstance, XiangongSshConfig } from './types';
+
+function parseSshPort(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 65535) {
+    return value;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (parsed >= 1 && parsed <= 65535) return parsed;
+    }
+  }
+  return undefined;
+}
+
+/** 仅解析真实私钥 PEM，避免把公钥或密钥名误传给 ssh2 导致连接异常。 */
+function parseSshPrivateKey(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return /^-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/.test(trimmed) ? trimmed : undefined;
+}
+
+function parseSshConfig(value: any): XiangongSshConfig | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const host = typeof value.ssh_domain === 'string' ? value.ssh_domain.trim() : '';
+  const port = parseSshPort(value.ssh_port);
+  if (!host || !port) return undefined;
+  const username =
+    typeof value.ssh_user === 'string' && value.ssh_user.trim() ? value.ssh_user.trim() : 'root';
+  const password =
+    typeof value.password === 'string' && value.password.length > 0 ? value.password : undefined;
+  const privateKey = parseSshPrivateKey(value.ssh_key);
+  if (!password && !privateKey) return undefined;
+  return { host, port, username, password, privateKey };
+}
 
 // Only allowlisted instance fields leave the adapter. Responses may also contain SSH passwords and tokens.
 function instance(value: any): CloudInstance {
@@ -8,6 +43,7 @@ function instance(value: any): CloudInstance {
     'CLOUD_INVALID_RESPONSE',
     '仙宫云未返回有效的实例信息。',
   );
+  const ssh = parseSshConfig(value);
   return {
     webUrl: typeof value.web_url === 'string' ? value.web_url : undefined,
     gpuReleased:
@@ -23,6 +59,7 @@ function instance(value: any): CloudInstance {
     gpuCount: typeof value.gpu_used === 'number' ? value.gpu_used : undefined,
     pricePerHour: typeof value.price_per_hour === 'number' ? value.price_per_hour : undefined,
     storagePricePerHour: typeof value.retain_price === 'number' ? value.retain_price : undefined,
+    sshAvailable: ssh ? true : undefined,
   };
 }
 export class XiangongClient {
@@ -116,6 +153,17 @@ export class XiangongClient {
   async get(id: string): Promise<CloudInstance> {
     const result = await this.request('/open/instance/' + encodeURIComponent(id));
     return instance(result.instance ?? result);
+  }
+  /** 仅限后台 runner 建立 SSH 连接时按需读取，返回值不得持久化或传给前端。 */
+  async getSshConfig(id: string): Promise<XiangongSshConfig> {
+    const result = await this.request('/open/instance/' + encodeURIComponent(id));
+    const raw = result.instance ?? result;
+    const remote = instance(raw);
+    assert(remote.id === id, 'CLOUD_INVALID_RESPONSE', '仙宫云返回的实例编号不匹配。');
+    assert(remote.status === 'running', 'CLOUD_NOT_RUNNING', '实例未在运行，无法建立 SSH 连接。');
+    const ssh = parseSshConfig(raw);
+    assert(ssh, 'CLOUD_SSH_UNAVAILABLE', '仙宫云未返回该实例的 SSH 连接信息，请确认实例已运行。');
+    return ssh;
   }
   async boot(id: string) {
     await this.request('/open/instance/boot', { id });

@@ -957,7 +957,11 @@ export class GenerationService {
             );
             const onColab =
               candidate.snapshot.execution?.provider === 'colab' && !!this.colab?.endpoint();
+            const onXiangong =
+              !!this.cloud &&
+              !!this.db.get<ComfyService>('comfy_service', candidateServiceId)?.data.cloud;
             if (next && onColab) this.prefetchColabJob(next);
+            if (next && onXiangong) this.prefetchXiangongJob(next);
             if (next) this.preUploadJob(next, current);
             if (onColab) this.colab!.resumeStartupDownloads();
           }
@@ -1011,9 +1015,10 @@ export class GenerationService {
     // 每个工作流提交到自己在 RunningHub 上的工作流；本地导入的工作流没有编号，提交时提示。
     return this.runningHub.client(workflow.runningHubWorkflowId);
   }
-  private prepareColabJob(job: Job) {
-    assert(this.colab && job.snapshot.workflow, 'COLAB_CONFIG', '缺少 Colab 执行配置。');
+  private jobModelDependencies(job: Job) {
     const snapshot = job.snapshot;
+    const workflow = snapshot.workflow;
+    if (!workflow) return [];
     // 素材上传只改变远端文件名，提前使用占位名即可按本次绑定解析实际执行的模型节点。
     const media = snapshot.tool
       ? snapshot.tool.media.map((item) => item.name)
@@ -1021,12 +1026,15 @@ export class GenerationService {
           (_, index) => 'input-' + index + '.png',
         );
     const voices = (snapshot.voices ?? []).map((_, index) => 'voice-' + index + '.wav');
-    const workflow = job.snapshot.workflow;
     const prompt = compileWorkflow(workflow, this.parameters(snapshot, media, voices));
+    return taskModelDependencies(workflow, prompt);
+  }
+  private prepareColabJob(job: Job) {
+    assert(this.colab && job.snapshot.workflow, 'COLAB_CONFIG', '缺少 Colab 执行配置。');
     return this.colab.prepareGeneration({
       jobId: job.id,
-      target: snapshot.execution,
-      dependencies: taskModelDependencies(workflow, prompt),
+      target: job.snapshot.execution,
+      dependencies: this.jobModelDependencies(job),
       active: () => {
         const current = this.db.get<Job>('job', job.id)?.data;
         return !!current && !current.cancelRequested && isJobFollowUpActive(current);
@@ -1038,6 +1046,27 @@ export class GenerationService {
       this.prepareColabJob(job);
     } catch {
       // 轮到该任务时由正常入口报告模型或配置问题；预取不能改变正在生成的视频状态。
+    }
+  }
+  private prepareXiangongJob(job: Job, serviceId: string) {
+    assert(this.cloud && job.snapshot.workflow, 'CLOUD_CONFIG', '缺少仙宫云执行配置。');
+    return this.cloud.prepareGeneration({
+      serviceId,
+      jobId: job.id,
+      dependencies: this.jobModelDependencies(job),
+      active: () => {
+        const current = this.db.get<Job>('job', job.id)?.data;
+        return !!current && !current.cancelRequested && isJobFollowUpActive(current);
+      },
+    });
+  }
+  private prefetchXiangongJob(job: Job) {
+    try {
+      const serviceId = job.snapshot.serviceId;
+      if (!serviceId || !this.cloud || !job.snapshot.workflow) return;
+      this.cloud.prefetchModels(serviceId, job.id, this.jobModelDependencies(job));
+    } catch {
+      // 预取失败不改变排队任务状态，轮到该任务时由正常入口处理。
     }
   }
   /** 素材上传目标：Colab 按运行时区分，其余按服务和地址区分；目标变化后预传的文件名不能复用。 */
@@ -1174,6 +1203,24 @@ export class GenerationService {
           this.update(job, { status: preparation, error: undefined });
           return;
         }
+        const comfyPreparation = this.prepareXiangongJob(job, serviceId);
+        if (comfyPreparation.status !== 'ready') {
+          if (
+            job.status !== comfyPreparation.status ||
+            job.preparationDetail !== comfyPreparation.detail ||
+            job.error !== undefined
+          ) {
+            this.update(job, {
+              status: comfyPreparation.status,
+              preparationDetail: comfyPreparation.detail,
+              error: undefined,
+            });
+          }
+          return;
+        }
+        if (job.preparationDetail) {
+          job = this.update(job, { preparationDetail: undefined });
+        }
       }
       job = this.update(job, { status: 'uploading', error: undefined });
       // 排队期间可能已预传素材；同一目标且未过期时直接提交，省去上传等待。
@@ -1188,7 +1235,7 @@ export class GenerationService {
       job = this.update(job, { status: 'submitting' });
       try {
         const remotePromptId = await client.submit(
-          service.colab ? colabPrompt(prompt, workflow.outputNodes) : prompt,
+          service.colab || service.cloud ? colabPrompt(prompt, workflow.outputNodes) : prompt,
           job.correlationId,
         );
         this.update(job, { remotePromptId, status: 'queued', nextAttemptAt: undefined });

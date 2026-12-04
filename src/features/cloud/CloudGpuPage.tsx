@@ -12,11 +12,11 @@ import {
 } from '../../components/ui/dropdown-menu';
 import { Button as MenuButton } from '../../components/ui/button';
 import { RemoveComfyConnectionDialog } from '../settings/RemoveComfyConnectionDialog';
-import { HeaderEditor } from '../settings/ProviderEditor';
 import { CloudPowerButton } from './CloudPowerButton';
 import { CloudSessionFacts, CloudSessionHistory } from './CloudSessionStats';
 import { ColabPanel } from './ColabPanel';
 import { RunningHubPanel } from './RunningHubPanel';
+import { XiangongSettingsDialog } from './XiangongSettingsDialog';
 import React, { useEffect, useState, useRef } from 'react';
 import {
   ChevronDown,
@@ -206,6 +206,7 @@ export function CloudGpuPage({
         {data?.services.map((service) => {
           const binding = service.cloud!,
             state = data.runtimes.find((r) => r.id === cloudKey(binding)),
+            comfyState = data.comfyStates?.[service.id],
             health = data.health.find((h) => h.serviceId === service.id),
             jobs = data.jobs.filter(
               (j) =>
@@ -220,7 +221,18 @@ export function CloudGpuPage({
                 : uiText('尝试开机')
               : state?.error
                 ? uiText('状态待确认')
-                : (INSTANCE_STATUS[state?.instance?.status ?? ''] ?? uiText('尚未读取'));
+                : (INSTANCE_STATUS[state?.instance?.status ?? ''] ?? uiText('尚未读取')),
+            comfyTaskStatus = comfyState?.task
+              ? [
+                  uiText('{0}中', comfyState.task),
+                  comfyState.progress,
+                  comfyState.queuedJobIds.length
+                    ? uiText('还有 {0} 个排队', comfyState.queuedJobIds.length)
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : undefined;
           return (
             <section
               className="panel cloud-card"
@@ -256,10 +268,12 @@ export function CloudGpuPage({
                   </div>
                   <div>
                     <dt>ComfyUI</dt>
-                    <dd>
-                      {health?.ready
-                        ? uiText('已就绪')
-                        : (health?.message ?? uiText('尚未检查连接'))}
+                    <dd title={comfyTaskStatus || health?.message}>
+                      {comfyTaskStatus
+                        ? comfyTaskStatus
+                        : health?.ready
+                          ? uiText('已就绪')
+                          : (health?.message ?? uiText('尚未检查连接'))}
                     </dd>
                   </div>
                   <div>
@@ -282,7 +296,8 @@ export function CloudGpuPage({
                 </dl>
                 {(settings.activeComfyServiceId === service.id ||
                   binding.autoShutdown ||
-                  state?.shutdownRequested) && (
+                  state?.shutdownRequested ||
+                  comfyState?.restartPending) && (
                   <div className="cloud-active-options">
                     {settings.activeComfyServiceId === service.id && (
                       <span>{uiText('默认执行')}</span>
@@ -292,6 +307,12 @@ export function CloudGpuPage({
                       <span>
                         <Clock size={12} />
                         {uiText('本次完成后关机')}
+                      </span>
+                    )}
+                    {comfyState?.restartPending && (
+                      <span>
+                        <Clock size={12} />
+                        {uiText('任务完成后重启 ComfyUI')}
                       </span>
                     )}
                   </div>
@@ -498,9 +519,24 @@ export function CloudGpuPage({
         />
       )}
       {editingConnection && (
-        <ExistingConnectionEditor
-          service={editingConnection}
+        <XiangongSettingsDialog
+          service={
+            data?.services.find((item) => item.id === editingConnection.id) ?? editingConnection
+          }
+          runtime={
+            editingConnection.cloud
+              ? data?.runtimes.find((r) => r.id === cloudKey(editingConnection.cloud!))
+              : undefined
+          }
+          initialState={data?.comfyStates?.[editingConnection.id]}
           busy={view.busy}
+          registeredModels={settings.registeredModels ?? []}
+          pluginSources={settings.pluginSources ?? defaultPluginRepos}
+          onSources={(tab) => {
+            setEditingConnection(undefined);
+            onComfy(tab);
+          }}
+          onNotice={setNotice}
           onClose={() => setEditingConnection(undefined)}
           onSave={(input) =>
             action(async () => {
@@ -859,67 +895,6 @@ function ConnectionEditor({
           </Button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-function ExistingConnectionEditor({
-  service,
-  busy,
-  onClose,
-  onSave,
-}: {
-  service: ComfyService;
-  busy: boolean;
-  onClose: () => void;
-  onSave: (input: Parameters<CloudService['updateConnection']>[0]) => Promise<void>;
-}) {
-  const [name, setName] = useState(service.name),
-    [url, setUrl] = useState(service.baseUrl),
-    [headers, setHeaders] = useState(service.headers);
-  const dirty =
-    name !== service.name ||
-    url !== service.baseUrl ||
-    JSON.stringify(headers) !== JSON.stringify(service.headers);
-  useFormUnloadGuard(dirty);
-  const close = async () => {
-    if (!busy && (!dirty || (await confirmAction(uiText('放弃尚未保存的连接设置？'))))) onClose();
-  };
-  return (
-    <Modal title={uiText('云 GPU 连接设置')} wide onClose={close}>
-      <p className="muted">{uiText('仙宫云 · 实例 {0}', service.cloud?.instanceId)}</p>
-      <Field label={uiText('连接名称')}>
-        <Input value={name} onChange={(e) => setName(e.target.value)} disabled={busy} />
-      </Field>
-      <Field label={uiText('ComfyUI 访问地址')}>
-        <Input
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          disabled={busy}
-          placeholder="https://…"
-        />
-      </Field>
-      <HeaderEditor headers={headers} onChange={setHeaders} />
-      <div className="modal-actions">
-        <Button disabled={busy} onClick={close}>
-          {uiText('取消')}
-        </Button>
-        <Button
-          primary
-          disabled={busy || !name.trim() || !url.trim()}
-          onClick={() =>
-            onSave({
-              serviceId: service.id,
-              revision: service.revision,
-              name,
-              baseUrl: url,
-              headers,
-            })
-          }
-        >
-          {uiText('保存连接')}
-        </Button>
-      </div>
     </Modal>
   );
 }

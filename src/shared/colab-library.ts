@@ -149,10 +149,23 @@ export function modelCatalog(registered: CatalogModel[]) {
   }
   return [...entries.values()];
 }
+export type CloudPluginEntry = { repo: string; installed: boolean };
 export type ColabLibrary = {
-  plugins: { repo: string; installed: boolean }[];
+  plugins: CloudPluginEntry[];
   models: ColabModel[];
 };
+
+export const xiangongLibraryChange = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('plugin'), repo: pluginRepoSchema, installed: z.boolean() }),
+  z.object({
+    kind: z.literal('downloadModel'),
+    name: modelName,
+    category: z.enum(modelCategories),
+  }),
+  z.object({ kind: z.literal('cancelModelDownload'), id: z.string().uuid() }),
+  z.object({ kind: z.literal('syncPlugins') }),
+]);
+export type XiangongLibraryChange = z.input<typeof xiangongLibraryChange>;
 
 type JobState = {
   id: string;

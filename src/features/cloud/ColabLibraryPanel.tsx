@@ -27,6 +27,13 @@ type Props = {
   pluginJobs: PluginJob[];
   cancelPlugin: (id: string) => Promise<void>;
   save: (change: LibraryChange) => Promise<boolean>;
+  /** 仙宫云磁盘持久化，无需 Google Drive 缓存和开机模型清单。 */
+  showDriveCache?: boolean;
+  showStartupList?: boolean;
+  runtimeTargetName?: string;
+  installedRepos?: string[];
+  installedFolders?: string[];
+  onSyncMissing?: () => Promise<void>;
 };
 function modelDownloadStatus(
   job: ModelDownloadJob | undefined,
@@ -61,6 +68,12 @@ export function ColabLibraryPanel({
   pluginJobs,
   cancelPlugin,
   save,
+  showDriveCache = true,
+  showStartupList = true,
+  runtimeTargetName = 'Colab 运行时',
+  installedRepos,
+  installedFolders,
+  onSyncMissing,
 }: Props) {
   const [selectedLog, setSelectedLog] = useState('');
   const running = pluginJobs.find((job) => job.status === 'running');
@@ -83,13 +96,37 @@ export function ColabLibraryPanel({
   const savedModels = new Map(library.models.map((model) => [dependencyKey(model), model]));
   const models = modelCatalog(registeredModels);
   const repos = [...repositories.values()];
+  const hasRemoteScan = installedRepos !== undefined || installedFolders !== undefined;
+  const repoSet = new Set((installedRepos ?? []).map((item) => item.toLowerCase()));
+  const folderSet = new Set((installedFolders ?? []).map((item) => item.toLowerCase()));
+  const isPresentOnInstance = (repo: string) =>
+    repoSet.has(repo.toLowerCase()) || folderSet.has(repo.split('/').pop()!.toLowerCase());
+  const missingManifestCount = library.plugins.filter(
+    (plugin) => plugin.installed && (!hasRemoteScan || !isPresentOnInstance(plugin.repo)),
+  ).length;
   return view === 'plugins' ? (
     <>
       <div className="colab-list-heading">
         <h4>{uiText('插件目录')}</h4>
-        <span>
-          {uiText('{0} 个已加入', library.plugins.filter((plugin) => plugin.installed).length)}
-        </span>
+        <div className="row">
+          <span>
+            {uiText('{0} 个已加入', library.plugins.filter((plugin) => plugin.installed).length)}
+          </span>
+          {onSyncMissing && missingManifestCount > 0 && (
+            <Button
+              small
+              disabled={queueDisabled || !runtimeRunning}
+              title={
+                runtimeRunning
+                  ? uiText('将共享清单中未安装的插件自动安装到当前实例')
+                  : uiText('请先启动{0}', runtimeTargetName)
+              }
+              onClick={() => void onSyncMissing()}
+            >
+              {uiText('同步缺失插件')}
+            </Button>
+          )}
+        </div>
       </div>
       <div className="colab-library-list">
         {repos.map((repo) => {
@@ -97,6 +134,16 @@ export function ColabLibraryPanel({
           const enabled = library.plugins.some(
             (item) => item.repo.toLowerCase() === repo.toLowerCase() && item.installed,
           );
+          const present = hasRemoteScan && isPresentOnInstance(repo);
+          const membershipLabel = enabled
+            ? hasRemoteScan
+              ? present
+                ? uiText('已加入 · 实例已装')
+                : uiText('已加入 · 待安装')
+              : uiText('已加入')
+            : present
+              ? uiText('实例已有')
+              : uiText('可安装');
           return (
             <div key={repo} role="group" aria-label={repo.replace('https://github.com/', '')}>
               <div className="colab-resource-name" title={repo}>
@@ -104,8 +151,8 @@ export function ColabLibraryPanel({
                 <small>{repo.split('/').at(-2)}</small>
               </div>
               {!job && (
-                <small className="colab-membership" data-included={enabled}>
-                  {enabled ? uiText('已加入') : uiText('可安装')}
+                <small className="colab-membership" data-included={enabled || present}>
+                  {membershipLabel}
                 </small>
               )}
               {job && (
@@ -176,7 +223,9 @@ export function ColabLibraryPanel({
     <>
       <div className="colab-list-heading">
         <h4>{uiText('已收录模型')}</h4>
-        {hasWorkspace && <span>{uiText('{0} 个已加入开机清单', library.models.length)}</span>}
+        {showStartupList && hasWorkspace && (
+          <span>{uiText('{0} 个已加入开机清单', library.models.length)}</span>
+        )}
       </div>
       <div className="colab-library-list">
         {models.map(({ model: preset, size }) => {
@@ -196,7 +245,7 @@ export function ColabLibraryPanel({
                   {detail}
                 </small>
               </div>
-              {saved && (
+              {showDriveCache && saved && (
                 <label>
                   <input
                     type="checkbox"
@@ -229,8 +278,8 @@ export function ColabLibraryPanel({
                   disabled={queueDisabled || !runtimeRunning || job?.status === 'running'}
                   title={
                     runtimeRunning
-                      ? uiText('下载到当前 Colab 运行时')
-                      : uiText('请先启动 Colab 运行时')
+                      ? uiText('下载到当前{0}', runtimeTargetName)
+                      : uiText('请先启动{0}', runtimeTargetName)
                   }
                   onClick={() =>
                     save({ kind: 'downloadModel', category: model.category, name: model.name })
@@ -243,24 +292,26 @@ export function ColabLibraryPanel({
                       : uiText('立即下载')}
                 </Button>
               )}
-              <Button
-                small
-                disabled={disabled || !hasWorkspace}
-                onClick={() =>
-                  void save(
-                    saved
-                      ? { kind: 'removeModel', category: model.category, name: model.name }
-                      : {
-                          kind: 'selectModel',
-                          name: model.name,
-                          category: model.category,
-                          cache: false,
-                        },
-                  )
-                }
-              >
-                {saved ? uiText('移出开机清单') : uiText('加入开机清单')}
-              </Button>
+              {showStartupList && (
+                <Button
+                  small
+                  disabled={disabled || !hasWorkspace}
+                  onClick={() =>
+                    void save(
+                      saved
+                        ? { kind: 'removeModel', category: model.category, name: model.name }
+                        : {
+                            kind: 'selectModel',
+                            name: model.name,
+                            category: model.category,
+                            cache: false,
+                          },
+                    )
+                  }
+                >
+                  {saved ? uiText('移出开机清单') : uiText('加入开机清单')}
+                </Button>
+              )}
             </div>
           );
         })}
