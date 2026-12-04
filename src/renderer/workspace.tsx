@@ -63,7 +63,7 @@ export async function renderWorkspace({ signal, onReady }: WorkspaceStartup) {
       <ThemeProvider>
         {!window.studio ? (
           <main className="empty">
-            <h1>LatentKino</h1>
+            <h1>LatentKino 映格</h1>
             <p>{uiText('请通过桌面应用打开工作台。')}</p>
           </main>
         ) : failure ? (

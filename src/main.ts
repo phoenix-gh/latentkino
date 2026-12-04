@@ -146,7 +146,7 @@ async function showFailure(title: string, message: string) {
       height: 440,
       title: 'LatentKino',
       icon: resolveAppIconPath(),
-      backgroundColor: '#141210',
+      backgroundColor: '#060608',
       webPreferences: {
         additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],
         preload: join(__dirname, 'preload.cjs'),
@@ -172,8 +172,8 @@ async function showFailure(title: string, message: string) {
         <style>
           body {
             margin: 0;
-            background: #141210;
-            color: #f5efe6;
+            background: #060608;
+            color: #ececef;
             font: 15px/1.7 system-ui;
             display: grid;
             min-height: 100vh;
@@ -181,12 +181,12 @@ async function showFailure(title: string, message: string) {
           }
           main { max-width: 640px; padding: 32px; }
           h1 { font-size: 23px; }
-          pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #c7bdb0; }
+          pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #94949e; }
           button {
-            border: 1px solid #8a6a43;
+            border: 1px solid rgba(255, 255, 255, 0.14);
             border-radius: 7px;
             padding: 8px 18px;
-            background: #2b231c;
+            background: #16161b;
             color: inherit;
             cursor: pointer;
           }
@@ -347,7 +347,7 @@ const startup = app
       minHeight: 740,
       title: 'LatentKino',
       icon: appIconPath,
-      backgroundColor: '#141210',
+      backgroundColor: '#060608',
       show: false,
       webPreferences: {
         additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],

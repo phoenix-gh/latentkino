@@ -256,11 +256,15 @@
   .edit-source-locate:hover,
   .edit-source-locate:focus-visible {
     background: var(--primary);
+    color: var(--primary-foreground);
   }
+  /* 缩略图「采用」标采用深色半透明底配主色字与细边，避免大片实心亮块在多卡列表中刺眼。 */
   .edit-source-adopted {
     bottom: 3px;
     left: 3px;
-    background: var(--primary);
+    background: rgb(9 9 12 / 0.82);
+    color: var(--primary);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 36%, transparent);
   }
   /* B-roll 标记放在右下角，避开左下的「采用」。 */
   .edit-source-roll {
@@ -319,6 +323,7 @@
   .edit-source-audition:hover,
   .edit-source-audition.is-playing {
     background: var(--primary);
+    color: var(--primary-foreground);
   }
   .edit-source-name {
     font-size: 11px;
@@ -1208,6 +1213,7 @@
   .edit-graphic-asset.selected .edit-graphic-check {
     background: var(--primary);
     border-color: var(--primary);
+    color: var(--primary-foreground);
   }
   .edit-shared-graphic-dialog .edit-graphic-asset:hover .edit-graphic-thumb {
     border-color: var(--primary);

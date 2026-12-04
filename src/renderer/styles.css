@@ -17,6 +17,8 @@
   --color-popover-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-surface: var(--primary-surface);
+  --color-primary-surface-foreground: var(--primary-surface-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--foreground);
   --color-muted: var(--muted);
@@ -36,59 +38,63 @@
   font-family: Inter, 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   font-synthesis: none;
   --radius: 0.625rem;
-  /* 晨曦暖纸亮色主题：低饱和暖象牙纸底 + 暖琥珀主色 + 松青就绪态 */
-  --background: oklch(0.976 0.007 75);
-  --foreground: oklch(0.22 0.015 55);
-  --card: oklch(0.996 0.003 75);
-  --popover: oklch(0.996 0.003 75);
-  --primary: oklch(0.56 0.165 52);
-  --primary-foreground: oklch(0.99 0.005 80);
-  --secondary: oklch(0.945 0.01 72);
-  --muted: oklch(0.952 0.009 72);
-  --muted-foreground: oklch(0.47 0.018 58);
-  --accent: oklch(0.938 0.024 72);
+  /* 浅色主题：纯中性锌白灰层级（零发黄）+ 沉稳琥珀主色 + 翡翠就绪态 */
+  --background: #f7f7f8;
+  --foreground: #18181b;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #b46916;
+  --primary-foreground: #fafafa;
+  --primary-surface: #b46916;
+  --primary-surface-foreground: #fafafa;
+  --secondary: #f1f1f3;
+  --muted: #f3f3f5;
+  --muted-foreground: #63636e;
+  --accent: #ededf0;
   --destructive: oklch(0.55 0.2 28);
-  --border: oklch(0.892 0.014 70);
-  --input: oklch(0.862 0.016 68);
-  --ring: oklch(0.65 0.155 58);
-  --sidebar: oklch(0.962 0.009 74);
-  --control-background: oklch(0.994 0.003 75);
-  --success: oklch(0.47 0.115 156);
-  --success-surface: oklch(0.958 0.02 156);
-  --warning: oklch(0.49 0.125 65);
-  --warning-surface: oklch(0.972 0.025 80);
-  --error-surface: oklch(0.97 0.016 25);
-  --selection: oklch(0.932 0.036 74);
-  --canvas: oklch(0.15 0.009 55);
+  --border: #e4e4e7;
+  --input: #d4d4d8;
+  --ring: #c47a24;
+  --sidebar: #f4f4f6;
+  --control-background: #ffffff;
+  --success: #15803d;
+  --success-surface: rgb(21 128 61 / 0.1);
+  --warning: #a16207;
+  --warning-surface: rgb(202 138 4 / 0.11);
+  --error-surface: rgb(220 38 38 / 0.1);
+  --selection: rgb(180 105 22 / 0.1);
+  --canvas: #09090b;
   --media-label: rgb(0 0 0 / 0.65);
   --media-overlay: rgb(0 0 0 / 0.18);
   --media-overlay-hover: rgb(0 0 0 / 0.35);
 }
 .dark {
-  /* 暖炭暗房主题：戌土炭黑底色 + 丙火暖琥珀主光 + 乙木松青就绪态 */
-  --background: oklch(0.168 0.009 55);
-  --foreground: oklch(0.94 0.012 75);
-  --card: oklch(0.212 0.011 55);
-  --popover: oklch(0.242 0.012 55);
-  --primary: oklch(0.77 0.165 72);
-  --primary-foreground: oklch(0.165 0.015 55);
-  --secondary: oklch(0.275 0.012 55);
-  --muted: oklch(0.25 0.011 55);
-  --muted-foreground: oklch(0.69 0.016 65);
-  --accent: oklch(0.295 0.026 62);
-  --destructive: oklch(0.72 0.16 25);
-  --border: oklch(0.312 0.014 58);
-  --input: oklch(0.352 0.016 58);
-  --ring: oklch(0.74 0.155 68);
-  --sidebar: oklch(0.192 0.01 55);
-  --control-background: oklch(0.182 0.009 55);
-  --success: oklch(0.69 0.13 156);
-  --success-surface: oklch(0.24 0.032 156);
-  --warning: oklch(0.8 0.12 80);
-  --warning-surface: oklch(0.25 0.028 80);
-  --error-surface: oklch(0.25 0.025 25);
-  --selection: oklch(0.295 0.044 65);
-  --canvas: oklch(0.125 0.008 55);
+  /* 暗色主题：与官网 mk-video-studio-web 统一的纯黑曜锌灰底（零黄土感）+ 护眼哑光琥珀点睛 + 翡翠状态色 */
+  --background: #09090c;
+  --foreground: #ececef;
+  --card: #101014;
+  --popover: #16161b;
+  --primary: #d49b4b;
+  --primary-foreground: #09090c;
+  --primary-surface: #9e6426;
+  --primary-surface-foreground: #f8f6f2;
+  --secondary: #1b1b21;
+  --muted: #16161b;
+  --muted-foreground: #94949e;
+  --accent: #1c1c23;
+  --destructive: #dc5b5b;
+  --border: rgb(255 255 255 / 0.09);
+  --input: rgb(255 255 255 / 0.14);
+  --ring: #d49b4b;
+  --sidebar: #0b0b0e;
+  --control-background: #0a0a0d;
+  --success: #3ec994;
+  --success-surface: rgb(16 185 129 / 0.12);
+  --warning: #d49b4b;
+  --warning-surface: rgb(245 158 11 / 0.11);
+  --error-surface: rgb(244 63 94 / 0.13);
+  --selection: rgb(245 158 11 / 0.1);
+  --canvas: #060608;
 }
 /* 分体按钮共用外轮廓，两个点击区各自保留焦点。 */
 .split-button-group {
@@ -160,7 +166,7 @@
     --header-gap: 22px;
     padding: 0 var(--header-padding-x);
     gap: var(--header-gap);
-    background: var(--card);
+    background: var(--sidebar);
   }
   .brand {
     /* 使右侧 .header-divider 的 1px 竖线与左侧 .sidebar 右边框严格对齐。 */
@@ -174,6 +180,13 @@
     inline-size: 24px;
     block-size: 24px;
     color: var(--primary);
+  }
+  .brand-cn {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    letter-spacing: 0.04em;
+    margin-left: -3px;
   }
   .header-divider {
     block-size: 20px;
@@ -238,6 +251,7 @@
   .stage-nav button.active {
     background: var(--selection);
     color: var(--primary);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 30%, transparent);
   }
   .project-nav button svg {
     inline-size: 17px;
@@ -269,8 +283,8 @@
     color: var(--muted-foreground);
   }
   .stage-nav button.active .step-number {
-    background: var(--primary);
-    color: var(--primary-foreground);
+    background: var(--primary-surface);
+    color: var(--primary-surface-foreground);
     border-color: transparent;
   }
   .sidebar-scope-panel {
@@ -1320,7 +1334,7 @@
   border-bottom-left-radius: 0;
   padding-inline: 8px;
   min-width: 30px;
-  border-left: 1px solid color-mix(in srgb, var(--primary-foreground) 25%, transparent);
+  border-left: 1px solid color-mix(in srgb, currentColor 25%, transparent);
 }
 .cloud-power[data-working='true'] .cloud-power-main:disabled {
   opacity: 1;

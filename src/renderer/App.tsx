@@ -68,7 +68,7 @@ import { AssetLibrary } from '../features/assets/AssetLibrary';
 const VIDEO_SORT_ORDER_KEY = 'sidebar-video-sort-order-v1';
 
 export default function App() {
-  useInterfaceLanguage();
+  const interfaceLanguage = useInterfaceLanguage();
   const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
   const lastProjectPage = useRef('videos');
   const [comfyInitialTab, setComfyInitialTab] = useState('comfy');
@@ -370,6 +370,7 @@ export default function App() {
         <button className="brand" onClick={() => navigate(() => setPage('projects'))}>
           <BrandMark />
           <span>LatentKino</span>
+          {interfaceLanguage === 'zh' && <span className="brand-cn">映格</span>}
         </button>
         <span className="header-divider" />
         <span className="breadcrumb">
