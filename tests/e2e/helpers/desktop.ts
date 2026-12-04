@@ -9,7 +9,11 @@ export async function closeDesktop(application: ElectronApplication) {
     .catch(() => {});
   await application.close();
 }
-export async function launchDesktop(data: string, systemLocales?: string) {
+export async function launchDesktop(
+  data: string,
+  systemLocales?: string,
+  extraEnv?: Record<string, string>,
+) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k, v]) => k !== 'ELECTRON_RUN_AS_NODE' && v !== undefined),
   ) as Record<string, string>;
@@ -21,6 +25,7 @@ export async function launchDesktop(data: string, systemLocales?: string) {
       MK_STUDIO_TEST: '1',
       ...(systemLocales ? { MK_STUDIO_TEST_LOCALES: systemLocales } : {}),
       MK_STUDIO_TOOLS_DIR: resolve('resources/media-tools'),
+      ...extraEnv,
     },
   });
   const page = await app.firstWindow();

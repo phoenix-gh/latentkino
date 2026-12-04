@@ -298,6 +298,13 @@ export const API_METHODS = {
     'testComfy',
   ],
   workflows: ['save', 'remove', 'check', 'autoBind', 'nodeDefinitions'],
+  hub: [
+    'listSources',
+    'importSources',
+    'listWorkflows',
+    'fetchWorkflow',
+    'applyWorkflowDependencies',
+  ],
   authoring: [
     'cancel',
     'generateImageCreationStage',

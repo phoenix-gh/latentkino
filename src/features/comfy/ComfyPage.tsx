@@ -8,18 +8,20 @@ import type { Project, Settings, Workspace } from '../../shared/domain';
 import { NoticeToast } from '../../renderer/NoticeToast';
 import type { ViewProps } from '../../renderer/ui';
 import { ComfySettings } from '../settings/ComfySettings';
-import { WorkflowSettings } from '../settings/WorkflowSettings';
+import { WorkflowSettings, type PendingHubWorkflowImport } from '../settings/WorkflowSettings';
 import '../settings/settings.css';
 
 const SETTINGS_CATEGORIES = [
-  { key: 'workflow', label: '工作流', icon: Workflow },
   { key: 'comfy', label: '服务连接', icon: Server },
+  { key: 'workflow', label: '工作流', icon: Workflow },
   { key: 'plugins', label: '插件源', icon: Plug },
   { key: 'models', label: '模型源', icon: Box },
 ] as const;
 
 type ComfyPageProps = ViewProps & {
   initialTab?: string;
+  pendingHubImport?: PendingHubWorkflowImport;
+  onHubImportHandled?: () => void;
   onCloud?: () => void;
   settings: Settings;
   project?: Project;
@@ -36,7 +38,9 @@ async function confirmSettingsNavigation(hasUnsavedChanges: boolean) {
 
 /** ComfyUI 入口组合工作流与连接模块，并统一处理分类切换和离开页面时的草稿保护。 */
 export function ComfyPage({
-  initialTab = 'workflow',
+  initialTab = 'comfy',
+  pendingHubImport,
+  onHubImportHandled,
   onCloud,
   settings,
   project,
@@ -48,12 +52,16 @@ export function ComfyPage({
   const [selectedTab, setSelectedTab] = useState(() => {
     return SETTINGS_CATEGORIES.some((category) => category.key === initialTab)
       ? initialTab
-      : 'workflow';
+      : 'comfy';
   });
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
   const navigationCallbacks = useRef({ setGuard, onDirtyChange });
   navigationCallbacks.current = { setGuard, onDirtyChange };
+
+  useEffect(() => {
+    if (pendingHubImport) setSelectedTab('workflow');
+  }, [pendingHubImport]);
 
   // 外壳刷新会传入新回调；保护状态仅随草稿变化更新，避免反复清空父级 dirty。
   useEffect(() => {
@@ -129,6 +137,8 @@ export function ComfyPage({
               settings={settings}
               project={project}
               workspace={workspace}
+              pendingHubImport={pendingHubImport}
+              onHubImportHandled={onHubImportHandled}
               onNotice={showNotice}
               {...view}
             />

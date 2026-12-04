@@ -1,6 +1,6 @@
 import { uiText } from '../../renderer/i18n/text';
 import { useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Globe, Plus, Search } from 'lucide-react';
 import { Input } from '../../components/ui/input';
 import { NativeSelect } from '../../components/ui/native-select';
 import { confirmAction } from '../../renderer/dialogs';
@@ -17,6 +17,7 @@ import {
 } from '../../shared/colab-library';
 import type { Settings } from '../../shared/domain';
 import { SettingsSectionHeading } from '../settings/SettingsSectionHeading';
+import { WebSourceBrowserDialog } from './WebHubDialogs';
 import './download-sources.css';
 
 type SourceRow = {
@@ -59,6 +60,7 @@ export function DownloadSourceSettings({
 }) {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<SourceRow | 'new'>();
+  const [browsingWeb, setBrowsingWeb] = useState(false);
   const rows = sourceRows(tab, settings);
   const label = labels[tab];
   const search = query.trim().toLowerCase();
@@ -105,11 +107,17 @@ export function DownloadSourceSettings({
             : uiText('管理可在 Colab 与仙宫云安装的 ComfyUI 插件仓库。')
         }
       >
-        <Button primary onClick={() => setEditing('new')}>
-          <Plus size={16} />
-          {uiText('添加')}
-          {uiText(label)}
-        </Button>
+        <div className="row">
+          <Button disabled={busy} onClick={() => setBrowsingWeb(true)}>
+            <Globe size={16} />
+            {uiText('从在线库导入')}
+          </Button>
+          <Button primary onClick={() => setEditing('new')}>
+            <Plus size={16} />
+            {uiText('添加')}
+            {uiText(label)}
+          </Button>
+        </div>
       </SettingsSectionHeading>
       <div className="download-source-search">
         <Search size={16} aria-hidden="true" />
@@ -158,6 +166,15 @@ export function DownloadSourceSettings({
           busy={busy}
           save={save}
           close={() => setEditing(undefined)}
+        />
+      )}
+      {browsingWeb && (
+        <WebSourceBrowserDialog
+          tab={tab}
+          settings={settings}
+          refresh={refresh}
+          onNotice={onNotice}
+          onClose={() => setBrowsingWeb(false)}
         />
       )}
     </>

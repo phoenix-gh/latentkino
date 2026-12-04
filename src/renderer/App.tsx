@@ -8,6 +8,7 @@ import {
   writeEditingSession,
 } from './editing-session';
 import { ComfyPage } from '../features/comfy/ComfyPage';
+import type { PendingHubWorkflowImport } from '../features/settings/WorkflowSettings';
 import { H3ToolPage } from '../features/h3-tool/H3ToolPage';
 import { ImageToolPage } from '../features/h3-tool/ImageToolPage';
 import { SpeechToolPage } from '../features/h3-tool/SpeechToolPage';
@@ -70,7 +71,8 @@ export default function App() {
   useInterfaceLanguage();
   const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
   const lastProjectPage = useRef('videos');
-  const [comfyInitialTab, setComfyInitialTab] = useState('workflow');
+  const [comfyInitialTab, setComfyInitialTab] = useState('comfy');
+  const [pendingHubImport, setPendingHubImport] = useState<PendingHubWorkflowImport>();
   const [projects, setProjects] = useState<Project[]>([]),
     [projectId, setProjectId] = useState(''),
     [videos, setVideos] = useState<Video[]>([]),
@@ -249,6 +251,21 @@ export default function App() {
     notify.error(toast, { duration: 6500 });
     setToast('');
   }, [toast]);
+  useEffect(() => {
+    return window.studio.subscribe((event) => {
+      if (event?.type === 'hub.importWorkflow' && typeof event.slug === 'string') {
+        const nextImport: PendingHubWorkflowImport = {
+          slug: event.slug,
+          sourceUrl: typeof event.sourceUrl === 'string' ? event.sourceUrl : undefined,
+        };
+        navigate(() => {
+          setComfyInitialTab('workflow');
+          setPendingHubImport(nextImport);
+          setPage('comfy');
+        });
+      }
+    });
+  }, []);
   function navigate(next: () => void) {
     guard.current ? guard.current(next) : next();
   }
@@ -644,6 +661,8 @@ export default function App() {
         {page === 'comfy' && settings && (
           <ComfyPage
             initialTab={comfyInitialTab}
+            pendingHubImport={pendingHubImport}
+            onHubImportHandled={() => setPendingHubImport(undefined)}
             onCloud={() => navigate(() => setPage('cloud'))}
             settings={settings}
             project={project}

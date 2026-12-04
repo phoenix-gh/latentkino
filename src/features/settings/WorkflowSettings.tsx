@@ -1,10 +1,11 @@
 import { getInterfaceLanguage, uiText } from '../../renderer/i18n/text';
 import { confirmAction } from '../../renderer/dialogs';
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { resolveComfyServiceId } from '../../shared/comfy-service-selection';
-import { Download, Play, Plus, TriangleAlert, Upload } from 'lucide-react';
+import { Download, Globe, Play, Plus, TriangleAlert, Upload } from 'lucide-react';
 import type { Project, Settings, Workflow, Workspace } from '../../shared/domain';
 import { Button, Empty, unwrap, type ViewProps } from '../../renderer/ui';
+import { formatDependencySummary, WebWorkflowBrowserDialog } from '../comfy/WebHubDialogs';
 import { WorkflowEditor } from '../workflows/WorkflowEditor';
 import {
   buildWorkflowExportFileName,
@@ -16,10 +17,17 @@ import { InspectionDetails } from '../workflows/WorkflowWarning';
 import { SettingsSectionHeading } from './SettingsSectionHeading';
 import { WorkflowTrialDialog } from './WorkflowTrialDialog';
 
+export interface PendingHubWorkflowImport {
+  slug: string;
+  sourceUrl?: string;
+}
+
 type WorkflowSettingsProps = ViewProps & {
   settings: Settings;
   project?: Project;
   workspace?: Workspace;
+  pendingHubImport?: PendingHubWorkflowImport;
+  onHubImportHandled?: () => void;
   onNotice: (message: string) => void;
 };
 
@@ -28,13 +36,56 @@ export function WorkflowSettings({
   settings,
   project,
   workspace,
+  pendingHubImport,
+  onHubImportHandled,
   onNotice,
   ...view
 }: WorkflowSettingsProps) {
   const [editingWorkflow, setEditingWorkflow] = useState<Workflow | null | undefined>();
   const [importedWorkflowDraft, setImportedWorkflowDraft] = useState<PortableWorkflowDraft>();
+  const [browsingWebWorkflows, setBrowsingWebWorkflows] = useState(false);
   const [trialWorkflow, setTrialWorkflow] = useState<Workflow>();
+  const handledImportRef = useRef<PendingHubWorkflowImport | undefined>(undefined);
   const visibleWorkflows = settings.workflows.slice().reverse();
+
+  useEffect(() => {
+    if (!pendingHubImport || handledImportRef.current === pendingHubImport) return;
+    handledImportRef.current = pendingHubImport;
+    void view.run(async () => {
+      try {
+        const fetched = await unwrap(
+          window.studio.hub.fetchWorkflow({
+            slug: pendingHubImport.slug,
+            baseUrl: pendingHubImport.sourceUrl,
+          }),
+        );
+        const applied = await unwrap(
+          window.studio.hub.applyWorkflowDependencies({
+            plugins: fetched.draft.pluginDependencies,
+            modelSources: fetched.draft.modelSources,
+          }),
+        );
+        await view.refresh();
+        setImportedWorkflowDraft(fetched.draft);
+        setEditingWorkflow(null);
+        const depSummary = formatDependencySummary(applied);
+        onNotice(
+          depSummary
+            ? uiText(
+                '已从在线库载入工作流“{0}”，并自动添加 {1}；核对后点击保存即可完成导入。',
+                fetched.draft.name || fetched.item.name,
+                depSummary,
+              )
+            : uiText(
+                '已从在线库载入工作流“{0}”，核对后点击保存即可完成导入。',
+                fetched.draft.name || fetched.item.name,
+              ),
+        );
+      } finally {
+        onHubImportHandled?.();
+      }
+    });
+  }, [pendingHubImport]);
 
   function exportWorkflow(workflow: Workflow) {
     return view.run(async () => {
@@ -47,7 +98,9 @@ export function WorkflowSettings({
         }),
       );
       if (!selected) return;
-      const content = serializePortableWorkflow(workflow);
+      const content = serializePortableWorkflow(workflow, {
+        registeredModels: settings.registeredModels ?? [],
+      });
       await unwrap(
         window.studio.desktop.writeJson({
           path: selected.paths[0],
@@ -76,10 +129,27 @@ export function WorkflowSettings({
           uiText('该文件不是 MK 工作流导出包；如果是原始 ComfyUI JSON，请点击「新增工作流」导入。'),
         );
       }
+      let depSummary = '';
+      if (portable.pluginDependencies?.length || portable.modelSources?.length) {
+        const applied = await unwrap(
+          window.studio.hub.applyWorkflowDependencies({
+            plugins: portable.pluginDependencies,
+            modelSources: portable.modelSources,
+          }),
+        );
+        await view.refresh();
+        depSummary = formatDependencySummary(applied);
+      }
       setImportedWorkflowDraft(portable);
       setEditingWorkflow(null);
       onNotice(
-        uiText('已载入工作流“{0}”，核对后点击保存即可完成导入。', portable.name || '未命名'),
+        depSummary
+          ? uiText(
+              '已载入工作流“{0}”，并自动添加 {1}；核对后点击保存即可完成导入。',
+              portable.name || '未命名',
+              depSummary,
+            )
+          : uiText('已载入工作流“{0}”，核对后点击保存即可完成导入。', portable.name || '未命名'),
       );
     });
   }
@@ -116,6 +186,10 @@ export function WorkflowSettings({
         description={uiText('配置生成工作流与参数映射。')}
       >
         <div className="row">
+          <Button disabled={view.busy} onClick={() => setBrowsingWebWorkflows(true)}>
+            <Globe size={16} />
+            {uiText('从在线库导入')}
+          </Button>
           <Button disabled={view.busy} onClick={importWorkflowPackage}>
             <Upload size={16} />
             {uiText('导入工作流')}
@@ -141,6 +215,10 @@ export function WorkflowSettings({
           description={uiText('统一配置图片、视频与语音工作流及参数映射。')}
         >
           <div className="row">
+            <Button disabled={view.busy} onClick={() => setBrowsingWebWorkflows(true)}>
+              <Globe size={16} />
+              {uiText('从在线库导入')}
+            </Button>
             <Button disabled={view.busy} onClick={importWorkflowPackage}>
               <Upload size={16} />
               {uiText('导入工作流')}
@@ -176,6 +254,31 @@ export function WorkflowSettings({
             />
           ))}
         </div>
+      )}
+      {browsingWebWorkflows && (
+        <WebWorkflowBrowserDialog
+          onNotice={onNotice}
+          onClose={() => setBrowsingWebWorkflows(false)}
+          onImported={async ({ draft, applied }) => {
+            await view.refresh();
+            setBrowsingWebWorkflows(false);
+            setImportedWorkflowDraft(draft);
+            setEditingWorkflow(null);
+            const depSummary = formatDependencySummary(applied);
+            onNotice(
+              depSummary
+                ? uiText(
+                    '已从在线库载入工作流“{0}”，并自动添加 {1}；核对后点击保存即可完成导入。',
+                    draft.name || '未命名',
+                    depSummary,
+                  )
+                : uiText(
+                    '已从在线库载入工作流“{0}”，核对后点击保存即可完成导入。',
+                    draft.name || '未命名',
+                  ),
+            );
+          }}
+        />
       )}
       {editingWorkflow !== undefined && (
         <WorkflowEditor

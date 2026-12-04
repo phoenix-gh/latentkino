@@ -1,5 +1,5 @@
 import { app, BrowserWindow, Menu, ipcMain, protocol, safeStorage, shell } from 'electron';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   mkdirSync,
   existsSync,
@@ -22,6 +22,7 @@ import { createWorkspaceReadiness } from './main/workspace-readiness';
 import { attachContextMenu } from './main/context-menu';
 import { createMcpHost } from './main/mcp-host';
 import { authorizeColab } from './main/colab-auth';
+import { extractDeepLinkFromArgv, parseDeepLinkUrl, type StudioDeepLink } from './shared/deep-link';
 import {
   formatInterfaceText,
   resolveInterfaceLanguage,
@@ -67,6 +68,32 @@ let desktopDialogs: ReturnType<typeof createDesktopDialogs> | undefined;
 let mcpHost: ReturnType<typeof createMcpHost> | undefined;
 let startupFailed = false;
 let desktopFailure: { title: string; message: string } | null = null;
+let workspaceMounted = false;
+let pendingDeepLink: StudioDeepLink | null = extractDeepLinkFromArgv(process.argv);
+
+function dispatchDeepLink(link: StudioDeepLink) {
+  if (workspaceMounted && window && !window.isDestroyed()) {
+    if (window.isMinimized()) window.restore();
+    window.show();
+    window.focus();
+    window.webContents.send('studio:event', {
+      type: 'hub.importWorkflow',
+      slug: link.slug,
+      sourceUrl: link.sourceUrl,
+    });
+    return;
+  }
+  pendingDeepLink = link;
+}
+
+if (single && process.env.MK_STUDIO_TEST !== '1') {
+  // 注册 mkstudio:// 协议以支持官网一键唤起桌面端导入工作流。
+  if (process.defaultApp && process.argv.length >= 2) {
+    app.setAsDefaultProtocolClient('mkstudio', process.execPath, [resolve(process.argv[1])]);
+  } else {
+    app.setAsDefaultProtocolClient('mkstudio');
+  }
+}
 const developmentControl = createDevelopmentControl({
   enabled: !app.isPackaged && process.env.MK_STUDIO_DEV_MANAGED === '1',
   transport: {
@@ -177,9 +204,17 @@ async function showFailure(title: string, message: string) {
   await window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(fallbackHtml));
   window.show();
 }
-app.on('second-instance', () => {
+app.on('second-instance', (_event, argv) => {
+  if (window?.isMinimized()) window.restore();
   window?.show();
   window?.focus();
+  const link = extractDeepLinkFromArgv(argv);
+  if (link) dispatchDeepLink(link);
+});
+app.on('open-url', (event, url) => {
+  event.preventDefault();
+  const link = parseDeepLinkUrl(url);
+  if (link) dispatchDeepLink(link);
 });
 const startup = app
   .whenReady()
@@ -326,13 +361,20 @@ const startup = app
     desktopDialogs = createDesktopDialogs(window, host, files, {
       translate: nativeText,
       onReady: () => {
+        workspaceMounted = true;
         workspaceReadiness.complete();
         developmentControl.reportReady({
           userDataPath: root,
           dbPath: join(root, 'studio.sqlite'),
         });
+        if (pendingDeepLink) {
+          const nextLink = pendingDeepLink;
+          pendingDeepLink = null;
+          dispatchDeepLink(nextLink);
+        }
       },
       onLoadStarted: (url) => {
+        workspaceMounted = false;
         if (!url.startsWith('data:')) workspaceReadiness.start();
       },
     });

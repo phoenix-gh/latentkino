@@ -7,6 +7,13 @@ import { ImageCreationService } from '../features/assets/image-service';
 import { VoiceAssetService } from '../features/assets/voice-service';
 import { CloudService } from '../features/cloud/service';
 import { ColabService } from '../features/cloud/colab-service';
+import {
+  applyWorkflowExternalDependencies,
+  fetchWebSources,
+  fetchWebWorkflowBySlug,
+  fetchWebWorkflows,
+  importWebSources,
+} from '../features/comfy/web-hub';
 import type { ColabSpec } from '../shared/colab-runtime';
 import { RunningHubService } from '../features/cloud/runninghub-service';
 import { inspectWorkflow, type WorkflowInspection } from '../features/workflows/inspection';
@@ -1257,6 +1264,24 @@ export function createRouter(
       prepare: (input: { videoId: string }) => compositions.prepare(input.videoId),
       render: (input: { videoId: string }) => compositions.render(input),
       confirm: (input: { compositionId: string }) => compositions.confirm(input),
+    },
+    hub: {
+      listSources: () => fetchWebSources(),
+      importSources: (input: Parameters<typeof importWebSources>[1]) => {
+        const result = importWebSources(db, input);
+        notify({ type: 'cloud.updated' });
+        return result;
+      },
+      listWorkflows: () => fetchWebWorkflows(),
+      fetchWorkflow: (input: { slug: string; baseUrl?: string }) =>
+        fetchWebWorkflowBySlug({ slug: input.slug, baseUrl: input.baseUrl }),
+      applyWorkflowDependencies: (
+        input: Parameters<typeof applyWorkflowExternalDependencies>[1],
+      ) => {
+        const result = applyWorkflowExternalDependencies(db, input);
+        notify({ type: 'cloud.updated' });
+        return result;
+      },
     },
   };
   return {
