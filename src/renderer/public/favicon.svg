@@ -1,92 +1,52 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="mk-body" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#292C34" />
-      <stop offset="48%" stop-color="#16181E" />
-      <stop offset="100%" stop-color="#0B0C10" />
+    <linearGradient id="lk-body" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#27221E" />
+      <stop offset="50%" stop-color="#151210" />
+      <stop offset="100%" stop-color="#0B0A08" />
     </linearGradient>
-    <linearGradient id="mk-rim" x1="32" y1="2" x2="32" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#767D8C" stop-opacity="0.9" />
-      <stop offset="35%" stop-color="#353944" stop-opacity="0.7" />
-      <stop offset="100%" stop-color="#1D2028" stop-opacity="0.85" />
+    <linearGradient id="lk-rim" x1="12" y1="4" x2="52" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D9BC91" stop-opacity="0.9" />
+      <stop offset="48%" stop-color="#6F5B46" stop-opacity="0.6" />
+      <stop offset="100%" stop-color="#2D251E" stop-opacity="0.88" />
     </linearGradient>
-    <linearGradient id="mk-gold-ring" x1="12" y1="10" x2="52" y2="54" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F1D69B" />
-      <stop offset="45%" stop-color="#C89F59" />
-      <stop offset="78%" stop-color="#9A7539" />
-      <stop offset="100%" stop-color="#E4C484" />
+    <linearGradient id="lk-frame-rim" x1="11" y1="38" x2="53" y2="12" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#53473C" />
+      <stop offset="62%" stop-color="#7B6A58" />
+      <stop offset="86%" stop-color="#45A97B" />
+      <stop offset="100%" stop-color="#2E9E6B" />
     </linearGradient>
-    <radialGradient id="mk-barrel" cx="32" cy="24" r="24" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2D313B" />
-      <stop offset="65%" stop-color="#17191F" />
-      <stop offset="100%" stop-color="#0D0F13" />
-    </radialGradient>
-    <radialGradient id="mk-lens" cx="32" cy="28" r="14" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#22252E" />
-      <stop offset="70%" stop-color="#101218" />
-      <stop offset="100%" stop-color="#07080B" />
-    </radialGradient>
-    <radialGradient id="mk-amber-glow" cx="33" cy="32" r="16" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FBBF24" stop-opacity="0.34" />
-      <stop offset="55%" stop-color="#F59E0B" stop-opacity="0.1" />
-      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0" />
-    </radialGradient>
-    <linearGradient id="mk-flare" x1="10" y1="32" x2="54" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0" />
-      <stop offset="30%" stop-color="#FBBF24" stop-opacity="0.45" />
-      <stop offset="50%" stop-color="#FDE68A" stop-opacity="0.82" />
-      <stop offset="70%" stop-color="#FBBF24" stop-opacity="0.45" />
-      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0" />
+    <linearGradient id="lk-screen" x1="12" y1="14" x2="52" y2="38" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#36322E" />
+      <stop offset="52%" stop-color="#1E1B18" />
+      <stop offset="100%" stop-color="#110F0D" />
     </linearGradient>
-    <linearGradient id="mk-play" x1="27" y1="22" x2="42" y2="41" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FEF08A" />
-      <stop offset="45%" stop-color="#FBBF24" />
-      <stop offset="100%" stop-color="#D97706" />
+    <linearGradient id="lk-beam-outer" x1="15" y1="51" x2="51" y2="16" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFBEB" />
+      <stop offset="22%" stop-color="#FCD34D" />
+      <stop offset="58%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#EA580C" />
     </linearGradient>
-    <clipPath id="mk-barrel-clip">
-      <circle cx="32" cy="32" r="20.2" />
+    <linearGradient id="lk-beam-core" x1="15" y1="51" x2="48" y2="15" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="32%" stop-color="#FEF3C7" />
+      <stop offset="72%" stop-color="#FBBF24" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0.35" />
+    </linearGradient>
+    <clipPath id="lk-screen-clip">
+      <rect x="13" y="14" width="38" height="24" rx="1.6" />
     </clipPath>
   </defs>
-
-  <!-- 暗黑阳极氧化超椭圆主体 -->
-  <rect x="2" y="2" width="60" height="60" rx="14.5" fill="url(#mk-body)" stroke="url(#mk-rim)" stroke-width="1.35" />
-
-  <!-- 香槟金精密镜头外环 -->
-  <circle cx="32" cy="32" r="22.4" fill="#0B0C10" stroke="url(#mk-gold-ring)" stroke-width="1.55" />
-
-  <!-- 六叶片电影光圈腔体 -->
-  <circle cx="32" cy="32" r="20.2" fill="url(#mk-barrel)" />
-  <g clip-path="url(#mk-barrel-clip)">
-    <g stroke="#3F4452" stroke-width="0.65" stroke-opacity="0.65" stroke-linecap="round">
-      <line x1="42.83" y1="26.17" x2="48.66" y2="44.10" />
-      <line x1="42.46" y1="38.46" x2="29.85" y2="52.48" />
-      <line x1="31.64" y1="44.29" x2="13.19" y2="40.37" />
-      <line x1="21.17" y1="37.83" x2="15.34" y2="19.90" />
-      <line x1="21.54" y1="25.54" x2="34.15" y2="11.52" />
-      <line x1="32.36" y1="19.71" x2="50.81" y2="23.63" />
-    </g>
-    <g stroke="#08090C" stroke-width="1.25" stroke-linecap="round">
-      <line x1="41.98" y1="25.81" x2="48.14" y2="44.80" />
-      <line x1="42.35" y1="37.55" x2="28.99" y2="52.38" />
-      <line x1="32.37" y1="43.73" x2="12.85" y2="39.58" />
-      <line x1="22.02" y1="38.19" x2="15.86" y2="19.20" />
-      <line x1="21.65" y1="26.45" x2="35.01" y2="11.62" />
-      <line x1="31.63" y1="20.27" x2="51.15" y2="24.42" />
-    </g>
-    <circle cx="32" cy="32" r="16.2" stroke="#08090C" stroke-width="0.9" stroke-opacity="0.7" />
+  <rect x="2" y="2" width="60" height="60" rx="14.5" fill="url(#lk-body)" stroke="url(#lk-rim)" stroke-width="1.35" />
+  <rect x="11.5" y="12.5" width="41" height="27" rx="2.6" fill="url(#lk-screen)" stroke="url(#lk-frame-rim)" stroke-width="2.2" />
+  <path d="M14.5 50.8 L34.5 14 L51 14 L51 38 Z" fill="url(#lk-beam-outer)" opacity="0.92" />
+  <g clip-path="url(#lk-screen-clip)">
+    <path d="M14.5 50.8 L41.5 14 L51 14 L51 31 Z" fill="url(#lk-beam-core)" />
   </g>
-
-  <!-- 中心光学玻璃镜片 -->
-  <circle cx="32" cy="32" r="11.6" fill="url(#mk-lens)" stroke="#2E323D" stroke-width="0.75" />
-
-  <!-- 琥珀金中心柔和光晕与变形宽银幕水平拉丝光 -->
-  <circle cx="32" cy="32" r="15.5" fill="url(#mk-amber-glow)" />
-  <ellipse cx="32" cy="32" rx="20.5" ry="1.15" fill="url(#mk-flare)" />
-
-  <!-- 中心暖琥珀金圆角播放棱镜 -->
-  <path
-    d="M28.2 24.35C28.2 22.95 29.74 22.1 30.93 22.84L42.15 29.88C43.25 30.57 43.25 32.18 42.15 32.87L30.93 39.91C29.74 40.65 28.2 39.8 28.2 38.4V24.35Z"
-    transform="translate(-1.1 0.6)"
-    fill="url(#mk-play)"
-  />
+  <rect x="11.5" y="12.5" width="41" height="27" rx="2.6" stroke="url(#lk-frame-rim)" stroke-width="2.2" />
+  <rect x="10.8" y="49.5" width="2.8" height="2.8" rx="0.6" fill="#FEF08A" />
+  <rect x="14.9" y="51.2" width="2.2" height="2.2" rx="0.5" fill="#FBBF24" />
+  <rect x="10.8" y="45.2" width="2.2" height="2.2" rx="0.5" fill="#FDE68A" opacity="0.9" />
+  <circle cx="11.9" cy="42.1" r="0.9" fill="#F59E0B" opacity="0.8" />
+  <circle cx="19.1" cy="52.3" r="0.95" fill="#F59E0B" opacity="0.85" />
 </svg>

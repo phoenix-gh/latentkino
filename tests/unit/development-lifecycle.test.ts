@@ -252,8 +252,8 @@ describe('development application lifecycle', () => {
     fixture.applications[0].emit('message', {
       type: 'mk-studio:development',
       action: 'ready',
-      userDataPath: 'C:\\Users\\fixture\\AppData\\Roaming\\MK Video Studio',
-      dbPath: 'C:\\Users\\fixture\\AppData\\Roaming\\MK Video Studio\\studio.sqlite',
+      userDataPath: 'C:\\Users\\fixture\\AppData\\Roaming\\LatentKino',
+      dbPath: 'C:\\Users\\fixture\\AppData\\Roaming\\LatentKino\\studio.sqlite',
     });
     expect(fixture.lifecycle.getStatus()).toMatchObject({
       phase: 'running',

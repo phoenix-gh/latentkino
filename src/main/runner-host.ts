@@ -6,7 +6,7 @@ export function createRunnerHost(
   notify: (event: unknown) => void,
 ) {
   const child = utilityProcess.fork(join(__dirname, 'runner.cjs'), [], {
-    serviceName: 'MK Video Studio Tasks',
+    serviceName: 'LatentKino Tasks',
     stdio: 'pipe',
   });
   const pending = createPendingRequests({

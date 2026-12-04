@@ -15,7 +15,7 @@ test('desktop opens its own workspace and connects the isolated persistence proc
   });
   try {
     const page = await app.firstWindow();
-    await expect(page).toHaveTitle('MK Video Studio');
+    await expect(page).toHaveTitle('LatentKino');
     await expect(page.locator('.app-header')).toBeVisible();
     await page.reload();
     await expect(page.locator('.app-header')).toBeVisible();

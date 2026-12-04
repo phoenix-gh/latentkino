@@ -1022,7 +1022,7 @@
     border-radius: 5px;
     overflow: hidden;
     background: var(--canvas);
-    color: oklch(0.8 0.005 260);
+    color: oklch(0.82 0.008 65);
   }
   .h3-video-preview > video {
     width: 100%;
@@ -1043,7 +1043,7 @@
   }
   .h3-preview-empty span {
     font-size: 11px;
-    color: oklch(0.6 0.005 260);
+    color: oklch(0.64 0.009 65);
   }
   .h3-preview-toolbar {
     display: flex;

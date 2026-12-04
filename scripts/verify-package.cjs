@@ -2,11 +2,9 @@ const fs = require('node:fs'),
   path = require('node:path'),
   crypto = require('node:crypto'),
   cp = require('node:child_process');
-const root = path.resolve(
-    process.argv[2] || path.join(__dirname, '../out/MK Video Studio-win32-x64'),
-  ),
+const root = path.resolve(process.argv[2] || path.join(__dirname, '../out/LatentKino-win32-x64')),
   tools = path.join(root, 'resources/media-tools');
-for (const file of ['mk-video-studio.exe', 'resources/app.asar'])
+for (const file of ['latentkino.exe', 'resources/app.asar'])
   if (!fs.existsSync(path.join(root, file))) throw Error('Missing ' + file);
 const manifest = JSON.parse(fs.readFileSync(path.join(tools, 'manifest.json'), 'utf8'));
 for (const tool of manifest.tools) {

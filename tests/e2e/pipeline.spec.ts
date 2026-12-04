@@ -103,9 +103,7 @@ test('desktop completes confirmed authoring, remote generation, adoption and com
   const packaged = process.env.MK_STUDIO_PACKAGED,
     executablePath =
       process.env.MK_STUDIO_TEST_EXE ??
-      (packaged
-        ? join(process.cwd(), 'out/MK Video Studio-win32-x64/mk-video-studio.exe')
-        : undefined);
+      (packaged ? join(process.cwd(), 'out/LatentKino-win32-x64/latentkino.exe') : undefined);
   const app = await electron.launch({
     ...(executablePath
       ? { executablePath, args: [] }

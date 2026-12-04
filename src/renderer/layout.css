@@ -131,10 +131,12 @@
     letter-spacing: -0.3px;
     white-space: nowrap;
   }
+  .brand img,
   .brand svg {
     width: 28px;
     height: 28px;
     flex-shrink: 0;
+    display: block;
   }
   .header-divider {
     height: 24px;

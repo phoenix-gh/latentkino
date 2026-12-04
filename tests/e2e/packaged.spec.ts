@@ -6,7 +6,7 @@ import { join } from 'node:path';
 test('packaged Windows application keeps projects across restart without development PATH', async () => {
   const executablePath =
     process.env.MK_STUDIO_TEST_EXE ??
-    join(process.cwd(), 'out/MK Video Studio-win32-x64/mk-video-studio.exe');
+    join(process.cwd(), 'out/LatentKino-win32-x64/latentkino.exe');
   test.skip(!process.env.MK_STUDIO_PACKAGED, 'Run explicitly after packaging');
   expect(existsSync(executablePath)).toBe(true);
   const data = mkdtempSync(join(tmpdir(), 'mk-installed-')),
@@ -24,7 +24,7 @@ test('packaged Windows application keeps projects across restart without develop
   let app = await launch();
   try {
     let page = await app.firstWindow();
-    await expect(page).toHaveTitle('MK Video Studio');
+    await expect(page).toHaveTitle('LatentKino');
     const project = await page.evaluate(async () => {
       const r = await window.studio.projects.create({ name: '重启保留项目' });
       if (!r.ok) throw Error(r.error.message);

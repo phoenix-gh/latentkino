@@ -2,8 +2,8 @@ module.exports = {
   outDir: process.env.MK_STUDIO_BUILD_DIR || 'out',
   packagerConfig: {
     asar: { unpack: '**/node_modules/onnxruntime-node/**' },
-    executableName: 'mk-video-studio',
-    name: 'MK Video Studio',
+    executableName: 'latentkino',
+    name: 'LatentKino',
     // 省略扩展名以便 Electron Packager 按目标平台自动匹配 .ico（Windows）与 .icns（macOS）。
     icon: 'resources/icons/icon',
     extraResource: [
@@ -26,8 +26,8 @@ module.exports = {
     {
       name: '@electron-forge/maker-squirrel',
       config: {
-        name: 'mk_video_studio',
-        setupExe: 'MK-Video-Studio-Setup.exe',
+        name: 'latentkino',
+        setupExe: 'LatentKino-Setup.exe',
         setupIcon: 'resources/icons/icon.ico',
         noMsi: true,
       },

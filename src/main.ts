@@ -144,9 +144,9 @@ async function showFailure(title: string, message: string) {
     window = new BrowserWindow({
       width: 760,
       height: 440,
-      title: 'MK Video Studio',
+      title: 'LatentKino',
       icon: resolveAppIconPath(),
-      backgroundColor: '#0d151d',
+      backgroundColor: '#141210',
       webPreferences: {
         additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],
         preload: join(__dirname, 'preload.cjs'),
@@ -168,12 +168,12 @@ async function showFailure(title: string, message: string) {
       <head>
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-        <title>MK Video Studio</title>
+        <title>LatentKino</title>
         <style>
           body {
             margin: 0;
-            background: #0d151d;
-            color: #edf2f7;
+            background: #141210;
+            color: #f5efe6;
             font: 15px/1.7 system-ui;
             display: grid;
             min-height: 100vh;
@@ -181,12 +181,12 @@ async function showFailure(title: string, message: string) {
           }
           main { max-width: 640px; padding: 32px; }
           h1 { font-size: 23px; }
-          pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #cbd5e1; }
+          pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #c7bdb0; }
           button {
-            border: 1px solid #476071;
+            border: 1px solid #8a6a43;
             border-radius: 7px;
             padding: 8px 18px;
-            background: #1b3446;
+            background: #2b231c;
             color: inherit;
             cursor: pointer;
           }
@@ -285,7 +285,7 @@ const startup = app
       createRunnerHost(
         {
           dbPath: join(root, 'studio.sqlite'),
-          mediaRoot: join(app.getPath('videos'), 'MK Video Studio'),
+          mediaRoot: join(app.getPath('videos'), 'LatentKino'),
           toolsDir: app.isPackaged
             ? join(process.resourcesPath, 'media-tools')
             : join(app.getAppPath(), 'resources', 'media-tools'),
@@ -345,9 +345,9 @@ const startup = app
       height: 1010,
       minWidth: 1100,
       minHeight: 740,
-      title: 'MK Video Studio',
+      title: 'LatentKino',
       icon: appIconPath,
-      backgroundColor: '#0d151d',
+      backgroundColor: '#141210',
       show: false,
       webPreferences: {
         additionalArguments: ['--mk-system-languages=' + systemLanguages().join(',')],
@@ -667,7 +667,7 @@ const startup = app
   })
   .catch((error) => {
     startupFailed = true;
-    void showFailure('MK Video Studio 启动失败', String(error));
+    void showFailure('LatentKino 启动失败', String(error));
   });
 let quitting = false;
 app.on('window-all-closed', () => app.quit());

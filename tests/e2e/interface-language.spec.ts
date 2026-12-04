@@ -42,7 +42,7 @@ test('不支持的系统语言回退英文，项目名称保持原文', async ()
       const page = await app.firstWindow();
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await expect(page.getByRole('tab', { name: 'Project', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: 'MK Video Studio', exact: true }).click();
+      await page.getByRole('button', { name: 'LatentKino', exact: true }).click();
       await expect(page.getByRole('heading', { name: 'My projects', exact: true })).toBeVisible();
       await expect(page.getByText('中文项目 · 设置', { exact: true }).last()).toBeVisible();
     } finally {

@@ -369,7 +369,7 @@ export default function App() {
       <header className="app-header">
         <button className="brand" onClick={() => navigate(() => setPage('projects'))}>
           <BrandMark />
-          <span>MK Video Studio</span>
+          <span>LatentKino</span>
         </button>
         <span className="header-divider" />
         <span className="breadcrumb">

@@ -30,7 +30,7 @@ test('resolution maps remain editable and trial parameters include the project t
       await page.setViewportSize({ width: 1280, height: 900 });
       const pageErrors: string[] = [];
       page.on('pageerror', (error) => pageErrors.push(error.message));
-      await expect(page).toHaveTitle('MK Video Studio');
+      await expect(page).toHaveTitle('LatentKino');
       await expect(page.locator('.application')).toBeVisible();
       await page.getByRole('button', { name: 'ComfyUI', exact: true }).click();
       await page.getByRole('tab', { name: '工作流', exact: true }).click();

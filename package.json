@@ -1,9 +1,9 @@
 {
   "name": "mk-video-studio",
-  "productName": "MK Video Studio",
+  "productName": "LatentKino",
   "version": "0.1.21",
   "description": "A local video creation workstation",
-  "author": "MK Video Studio",
+  "author": "LatentKino",
   "private": true,
   "main": ".vite/build/main.cjs",
   "scripts": {

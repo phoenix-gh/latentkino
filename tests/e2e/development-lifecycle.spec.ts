@@ -100,9 +100,9 @@ test('managed development preserves drafts during HMR and coordinates canceled, 
       const appSource = await readFile(appPath, 'utf8');
       await writeFile(
         appPath,
-        appSource.replace('<span>MK Video Studio</span>', '<span>MK Video Studio HMR</span>'),
+        appSource.replace('<span>LatentKino</span>', '<span>LatentKino HMR</span>'),
       );
-      await expect(page.locator('.brand')).toContainText('MK Video Studio HMR');
+      await expect(page.locator('.brand')).toContainText('LatentKino HMR');
       await expect(draft).toHaveValue(unsavedText);
       expect(await page.evaluate(() => Reflect.get(window, '__developmentDocument'))).toBe(
         'original',

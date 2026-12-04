@@ -80,7 +80,7 @@ export async function authorizeColab(
               'Content-Type': 'text/plain; charset=utf-8',
               'Cache-Control': 'no-store',
             })
-            .end('请返回 MK Video Studio 查看授权结果。');
+            .end('请返回 LatentKino 查看授权结果。');
           if (value)
             resolve({
               code: value,
