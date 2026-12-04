@@ -86,13 +86,22 @@ export function createDesktopDialogs(
     }
   }
 
-  async function requestLeave(action: 'close' | 'reload', ignoreCache = false): Promise<boolean> {
+  async function requestLeave(
+    action: 'close' | 'reload',
+    ignoreCache = false,
+    leaveOptions: { reason?: 'default' | 'update'; closeWindow?: boolean } = {},
+  ): Promise<boolean> {
+    const reason = leaveOptions.reason ?? 'default';
+    const shouldCloseWindow = leaveOptions.closeWindow ?? true;
     if (window.isDestroyed()) return action === 'close';
     // 界面尚未挂载时没有可操作草稿，也无法回答确认；允许启动页刷新与正常退出。
     if (guardsDisabled || !rendererReady) {
       cancelLeaveCheck();
-      if (action === 'close') window.close();
-      else (ignoreCache ? reloadIgnoringCache : reload)();
+      if (action === 'close') {
+        if (shouldCloseWindow) window.close();
+      } else {
+        (ignoreCache ? reloadIgnoringCache : reload)();
+      }
       return true;
     }
     if (activeLeaveCheck) return false;
@@ -101,6 +110,8 @@ export function createDesktopDialogs(
     try {
       let noticeTimer: ReturnType<typeof setTimeout> | undefined;
       let notice: any = null;
+      let activeJobsCount = 0;
+      let activeMediaToolsCount = 0;
       if (action === 'close') {
         try {
           // 后台无响应时仍让用户选择是否退出，避免关闭按钮一直等待后台超时。
@@ -115,6 +126,25 @@ export function createDesktopDialogs(
         } finally {
           clearTimeout(noticeTimer);
         }
+        if (reason === 'update' && isCurrentLeaveCheck(leaveCheck)) {
+          let taskTimer: ReturnType<typeof setTimeout> | undefined;
+          try {
+            const taskSummary: any = await Promise.race([
+              Promise.resolve()
+                .then(() => host.request('_system.activeTasks'))
+                .catch(() => null),
+              new Promise<null>((resolve) => {
+                taskTimer = setTimeout(() => resolve(null), 3000);
+              }),
+            ]);
+            if (taskSummary?.ok && taskSummary.value) {
+              activeJobsCount = Number(taskSummary.value.activeJobs ?? 0);
+              activeMediaToolsCount = Number(taskSummary.value.activeMediaTools ?? 0);
+            }
+          } finally {
+            clearTimeout(taskTimer);
+          }
+        }
       }
       // 查询不能撤回，但页面失效后的迟到结果不能再创建无人响应的确认。
       if (!isCurrentLeaveCheck(leaveCheck)) return false;
@@ -122,15 +152,18 @@ export function createDesktopDialogs(
         id: randomUUID(),
         type: 'leave',
         action,
+        ...(reason === 'update' ? { reason, activeJobsCount, activeMediaToolsCount } : {}),
         cloudPending: Boolean(notice?.ok && notice.value.pending),
         cloudUnknown: action === 'close' && !notice?.ok,
       });
       if (allowed !== true || !isCurrentLeaveCheck(leaveCheck)) return false;
       cancelDialogs();
       if (action === 'close') {
-        closeAllowed = true;
-        window.close();
-        closeAllowed = false;
+        if (shouldCloseWindow) {
+          closeAllowed = true;
+          window.close();
+          closeAllowed = false;
+        }
       } else {
         rendererReady = false;
         (ignoreCache ? reloadIgnoringCache : reload)();
@@ -244,6 +277,8 @@ export function createDesktopDialogs(
   return {
     chooseFiles,
     requestClose: () => requestLeave('close'),
+    confirmLeaveForUpdate: () =>
+      requestLeave('close', false, { reason: 'update', closeWindow: false }),
     enableGuards() {
       guardsDisabled = false;
     },

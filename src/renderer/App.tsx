@@ -38,7 +38,7 @@ import {
 import { ContinuousWorkbench } from './workbench/ContinuousWorkbench';
 import type { SchemeOption } from '../features/prompts/scheme-templates';
 import { writeLlmConsole } from '../shared/console-log';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Film,
   Folder,
@@ -63,6 +63,9 @@ import { STAGES, STAGE_LABELS } from '../shared/domain';
 import { unwrap, Button, Field, Modal, Empty } from './ui';
 import { VideoWorkbench } from './workbench/VideoWorkbench';
 import { SettingsPage } from '../features/settings/SettingsPage';
+import { UpdateDialog } from '../features/settings/UpdateDialog';
+import { hasActionableUpdate, useUpdaterState } from '../features/settings/useUpdaterState';
+import { NoticeToast } from './NoticeToast';
 import { ProjectSettings } from '../features/projects/ProjectSettings';
 import { AssetLibrary } from '../features/assets/AssetLibrary';
 const VIDEO_SORT_ORDER_KEY = 'sidebar-video-sort-order-v1';
@@ -71,6 +74,37 @@ export default function App() {
   const interfaceLanguage = useInterfaceLanguage();
   const [navigationScope, setNavigationScope] = useState<'project' | 'tools'>('project');
   const lastProjectPage = useRef('videos');
+  const updaterState = useUpdaterState();
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
+  const [updateNotice, setUpdateNotice] = useState({
+    message: '',
+    sequence: 0,
+    withAction: false,
+  });
+  const lastUpdaterNoticeSequence = useRef(0);
+  const openUpdateDialog = useCallback(() => setUpdateDialogOpen(true), []);
+  const updateToastAction = useMemo(
+    () =>
+      updateNotice.withAction
+        ? { label: uiText('查看更新'), onClick: openUpdateDialog }
+        : undefined,
+    [updateNotice.withAction, openUpdateDialog],
+  );
+  useEffect(() => {
+    if (
+      !updaterState ||
+      updaterState.noticeSequence <= lastUpdaterNoticeSequence.current ||
+      !updaterState.availableVersion
+    ) {
+      return;
+    }
+    lastUpdaterNoticeSequence.current = updaterState.noticeSequence;
+    setUpdateNotice({
+      message: uiText('发现新版本 v{0}', updaterState.availableVersion),
+      sequence: updaterState.noticeSequence,
+      withAction: true,
+    });
+  }, [updaterState]);
   const [comfyInitialTab, setComfyInitialTab] = useState('comfy');
   const [pendingHubImport, setPendingHubImport] = useState<PendingHubWorkflowImport>();
   const [projects, setProjects] = useState<Project[]>([]),
@@ -642,6 +676,9 @@ export default function App() {
           >
             <Settings2 size={18} />
             <span>{uiText('设置')}</span>
+            {hasActionableUpdate(updaterState) && (
+              <span className="sidebar-update-dot" aria-hidden="true" />
+            )}
           </button>
         </nav>
       </aside>
@@ -823,6 +860,24 @@ export default function App() {
       </main>
       {/* 提示浮在顶部栏中间的空白处，不遮挡右下角的生成、采用等操作按钮。 */}
       <Toaster position="top-center" offset={{ top: 8 }} closeButton />
+      <NoticeToast
+        key={updateNotice.sequence}
+        message={updateNotice.message}
+        action={updateToastAction}
+      />
+      {updateDialogOpen && updaterState && (
+        <UpdateDialog
+          snapshot={updaterState}
+          onClose={() => setUpdateDialogOpen(false)}
+          onNotice={(message) =>
+            setUpdateNotice((current) => ({
+              message,
+              sequence: current.sequence + 1,
+              withAction: false,
+            }))
+          }
+        />
+      )}
       {modal && (
         <Modal
           title={modal === 'project' ? uiText('新建项目') : uiText('新建视频')}

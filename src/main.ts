@@ -10,7 +10,6 @@ import {
   statSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import squirrelStartup from 'electron-squirrel-startup';
 import { Readable } from 'node:stream';
 import { createRunnerHost } from './main/runner-host';
 import { createReplaceableRunner } from './main/replaceable-runner';
@@ -22,6 +21,10 @@ import { createWorkspaceReadiness } from './main/workspace-readiness';
 import { attachContextMenu } from './main/context-menu';
 import { createMcpHost } from './main/mcp-host';
 import { authorizeColab } from './main/colab-auth';
+import { createUpdaterService } from './main/updater';
+import { backupDatabaseBeforeUpdate } from './main/database-backup';
+import { parsePublicKeyList } from './main/updater-verify';
+import type { UpdateMode } from './shared/updater';
 import { extractDeepLinkFromArgv, parseDeepLinkUrl, type StudioDeepLink } from './shared/deep-link';
 import {
   formatInterfaceText,
@@ -60,12 +63,14 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 if (process.env.MK_STUDIO_DATA) app.setPath('userData', process.env.MK_STUDIO_DATA);
-const single = !squirrelStartup && app.requestSingleInstanceLock();
+const single = app.requestSingleInstanceLock();
 if (!single) app.quit();
 let window: BrowserWindow | undefined;
 let host: ReturnType<typeof createReplaceableRunner> | undefined;
 let desktopDialogs: ReturnType<typeof createDesktopDialogs> | undefined;
 let mcpHost: ReturnType<typeof createMcpHost> | undefined;
+let updater: ReturnType<typeof createUpdaterService> | undefined;
+let installingUpdate = false;
 let startupFailed = false;
 let desktopFailure: { title: string; message: string } | null = null;
 let workspaceMounted = false;
@@ -87,11 +92,13 @@ function dispatchDeepLink(link: StudioDeepLink) {
 }
 
 if (single && process.env.MK_STUDIO_TEST !== '1') {
-  // 注册 mkstudio:// 协议以支持官网一键唤起桌面端导入工作流。
-  if (process.defaultApp && process.argv.length >= 2) {
-    app.setAsDefaultProtocolClient('mkstudio', process.execPath, [resolve(process.argv[1])]);
-  } else {
-    app.setAsDefaultProtocolClient('mkstudio');
+  // 注册 mkstudio:// 与 latentkino:// 协议以支持官网一键唤起桌面端导入工作流。
+  for (const scheme of ['mkstudio', 'latentkino']) {
+    if (process.defaultApp && process.argv.length >= 2) {
+      app.setAsDefaultProtocolClient(scheme, process.execPath, [resolve(process.argv[1])]);
+    } else {
+      app.setAsDefaultProtocolClient(scheme);
+    }
   }
 }
 const developmentControl = createDevelopmentControl({
@@ -272,11 +279,26 @@ const startup = app
     const root = app.getPath('userData');
     mkdirSync(root, { recursive: true });
     const vault = join(root, 'vault.key');
-    if (!safeStorage.isEncryptionAvailable())
-      throw new Error('系统凭据加密暂不可用，请重新登录 Windows 后再试。');
+    if (!safeStorage.isEncryptionAvailable()) {
+      const encryptionMessage =
+        process.platform === 'darwin'
+          ? '系统钥匙串加密暂不可用，请解锁 macOS 登录钥匙串后再试。'
+          : '系统凭据加密暂不可用，请重新登录系统后再试。';
+      throw new Error(encryptionMessage);
+    }
     let key: string;
-    if (existsSync(vault)) key = safeStorage.decryptString(readFileSync(vault));
-    else {
+    if (existsSync(vault)) {
+      try {
+        key = safeStorage.decryptString(readFileSync(vault));
+      } catch (error) {
+        if (process.platform === 'darwin') {
+          throw new Error(
+            '无法读取系统钥匙串中的加密凭据。请重新打开 LatentKino，并在 macOS 钥匙串提示中输入登录密码后选择「始终允许」。',
+          );
+        }
+        throw error;
+      }
+    } else {
       key = randomBytes(32).toString('hex');
       writeFileSync(vault, safeStorage.encryptString(key));
     }
@@ -663,14 +685,138 @@ const startup = app
       log: logStartup,
     });
     void mcpHost.start();
+    const isTestRun = process.env.MK_STUDIO_TEST === '1';
+    const allowedUpdateModes = new Set<UpdateMode>([
+      'nsis-auto',
+      'mac-auto',
+      'mac-dmg',
+      'manual',
+      'disabled',
+    ]);
+    const rawModeOverride = process.env.LATENTKINO_UPDATE_MODE as UpdateMode | undefined;
+    const modeOverride =
+      rawModeOverride && allowedUpdateModes.has(rawModeOverride) ? rawModeOverride : undefined;
+    const rawCheckDelay = process.env.LATENTKINO_UPDATE_CHECK_DELAY_MS;
+    const parsedCheckDelay = rawCheckDelay !== undefined ? Number(rawCheckDelay) : undefined;
+    const configuredPublicKeys = process.env.LATENTKINO_UPDATE_PUBLIC_KEY
+      ? parsePublicKeyList(process.env.LATENTKINO_UPDATE_PUBLIC_KEY)
+      : undefined;
+
+    const performUpdateBackup = async (targetVersion: string) => {
+      try {
+        const backupResult = await backupDatabaseBeforeUpdate({
+          dbPath: join(root, 'studio.sqlite'),
+          backupsDir: join(root, 'backups'),
+          targetVersion,
+        });
+        if (backupResult) {
+          logStartup('updater.database-backed-up', backupResult);
+        }
+      } catch (error) {
+        logStartup('updater.database-backup-failed', {
+          message: error instanceof Error ? error.message : String(error),
+        });
+      }
+    };
+
+    updater = createUpdaterService({
+      currentVersion:
+        (isTestRun && process.env.LATENTKINO_TEST_CURRENT_VERSION) || app.getVersion(),
+      userDataPath: root,
+      resourcesPath: app.isPackaged ? process.resourcesPath : undefined,
+      isPackaged: app.isPackaged,
+      getLanguage: () => interfaceLanguage,
+      updateBaseUrl: process.env.LATENTKINO_UPDATE_URL,
+      publicKeys: configuredPublicKeys,
+      modeOverride,
+      forceDirectDownload: isTestRun,
+      autoCheckDelayMs:
+        parsedCheckDelay !== undefined && Number.isFinite(parsedCheckDelay)
+          ? parsedCheckDelay
+          : undefined,
+      confirmExitForUpdate: async () =>
+        desktopDialogs ? desktopDialogs.confirmLeaveForUpdate() : true,
+      prepareForInstall: async (targetVersion) => {
+        installingUpdate = true;
+        quitting = true;
+        desktopDialogs?.disableGuards();
+        if (window && !window.isDestroyed()) window.close();
+        await Promise.resolve(mcpHost?.close()).catch(() => {});
+        await host?.shutdown().catch(() => {});
+        await performUpdateBackup(targetVersion);
+      },
+      openDownloadedPath: async (filePath, action) => {
+        if (action === 'open') {
+          const openError = await shell.openPath(filePath);
+          return !openError;
+        }
+        shell.showItemInFolder(filePath);
+        return true;
+      },
+      quitApp: () => app.quit(),
+      ...(isTestRun
+        ? {
+            onInstallHandoff: (handoff) => {
+              writeFileSync(
+                join(root, 'updater-handoff.json'),
+                JSON.stringify({ ...handoff, handedOffAt: new Date().toISOString() }, null, 2),
+                'utf8',
+              );
+              app.quit();
+            },
+          }
+        : {}),
+      onStateChange: (snapshot) => {
+        if (window && !window.isDestroyed()) {
+          window.webContents.send('studio:updater-event', snapshot);
+        }
+      },
+      log: logStartup,
+    });
+
+    ipcMain.handle('studio:updater', async (event, method: unknown, input: any) => {
+      if (
+        event.sender !== window?.webContents ||
+        event.senderFrame !== window.webContents.mainFrame
+      ) {
+        throw new Error('不支持的更新操作。');
+      }
+      if (!updater) throw new Error('更新服务尚未初始化。');
+      switch (method) {
+        case 'getState':
+          return updater.getState();
+        case 'setAutoCheck':
+          return updater.setAutoCheck(Boolean(input?.enabled));
+        case 'check':
+          return updater.check(true);
+        case 'download':
+          return updater.download();
+        case 'cancelDownload':
+          return updater.cancelDownload();
+        case 'skipVersion':
+          return updater.skipVersion(typeof input?.version === 'string' ? input.version : '');
+        case 'setInstallOnQuit':
+          return updater.setInstallOnQuit(Boolean(input?.enabled));
+        case 'installNow':
+          return updater.installNow();
+        case 'revealDownloaded':
+          return updater.revealDownloaded();
+        default:
+          throw new Error('不支持的更新操作。');
+      }
+    });
+
     await loadWorkspace();
+    updater.startSchedule();
   })
   .catch((error) => {
     startupFailed = true;
     void showFailure('LatentKino 启动失败', String(error));
   });
 let quitting = false;
-app.on('window-all-closed', () => app.quit());
+app.on('window-all-closed', () => {
+  if (!installingUpdate) app.quit();
+});
 app.on('before-quit', (event) => {
   if (!host || quitting) return;
   event.preventDefault();
@@ -679,9 +825,29 @@ app.on('before-quit', (event) => {
     return;
   }
   quitting = true;
+  const shouldInstallOnQuit = Boolean(updater?.hasPendingInstallOnQuit());
+  const pendingTargetVersion = updater?.getPendingTargetVersion() ?? 'unknown';
+  if (shouldInstallOnQuit) installingUpdate = true;
+  else updater?.dispose();
   void mcpHost?.close();
   void host
     .shutdown()
     .catch(() => {})
-    .finally(() => app.quit());
+    .then(async () => {
+      if (shouldInstallOnQuit && updater) {
+        const userDataRoot = app.getPath('userData');
+        try {
+          await backupDatabaseBeforeUpdate({
+            dbPath: join(userDataRoot, 'studio.sqlite'),
+            backupsDir: join(userDataRoot, 'backups'),
+            targetVersion: pendingTargetVersion,
+          });
+        } catch {
+          // 备份失败不阻塞用户确认的退出安装。
+        }
+        const handedOff = await updater.finishInstallOnQuit().catch(() => false);
+        if (handedOff) return;
+      }
+      app.quit();
+    });
 });

@@ -1,0 +1,59 @@
+{
+  "version": "8.1.1",
+  "target": "win-x64",
+  "linkage": "shared",
+  "preparedAt": "2026-12-04T14:35:48.437Z",
+  "tools": [
+    {
+      "name": "ffmpeg",
+      "file": "ffmpeg.exe",
+      "sha256": "e5fa4969190885ad107b22bd1ec84ea29d1696e4f9be6b4d6a143f34e820ed67",
+      "sizeBytes": 629248,
+      "source": "FFmpeg 8.1.1 full_build-shared by Gyan.dev"
+    },
+    {
+      "name": "ffprobe",
+      "file": "ffprobe.exe",
+      "sha256": "29478587953af2c173cd86177da9f94521af9fe7a10866a779164e982386a7ec",
+      "sizeBytes": 228864,
+      "source": "FFmpeg 8.1.1 full_build-shared by Gyan.dev"
+    }
+  ],
+  "libraries": [
+    {
+      "file": "avcodec-62.dll",
+      "sha256": "86818846a9a74420f5f65fd8ebe0897bc9141e84e9c91f0f8b7607ee193a26d7",
+      "sizeBytes": 97333248
+    },
+    {
+      "file": "avdevice-62.dll",
+      "sha256": "1af517a1a3e9166909562491b5e1775280c1a54bc56e7ccea1011e4e56ab1b59",
+      "sizeBytes": 6198784
+    },
+    {
+      "file": "avfilter-11.dll",
+      "sha256": "f7e8ddc1e728dd72660dd79985ecbf1e664f7dc978bdc0382db505b347c3d3ca",
+      "sizeBytes": 109569536
+    },
+    {
+      "file": "avformat-62.dll",
+      "sha256": "4d0a70445d5139b713596a677a9dcac64dc8f7c27053e9dbd0998e2cbdbef611",
+      "sizeBytes": 19865600
+    },
+    {
+      "file": "avutil-60.dll",
+      "sha256": "a98d20df601b48d85d701c8a92b83c67e088ceac34ebe434673defd15448ca9d",
+      "sizeBytes": 3139072
+    },
+    {
+      "file": "swresample-6.dll",
+      "sha256": "6c5dd36848986c9abe4f3ed215329dccafa4481d9e485655b900076b3e40bdc0",
+      "sizeBytes": 484864
+    },
+    {
+      "file": "swscale-9.dll",
+      "sha256": "bd1db88d009d89f212723b99c20faf53f0055e7ecb14b9580b3cb28f47453968",
+      "sizeBytes": 12651520
+    }
+  ]
+}

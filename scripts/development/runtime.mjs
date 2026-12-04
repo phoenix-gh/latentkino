@@ -149,7 +149,8 @@ export function createDevelopmentRuntime({
         rollupOptions: {
           external: [
             'electron',
-            'electron-squirrel-startup',
+            'electron-updater',
+            'builder-util-runtime',
             ...builtinModules,
             ...builtinModules.map((name) => `node:${name}`),
           ],

@@ -83,6 +83,28 @@ export function DesktopDialogs() {
         await finish(current, false);
         return;
       }
+      if (
+        current.reason === 'update' &&
+        ((current.activeMediaToolsCount ?? 0) > 0 || (current.activeJobsCount ?? 0) > 0) &&
+        !(await confirmAction(
+          (current.activeMediaToolsCount ?? 0) > 0
+            ? uiText(
+                '当前有正在进行的本地视频导出或媒体处理任务。立即退出更新会中断本地处理；已有远端生成任务将在重新打开后继续核对。确认退出并更新吗？',
+              )
+            : uiText(
+                '当前有 {0} 个进行中的生成任务。退出应用后本地轮询与下载会暂停，重新打开新版后会继续核对已有远端任务。确认退出并更新吗？',
+                current.activeJobsCount ?? 0,
+              ),
+          {
+            title: uiText('仍有任务正在运行'),
+            confirmLabel: uiText('退出并更新'),
+            cancelLabel: uiText('稍后再说'),
+          },
+        ))
+      ) {
+        await finish(current, false);
+        return;
+      }
       // 主进程只有收到确认结果后才会真正关闭或刷新；Vite 自发刷新同样复用此许可。
       allowUnload.current = true;
       await finish(current, true);

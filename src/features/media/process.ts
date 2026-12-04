@@ -33,13 +33,27 @@ export function runMediaToolToFile(binary: string, args: string[], output: strin
 export function stopMediaTools() {
   for (const child of children) child.kill();
 }
+/** 返回当前运行中的本地媒体处理子进程数量（FFmpeg/FFprobe/Whisper），用于退出前提醒。 */
+export function activeMediaToolCount(): number {
+  return children.size;
+}
+function platformToolsSubdirectory(): string {
+  const platformName =
+    process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : process.platform;
+  return `${platformName}-${process.arch}`;
+}
 export function resolveToolPath(name: 'ffmpeg' | 'ffprobe'): string {
   const filename = name + (process.platform === 'win32' ? '.exe' : '');
   const packaged = (process as any).resourcesPath;
+  const scopedSubdir = platformToolsSubdirectory();
+  const envToolsDir = process.env.MK_STUDIO_TOOLS_DIR;
+  const devToolsDir = join(process.cwd(), 'resources', 'media-tools');
   const candidates = [
-    process.env.MK_STUDIO_TOOLS_DIR,
+    envToolsDir ? join(envToolsDir, scopedSubdir) : undefined,
+    envToolsDir,
     packaged ? join(packaged, 'media-tools') : undefined,
-    join(process.cwd(), 'resources', 'media-tools'),
+    join(devToolsDir, scopedSubdir),
+    devToolsDir,
     ...(!packaged ? (process.env.PATH ?? '').split(delimiter) : []),
   ].filter(Boolean) as string[];
   const found = candidates.map((dir) => join(dir.replace(/^"|"$/g, ''), filename)).find(existsSync);

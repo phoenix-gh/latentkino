@@ -362,4 +362,31 @@ describe('desktop dialog lifecycle', () => {
     fixture.window.emit('closed');
     await expect(selected).resolves.toBeNull();
   });
+
+  it('checks active tasks for update leave confirmation without prematurely closing the window', async () => {
+    const request = vi.fn((method: string) => {
+      if (method === '_system.activeTasks') {
+        return Promise.resolve({ ok: true, value: { activeJobs: 2, activeMediaTools: 1 } });
+      }
+      return Promise.resolve({ ok: true, value: { pending: false } });
+    });
+    const fixture = setup(request);
+    const closed = vi.fn();
+    fixture.window.on('closed', closed);
+    await fixture.invoke('ready');
+
+    const updateConfirm = fixture.controller.confirmLeaveForUpdate();
+    const dialogRequest = await fixture.nextRequest();
+    expect(dialogRequest).toMatchObject({
+      type: 'leave',
+      action: 'close',
+      reason: 'update',
+      cloudPending: false,
+      activeJobsCount: 2,
+      activeMediaToolsCount: 1,
+    });
+    await fixture.invoke('respond', { id: dialogRequest.id, value: true });
+    await expect(updateConfirm).resolves.toBe(true);
+    expect(closed).not.toHaveBeenCalled();
+  });
 });

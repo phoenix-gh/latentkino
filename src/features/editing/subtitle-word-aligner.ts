@@ -27,12 +27,20 @@ async function alignmentPreset(modelPath: string): Promise<string | undefined> {
 }
 
 function whisperCliPath(): string {
+  const binaryName = process.platform === 'win32' ? 'whisper-cli.exe' : 'whisper-cli';
+  const platformName =
+    process.platform === 'win32' ? 'win' : process.platform === 'darwin' ? 'mac' : process.platform;
+  const scopedSubdir = `${platformName}-${process.arch}`;
   const packaged = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-  const toolDirectory =
-    packaged && existsSync(join(packaged, 'speech', 'whisper'))
-      ? join(packaged, 'speech', 'whisper')
-      : join(process.cwd(), 'resources', 'speech', 'whisper');
-  return join(toolDirectory, 'whisper-cli.exe');
+  const devDirectory = join(process.cwd(), 'resources', 'speech', 'whisper');
+  const candidates = [
+    packaged ? join(packaged, 'speech', 'whisper') : undefined,
+    join(devDirectory, scopedSubdir),
+    devDirectory,
+  ].filter(Boolean) as string[];
+  const matchedDirectory =
+    candidates.find((directory) => existsSync(join(directory, binaryName))) ?? devDirectory;
+  return join(matchedDirectory, binaryName);
 }
 
 async function runWhisperCli(

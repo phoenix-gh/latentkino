@@ -76,6 +76,7 @@ port.on('message', async ({ data }: any) => {
       value = true;
     } else if (method === '_editing.releaseWorkspaceDrafts')
       value = await app.releaseWorkspaceDrafts();
+    else if (method === '_system.activeTasks') value = app.activeTasksSummary();
     else if (method === '_files.resolve') value = app.resolveFile(input.id);
     else {
       if (!isAllowedMethod(method)) throw new StudioError('INVALID_COMMAND', '不支持的操作。');

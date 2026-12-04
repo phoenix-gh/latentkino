@@ -18,8 +18,11 @@ export type DesktopDialogRequest = {
   id: string;
   type: 'leave';
   action: 'close' | 'reload';
+  reason?: 'default' | 'update';
   cloudPending: boolean;
   cloudUnknown: boolean;
+  activeJobsCount?: number;
+  activeMediaToolsCount?: number;
 };
 
 export interface DesktopApi {

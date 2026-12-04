@@ -18,6 +18,25 @@ api.agentConnection = {
   get: () => ipcRenderer.invoke('studio:agent-connection', 'get'),
   resetToken: () => ipcRenderer.invoke('studio:agent-connection', 'resetToken'),
 };
+api.updater = {
+  getState: () => ipcRenderer.invoke('studio:updater', 'getState'),
+  setAutoCheck: (enabled: boolean) =>
+    ipcRenderer.invoke('studio:updater', 'setAutoCheck', { enabled }),
+  check: () => ipcRenderer.invoke('studio:updater', 'check'),
+  download: () => ipcRenderer.invoke('studio:updater', 'download'),
+  cancelDownload: () => ipcRenderer.invoke('studio:updater', 'cancelDownload'),
+  skipVersion: (version: string) =>
+    ipcRenderer.invoke('studio:updater', 'skipVersion', { version }),
+  setInstallOnQuit: (enabled: boolean) =>
+    ipcRenderer.invoke('studio:updater', 'setInstallOnQuit', { enabled }),
+  installNow: () => ipcRenderer.invoke('studio:updater', 'installNow'),
+  revealDownloaded: () => ipcRenderer.invoke('studio:updater', 'revealDownloaded'),
+  subscribe: (listener: (snapshot: unknown) => void) => {
+    const receive = (_: unknown, snapshot: unknown) => listener(snapshot);
+    ipcRenderer.on('studio:updater-event', receive);
+    return () => ipcRenderer.removeListener('studio:updater-event', receive);
+  },
+};
 api.renderGraphicMotion = (input: unknown) =>
   ipcRenderer.invoke('studio:render-graphic-motion', input);
 api.desktop = {

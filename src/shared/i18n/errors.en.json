@@ -857,5 +857,19 @@
   "请选择可用的提示词写法。": "Choose an available prompt format.",
   "工作流已删除，请重新创建。": "The workflow was deleted. Create it again.",
   "工作流已更新，请重新打开后编辑。": "The workflow changed. Reopen it before editing.",
-  "请检查依赖模型的分类和文件名。": "Check dependency model categories and filenames."
+  "请检查依赖模型的分类和文件名。": "Check dependency model categories and filenames.",
+  "系统凭据加密暂不可用，请重新登录系统后再试。": "System credential encryption is unavailable. Sign in again and retry.",
+  "系统钥匙串加密暂不可用，请解锁 macOS 登录钥匙串后再试。": "Keychain encryption is unavailable. Unlock the macOS login keychain and retry.",
+  "无法读取系统钥匙串中的加密凭据。请重新打开 LatentKino，并在 macOS 钥匙串提示中输入登录密码后选择「始终允许」。": "Could not read encrypted credentials from macOS Keychain. Reopen LatentKino, enter your login password at the Keychain prompt, and choose Always Allow.",
+  "不支持的更新操作。": "Unsupported updater operation.",
+  "更新服务尚未初始化。": "Updater service has not been initialized.",
+  "此版本尚未配置更新验证公钥，暂时无法检查更新。": "Update verification public keys are not configured for this build.",
+  "更新清单安全校验失败，已拒绝本次更新。": "Update manifest signature verification failed. This update was rejected.",
+  "更新源缺少安全签名文件，已拒绝本次更新。": "The update source is missing its signature file. This update was rejected.",
+  "未找到适配当前系统架构的安装包。": "No installer matching the current platform and architecture was found.",
+  "检查更新失败，请检查网络连接后重试。": "Could not check for updates. Check your network connection and retry.",
+  "安装包完整性校验失败，请重新下载。": "Installer integrity verification failed. Download the update again.",
+  "远端更新版本发生变化，请重新检查更新。": "The remote release version changed. Check for updates again.",
+  "下载更新失败，请检查网络连接后重试。": "Could not download the update. Check your network connection and retry.",
+  "启动安装程序失败，请稍后重试或手动打开安装包。": "Could not launch the installer. Retry later or open the installer manually."
 }

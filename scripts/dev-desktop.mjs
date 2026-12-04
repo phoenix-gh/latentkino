@@ -15,7 +15,7 @@ const configurationFiles = new Set([
   'vite.preload.config.mts',
   'vite.runner.config.mts',
   'vite.renderer.config.ts',
-  'forge.config.cjs',
+  'electron-builder.config.cjs',
 ]);
 
 /** 开发入口只创建一组服务；外部重启命令和构建变更都通过同一正常退出流程。 */

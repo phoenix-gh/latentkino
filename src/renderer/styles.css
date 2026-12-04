@@ -374,6 +374,14 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  .sidebar-update-dot {
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 999px;
+    margin-left: auto;
+    flex-shrink: 0;
+    background: var(--primary);
+  }
   .main-workspace {
     background: var(--background);
     padding: 28px 32px 32px;

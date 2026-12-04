@@ -700,3 +700,217 @@
   gap: 8px;
   margin-block: 8px 12px;
 }
+
+.settings-about-identity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settings-about-meta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 4px 0;
+}
+
+.settings-about-meta dt {
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.settings-about-meta dd {
+  margin: 0;
+  font-size: 13px;
+}
+
+.settings-about-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  inline-size: max-content;
+}
+
+.settings-about-toggle input[type='checkbox'],
+.update-install-on-quit input[type='checkbox'] {
+  inline-size: 16px;
+  block-size: 16px;
+  flex: 0 0 16px;
+}
+
+.settings-update-status-card {
+  min-height: 156px;
+}
+
+.settings-update-details {
+  display: grid;
+  gap: 12px;
+}
+
+.settings-update-version-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.settings-update-version-row > span {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.settings-update-notes-preview {
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.settings-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.update-dialog-body {
+  min-width: 0;
+}
+
+.update-dialog-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.update-dialog-date {
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.update-dialog-notes {
+  max-height: 240px;
+  overflow-y: auto;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--muted);
+}
+
+.update-notes-body {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.update-notes-body h4 {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.update-notes-body p {
+  margin: 0;
+}
+
+.update-notes-body ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.update-notes-empty {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.update-progress-box {
+  display: grid;
+  gap: 6px;
+}
+
+.update-progress-bar {
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.update-progress-fill {
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.15s ease-out;
+}
+
+.update-progress-text {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.update-error-box {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.update-error-box p {
+  margin: 0;
+  color: var(--destructive);
+}
+
+.update-error-box details {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.update-error-box pre {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+}
+
+.update-install-on-quit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  inline-size: max-content;
+}
+
+.update-platform-hint {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.update-dialog-actions {
+  margin-top: 14px;
+}
+
+
+@media (max-width: 760px) {
+  .settings-about-meta {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

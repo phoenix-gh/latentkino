@@ -2,6 +2,7 @@ import type { Routes } from '../runner/router';
 import type { Result } from './domain';
 import type { DesktopApi } from './desktop-dialogs';
 import type { AgentConnectionApi } from './agent-connection';
+import type { UpdaterApi } from './updater';
 import type { GraphicImage } from '../features/editing/graphics';
 import type { GraphicMotion } from '../features/editing/graphic-motion';
 type Facade<T> = {
@@ -13,6 +14,7 @@ export type StudioApi = Facade<Routes> & {
   subscribe(listener: (event: any) => void): () => void;
   desktop: DesktopApi;
   agentConnection: AgentConnectionApi;
+  updater: UpdaterApi;
   renderGraphicMotion(input: {
     videoId: string;
     motion: GraphicMotion;

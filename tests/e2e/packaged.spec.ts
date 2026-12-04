@@ -5,8 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 test('packaged Windows application keeps projects across restart without development PATH', async () => {
   const executablePath =
-    process.env.MK_STUDIO_TEST_EXE ??
-    join(process.cwd(), 'out/LatentKino-win32-x64/latentkino.exe');
+    process.env.MK_STUDIO_TEST_EXE ?? join(process.cwd(), 'out/win-unpacked/LatentKino.exe');
   test.skip(!process.env.MK_STUDIO_PACKAGED, 'Run explicitly after packaging');
   expect(existsSync(executablePath)).toBe(true);
   const data = mkdtempSync(join(tmpdir(), 'mk-installed-')),

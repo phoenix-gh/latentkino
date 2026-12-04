@@ -69,7 +69,7 @@ import { ImageApiConcurrencyTracker } from '../features/jobs/image-api-concurren
 import { HistoryService } from '../features/history/service';
 import { MediaService } from '../features/media/service';
 import { CompositionService } from '../features/media/composition-service';
-import { stopMediaTools } from '../features/media/process';
+import { activeMediaToolCount, stopMediaTools } from '../features/media/process';
 import { H3ToolService } from '../features/h3-tool/service';
 import { ToolStoryboardService } from '../features/h3-tool/storyboard-service';
 import { VideoRecordService } from '../features/video-records/service';
@@ -1287,6 +1287,10 @@ export function createRouter(
   return {
     routes,
     releaseWorkspaceDrafts: () => editing.releaseWorkspaceDrafts(),
+    activeTasksSummary: () => ({
+      activeJobs: jobs.list({ scope: 'active', limit: 1 }).total,
+      activeMediaTools: activeMediaToolCount(),
+    }),
     resolveFile: (fileId: string) => ({
       path: assets.media.resolve(fileId),
       file: db.require<any>('file', fileId),

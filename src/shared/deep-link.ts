@@ -23,12 +23,15 @@ export function normalizeWebHubUrl(raw: string): string | null {
   return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
 }
 
-/** 解析 mkstudio://import-workflow?slug=xxx(&source=https://...) 协议地址。 */
+const SUPPORTED_PROTOCOLS = new Set(['mkstudio:', 'latentkino:']);
+
+/** 解析 mkstudio:// 或 latentkino:// 深链协议（例如一键导入工作流）。 */
 export function parseDeepLinkUrl(rawUrl: string): StudioDeepLink | null {
   const trimmed = rawUrl.trim();
-  if (!trimmed.toLowerCase().startsWith('mkstudio://')) return null;
+  const lowered = trimmed.toLowerCase();
+  if (!lowered.startsWith('mkstudio://') && !lowered.startsWith('latentkino://')) return null;
   const parsed = URL.parse(trimmed);
-  if (!parsed || parsed.protocol !== 'mkstudio:') return null;
+  if (!parsed || !SUPPORTED_PROTOCOLS.has(parsed.protocol)) return null;
 
   const action = (parsed.hostname || parsed.pathname.replace(/^\/+/, '')).toLowerCase();
   if (action !== 'import-workflow') return null;

@@ -8,6 +8,7 @@ import {
   Captions,
   HardDrive,
   Image,
+  Info,
   MessageSquareText,
   Palette,
   Video,
@@ -27,6 +28,7 @@ import { GenerationDefaults } from './GenerationDefaults';
 import { H3PromptSettings } from './H3PromptSettings';
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { AgentConnectionSettings } from './AgentConnectionSettings';
+import { AboutUpdateSettings } from './AboutUpdateSettings';
 import './settings.css';
 
 const SETTINGS_CATEGORIES = [
@@ -39,6 +41,7 @@ const SETTINGS_CATEGORIES = [
   { key: 'subtitles', label: '字幕识别', icon: Captions },
   { key: 'storage', label: '存储', icon: HardDrive },
   { key: 'agent', label: '外部 Agent', icon: Bot },
+  { key: 'about', label: '关于与更新', icon: Info },
 ] as const;
 
 type SettingsPageProps = ViewProps & {
@@ -175,6 +178,9 @@ export function SettingsPage({
           </TabsContent>
           <TabsContent value="agent" className="settings-panel">
             <AgentConnectionSettings onNotice={showNotice} {...view} />
+          </TabsContent>
+          <TabsContent value="about" className="settings-panel">
+            <AboutUpdateSettings onNotice={showNotice} />
           </TabsContent>
         </div>
       </Tabs>
