@@ -176,7 +176,7 @@ codesign --force --sign - "${BUNDLE_DIR}/ffmpeg"
 codesign --force --sign - "${BUNDLE_DIR}/ffprobe"
 
 echo "Checking for any leaked non-system library paths..."
-BAD_REFS="$(otool -L "${BUNDLE_DIR}/ffmpeg" "${BUNDLE_DIR}/ffprobe" "${BUNDLE_DIR}"/*.dylib | grep -E '(/opt/homebrew|/usr/local|/tmp/|/var/folders)' || true)"
+BAD_REFS="$(otool -L "${BUNDLE_DIR}/ffmpeg" "${BUNDLE_DIR}/ffprobe" "${BUNDLE_DIR}"/*.dylib | grep -E '^[[:space:]]+' | grep -E '(/opt/homebrew|/usr/local|/tmp/|/var/folders)' || true)"
 if [[ -n "$BAD_REFS" ]]; then
   echo "ERROR: Found non-relocated dynamic library references:" >&2
   echo "$BAD_REFS" >&2
