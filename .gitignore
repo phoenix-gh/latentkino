@@ -27,7 +27,5 @@ release-signing-key*
 *.sqlite*
 .env*
 !\.env.example
-# 文档目录中的生成物与过程材料：E2E 截图、开发过程计划/设计稿、调研资料
-docs/verification/screenshots/
-docs/superpowers/
-docs/research/
+# 本地私有文档目录（不随仓库公开）
+docs/
