@@ -58,11 +58,13 @@ jobs:
             resources/speech/whisper/win-x64
           key: win-native-tools-v1-ffmpeg8.1.1-whisper1.8.2-x64
 
-      - name: Prepare Windows FFmpeg & Whisper tools
+      - name: Prepare Windows FFmpeg (shared)
         if: steps.cache-win-tools.outputs.cache-hit != 'true'
-        run: |
-          node scripts/prepare-media-tools.cjs --download-shared
-          node scripts/prepare-whisper-tools.cjs --download --target win-x64
+        run: node scripts/prepare-media-tools.cjs --download-shared
+
+      - name: Prepare Windows Whisper CLI
+        if: steps.cache-win-tools.outputs.cache-hit != 'true'
+        run: node scripts/prepare-whisper-tools.cjs --download --target win-x64
 
       - name: Inject optional Colab OAuth config
         shell: pwsh

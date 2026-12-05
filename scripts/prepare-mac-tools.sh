@@ -20,7 +20,8 @@ esac
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/latentkino-mac-tools.XXXXXX")"
+TMP_BASE="${TMPDIR:-/tmp}"
+WORK_DIR="$(mktemp -d "${TMP_BASE%/}/latentkino-mac-tools.XXXXXX")"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 WHISPER_VERSION="1.8.2"
@@ -127,7 +128,13 @@ FFMPEG_SRC="${WORK_DIR}/src/ffmpeg-${FFMPEG_VERSION}"
     --disable-static \
     --disable-doc \
     --disable-ffplay \
-    --disable-autodetect \
+    --disable-sdl2 \
+    --disable-xlib \
+    --disable-libxcb \
+    --disable-vaapi \
+    --disable-vdpau \
+    --disable-lzma \
+    --disable-securetransport \
     --enable-pthreads \
     --enable-zlib \
     --enable-bzlib \

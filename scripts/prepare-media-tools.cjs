@@ -99,15 +99,10 @@ async function downloadAndExtractWinShared() {
   }
   fs.writeFileSync(zipPath, buffer);
   fs.mkdirSync(extractDir, { recursive: true });
-  cp.execFileSync(
-    'powershell',
-    [
-      '-NoProfile',
-      '-Command',
-      `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`,
-    ],
-    { windowsHide: true, stdio: 'inherit' },
-  );
+  cp.execFileSync('tar', ['-xf', zipPath, '-C', extractDir], {
+    windowsHide: true,
+    stdio: 'inherit',
+  });
   const topEntries = fs
     .readdirSync(extractDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory());

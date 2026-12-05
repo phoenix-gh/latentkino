@@ -39,6 +39,18 @@ function sha256Buffer(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
 }
 
+function findDirectoryContaining(rootDir, targetFileName) {
+  if (fs.existsSync(path.join(rootDir, targetFileName))) {
+    return rootDir;
+  }
+  for (const entry of fs.readdirSync(rootDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const found = findDirectoryContaining(path.join(rootDir, entry.name), targetFileName);
+    if (found) return found;
+  }
+  return '';
+}
+
 async function downloadAndExtractArchive() {
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'latentkino-whisper-'));
   const zipPath = path.join(tempRoot, 'whisper-bin-x64.zip');
@@ -57,19 +69,17 @@ async function downloadAndExtractArchive() {
   }
   fs.writeFileSync(zipPath, buffer);
   fs.mkdirSync(extractDir, { recursive: true });
-  cp.execFileSync(
-    'powershell',
-    [
-      '-NoProfile',
-      '-Command',
-      `Expand-Archive -LiteralPath '${zipPath.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`,
-    ],
-    { windowsHide: true, stdio: 'inherit' },
-  );
-  const releaseDir = path.join(extractDir, 'Release');
+  cp.execFileSync('tar', ['-xf', zipPath, '-C', extractDir], {
+    windowsHide: true,
+    stdio: 'inherit',
+  });
+  const matchedDir = findDirectoryContaining(extractDir, 'whisper-cli.exe');
+  if (!matchedDir) {
+    throw new Error(`解压后的 Whisper 发行包中未找到 whisper-cli.exe：${extractDir}`);
+  }
   return {
     tempRoot,
-    sourceDirectory: fs.existsSync(releaseDir) ? releaseDir : extractDir,
+    sourceDirectory: matchedDir,
   };
 }
 
