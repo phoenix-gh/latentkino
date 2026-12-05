@@ -25,7 +25,12 @@ import { createUpdaterService } from './main/updater';
 import { backupDatabaseBeforeUpdate } from './main/database-backup';
 import { parsePublicKeyList } from './main/updater-verify';
 import type { UpdateMode } from './shared/updater';
-import { extractDeepLinkFromArgv, parseDeepLinkUrl, type StudioDeepLink } from './shared/deep-link';
+import {
+  extractDeepLinkFromArgv,
+  normalizeWebHubUrl,
+  parseDeepLinkUrl,
+  type StudioDeepLink,
+} from './shared/deep-link';
 import {
   formatInterfaceText,
   resolveInterfaceLanguage,
@@ -81,6 +86,16 @@ function dispatchDeepLink(link: StudioDeepLink) {
     if (window.isMinimized()) window.restore();
     window.show();
     window.focus();
+    if (link.kind === 'auth') {
+      window.webContents.send('studio:event', {
+        type: 'account.authCallback',
+        code: link.code,
+        token: link.token,
+        email: link.email,
+        sourceUrl: link.sourceUrl,
+      });
+      return;
+    }
     window.webContents.send('studio:event', {
       type: 'hub.importWorkflow',
       slug: link.slug,
@@ -518,6 +533,15 @@ const startup = app
           return { ok: false, error: { code: 'INVALID_URL', message: '无效的 ComfyUI 地址。' } };
         await shell.openExternal(url.href);
         return { ok: true, value: { opened: true } };
+      }
+      if (method === 'account.openWeb') {
+        const result = await host!.request(method, input);
+        if (!result.ok) return result;
+        const rawUrl = typeof result.value?.url === 'string' ? result.value.url : '';
+        if (!normalizeWebHubUrl(rawUrl))
+          return { ok: false, error: { code: 'INVALID_URL', message: '无效的官网地址。' } };
+        await shell.openExternal(rawUrl);
+        return { ok: true, value: { opened: true, url: rawUrl } };
       }
       if (method === 'images.uploadReferences') {
         const selection = await desktopDialogs!.chooseFiles({

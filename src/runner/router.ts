@@ -74,6 +74,7 @@ import { H3ToolService } from '../features/h3-tool/service';
 import { ToolStoryboardService } from '../features/h3-tool/storyboard-service';
 import { VideoRecordService } from '../features/video-records/service';
 import { FavoritesService } from '../features/favorites/service';
+import { StudioAccountService, type AccountWebPage } from '../features/account/service';
 import { AgentToolboxService } from '../features/agent/toolbox-service';
 import { AgentDraftService } from '../features/agent/draft-service';
 import { AgentTemplateService } from '../features/agent/template-service';
@@ -99,6 +100,7 @@ export function createRouter(
   const settings = new SettingsService(db, mediaRoot, secrets, () => colab.endpoint());
   const cloud = new CloudService(db, settings, secrets, notify);
   const runningHub = new RunningHubService(db, secrets, notify);
+  const account = new StudioAccountService(db, secrets, notify);
   // 旧版的已移除配置不再作为回收站保留，已有任务仍使用各自的生成快照。
   db.transaction(() => {
     for (const workflow of db.list<Workflow>('workflow')) {
@@ -1282,6 +1284,15 @@ export function createRouter(
         notify({ type: 'cloud.updated' });
         return result;
       },
+    },
+    account: {
+      status: () => account.status(),
+      authorize: (input: { code?: string; token?: string; sourceUrl?: string }) =>
+        account.authorize(input),
+      refresh: () => account.refresh(),
+      logout: () => account.logout(),
+      openWeb: (input: { page: AccountWebPage; locale?: 'zh' | 'en' }) =>
+        account.buildWebUrl(input.page, input.locale),
     },
   };
   return {

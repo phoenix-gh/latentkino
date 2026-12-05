@@ -106,6 +106,7 @@ export default function App() {
     });
   }, [updaterState]);
   const [comfyInitialTab, setComfyInitialTab] = useState('comfy');
+  const [settingsInitialTab, setSettingsInitialTab] = useState('llm');
   const [pendingHubImport, setPendingHubImport] = useState<PendingHubWorkflowImport>();
   const [projects, setProjects] = useState<Project[]>([]),
     [projectId, setProjectId] = useState(''),
@@ -263,7 +264,9 @@ export default function App() {
       if (
         event.type === 'authoring.progress' ||
         event.type === 'editing.renderProgress' ||
-        event.type === 'asset.draft.updated'
+        event.type === 'asset.draft.updated' ||
+        event.type === 'account.changed' ||
+        event.type === 'account.authCallback'
       )
         return;
       void refresh().catch(showError);
@@ -297,6 +300,29 @@ export default function App() {
           setPendingHubImport(nextImport);
           setPage('comfy');
         });
+        return;
+      }
+      if (event?.type === 'account.authCallback') {
+        const code = typeof event.code === 'string' ? event.code : undefined;
+        const token = typeof event.token === 'string' ? event.token : undefined;
+        const sourceUrl = typeof event.sourceUrl === 'string' ? event.sourceUrl : undefined;
+        if (!code && !token) return;
+        void unwrap(window.studio.account.authorize({ code, token, sourceUrl }))
+          .then((status) => {
+            const label = status.user?.nickname || status.user?.email || '';
+            notify.success(
+              label ? uiText('已登录官网账号：{0}', label) : uiText('官网账号授权成功。'),
+            );
+            navigate(() => {
+              setSettingsInitialTab('account');
+              setPage('settings');
+            });
+          })
+          .catch((error) => {
+            notify.error(error instanceof Error ? error.message : uiText('官网账号授权失败。'), {
+              duration: 6500,
+            });
+          });
       }
     });
   }, []);
@@ -756,6 +782,7 @@ export default function App() {
 
         {page === 'settings' && settings && (
           <SettingsPage
+            initialTab={settingsInitialTab}
             settings={settings}
             setGuard={(fn) => {
               guard.current = fn;

@@ -908,6 +908,47 @@
   margin-top: 14px;
 }
 
+.settings-account-manual {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.settings-account-manual input {
+  flex: 1;
+  min-width: 0;
+}
+
+.settings-account-entitlements {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+
+.settings-account-entitlements li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--muted);
+}
+
+.settings-account-entitlements li.is-excluded {
+  color: var(--muted-foreground);
+  opacity: 0.72;
+}
+
+.settings-account-entitlements li small {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  flex-shrink: 0;
+}
 
 @media (max-width: 760px) {
   .settings-about-meta {

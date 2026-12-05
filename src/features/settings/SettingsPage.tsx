@@ -11,6 +11,7 @@ import {
   Info,
   MessageSquareText,
   Palette,
+  UserRound,
   Video,
 } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs';
@@ -29,9 +30,11 @@ import { H3PromptSettings } from './H3PromptSettings';
 import { SpeechGenerationSettings } from './SpeechGenerationSettings';
 import { AgentConnectionSettings } from './AgentConnectionSettings';
 import { AboutUpdateSettings } from './AboutUpdateSettings';
+import { AccountSettings } from './AccountSettings';
 import './settings.css';
 
 const SETTINGS_CATEGORIES = [
+  { key: 'account', label: '账号与订阅', icon: UserRound },
   { key: 'llm', label: 'LLM 提供商', icon: BrainCircuit },
   { key: 'images', label: '图片生成', icon: Image },
   { key: 'videos', label: '视频生成', icon: Video },
@@ -69,6 +72,15 @@ export function SettingsPage({
     if (initialTab === 'h3') return 'prompts';
     return SETTINGS_CATEGORIES.some((category) => category.key === initialTab) ? initialTab : 'llm';
   });
+  useEffect(() => {
+    const resolved =
+      initialTab === 'h3'
+        ? 'prompts'
+        : SETTINGS_CATEGORIES.some((category) => category.key === initialTab)
+          ? initialTab
+          : 'llm';
+    setSelectedTab(resolved);
+  }, [initialTab]);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [notice, setNotice] = useState({ message: '', sequence: 0 });
   const navigationCallbacks = useRef({ setGuard, onDirtyChange });
@@ -130,6 +142,9 @@ export function SettingsPage({
           ))}
         </TabsList>
         <div className="settings-content">
+          <TabsContent value="account" className="settings-panel">
+            <AccountSettings onNotice={showNotice} />
+          </TabsContent>
           <TabsContent value="llm" className="settings-panel">
             <ProviderSettings settings={settings} onNotice={showNotice} {...view} />
           </TabsContent>

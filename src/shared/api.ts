@@ -307,6 +307,7 @@ export const API_METHODS = {
     'fetchWorkflow',
     'applyWorkflowDependencies',
   ],
+  account: ['status', 'authorize', 'refresh', 'logout', 'openWeb'],
   authoring: [
     'cancel',
     'generateImageCreationStage',
