@@ -1,15 +1,19 @@
 """仙宫云 ComfyUI 的 SSH 远端任务脚本。零第三方依赖，结果通过标准输出 JSON 返回。"""
 import concurrent.futures
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import http.client
+import ipaddress
 import json
 import os
 from pathlib import Path
 import re
 import shutil
 import signal
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -61,6 +65,16 @@ SAFE_ENV_KEYS = {
 }
 RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
 USER_AGENT = "MK-Video-Studio/1.0"
+# 仙宫云官方文档指定的内网 HuggingFace 加速域名（仅容器实例内网可达，使用 HTTP）。
+XIANGONG_HF_MIRROR = "http://hf.x-gpu.com"
+XIANGONG_INTERNAL_DOMAIN = "x-gpu.com"
+HF_SOURCE_HOSTS = {"huggingface.co", "www.huggingface.co", "hf-mirror.com"}
+INVALID_BINARY_CONTENT_TYPES = {"text/html", "application/xhtml+xml", "application/json"}
+DISK_FULL_ERRNOS = {
+    code for code in (errno.ENOSPC, getattr(errno, "EDQUOT", None)) if code is not None
+}
+MULTIPART_THRESHOLD_BYTES = 32 * 1024**2
+MULTIPART_MIN_PART_BYTES = 16 * 1024**2
 
 
 def ensure_local_dir():
@@ -641,15 +655,103 @@ def check_models(env, dependencies):
     return {"existing": existing, "missing": missing}
 
 
-def resolve_download_url(url):
+class LocalDownloadError(Exception):
+    """本地落盘异常（如磁盘空间不足），不应重试或回退到其他下载源。"""
+
+
+def is_xiangong_internal_host(host):
+    normalized = (host or "").strip().lower().rstrip(".")
+    if not normalized:
+        return False
+    if normalized == XIANGONG_INTERNAL_DOMAIN or normalized.endswith("." + XIANGONG_INTERNAL_DOMAIN):
+        return True
+    try:
+        address = ipaddress.ip_address(normalized)
+        # 内网镜像可能 302 跳转到机房私有 IP 缓存节点；放行非回环私有地址，不影响本机回环测试。
+        return (address.is_private or address.is_link_local) and not address.is_loopback
+    except ValueError:
+        return False
+
+
+class XiangongProxyHandler(urllib.request.ProxyHandler):
+    """仙宫云内网镜像直连，避免容器里启用的外网代理拦截 hf.x-gpu.com 请求。"""
+
+    def proxy_open(self, req, proxy, type):
+        host = urllib.parse.urlsplit(req.full_url).hostname
+        if is_xiangong_internal_host(host):
+            return None
+        return super().proxy_open(req, proxy, type)
+
+
+def canonical_url_key(target_url):
+    parts = urllib.parse.urlsplit(target_url)
+    return urllib.parse.urlunsplit(
+        (parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, parts.fragment)
+    )
+
+
+def rewrite_url_origin(parsed_url, target_base):
+    target = urllib.parse.urlsplit((target_base or "").strip().rstrip("/"))
+    if target.scheme.lower() not in {"http", "https"} or not target.netloc:
+        return None
+    base_path = target.path.rstrip("/")
+    return urllib.parse.urlunsplit(
+        (
+            target.scheme.lower(),
+            target.netloc,
+            base_path + parsed_url.path,
+            parsed_url.query,
+            parsed_url.fragment,
+        )
+    )
+
+
+def resolve_download_candidates(url):
+    """为 HuggingFace 模型构造下载候选链：优先仙宫云内网加速源，失败依次回退环境镜像与原始源。"""
+    parsed = urllib.parse.urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    is_hf_url = (
+        parsed.scheme.lower() in {"http", "https"}
+        and host in HF_SOURCE_HOSTS
+        and parsed.port is None
+        and not parsed.username
+        and not parsed.password
+        and parsed.path.startswith("/")
+    )
+    if not is_hf_url:
+        return [{"url": url, "label": "原始源", "accelerated": False}]
+
+    original_key = canonical_url_key(url)
+    candidates = []
+    seen = set()
+
+    def add_candidate(candidate_url, label, accelerated):
+        if not candidate_url:
+            return
+        key = canonical_url_key(candidate_url)
+        if key in seen:
+            return
+        seen.add(key)
+        candidates.append({"url": candidate_url, "label": label, "accelerated": accelerated})
+
     hf_endpoint = os.environ.get("HF_ENDPOINT", "").strip().rstrip("/")
-    if (
-        hf_endpoint
-        and re.match(r"^https?://", hf_endpoint, flags=re.I)
-        and re.match(r"^https://huggingface\.co/", url, flags=re.I)
-    ):
-        return re.sub(r"^https://huggingface\.co", hf_endpoint, url, count=1, flags=re.I)
-    return url
+    env_url = rewrite_url_origin(parsed, hf_endpoint) if hf_endpoint else None
+    env_host = urllib.parse.urlsplit(env_url).hostname if env_url else None
+    env_is_original = env_url is not None and canonical_url_key(env_url) == original_key
+    xiangong_url = rewrite_url_origin(parsed, XIANGONG_HF_MIRROR)
+
+    # 若容器显式配置了仙宫云内网 HF_ENDPOINT（*.x-gpu.com），优先使用它；
+    # 否则优先官方文档指定的 http://hf.x-gpu.com，再回退环境镜像和原始源。
+    if env_url and not env_is_original and is_xiangong_internal_host(env_host):
+        add_candidate(env_url, "仙宫云加速源", True)
+        add_candidate(xiangong_url, "仙宫云加速源", True)
+    else:
+        add_candidate(xiangong_url, "仙宫云加速源", True)
+        if env_url and not env_is_original:
+            add_candidate(env_url, "环境镜像源", True)
+
+    add_candidate(url, "原始源", False)
+    return candidates
 
 
 def open_url(url, headers, timeout=120):
@@ -658,84 +760,121 @@ def open_url(url, headers, timeout=120):
         headers={"User-Agent": USER_AGENT, **headers},
         method="GET",
     )
-    return urllib.request.urlopen(request, timeout=timeout)
+    opener = urllib.request.build_opener(XiangongProxyHandler())
+    return opener.open(request, timeout=timeout)
 
 
-def download_bytes(url, partial):
-    """使用标准库按 Range 分片并发下载，支持断点续传和退避重试。"""
-    effective_url = resolve_download_url(url)
+def validate_binary_response(response, partial):
+    content_type = (response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+    if (
+        content_type in INVALID_BINARY_CONTENT_TYPES
+        and partial.suffix.lower() not in {".html", ".htm", ".json"}
+    ):
+        raise ValueError(f"响应类型异常（{content_type}）")
+
+
+def is_fast_fail_network_error(error):
+    reason = error.reason if isinstance(error, urllib.error.URLError) else error
+    if isinstance(reason, (socket.gaierror, ConnectionRefusedError, ssl.SSLError)):
+        return True
+    if isinstance(reason, OSError) and reason.errno in {
+        errno.ENETUNREACH,
+        errno.EHOSTUNREACH,
+        errno.ECONNREFUSED,
+    }:
+        return True
+    return False
+
+
+def check_local_write_error(error):
+    if isinstance(error, OSError) and error.errno in DISK_FULL_ERRNOS:
+        raise LocalDownloadError("实例磁盘空间不足，请清理空间或扩容后再试。") from error
+
+
+def describe_download_error(error):
+    if isinstance(error, (ValueError, LocalDownloadError)):
+        return str(error)
+    if isinstance(error, urllib.error.HTTPError):
+        return f"HTTP {error.code}"
+    if isinstance(error, urllib.error.URLError):
+        reason = error.reason
+        if isinstance(reason, socket.gaierror):
+            return "域名无法解析"
+        if isinstance(reason, ConnectionRefusedError):
+            return "连接被拒绝"
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            return "连接超时"
+        if isinstance(reason, ssl.SSLError):
+            return "TLS 握手失败"
+        if isinstance(reason, OSError) and reason.errno in {errno.ENETUNREACH, errno.EHOSTUNREACH}:
+            return "网络不可达"
+        return "网络连接失败"
+    if isinstance(error, (TimeoutError, socket.timeout)):
+        return "连接超时"
+    if isinstance(error, ConnectionRefusedError):
+        return "连接被拒绝"
+    if isinstance(error, http.client.HTTPException):
+        return "HTTP 响应异常"
+    if isinstance(error, OSError):
+        return "连接中断"
+    return type(error).__name__
+
+
+def download_from_candidate(url, partial, source_label, has_fallback):
+    """从单个下载源拉取文件，支持 1 字节 Range 探测、单流兼容、分片并发与快速失败。"""
     base_headers = {"Accept-Encoding": "identity"}
     started = time.monotonic()
     last_report = started
     received = 0
     length = 0
     guard = threading.Lock()
+    abort_event = threading.Event()
+
+    # 有回退源时缩短探测超时和重试次数，避免镜像异常时长时间卡死才切回原始源。
+    probe_timeout = 30 if has_fallback else 120
+    range_timeout = 60 if has_fallback else 120
+    probe_attempts = 2 if has_fallback else 5
+    range_attempts = 3 if has_fallback else 6
+    max_probe_delay = 4 if has_fallback else 20
+    max_range_delay = 8 if has_fallback else 30
 
     def copy_stream(response, target):
         nonlocal received, last_report
         count = 0
         while True:
+            if abort_event.is_set():
+                raise OSError("下载已中止。")
             block = response.read(4 * 1024 * 1024)
             if not block:
                 break
-            target.write(block)
+            try:
+                target.write(block)
+            except OSError as error:
+                check_local_write_error(error)
+                raise
             count += len(block)
             with guard:
                 received += len(block)
                 now = time.monotonic()
                 if now - last_report >= 3:
-                    progress(transfer_message("下载 " + partial.name, received, length, started))
+                    progress(
+                        transfer_message(
+                            f"下载 {partial.name}（{source_label}）",
+                            received,
+                            length,
+                            started,
+                        )
+                    )
                     last_report = now
         return count
 
-    def transfer_range(interval):
-        first, last = interval
-        cursor = first
-        max_attempts = 6
-        for attempt in range(1, max_attempts + 1):
+    def download_single_stream():
+        nonlocal length, received
+        for attempt in range(1, probe_attempts + 1):
             try:
-                with open_url(
-                    effective_url,
-                    {**base_headers, "Range": f"bytes={cursor}-{last}"},
-                    timeout=120,
-                ) as response:
-                    status = getattr(response, "status", 200)
-                    content_range = response.headers.get("Content-Range")
-                    if status != 206 or content_range != f"bytes {cursor}-{last}/{length}":
-                        raise ValueError("服务端没有返回指定分片。")
-                    with partial.open("r+b") as target:
-                        target.seek(cursor)
-                        try:
-                            written = copy_stream(response, target)
-                        except (OSError, http.client.HTTPException, urllib.error.URLError):
-                            cursor = target.tell()
-                            raise
-                        cursor += written
-                if cursor > last + 1:
-                    raise ValueError("下载分片长度不匹配。")
-                if cursor <= last:
-                    raise OSError("分片数据未完整接收。")
-                return
-            except urllib.error.HTTPError as error:
-                if error.code not in RETRYABLE_STATUSES or attempt >= max_attempts:
-                    raise ValueError(f"HTTP {error.code}") from error
-                delay = min(30, 2**attempt)
-                progress(f"下载 {partial.name} 遇到 HTTP {error.code}，{delay} 秒后第 {attempt}/{max_attempts - 1} 次续传")
-                time.sleep(delay)
-            except (OSError, http.client.HTTPException, urllib.error.URLError):
-                if attempt >= max_attempts:
-                    raise
-                delay = min(30, 2**attempt)
-                progress(f"下载 {partial.name} 分片中断，{delay} 秒后第 {attempt}/{max_attempts - 1} 次续传")
-                time.sleep(delay)
-
-    probe_attempts = 5
-    for attempt in range(1, probe_attempts + 1):
-        try:
-            with open_url(effective_url, base_headers, timeout=120) as response:
-                length = int(response.headers.get("Content-Length") or 0)
-                accept_ranges = (response.headers.get("Accept-Ranges") or "").lower()
-                if length < 32 * 1024**2 or accept_ranges != "bytes":
+                with open_url(url, base_headers, timeout=range_timeout) as response:
+                    validate_binary_response(response, partial)
+                    length = int(response.headers.get("Content-Length") or 0)
                     with guard:
                         received = 0
                     with partial.open("wb") as target:
@@ -743,26 +882,226 @@ def download_bytes(url, partial):
                     if not actual or (length and actual != length):
                         raise OSError("文件大小不匹配。")
                     return
-                break
+            except LocalDownloadError:
+                raise
+            except ValueError:
+                raise
+            except urllib.error.HTTPError as error:
+                if error.code not in RETRYABLE_STATUSES or attempt >= probe_attempts:
+                    raise ValueError(f"HTTP {error.code}") from error
+                delay = min(max_probe_delay, 2**attempt)
+                progress(
+                    f"下载 {partial.name}（{source_label}）遇到 HTTP {error.code}，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试"
+                )
+                time.sleep(delay)
+            except (OSError, http.client.HTTPException, urllib.error.URLError) as error:
+                check_local_write_error(error)
+                if (has_fallback and is_fast_fail_network_error(error)) or attempt >= probe_attempts:
+                    raise
+                delay = min(max_probe_delay, 2**attempt)
+                progress(
+                    f"下载 {partial.name}（{source_label}）连接中断，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试"
+                )
+                time.sleep(delay)
+
+    def transfer_range(interval):
+        first, last = interval
+        cursor = first
+        for attempt in range(1, range_attempts + 1):
+            if abort_event.is_set():
+                return
+            try:
+                with open_url(
+                    url,
+                    {**base_headers, "Range": f"bytes={cursor}-{last}"},
+                    timeout=range_timeout,
+                ) as response:
+                    validate_binary_response(response, partial)
+                    status = getattr(response, "status", 200)
+                    content_range = (response.headers.get("Content-Range") or "").strip()
+                    if status != 206 or content_range.lower() != f"bytes {cursor}-{last}/{length}":
+                        abort_event.set()
+                        raise ValueError("服务端没有返回指定分片。")
+                    with partial.open("r+b") as target:
+                        target.seek(cursor)
+                        try:
+                            written = copy_stream(response, target)
+                        except LocalDownloadError:
+                            abort_event.set()
+                            raise
+                        except (OSError, http.client.HTTPException, urllib.error.URLError) as error:
+                            check_local_write_error(error)
+                            cursor = target.tell()
+                            raise
+                        cursor += written
+                if cursor > last + 1:
+                    abort_event.set()
+                    raise ValueError("下载分片长度不匹配。")
+                if cursor <= last:
+                    raise OSError("分片数据未完整接收。")
+                return
+            except LocalDownloadError:
+                abort_event.set()
+                raise
+            except ValueError:
+                abort_event.set()
+                raise
+            except urllib.error.HTTPError as error:
+                if abort_event.is_set():
+                    return
+                if error.code not in RETRYABLE_STATUSES or attempt >= range_attempts:
+                    abort_event.set()
+                    raise ValueError(f"HTTP {error.code}") from error
+                delay = min(max_range_delay, 2**attempt)
+                progress(
+                    f"下载 {partial.name}（{source_label}）遇到 HTTP {error.code}，{delay} 秒后第 {attempt}/{range_attempts - 1} 次续传"
+                )
+                if abort_event.wait(delay):
+                    return
+            except (OSError, http.client.HTTPException, urllib.error.URLError) as error:
+                check_local_write_error(error)
+                if abort_event.is_set():
+                    return
+                if (has_fallback and is_fast_fail_network_error(error)) or attempt >= range_attempts:
+                    abort_event.set()
+                    raise
+                delay = min(max_range_delay, 2**attempt)
+                progress(
+                    f"下载 {partial.name}（{source_label}）分片中断，{delay} 秒后第 {attempt}/{range_attempts - 1} 次续传"
+                )
+                if abort_event.wait(delay):
+                    return
+
+    # 优先发送 1 字节 Range 探测：避免拉起整文件再断开，同时识别缓存代理首次回源返回 200 的场景。
+    mode = "range"
+    for attempt in range(1, probe_attempts + 1):
+        try:
+            with open_url(
+                url,
+                {**base_headers, "Range": "bytes=0-0"},
+                timeout=probe_timeout,
+            ) as response:
+                validate_binary_response(response, partial)
+                status = getattr(response, "status", 200)
+                if status == 206:
+                    content_range = (response.headers.get("Content-Range") or "").strip()
+                    range_match = re.fullmatch(r"bytes\s+0-0/(\d+)", content_range, flags=re.I)
+                    if range_match:
+                        length = int(range_match.group(1))
+                        if length <= 0:
+                            raise ValueError("文件为空。")
+                        if length == 1:
+                            data = response.read(2)
+                            if len(data) != 1:
+                                raise OSError("文件大小不匹配。")
+                            try:
+                                partial.write_bytes(data)
+                            except OSError as error:
+                                check_local_write_error(error)
+                                raise
+                            return
+                        response.read(1)
+                        mode = "range" if length >= MULTIPART_THRESHOLD_BYTES else "single"
+                        break
+                    mode = "single"
+                    break
+                # 服务端忽略 Range 直接返回 200，复用当前响应流完成单流下载。
+                length = int(response.headers.get("Content-Length") or 0)
+                with guard:
+                    received = 0
+                with partial.open("wb") as target:
+                    actual = copy_stream(response, target)
+                if not actual or (length and actual != length):
+                    raise OSError("文件大小不匹配。")
+                return
+        except LocalDownloadError:
+            raise
+        except ValueError:
+            raise
         except urllib.error.HTTPError as error:
+            if error.code in {400, 416, 501}:
+                mode = "single"
+                break
             if error.code not in RETRYABLE_STATUSES or attempt >= probe_attempts:
                 raise ValueError(f"HTTP {error.code}") from error
-            delay = min(20, 2**attempt)
-            progress(f"下载 {partial.name} 遇到 HTTP {error.code}，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试")
+            delay = min(max_probe_delay, 2**attempt)
+            progress(
+                f"下载 {partial.name}（{source_label}）遇到 HTTP {error.code}，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试"
+            )
             time.sleep(delay)
-        except (OSError, http.client.HTTPException, urllib.error.URLError):
-            if attempt >= probe_attempts:
+        except (OSError, http.client.HTTPException, urllib.error.URLError) as error:
+            check_local_write_error(error)
+            if (has_fallback and is_fast_fail_network_error(error)) or attempt >= probe_attempts:
                 raise
-            delay = min(20, 2**attempt)
-            progress(f"下载 {partial.name} 连接中断，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试")
+            delay = min(max_probe_delay, 2**attempt)
+            progress(
+                f"下载 {partial.name}（{source_label}）连接中断，{delay} 秒后第 {attempt}/{probe_attempts - 1} 次重试"
+            )
             time.sleep(delay)
 
-    part_size = max(16 * 1024**2, (length + 15) // 16)
-    with partial.open("wb") as target:
-        target.truncate(length)
+    if mode == "single":
+        download_single_stream()
+        return
+
+    part_size = max(MULTIPART_MIN_PART_BYTES, (length + 15) // 16)
+    try:
+        with partial.open("wb") as target:
+            target.truncate(length)
+    except OSError as error:
+        check_local_write_error(error)
+        raise
     ranges = [(first, min(length - 1, first + part_size - 1)) for first in range(0, length, part_size)]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(ranges))) as pool:
-        list(pool.map(transfer_range, ranges))
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(ranges)))
+    futures = [pool.submit(transfer_range, interval) for interval in ranges]
+    try:
+        for future in concurrent.futures.as_completed(futures):
+            future.result()
+    except Exception:
+        abort_event.set()
+        for future in futures:
+            future.cancel()
+        raise
+    finally:
+        pool.shutdown(wait=True)
+
+
+def download_bytes(url, partial):
+    """按优先级尝试加速源并在失败时自动回退原始源，支持分片并发与断点续传。"""
+    candidates = resolve_download_candidates(url)
+    failures = []
+    for index, candidate in enumerate(candidates):
+        has_fallback = index + 1 < len(candidates)
+        candidate_url = candidate["url"]
+        source_label = candidate["label"]
+        if index == 0:
+            if candidate["accelerated"]:
+                progress(f"下载模型 {partial.name}（{source_label}）")
+            else:
+                progress("下载模型 " + partial.name)
+        else:
+            previous_label = failures[-1][0]
+            previous_reason = failures[-1][1]
+            progress(
+                f"{previous_label}下载 {partial.name} 失败（{previous_reason}），回退到{source_label}重试"
+            )
+        try:
+            download_from_candidate(candidate_url, partial, source_label, has_fallback)
+            return
+        except LocalDownloadError as error:
+            partial.unlink(missing_ok=True)
+            raise ValueError(str(error)) from error
+        except Exception as error:
+            partial.unlink(missing_ok=True)
+            reason = describe_download_error(error)
+            failures.append((source_label, reason))
+            if not has_fallback:
+                if len(failures) > 1:
+                    first_label = failures[0][0]
+                    first_reason = failures[0][1]
+                    raise ValueError(
+                        f"{source_label}下载失败（{reason}）；{first_label}同样失败（{first_reason}）"
+                    ) from error
+                raise ValueError(reason) from error
 
 
 def stage_model(env, model, origin_slots):
@@ -783,7 +1122,6 @@ def stage_model(env, model, origin_slots):
         with tempfile.TemporaryDirectory(prefix=".download-", dir=target.parent) as stage:
             partial = Path(stage) / target.name
             with origin_slots:
-                progress("下载模型 " + target.name)
                 download_bytes(model["url"], partial)
             partial.replace(target)
             stat = target.stat()
