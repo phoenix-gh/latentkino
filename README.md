@@ -7,7 +7,7 @@
     <a href="https://latentkino.com">官方网站</a> ·
     <a href="https://github.com/phoenix-gh/latentkino/releases">下载安装包</a> ·
     <a href="#快速开始">快速开始</a> ·
-    <a href="#代码从哪里读">代码导读</a>
+    <a href="#项目结构">项目结构</a>
   </p>
 </div>
 
@@ -112,36 +112,25 @@ npm start
 公共素材/收藏、字体、缓存、待归类/
 ```
 
-## 代码从哪里读
+## 项目结构
 
-阅读源码建议沿「**页面 → 接口 → 路由 → 业务服务 → 存储**」追踪单条操作，不必从头通读：
+```text
+src/
+├── main.ts & main/         # Electron 主进程、窗口生命周期、原生对话框、自动更新与 MCP Host
+├── preload.ts              # 渲染进程与主进程／后台之间的安全桥接
+├── renderer/               # React 应用入口、导航布局与工作台外壳
+├── components/ui/          # 基于 shadcn / Base UI 的通用界面组件
+├── features/               # 业务功能模块（资产、分镜、ComfyUI、云 GPU、任务、封面、账号、MCP 等）
+├── runner/                 # 后台任务进程与路由分发
+├── prompts/builtin/        # 内置 Markdown 提示词模板与多创作方案
+├── shared/                 # 跨进程共享类型、校验规则、深链与多语言资源
+├── storage/                # SQLite 数据库、系统级加密凭据库与媒体目录布局
+└── extensions/             # 多平台发布辅助浏览器扩展（Chrome / Edge）
+scripts/                    # 本地开发会话管理、跨平台打包、离线签名与媒体工具准备脚本
+tests/                      # Vitest 单元／集成测试与 Playwright 桌面端 E2E 测试
+```
 
-| 位置 | 职责 | 什么时候看 |
-| --- | --- | --- |
-| `src/renderer/App.tsx` | 应用导航、当前项目与视频切换、页面分发 | 找某个功能的页面入口 |
-| `src/components/ui/`、`src/renderer/ui.tsx` | shadcn / Base UI 公共组件与统一交互封装 | 修改按钮、弹窗、菜单、表单样式 |
-| `src/features/<功能>/*Workbench.tsx` | 各业务模块界面、表单与局部编辑状态 | 追踪界面交互如何触发操作 |
-| `src/features/assets/` | 共享素材、本集素材与独立图片创作编辑器 | 修改素材版本、草稿与生图流程 |
-| `src/features/storyboard/` | 分镜镜头列表、逐镜头关键帧与视频段落同步 | 修改镜头编排与关键帧绑定 |
-| `src/features/video-records/` | H3 工具的本地制作记录、草稿、保存与切换守卫 | 修改新建、打开、保存与未保存确认 |
-| `src/features/comfy/`、`src/features/cloud/` | ComfyUI 连接、工作流绑定与仙宫云 / Colab / RunningHub 调度 | 排查云 GPU 开关机、依赖检查与队列 |
-| `src/features/jobs/` | API 与 ComfyUI 图片／视频生成任务执行、恢复与取消 | 排查任务轮询、重试、下载恢复 |
-| `src/features/cover/`、`src/shared/cover/` | Konva 封面画布编辑器、多语言文案与平台导出 | 修改封面元素、排版或导出尺寸 |
-| `src/features/account/`、`src/shared/deep-link.ts` | 官网账号登录、`mkstudio://auth` 协议回调与凭据持久化 | 修改账号会话与协议跳转 |
-| `src/features/settings/` | LLM 提供商、图片／视频默认配置、凭据解析与模型发现 | 检查密钥脱敏、模型列表与默认策略 |
-| `src/preload.ts`、`src/shared/api.ts` | 渲染进程与主进程／后台之间的 IPC 类型契约 | 追踪 `window.studio.*` 接口定义 |
-| `src/runner/router.ts` | 后台 runner 路由转发与边界参数校验 | 查找某个 IPC 请求对应的业务服务 |
-| `src/main.ts`、`src/main/` | Electron 主进程、窗口生命周期、原生对话框、自动更新与 MCP Host | 排查窗口退出、更新验签与 MCP 服务 |
-| `src/features/agent/` | 面向外部 Agent 的 MCP 工具集与预置流程服务 | 新增 MCP 工具或调整 Agent 编排 |
-| `src/prompts/builtin/`、`src/features/prompts/` | 内置 Markdown 提示词模板、变量占位符与解析入口 | 修改内置提示词或新增创作环节 |
-| `src/storage/` | SQLite 数据库、系统加密凭据库与媒体目录布局 | 查看数据表结构与文件落盘规则 |
-| `scripts/` | 开发进程管理器、打包构建、离线 Ed25519 签名与媒体工具脚本 | 排查开发热启、打包与发布流程 |
-| `tests/unit/`、`tests/integration/`、`tests/e2e/` | 单元测试、服务集成测试与 Electron 真实窗口 E2E | 验证业务规则与界面交互 |
+## 开源与第三方声明
 
-> 例如追踪「自动保存素材草稿」：`src/features/assets/useAssetDraft.ts`（调用 `window.studio.assets.saveDraft`）→ `src/runner/router.ts`（转发 `assets.saveDraft`）→ `src/features/assets/draft-service.ts`。
-
-## 开发协作与第三方声明
-
-- 代码风格、模块边界与界面规范请参考 [AGENTS.md](AGENTS.md)。
-- 内置提示词模板编写规范见 [src/prompts/builtin/README.md](src/prompts/builtin/README.md)。
+- 内置提示词模板编写说明见 [src/prompts/builtin/README.md](src/prompts/builtin/README.md)。
 - FFmpeg 等随包工具及开源组件许可声明见 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt)。
