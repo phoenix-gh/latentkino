@@ -1,0 +1,301 @@
+name: Release Desktop App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (defaults to v<package.json version>)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LATENTKINO_UPDATE_URL: https://dl.latentkino.com/releases/stable
+
+jobs:
+  build-win:
+    name: Build Windows (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Verify release version
+        shell: pwsh
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $expectedTag = "v$($pkg.version)"
+          $actualTag = if ("${{ github.event_name }}" -eq "push") { "${{ github.ref_name }}" } elseif ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { $expectedTag }
+          if ($actualTag -ne $expectedTag) {
+            throw "Release tag ($actualTag) does not match package.json version ($expectedTag)."
+          }
+          Write-Host "Verified release version: $($pkg.version)"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache Windows FFmpeg & Whisper tools
+        id: cache-win-tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            resources/media-tools/win-x64
+            resources/speech/whisper/win-x64
+          key: win-native-tools-v1-ffmpeg8.1.1-whisper1.8.2-x64
+
+      - name: Prepare Windows FFmpeg & Whisper tools
+        if: steps.cache-win-tools.outputs.cache-hit != 'true'
+        run: |
+          node scripts/prepare-media-tools.cjs --download-shared
+          node scripts/prepare-whisper-tools.cjs --download --target win-x64
+
+      - name: Inject optional Colab OAuth config
+        shell: pwsh
+        env:
+          COLAB_OAUTH_JSON: ${{ secrets.COLAB_OAUTH_JSON }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:COLAB_OAUTH_JSON)) {
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllText((Join-Path $PWD 'resources/colab-oauth.json'), $env:COLAB_OAUTH_JSON, $utf8NoBom)
+            Write-Host "Injected resources/colab-oauth.json"
+          }
+
+      - name: Build Windows NSIS installer
+        run: npm run make:win
+
+      - name: Verify packaged Windows app & bundled tools
+        shell: pwsh
+        run: |
+          node scripts/verify-package.cjs out/win-unpacked
+          $env:PATH = ''
+          & "out/win-unpacked/resources/speech/whisper/whisper-cli.exe" --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "whisper-cli.exe verification failed with exit code $LASTEXITCODE" }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-win-x64
+          if-no-files-found: error
+          path: |
+            out/LatentKino-*-win-x64.exe
+            out/LatentKino-*-win-x64.exe.blockmap
+            out/latest.yml
+
+  build-mac:
+    name: Build macOS (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+            unpacked_dir: out/mac-arm64/LatentKino.app
+          - arch: x64
+            runner: macos-15-intel
+            unpacked_dir: out/mac/LatentKino.app
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Cache macOS FFmpeg & Whisper tools
+        id: cache-mac-tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            resources/media-tools/mac-${{ matrix.arch }}
+            resources/speech/whisper/mac-${{ matrix.arch }}
+          key: mac-native-tools-v1-ffmpeg8.1.1-whisper1.8.2-${{ matrix.arch }}
+
+      - name: Build macOS FFmpeg (with Whisper) & whisper-cli
+        if: steps.cache-mac-tools.outputs.cache-hit != 'true'
+        run: bash scripts/prepare-mac-tools.sh ${{ matrix.arch }}
+
+      - name: Inject optional Colab OAuth config
+        env:
+          COLAB_OAUTH_JSON: ${{ secrets.COLAB_OAUTH_JSON }}
+        run: |
+          if [[ -n "${COLAB_OAUTH_JSON:-}" ]]; then
+            printf '%s' "$COLAB_OAUTH_JSON" > resources/colab-oauth.json
+            echo "Injected resources/colab-oauth.json"
+          fi
+
+      - name: Build macOS DMG & ZIP (${{ matrix.arch }})
+        env:
+          LATENTKINO_MAC_ARCH: ${{ matrix.arch }}
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          npm run build:app
+          npx electron-builder --config electron-builder.config.cjs --mac --${{ matrix.arch }} --publish never
+
+      - name: Verify packaged macOS app & bundled tools
+        run: |
+          node scripts/verify-package.cjs "${{ matrix.unpacked_dir }}"
+          PATH="" "${{ matrix.unpacked_dir }}/Contents/Resources/speech/whisper/whisper-cli" --help >/dev/null
+          mv out/latest-mac.yml "out/latest-mac-${{ matrix.arch }}.yml"
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-mac-${{ matrix.arch }}
+          if-no-files-found: error
+          path: |
+            out/LatentKino-*-mac-${{ matrix.arch }}.dmg
+            out/LatentKino-*-mac-${{ matrix.arch }}.dmg.blockmap
+            out/LatentKino-*-mac-${{ matrix.arch }}.zip
+            out/LatentKino-*-mac-${{ matrix.arch }}.zip.blockmap
+            out/latest-mac-${{ matrix.arch }}.yml
+
+  publish:
+    name: Sign, Publish to R2 & GitHub Release
+    needs: [build-win, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Download all platform build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-in
+          merge-multiple: true
+
+      - name: Merge macOS manifests, verify SHA-512, and sign with Ed25519
+        env:
+          LATENTKINO_RELEASE_PRIVATE_KEY: ${{ secrets.LATENTKINO_RELEASE_PRIVATE_KEY }}
+        run: |
+          node scripts/merge-mac-manifests.mjs \
+            --out release-in/latest-mac.yml \
+            release-in/latest-mac-arm64.yml \
+            release-in/latest-mac-x64.yml
+          node scripts/prepare-release-upload.mjs \
+            --out release-in \
+            --stage release-stage \
+            --notes release-notes
+          ls -la release-stage
+
+      - name: Upload release feed to Cloudflare R2 (dl.latentkino.com)
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          PREFIX="s3://${R2_BUCKET}/releases/stable"
+
+          echo "1. Uploading versioned binaries & blockmaps (immutable cache)..."
+          for file in release-stage/*.exe release-stage/*.dmg release-stage/*.zip release-stage/*.blockmap; do
+            [[ -f "$file" ]] || continue
+            name="$(basename "$file")"
+            aws s3 cp "$file" "${PREFIX}/${name}" \
+              --endpoint-url "${R2_ENDPOINT}" \
+              --cache-control "public, max-age=31536000, immutable"
+          done
+
+          if [[ -d release-stage/notes ]]; then
+            echo "2. Uploading release notes (short cache)..."
+            for note in release-stage/notes/*.md; do
+              [[ -f "$note" ]] || continue
+              name="$(basename "$note")"
+              aws s3 cp "$note" "${PREFIX}/notes/${name}" \
+                --endpoint-url "${R2_ENDPOINT}" \
+                --content-type "text/markdown; charset=utf-8" \
+                --cache-control "no-cache, max-age=60"
+            done
+          fi
+
+          echo "3. Uploading signed manifests LAST (atomic switch, short cache)..."
+          for manifest in latest.yml latest.yml.sig latest-mac.yml latest-mac.yml.sig; do
+            [[ -f "release-stage/${manifest}" ]] || continue
+            content_type="text/plain; charset=utf-8"
+            if [[ "$manifest" == *.yml ]]; then
+              content_type="text/yaml; charset=utf-8"
+            fi
+            aws s3 cp "release-stage/${manifest}" "${PREFIX}/${manifest}" \
+              --endpoint-url "${R2_ENDPOINT}" \
+              --content-type "${content_type}" \
+              --cache-control "no-cache, max-age=60"
+          done
+
+      - name: Smoke test live Cloudflare R2 CDN endpoints
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          BASE="https://dl.latentkino.com/releases/stable"
+          for path in latest.yml latest.yml.sig latest-mac.yml latest-mac.yml.sig; do
+            curl -fsSI "${BASE}/${path}" | head -n 5
+          done
+          RANGE_STATUS="$(curl -s -o /dev/null -w '%{http_code}' -H 'Range: bytes=0-1023' "${BASE}/LatentKino-${VERSION}-win-x64.exe")"
+          echo "Range request status for Windows installer: ${RANGE_STATUS}"
+          if [[ "$RANGE_STATUS" != "206" ]]; then
+            echo "ERROR: Expected HTTP 206 Partial Content for differential updates, got ${RANGE_STATUS}" >&2
+            exit 1
+          fi
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v${VERSION}"
+          BODY_FILE="release-body.md"
+          : > "${BODY_FILE}"
+          if [[ -f "release-notes/${VERSION}.zh.md" ]]; then
+            cat "release-notes/${VERSION}.zh.md" >> "${BODY_FILE}"
+          fi
+          if [[ -f "release-notes/${VERSION}.en.md" ]]; then
+            printf '\n---\n\n' >> "${BODY_FILE}"
+            cat "release-notes/${VERSION}.en.md" >> "${BODY_FILE}"
+          fi
+
+          ASSETS=()
+          for file in \
+            release-stage/*.exe \
+            release-stage/*.dmg \
+            release-stage/*.zip \
+            release-stage/*.blockmap \
+            release-stage/latest.yml \
+            release-stage/latest.yml.sig \
+            release-stage/latest-mac.yml \
+            release-stage/latest-mac.yml.sig; do
+            [[ -f "$file" ]] && ASSETS+=("$file")
+          done
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ASSETS[@]}" --clobber
+            gh release edit "${TAG}" --title "LatentKino ${TAG}" --notes-file "${BODY_FILE}"
+          else
+            gh release create "${TAG}" "${ASSETS[@]}" --title "LatentKino ${TAG}" --notes-file "${BODY_FILE}"
+          fi

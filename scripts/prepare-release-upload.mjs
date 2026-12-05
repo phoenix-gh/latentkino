@@ -36,9 +36,21 @@ function sha512Base64(filePath) {
 
 function extractManifestFiles(yamlText) {
   const entries = [];
+  let inFiles = false;
   let current = null;
   for (const rawLine of yamlText.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+    const indent = rawLine.length - rawLine.trimStart().length;
+    if (indent === 0) {
+      if (current) {
+        entries.push(current);
+        current = null;
+      }
+      inFiles = trimmed === 'files:';
+      continue;
+    }
+    if (!inFiles) continue;
     if (trimmed.startsWith('- url:')) {
       if (current) entries.push(current);
       current = {

@@ -11,6 +11,10 @@ const updateBaseUrl = (
   process.env.LATENTKINO_UPDATE_URL || 'https://dl.latentkino.com/releases/stable'
 ).replace(/\/+$/, '');
 const hasAppleSigningConfig = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
+const macTargetArches = (process.env.LATENTKINO_MAC_ARCH || 'arm64,x64')
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
 
 /** 平台工具目录优先使用 <os>-<arch> 子目录，过渡期在 Windows x64 兼容旧扁平目录。 */
 function resolveMediaToolsFrom() {
@@ -108,8 +112,8 @@ module.exports = {
     category: 'public.app-category.video',
     artifactName: 'LatentKino-${version}-mac-${arch}.${ext}',
     target: [
-      { target: 'dmg', arch: ['arm64', 'x64'] },
-      { target: 'zip', arch: ['arm64', 'x64'] },
+      { target: 'dmg', arch: macTargetArches },
+      { target: 'zip', arch: macTargetArches },
     ],
     identity: hasAppleSigningConfig ? process.env.CSC_NAME : null,
     hardenedRuntime: hasAppleSigningConfig,
