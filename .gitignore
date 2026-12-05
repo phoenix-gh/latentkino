@@ -27,5 +27,6 @@ release-signing-key*
 *.sqlite*
 .env*
 !\.env.example
-# 本地私有文档目录（不随仓库公开）
+# 本地私有文档与编辑器配置
 docs/
+.vscode/

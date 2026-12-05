@@ -8,8 +8,8 @@
   "main": ".vite/build/main.cjs",
   "scripts": {
     "postinstall": "patch-package",
-    "format": "prettier --write \"{src,tests,scripts}/**/*.{ts,tsx,js,cjs,mjs,mts,css,html,json}\" \"*.{ts,mts,cjs,json}\" \".vscode/*.json\"",
-    "format:check": "prettier --check \"{src,tests,scripts}/**/*.{ts,tsx,js,cjs,mjs,mts,css,html,json}\" \"*.{ts,mts,cjs,json}\" \".vscode/*.json\"",
+    "format": "prettier --write \"{src,tests,scripts}/**/*.{ts,tsx,js,cjs,mjs,mts,css,html,json}\" \"*.{ts,mts,cjs,json}\"",
+    "format:check": "prettier --check \"{src,tests,scripts}/**/*.{ts,tsx,js,cjs,mjs,mts,css,html,json}\" \"*.{ts,mts,cjs,json}\"",
     "check": "npm run prompts:build && npm run format:check && npm run typecheck && npm test",
     "prompts:build": "node scripts/builtin-prompts.mjs",
     "start": "node scripts/dev-desktop.mjs",
